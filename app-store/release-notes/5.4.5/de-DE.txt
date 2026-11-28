@@ -1,5 +1,5 @@
 • Streaming-Export für große DOCX-Dateien: Umstellung auf binäres Chunk-IPC ohne JSON-Overhead, begrenztes Bild-Prefetching und unkomprimierte Speicherung von word/media/* für Exporte von 289 MB+
 • Leerzeilen im Live-Modus ausblenden: Neue Option zum automatischen Ausblenden überflüssiger Leerzeilen für eine sauberere WYSIWYG-Ansicht
-• Bilder in HTML-Blöcken im Live-Modus: Markdown-Bilder und Badges innerhalb von <div align="center"> werden nun auch gerendert, wenn der Cursor im Block steht
+• Bilder in HTML-Blöcken im Live-Modus: Markdown-Bilder und Badges innerhalb von div werden nun auch gerendert, wenn der Cursor im Block steht
 • Bildausrichtung beim Export: Fortsetzungsbilder in Vorschau, HTML und PDF folgen nun durchgängig der Ausrichtungseinstellung
 • Baidu-Netdisk-Sync & Logs: Rekursives Auflisten auf xpan/multimedia?method=listall korrigiert, 4-fach paralleler Fallback und detaillierte Phasen-Logs ergänzt

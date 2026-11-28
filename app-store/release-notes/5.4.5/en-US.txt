@@ -1,5 +1,5 @@
 • Large DOCX & binary streaming export: Switched to zero-JSON raw binary chunked IPC and streaming .textpack I/O, bounded image prefetch concurrency, and stored word/media/* uncompressed to fix export failures on 289MB+ image-heavy documents
 • Collapse blank lines in Live Edit: Added an optional editor setting to collapse extra blank lines in Live Edit mode for a cleaner WYSIWYG layout
-• Images inside HTML blocks in Live Edit: Fixed Markdown images and badges inside <div align="center"> wrappers failing to render when the cursor is inside the block
+• Images inside HTML blocks in Live Edit: Fixed Markdown images and badges inside div wrappers failing to render when the cursor is inside the block
 • Media alignment polish: Fixed continuation images in Preview, HTML, and PDF exports to consistently follow the media alignment setting
 • Baidu Netdisk sync speed & logs: Fixed recursive listing to use xpan/multimedia?method=listall, upgraded fallback traversal to 4-way concurrency, and added detailed [1/4]-[4/4] stage timing logs

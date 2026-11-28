@@ -1,5 +1,5 @@
 • Streaming-export voor grote DOCX-bestanden: Overgestapt op ruwe binaire chunk-IPC zonder JSON, begrensde afbeelding-prefetch en ongecomprimeerde opslag van word/media/* voor documenten van 289 MB+
 • Lege regels verbergen in Live-modus: Nieuwe optie om extra lege regels in te klappen voor een strakkere WYSIWYG-weergave
-• Afbeeldingen in HTML-blokken in Live-modus: Markdown-afbeeldingen en badges in <div align="center"> worden nu ook weergegeven wanneer de cursor in het blok staat
+• Afbeeldingen in HTML-blokken in Live-modus: Markdown-afbeeldingen en badges in div worden nu ook weergegeven wanneer de cursor in het blok staat
 • Media-uitlijning verbeterd: Opeenvolgende afbeeldingen in Voorbeeld, HTML en PDF volgen nu consequent de uitlijningsinstelling
 • Baidu Netdisk-sync & logs: Recursieve lijst gecorrigeerd naar xpan/multimedia?method=listall, 4-voudige parallelle fallback en gedetailleerde faselogs toegevoegd

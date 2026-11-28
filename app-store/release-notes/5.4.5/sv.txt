@@ -1,5 +1,5 @@
 • Strömmande export för stora DOCX-filer: Bytte till rå binär chunk-IPC utan JSON, begränsad bildförladdning och okomprimerad lagring av word/media/* för dokument på 289 MB+
 • Dölj tomma rader i Live-läge: Ny inställning som fäller ihop extra tomma rader för en renare WYSIWYG-layout
-• Bilder i HTML-block i Live-läge: Markdown-bilder och märken i <div align="center"> visas nu även när markören är i blocket
+• Bilder i HTML-block i Live-läge: Markdown-bilder och märken i div visas nu även när markören är i blocket
 • Mediejustering: Åtgärdade justering av efterföljande bilder i Förhandsgranskning, HTML och PDF
 • Baidu Netdisk-synk och loggar: Korrigerade rekursiv listning till xpan/multimedia?method=listall, 4-vägs parallell fallback och detaljerade stegloggar
