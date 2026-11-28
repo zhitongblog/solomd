@@ -1,0 +1,5 @@
+• Export DOCX et binaire en streaming : IPC binaire par blocs sans JSON, préchargement d'images borné et stockage sans recompression de word/media/* pour les documents lourds (289 Mo+)
+• Masquer les lignes vides en édition en direct : Nouvelle option pour replier les lignes vides superflues et obtenir une mise en page WYSIWYG plus fidèle
+• Images dans les blocs HTML en édition en direct : Les images et badges Markdown dans <div align="center"> s'affichent désormais même lorsque le curseur est dans le bloc
+• Alignement des médias : Correction de l'alignement des images consécutives dans l'aperçu, HTML et PDF
+• Synchronisation Baidu Netdisk : Correction du listage récursif vers xpan/multimedia?method=listall, repli concurrent à 4 voies et journaux détaillés par étape

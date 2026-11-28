@@ -1,0 +1,5 @@
+• Esportazione streaming per DOCX grandi: IPC binario a blocchi senza JSON, precaricamento immagini limitato e archiviazione non ricompressa di word/media/* per documenti da 289 MB+
+• Nascondi righe vuote in Modifica Live: Nuova opzione per comprimere le righe vuote extra e ottenere un layout WYSIWYG più pulito
+• Immagini nei blocchi HTML in Modifica Live: Immagini e badge Markdown dentro <div align="center"> ora vengono renderizzati anche con il cursore nel blocco
+• Allineamento immagini: Corretto l'allineamento delle immagini consecutive in Anteprima, HTML e PDF
+• Sincronizzazione Baidu Netdisk: Corretto l'elenco ricorsivo su xpan/multimedia?method=listall, fallback parallelo a 4 vie e log dettagliati per fase
