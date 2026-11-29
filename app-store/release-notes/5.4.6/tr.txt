@@ -1,0 +1,3 @@
+• Güvenlik güçlendirmesi (izole eklenti korumalı alanı): Eklenti betikleri artık ana makine IPC, DOM, depolama veya ağ erişimi olmayan izole bir korumalı alan ve Web Worker içinde çalışır
+• Çalışma alanı eklenti güven onayı: Çalışma alanından yüklenen betik ve webhook eklentileri çalıştırılmadan önce Ayarlar'da açık kullanıcı onayı gerektirir
+• Daha sıkı WebView CSP: Ana uygulamanın İçerik Güvenliği Politikası'ndan unsafe-eval kaldırıldı

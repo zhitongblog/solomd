@@ -1,0 +1,3 @@
+• Beveiligingsverbetering (geïsoleerde plugin-sandbox): Pluginscripts draaien nu in een sandbox met ondoorzichtige oorsprong en een geïsoleerde Web Worker zonder toegang tot host-IPC, DOM, opslag of netwerk
+• Vertrouwensgoedkeuring voor werkruimte-plugins: Script- en webhook-plugins uit een werkruimte vereisen expliciete goedkeuring in Instellingen vóór uitvoering
+• Strengere WebView-CSP: unsafe-eval verwijderd uit het Content Security Policy van de hoofdapplicatie

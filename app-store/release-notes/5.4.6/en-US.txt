@@ -1,0 +1,3 @@
+• Security hardening (isolated plugin sandbox): Plugin scripts now run inside an opaque-origin sandbox and isolated Web Worker with zero access to host IPC, DOM, storage, or network
+• Workspace plugin trust approval: Script and webhook plugins loaded from a workspace require explicit user trust approval in Settings before execution
+• Stricter WebView CSP: Removed unsafe-eval from the main application Content Security Policy to further harden runtime security

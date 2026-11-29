@@ -1,0 +1,3 @@
+• Wzmocnienie bezpieczeństwa (izolowana piaskownica wtyczek): Skrypty wtyczek działają teraz w izolowanej piaskownicy i Web Workerze bez dostępu do IPC hosta, DOM, pamięci ani sieci
+• Zatwierdzanie zaufania wtyczek obszaru roboczego: Wtyczki skryptowe i webhook wymagają jawnego zatwierdzenia w Ustawieniach przed uruchomieniem
+• Surowsza polityka WebView CSP: Usunięto unsafe-eval z głównej polityki Content Security Policy

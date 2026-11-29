@@ -1,0 +1,3 @@
+• Endurecimiento de seguridad (sandbox aislado para complementos): Los scripts de complementos ahora se ejecutan en un sandbox de origen opaco y un Web Worker aislado sin acceso al host, DOM, almacenamiento ni red
+• Aprobación de confianza para complementos del espacio de trabajo: Los complementos de script y webhook requieren aprobación explícita del usuario en Ajustes antes de ejecutarse
+• CSP de WebView más estricta: Se eliminó unsafe-eval de la política de seguridad de contenido principal

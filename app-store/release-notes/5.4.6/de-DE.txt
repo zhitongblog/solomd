@@ -1,0 +1,3 @@
+• Sicherheitsverbesserung (isolierte Plugin-Sandbox): Plugin-Skripte laufen nun in einer isolierten Sandbox und einem Web Worker ohne Zugriff auf Host-IPC, DOM, Speicher oder Netzwerk
+• Vertrauensfreigabe für Workspace-Plugins: Skript- und Webhook-Plugins aus Arbeitsbereichen erfordern vor der Ausführung eine ausdrückliche Freigabe in den Einstellungen
+• Strengere WebView-CSP: unsafe-eval wurde aus der Content Security Policy der Hauptanwendung entfernt

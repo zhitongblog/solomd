@@ -1,0 +1,3 @@
+• Reforço de segurança (sandbox isolada para plugins): Scripts de plugins agora executam em uma sandbox de origem opaca e Web Worker isolado, sem acesso a IPC, DOM, armazenamento ou rede
+• Aprovação de confiança para plugins do espaço de trabalho: Plugins de script e webhook exigem aprovação explícita do usuário nas Configurações antes da execução
+• CSP de WebView mais rigorosa: Removido unsafe-eval da Content Security Policy principal
