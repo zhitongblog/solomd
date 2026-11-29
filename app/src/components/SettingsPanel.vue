@@ -72,7 +72,10 @@ import Icons from './Icons.vue';
 import { getDict } from '../i18n';
 import { flatten, englishFallbackNeedles, blockMatches, normalize, queryMatcher } from '../lib/settings-search';
 import {
+  approveAndEnablePlugin,
+  computePluginTrustHash,
   getUserPlugins,
+  isPluginPendingTrust,
   saveUserPlugins,
   STARTER_PLUGIN_PRESETS,
   syncWorkspacePlugins,
@@ -110,8 +113,30 @@ function refreshUserPlugins() {
 }
 
 function toggleUserPlugin(id: string) {
+  const target = userPlugins.value.find((p) => p.id === id);
+  if (target && !target.enabled && isPluginPendingTrust(target)) {
+    trustAndEnableUserPlugin(id);
+    return;
+  }
   const next = userPlugins.value.map((p) =>
     p.id === id ? { ...p, enabled: !p.enabled } : p,
+  );
+  saveUserPlugins(next);
+  userPlugins.value = next;
+}
+
+function trustAndEnableUserPlugin(id: string) {
+  const target = userPlugins.value.find((p) => p.id === id);
+  if (!target) return;
+  const caps = (target.capabilities || []).join(', ') || 'default';
+  const msg = isZhLocale.value
+    ? `确认信任并启用工作区插件「${target.name}」吗？\n该插件包含脚本或 Webhook 动作（声明权限：${caps}）。请仅在信任该工作区来源时启用。`
+    : `Trust and enable workspace plugin "${target.name}"?\nThis plugin contains script or webhook actions (declared capabilities: ${caps}). Only approve plugins from workspaces you trust.`;
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(msg)) {
+    return;
+  }
+  const next = userPlugins.value.map((p) =>
+    p.id === id ? approveAndEnablePlugin(p) : p,
   );
   saveUserPlugins(next);
   userPlugins.value = next;
@@ -124,11 +149,18 @@ function removeUserPlugin(id: string) {
 }
 
 async function installStarterPlugin(preset: UserPluginManifest) {
+  const installed: UserPluginManifest = {
+    ...preset,
+    enabled: true,
+    source: 'local',
+    trustRequired: false,
+    trustedHash: computePluginTrustHash(preset),
+  };
   const cur = getUserPlugins();
   const idx = cur.findIndex((p) => p.id === preset.id);
   const next = idx >= 0
-    ? cur.map((p, i) => (i === idx ? { ...preset, enabled: true } : p))
-    : [...cur, { ...preset, enabled: true }];
+    ? cur.map((p, i) => (i === idx ? installed : p))
+    : [...cur, installed];
   saveUserPlugins(next);
   userPlugins.value = next;
   const wsFolder = useWorkspaceStore().currentFolder;
@@ -2406,9 +2438,20 @@ function onSelectPdfFont(v: string) {
               style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px;"
             >
               <label style="margin: 0; display: flex; align-items: center; gap: 8px; flex: 1;">
-                <input type="checkbox" :checked="pl.enabled" @change="toggleUserPlugin(pl.id)" />
+                <input
+                  type="checkbox"
+                  :checked="pl.enabled && !isPluginPendingTrust(pl)"
+                  :disabled="isPluginPendingTrust(pl)"
+                  @change="toggleUserPlugin(pl.id)"
+                />
                 <span>
                   <strong>{{ pl.name }}</strong>
+                  <span
+                    v-if="isPluginPendingTrust(pl)"
+                    style="display: inline-block; margin-left: 6px; font-size: 10px; padding: 1px 6px; border-radius: 4px; background: rgba(217, 119, 6, 0.14); color: #b45309; border: 1px solid rgba(217, 119, 6, 0.35);"
+                  >
+                    {{ isZhLocale ? '工作区插件 · 需信任批准' : 'Workspace · Trust required' }}
+                  </span>
                   <span v-if="pl.description" class="setting-hint" style="display: block; margin: 2px 0 0;">
                     {{ pl.description }}
                   </span>
@@ -2426,6 +2469,14 @@ function onSelectPdfFont(v: string) {
                   </span>
                 </span>
               </label>
+              <button
+                v-if="isPluginPendingTrust(pl)"
+                type="button"
+                style="font-size: 11px; padding: 2px 8px;"
+                @click="trustAndEnableUserPlugin(pl.id)"
+              >
+                {{ isZhLocale ? '信任并启用' : 'Trust & Enable' }}
+              </button>
               <button
                 type="button"
                 style="font-size: 11px; padding: 2px 8px;"

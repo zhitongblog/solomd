@@ -35,7 +35,7 @@ import { useGithubSyncStore } from '../stores/githubSync';
 import { useGithubSync } from './useGithubSync';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
 import { hasGitBackend } from '../lib/platform';
-import { getUserPlugins, runUserTransform } from '../lib/user-plugins';
+import { getUserPlugins, isPluginPendingTrust, runUserTransform } from '../lib/user-plugins';
 
 export interface Command {
   id: string;
@@ -165,7 +165,7 @@ export function useCommands(): Command[] {
 
   function buildUserPluginCommands(): Command[] {
     return getUserPlugins()
-      .filter((p) => p.enabled && Array.isArray(p.transforms))
+      .filter((p) => p.enabled && !isPluginPendingTrust(p) && Array.isArray(p.transforms))
       .flatMap((plugin) =>
         (plugin.transforms || []).map((tf) => ({
           id: `plugin.${plugin.id}.${tf.id}`,
@@ -182,6 +182,7 @@ export function useCommands(): Command[] {
                 title: t.fileName,
                 filePath: t.filePath,
                 capabilities: plugin.capabilities,
+                plugin,
               });
               if (res.content !== t.content) {
                 tabs.setContent(t.id, res.content);
