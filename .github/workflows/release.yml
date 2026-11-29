@@ -448,6 +448,94 @@ jobs:
             --clobber
 
   # ---------------------------------------------------------------------------
+  # #601 — Multi-arch glibc 2.28 Linux bundles (UOS 20 / Kylin / Zhaoxin /
+  # Phytium, amd64 + arm64) built inside Debian 10 Buster containers.
+  # ---------------------------------------------------------------------------
+  linux-glibc228:
+    needs: publish
+    continue-on-error: true
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            arch: amd64
+          - platform: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build glibc 2.28 bundles (${{ matrix.arch }})
+        run: bash scripts/build-linux-glibc228.sh "${{ matrix.arch }}"
+
+      - name: Upload glibc 2.28 bundles to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          FILES=(dist-linux-glibc228/*)
+          if [ ${#FILES[@]} -gt 0 ]; then
+            gh release upload "${{ github.ref_name }}" "${FILES[@]}" --clobber
+          fi
+
+  # ---------------------------------------------------------------------------
+  # #266 — Standalone Flatpak bundles (x86_64 + aarch64) packaged from the
+  # freshly built Linux .deb artifacts on the draft release.
+  # ---------------------------------------------------------------------------
+  flatpak:
+    needs: publish
+    continue-on-error: true
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            deb_arch: amd64
+            fp_arch: x86_64
+          - platform: ubuntu-22.04-arm
+            deb_arch: arm64
+            fp_arch: aarch64
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install flatpak-builder & GNOME 47 runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Platform//47 org.gnome.Sdk//47
+
+      - name: Download draft .deb and build .flatpak bundle (${{ matrix.fp_arch }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/fp-deb
+          gh release download "${{ github.ref_name }}" \
+            --pattern "*_${{ matrix.deb_arch }}.deb" \
+            --dir /tmp/fp-deb
+          DEB="$(ls /tmp/fp-deb/*.deb | head -n 1)"
+          bash scripts/build-flatpak.sh --deb "$DEB" --arch "${{ matrix.fp_arch }}"
+
+      - name: Upload .flatpak bundle to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          shopt -s nullglob
+          FILES=(dist-flatpak/*.flatpak)
+          if [ ${#FILES[@]} -gt 0 ]; then
+            gh release upload "${{ github.ref_name }}" "${FILES[@]}" --clobber
+          fi
+
+  # ---------------------------------------------------------------------------
   # SHA256SUMS.txt over every asset on the draft release.
   #
   # The Windows builds are unsigned, so Chrome and SmartScreen treat each new
@@ -455,13 +543,13 @@ jobs:
   # checksum manifest at least lets users verify what they downloaded until a
   # code-signing certificate is in place.
   #
-  # Runs last so it covers the desktop matrix and the web-clipper zips. The
-  # macOS .dmg and the Android .apk are uploaded by hand afterwards — re-run
-  # `./scripts/checksums.sh <tag>` locally once those land to refresh the
-  # manifest.
+  # Runs last so it covers the desktop matrix, web-clipper, glibc 2.28, and
+  # Flatpak bundles. The macOS .dmg and Android .apk are uploaded by hand
+  # afterwards — re-run `./scripts/checksums.sh <tag>` locally once those land.
   # ---------------------------------------------------------------------------
   checksums:
-    needs: [publish, web-clipper]
+    needs: [publish, web-clipper, linux-glibc228, flatpak]
+    if: ${{ always() && needs.publish.result == 'success' && needs.web-clipper.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest

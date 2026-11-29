@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.solomd.SoloMD</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>SoloMD</name>
+  <summary>Lightweight, local-first Markdown &amp; plain text editor</summary>
+  <developer id="app.solomd">
+    <name>zhitong</name>
+  </developer>
+  <description>
+    <p>
+      SoloMD is a fast, lightweight, local-first Markdown and plain-text editor built with Tauri and Rust.
+      One file. One window. Just write — with no cloud lock-in, no account required, and your notes stored as
+      plain .md files on disk.
+    </p>
+    <p>Key features:</p>
+    <ul>
+      <li>Live WYSIWYG, Pure WYSIWYG, Source, Split, and Reading views</li>
+      <li>KaTeX math, Mermaid diagrams, PlantUML, Markmap, Excalidraw, and tldraw whiteboards</li>
+      <li>Built-in export to PDF, Word (.docx), EPUB, standalone HTML, PNG, and .textpack</li>
+      <li>Local-first PKM: backlinks, knowledge graph, YAML frontmatter, tags, tasks, and snippets</li>
+      <li>Optional end-to-end encrypted sync via WebDAV, Git, R2, and cloud drives</li>
+      <li>Built-in MCP server sidecar for AI coding and writing assistants</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">app.solomd.SoloMD.desktop</launchable>
+  <url type="homepage">https://solomd.app</url>
+  <url type="bugtracker">https://github.com/zhitongblog/solomd/issues</url>
+  <url type="vcs-browser">https://github.com/zhitongblog/solomd</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>SoloMD main writing workspace with live Markdown preview</caption>
+      <image>https://solomd.app/og-image.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+    <category>TextEditor</category>
+  </categories>
+  <keywords>
+    <keyword>markdown</keyword>
+    <keyword>editor</keyword>
+    <keyword>notes</keyword>
+    <keyword>writing</keyword>
+    <keyword>pkm</keyword>
+  </keywords>
+  <provides>
+    <binary>SoloMD</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="5.4.5" date="2026-11-28">
+      <url type="details">https://github.com/zhitongblog/solomd/releases/tag/v5.4.5</url>
+      <description>
+        <p>Streaming large DOCX/binary exports (#735), Live Edit blank-line collapse (#737), HTML wrapper badge rendering (#732), continuation image alignment (#734), and fast Baidu Netdisk recursive sync (#733).</p>
+      </description>
+    </release>
+  </releases>
+</component>

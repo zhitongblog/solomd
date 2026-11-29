@@ -1,0 +1,54 @@
+app-id: app.solomd.SoloMD
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+command: SoloMD
+
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri
+  - --share=network
+  - --filesystem=home
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.secrets
+
+modules:
+  - name: solomd
+    buildsystem: simple
+    build-commands:
+      - ar x solomd.deb data.tar.gz || ar x solomd.deb data.tar.xz
+      - tar -xf data.tar.* -C /tmp/solomd-extract || (mkdir -p /tmp/solomd-extract && tar -xf data.tar.* -C /tmp/solomd-extract)
+      - install -Dm755 /tmp/solomd-extract/usr/bin/SoloMD /app/bin/SoloMD
+      - |
+        if [ -f /tmp/solomd-extract/usr/bin/solomd-mcp ]; then
+          install -Dm755 /tmp/solomd-extract/usr/bin/solomd-mcp /app/bin/solomd-mcp
+        fi
+      - install -Dm644 app.solomd.SoloMD.desktop /app/share/applications/app.solomd.SoloMD.desktop
+      - install -Dm644 app.solomd.SoloMD.metainfo.xml /app/share/metainfo/app.solomd.SoloMD.metainfo.xml
+      - |
+        for sz in 32x32 128x128 256x256@2; do
+          src="/tmp/solomd-extract/usr/share/icons/hicolor/${sz}/apps/SoloMD.png"
+          if [ -f "$src" ]; then
+            install -Dm644 "$src" "/app/share/icons/hicolor/${sz}/apps/app.solomd.SoloMD.png"
+          fi
+        done
+      - rm -rf /tmp/solomd-extract data.tar.* solomd.deb
+    sources:
+      - type: file
+        only-arches:
+          - x86_64
+        url: https://github.com/zhitongblog/solomd/releases/download/v5.4.5/SoloMD_5.4.5_amd64.deb
+        sha256: ade5ef2022c2d78a9d5589cd5f968709e15adb53e136db2d9550585b83c60e7b
+        dest-filename: solomd.deb
+      - type: file
+        only-arches:
+          - aarch64
+        url: https://github.com/zhitongblog/solomd/releases/download/v5.4.5/SoloMD_5.4.5_arm64.deb
+        sha256: 297ddd7e5dd079a0e74e2f9eee27359801da8dcc221ad4a7fc0a6d35238aa1e7
+        dest-filename: solomd.deb
+      - type: file
+        path: app.solomd.SoloMD.desktop
+      - type: file
+        path: app.solomd.SoloMD.metainfo.xml
