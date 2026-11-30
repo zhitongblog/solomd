@@ -2587,5 +2587,8 @@ export const uk: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Зберегти",
+    cancel: "Скасувати",
+    confirmDelete: "Видалити сніпет «{name}»? Цю дію не можна скасувати.",
   },
 };

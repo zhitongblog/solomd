@@ -2587,5 +2587,8 @@ export const nl: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Opslaan",
+    cancel: "Annuleren",
+    confirmDelete: "Snippet \"{name}\" verwijderen? Deze actie kan niet ongedaan worden gemaakt.",
   },
 };

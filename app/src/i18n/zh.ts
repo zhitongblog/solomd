@@ -2574,5 +2574,8 @@ export const zh: I18n = {
     contentLabel: "片段内容（支持 %% 选中包裹、@@ 光标定位及 ${date} 等变量）",
     contentPlaceholder: "输入 Markdown 或 HTML 片段内容…",
     varsHint: "点击插入内置变量：",
+    save: "保存",
+    cancel: "取消",
+    confirmDelete: "确定要删除代码片段“{name}”吗？此操作无法撤销。",
   },
 };

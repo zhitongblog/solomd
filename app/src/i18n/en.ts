@@ -2599,6 +2599,9 @@ export const en = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Save",
+    cancel: "Cancel",
+    confirmDelete: "Delete snippet \"{name}\"? This action cannot be undone.",
   },
 };
 

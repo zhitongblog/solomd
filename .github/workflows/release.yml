@@ -449,7 +449,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # #601 — Multi-arch glibc 2.28 Linux bundles (UOS 20 / Kylin / Zhaoxin /
-  # Phytium, amd64 + arm64) built inside Debian 10 Buster containers.
+  # Phytium, amd64 + arm64) built on Ubuntu 22.04 with cargo-zigbuild pinning
+  # GLIBC <= 2.28 symbol versions while using Ubuntu 22.04's GLib 2.72 +
+  # WebKit2GTK 4.1 headers required by Tauri v2.
   # ---------------------------------------------------------------------------
   linux-glibc228:
     needs: publish
@@ -469,8 +471,47 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install Linux build dependencies & cargo-zigbuild
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            binutils \
+            perl \
+            python3-pip \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libdbus-1-dev \
+            xdg-utils \
+            file \
+            fuse \
+            libfuse2 \
+            squashfs-tools
+          python3 -m pip install --user --upgrade cargo-zigbuild
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Build glibc 2.28 bundles (${{ matrix.arch }})
-        run: bash scripts/build-linux-glibc228.sh "${{ matrix.arch }}"
+        run: bash scripts/build-linux-glibc228.sh --native "${{ matrix.arch }}"
 
       - name: Upload glibc 2.28 bundles to GitHub Release
         env:

@@ -48,12 +48,23 @@ fi
 
 # ---------------------------------------------------------------------------
 # Build (release profile from mcp-server/Cargo.toml — opt-level z + LTO).
+# When SOLOMD_GLIBC_VERSION is set (e.g. "2.28" for #601 UOS/Kylin/Debian 10
+# compatibility builds), use cargo-zigbuild to cap glibc symbol versions.
 # ---------------------------------------------------------------------------
-echo "build-mcp-sidecar: building solomd-mcp for $TARGET"
-(
-    cd "$MCP_CRATE"
-    cargo build --release --target "$TARGET"
-)
+if [[ -n "${SOLOMD_GLIBC_VERSION:-}" && "$TARGET" == *-linux-gnu ]]; then
+    ZIG_TARGET="${TARGET}.${SOLOMD_GLIBC_VERSION}"
+    echo "build-mcp-sidecar: building solomd-mcp for $ZIG_TARGET via cargo-zigbuild"
+    (
+        cd "$MCP_CRATE"
+        cargo zigbuild --release --target "$ZIG_TARGET"
+    )
+else
+    echo "build-mcp-sidecar: building solomd-mcp for $TARGET"
+    (
+        cd "$MCP_CRATE"
+        cargo build --release --target "$TARGET"
+    )
+fi
 
 # Pick the right extension.
 EXE=""

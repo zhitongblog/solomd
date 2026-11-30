@@ -532,15 +532,32 @@ function onMiddleUp() {
   middleDragging = false;
 }
 
-// Close context menu (and the #218 tab list) on click outside
-function onDocClick() {
+// Close context menu (and the #218 tab list) on left/right click outside (#741)
+function onDocClick(e?: MouseEvent) {
+  const target = e?.target as HTMLElement | null;
+  if (target?.closest('.ctx-menu, .tab-list-pop')) return;
   if (ctxMenu.value) closeCtxMenu();
   if (tabListPos.value) tabListPos.value = null;
 }
 
-onMounted(() => document.addEventListener('click', onDocClick));
+function onGlobalCloseMenus(e: Event) {
+  const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+  if (except === 'pane-tabbar-ctx') return;
+  if (ctxMenu.value) closeCtxMenu();
+  if (tabListPos.value) tabListPos.value = null;
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('mousedown', onDocClick, true);
+  document.addEventListener('contextmenu', onDocClick, true);
+  window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
+});
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocClick);
+  document.removeEventListener('mousedown', onDocClick, true);
+  document.removeEventListener('contextmenu', onDocClick, true);
+  window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
   // Drop any drag listeners still attached if the bar unmounts mid-drag.
   teardownPointer();
   window.removeEventListener('mousemove', onMiddleMove);

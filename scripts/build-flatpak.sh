@@ -96,7 +96,7 @@ modules:
     buildsystem: simple
     build-commands:
       - mkdir -p /tmp/solomd-extract
-      - ar x solomd.deb data.tar.gz || ar x solomd.deb data.tar.xz
+      - ar x solomd.deb data.tar.gz || ar x solomd.deb data.tar.xz || ar x solomd.deb data.tar.zst
       - tar -xf data.tar.* -C /tmp/solomd-extract
       - install -Dm755 /tmp/solomd-extract/usr/bin/SoloMD /app/bin/SoloMD
       - |

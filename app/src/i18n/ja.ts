@@ -2570,5 +2570,8 @@ export const ja: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "保存",
+    cancel: "キャンセル",
+    confirmDelete: "スニペット「{name}」を削除しますか？この操作は元に戻せません。",
   },
 };

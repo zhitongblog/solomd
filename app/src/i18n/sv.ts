@@ -2587,5 +2587,8 @@ export const sv: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Spara",
+    cancel: "Avbryt",
+    confirmDelete: "Ta bort kodsnutten \"{name}\"? Detta kan inte ångras.",
   },
 };

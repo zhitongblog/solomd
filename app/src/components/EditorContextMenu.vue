@@ -148,7 +148,13 @@ function onClose() {
   emit('close');
 }
 
+function onGlobalCloseMenus(e: Event) {
+  const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+  if (except !== 'editor-ctx') emit('close');
+}
+
 onMounted(async () => {
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'editor-ctx' } }));
   // Keep the whole menu on screen: flip left/up when it would overflow.
   await nextTick();
   const el = root.value;
@@ -162,17 +168,21 @@ onMounted(async () => {
     pos.value = { left, top };
   }
   document.addEventListener('mousedown', onDocDown, true);
+  document.addEventListener('contextmenu', onDocDown, true);
   document.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', onClose);
   window.addEventListener('resize', onClose);
+  window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
   document.addEventListener('scroll', onClose, true);
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocDown, true);
+  document.removeEventListener('contextmenu', onDocDown, true);
   document.removeEventListener('keydown', onKey, true);
   window.removeEventListener('blur', onClose);
   window.removeEventListener('resize', onClose);
+  window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
   document.removeEventListener('scroll', onClose, true);
 });
 </script>

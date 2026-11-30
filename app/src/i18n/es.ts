@@ -2570,5 +2570,8 @@ export const es: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Guardar",
+    cancel: "Cancelar",
+    confirmDelete: "¿Eliminar el fragmento «{name}»? Esta acción no se puede deshacer.",
   },
 };

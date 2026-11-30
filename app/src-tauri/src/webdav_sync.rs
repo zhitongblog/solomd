@@ -274,7 +274,88 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     super::crypto::hex_encode(&digest)
 }
 
+/// #743 — Calibrated network-time baseline `(monotonic Instant, authoritative server UTC unix secs)`.
+/// Populated passively from standard HTTP `Date` headers returned by cloud sync APIs (zero extra
+/// network requests, zero rate-limit risk). Once calibrated, timestamps advance purely via the OS
+/// monotonic clock (`Instant`), remaining immune to local PC clock skew or mid-session clock jumps.
+static NETWORK_CLOCK_BASELINE: OnceLock<Mutex<Option<(std::time::Instant, i64)>>> =
+    OnceLock::new();
+
+/// Parse an RFC 7231 / RFC 1123 HTTP `Date` header (e.g. `"Sun, 29 Nov 2026 07:05:54 GMT"`)
+/// into Unix epoch seconds (UTC).
+pub fn parse_http_date_to_unix_secs(raw: &str) -> Option<i64> {
+    let parts: Vec<&str> = raw.split_whitespace().collect();
+    if parts.len() < 5 {
+        return None;
+    }
+    let day: i64 = parts[1].parse().ok()?;
+    let month: i64 = match parts[2].to_ascii_lowercase().as_str() {
+        "jan" => 1,
+        "feb" => 2,
+        "mar" => 3,
+        "apr" => 4,
+        "may" => 5,
+        "jun" => 6,
+        "jul" => 7,
+        "aug" => 8,
+        "sep" => 9,
+        "oct" => 10,
+        "nov" => 11,
+        "dec" => 12,
+        _ => return None,
+    };
+    let year: i64 = parts[3].parse().ok()?;
+    let hms: Vec<&str> = parts[4].split(':').collect();
+    if hms.len() != 3 {
+        return None;
+    }
+    let hour: i64 = hms[0].parse().ok()?;
+    let min: i64 = hms[1].parse().ok()?;
+    let sec: i64 = hms[2].parse().ok()?;
+    if !(1..=31).contains(&day)
+        || !(1970..=3000).contains(&year)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&min)
+        || !(0..=60).contains(&sec)
+    {
+        return None;
+    }
+    // Civil date to days since 1970-01-01 (Howard Hinnant's algorithm)
+    let y = year - if month <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let m_adj = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * m_adj + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hour * 3_600 + min * 60 + sec)
+}
+
+pub fn calibrate_network_clock_from_http_date(date_header: &str) -> Option<i64> {
+    let server_secs = parse_http_date_to_unix_secs(date_header)?;
+    let cell = NETWORK_CLOCK_BASELINE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = cell.lock() {
+        *guard = Some((std::time::Instant::now(), server_secs));
+    }
+    Some(server_secs)
+}
+
+fn update_network_clock_from_response(resp: &reqwest::Response) {
+    if let Some(date_val) = resp.headers().get(reqwest::header::DATE) {
+        if let Ok(date_str) = date_val.to_str() {
+            let _ = calibrate_network_clock_from_http_date(date_str);
+        }
+    }
+}
+
 fn now_unix_secs() -> i64 {
+    if let Some(cell) = NETWORK_CLOCK_BASELINE.get() {
+        if let Ok(guard) = cell.lock() {
+            if let Some((base_instant, base_unix)) = *guard {
+                return base_unix + base_instant.elapsed().as_secs() as i64;
+            }
+        }
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -458,6 +539,91 @@ fn write_local_base_manifest(workspace: &Path, manifest: &SyncFolderManifest) {
     }
 }
 
+/// #744 — Propagate remote file deletions/moves during pull.
+///
+/// Any file tracked in `local_base` (meaning this device previously synced it)
+/// that is no longer present in `remote_manifest` was deleted or moved on
+/// another device.
+///
+/// Zero-data-loss safety rule:
+/// - If the local file's SHA-256 still matches `prev_entry.sha256` (no unsynced
+///   local edits), save a local version snapshot, delete the stale file, and
+///   prune empty parent folders inside `workspace`.
+/// - If the local file was modified locally (`local_sha != prev_entry.sha256`),
+///   keep it on disk so user edits are never lost.
+pub fn cleanup_remotely_deleted_local_files(
+    workspace: &Path,
+    remote_manifest: &SyncFolderManifest,
+    local_base: Option<&SyncFolderManifest>,
+    max_versions: usize,
+    channel: &str,
+) -> usize {
+    let Some(base) = local_base else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    let mut candidate_dirs: Vec<PathBuf> = Vec::new();
+    for (local_rel, prev_entry) in &base.files {
+        if remote_manifest.files.contains_key(local_rel) {
+            continue;
+        }
+        let local_path = workspace.join(local_rel);
+        if !local_path.is_file() {
+            continue;
+        }
+        let Ok(existing_bytes) = std::fs::read(&local_path) else {
+            continue;
+        };
+        let local_sha = sha256_hex(&existing_bytes);
+        if local_sha == prev_entry.sha256 {
+            let _ = save_local_version_snapshot(
+                workspace,
+                local_rel,
+                &existing_bytes,
+                "远程已移走/删除，拉取清理前自动备份",
+                max_versions,
+            );
+            if std::fs::remove_file(&local_path).is_ok() {
+                removed += 1;
+                append_sync_log(
+                    channel,
+                    "pull",
+                    &format!("远程已移走/删除，已清理本地旧文件: {local_rel}"),
+                );
+                if let Some(parent) = local_path.parent() {
+                    candidate_dirs.push(parent.to_path_buf());
+                }
+            }
+        } else {
+            append_sync_log(
+                channel,
+                "pull",
+                &format!("远程已删除但本地存在未同步修改，已保留本地文件: {local_rel}"),
+            );
+        }
+    }
+    // Prune now-empty ancestor directories strictly inside `workspace` (deepest first).
+    candidate_dirs.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+    for mut dir in candidate_dirs {
+        while dir != workspace && dir.starts_with(workspace) {
+            let is_empty = std::fs::read_dir(&dir)
+                .map(|mut rd| rd.next().is_none())
+                .unwrap_or(false);
+            if !is_empty {
+                break;
+            }
+            if std::fs::remove_dir(&dir).is_err() {
+                break;
+            }
+            match dir.parent() {
+                Some(p) => dir = p.to_path_buf(),
+                None => break,
+            }
+        }
+    }
+    removed
+}
+
 fn write_local_base_manifest_after_pull(
     workspace: &Path,
     remote_manifest: &SyncFolderManifest,
@@ -473,13 +639,9 @@ fn write_local_base_manifest_after_pull(
             files.insert(local_rel.clone(), prev.clone());
         }
     }
-    if let Some(base) = local_base {
-        for (local_rel, prev_entry) in &base.files {
-            if !files.contains_key(local_rel) && !remote_manifest.files.contains_key(local_rel) {
-                files.insert(local_rel.clone(), prev_entry.clone());
-            }
-        }
-    }
+    // #744 — Do NOT re-insert entries from `local_base` that are absent from
+    // `remote_manifest`: once remotely deleted/moved, unmodified local copies
+    // are cleaned up and locally edited copies become unsynced local files.
     updated.files = files;
     write_local_base_manifest(workspace, &updated);
 }
@@ -2673,6 +2835,13 @@ pub async fn webdav_pull_workspace(
     }
 
     if let Some(ref fm) = folder_manifest {
+        let _ = cleanup_remotely_deleted_local_files(
+            &ws_path,
+            fm,
+            local_base.as_ref(),
+            max_v,
+            "webdav",
+        );
         write_local_base_manifest_after_pull(&ws_path, fm, local_base.as_ref(), &downloaded_or_matched);
     }
 
@@ -5119,7 +5288,10 @@ async fn baidu_pull_folder(
                 .send()
                 .await
             {
-                Ok(r) => r,
+                Ok(r) => {
+                    update_network_clock_from_response(&r);
+                    r
+                }
                 Err(e) => {
                     listall_fail_reason = Some(format!("网络请求失败: {e}"));
                     ok = false;
@@ -5455,7 +5627,15 @@ async fn baidu_pull_folder(
             );
     }
 
+    let mut removed_stale = 0usize;
     if let Some(ref m) = manifest_opt {
+        removed_stale = cleanup_remotely_deleted_local_files(
+            workspace,
+            m,
+            local_base.as_ref(),
+            max_versions,
+            "cloud_api",
+        );
         write_local_base_manifest_after_pull(workspace, m, local_base.as_ref(), &downloaded_or_matched);
     }
 
@@ -5463,12 +5643,17 @@ async fn baidu_pull_folder(
         "cloud_api",
         "pull",
         &format!(
-            "[4/4] 比对与下载完成：更新 {downloaded} 个，跳过 {skipped} 个，冲突 {conflicts} 个（比对+下载耗时 {}ms，总耗时 {}ms）",
+            "[4/4] 比对与下载完成：更新 {downloaded} 个，跳过 {skipped} 个，清理已移除 {removed_stale} 个，冲突 {conflicts} 个（比对+下载耗时 {}ms，总耗时 {}ms）",
             t_compare.elapsed().as_millis(),
             pull_started.elapsed().as_millis()
         ),
     );
 
+    let removed_note = if removed_stale > 0 {
+        format!("，清理远程已移走/删除旧文件 {removed_stale} 个")
+    } else {
+        String::new()
+    };
     let conflict_note = if conflicts > 0 {
         format!("，检测到 {conflicts} 处多端并发修改并已生成冲突副本与历史快照")
     } else {
@@ -5478,7 +5663,7 @@ async fn baidu_pull_folder(
         uploaded: 0,
         downloaded,
         message: format!(
-            "已从百度网盘专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个文件{conflict_note}）"
+            "已从百度网盘专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个文件{removed_note}{conflict_note}）"
         ),
     })
 }
@@ -5786,6 +5971,13 @@ async fn onedrive_pull_folder(
         );
     }
 
+    let _ = cleanup_remotely_deleted_local_files(
+        workspace,
+        &manifest,
+        local_base.as_ref(),
+        max_versions,
+        "cloud_api",
+    );
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
         format!("，检测到 {conflicts} 处多端并发修改并已生成冲突副本")
@@ -6115,6 +6307,13 @@ async fn dropbox_pull_folder(
         );
     }
 
+    let _ = cleanup_remotely_deleted_local_files(
+        workspace,
+        &manifest,
+        local_base.as_ref(),
+        max_versions,
+        "cloud_api",
+    );
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
         format!("，检测到 {conflicts} 处多端并发修改并已生成冲突副本")
@@ -6552,6 +6751,13 @@ async fn alipan_pull_folder(
         );
     }
 
+    let _ = cleanup_remotely_deleted_local_files(
+        workspace,
+        &manifest,
+        local_base.as_ref(),
+        max_versions,
+        "cloud_api",
+    );
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
         format!("，检测到 {conflicts} 处多端并发修改并已生成冲突副本")
@@ -7051,6 +7257,13 @@ async fn gdrive_pull_folder(
         );
     }
 
+    let _ = cleanup_remotely_deleted_local_files(
+        workspace,
+        &manifest,
+        local_base.as_ref(),
+        max_versions,
+        "cloud_api",
+    );
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
         format!("，检测到 {conflicts} 处多端并发修改并已生成冲突副本")
@@ -7568,6 +7781,13 @@ async fn r2_pull_folder(
         );
     }
 
+    let _ = cleanup_remotely_deleted_local_files(
+        workspace,
+        &manifest,
+        local_base.as_ref(),
+        max_versions,
+        "cloud_api",
+    );
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
         format!("，检测到 {conflicts} 处多端并发修改并已生成冲突副本")
@@ -8026,17 +8246,21 @@ pub fn check_journal_conflict_inner(
     let mut other_devices: Vec<String> = Vec::new();
     let mut conflicting_files: Vec<String> = Vec::new();
 
-    for entry in remote_entries.iter().filter(|e| e.timestamp > local_last_ts) {
-        if entry.device_id != my_device_id {
-            if !other_devices.contains(&entry.device_id) {
-                other_devices.push(entry.device_id.clone());
-            }
-            for op in &entry.ops {
-                if (pending_set.is_empty() || pending_set.contains(op.path.as_str()))
-                    && !conflicting_files.contains(&op.path)
-                {
-                    conflicting_files.push(op.path.clone());
-                }
+    // #743 — Detect unseen entries from other devices BOTH by timestamp AND by
+    // set-difference against `local_entries`, so multi-PC clock skew (e.g. PC A
+    // running 1 minute ahead of PC B) can never hide PC B's recent edits.
+    for entry in remote_entries.iter().filter(|e| {
+        e.device_id != my_device_id
+            && (e.timestamp > local_last_ts || !local_entries.contains(e))
+    }) {
+        if !other_devices.contains(&entry.device_id) {
+            other_devices.push(entry.device_id.clone());
+        }
+        for op in &entry.ops {
+            if (pending_set.is_empty() || pending_set.contains(op.path.as_str()))
+                && !conflicting_files.contains(&op.path)
+            {
+                conflicting_files.push(op.path.clone());
             }
         }
     }
@@ -8061,9 +8285,14 @@ pub fn extract_remote_removals_inner(
     let remote_entries = parse_sync_journal(remote_journal);
     let local_last_ts = local_entries.last().map(|e| e.timestamp).unwrap_or(0);
 
+    // #743 — Use set-difference in addition to timestamp comparison so clock skew
+    // never drops remote deletion entries from another device.
     remote_entries
         .into_iter()
-        .filter(|e| e.timestamp > local_last_ts && e.device_id != my_device_id)
+        .filter(|e| {
+            e.device_id != my_device_id
+                && (e.timestamp > local_last_ts || !local_entries.contains(e))
+        })
         .filter_map(|e| {
             let paths: Vec<String> = e
                 .ops
@@ -8105,14 +8334,18 @@ pub async fn sync_append_journal(
     device_id: String,
     ops: Vec<SyncJournalOp>,
 ) -> Result<String, String> {
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
     let meta_dir = PathBuf::from(&workspace).join(".solomd");
     std::fs::create_dir_all(&meta_dir).map_err(|e| e.to_string())?;
     let journal_path = meta_dir.join("sync-journal.log");
     let mut existing = std::fs::read_to_string(&journal_path).unwrap_or_default();
+    // #743 — Use network-calibrated monotonic clock + Lamport monotonicity so
+    // journal timestamps never go backward across clock-skewed devices.
+    let last_ts = parse_sync_journal(&existing)
+        .last()
+        .map(|e| e.timestamp)
+        .unwrap_or(0);
+    let calibrated_now = now_unix_secs().max(0) as u64;
+    let ts = calibrated_now.max(last_ts.saturating_add(1));
     if !existing.is_empty() && !existing.ends_with('\n') {
         existing.push('\n');
     }
@@ -8653,5 +8886,104 @@ mod tests {
 </D:multistatus>"#;
         let nc = parse_propfind_xml(nextcloud_xml);
         assert_eq!(nc, vec![("/remote.php/dav/files/u/SoloMD/a.md".into(), false)]);
+    }
+
+    #[test]
+    fn issue_744_pull_cleans_unmodified_remotely_moved_files_and_preserves_local_edits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let dir_old = ws.join("01 测试文件夹");
+        let dir_new = dir_old.join("06 杂项测试");
+        std::fs::create_dir_all(&dir_new).unwrap();
+
+        let moved_bytes = b"# Moved note\n";
+        let edited_bytes_v1 = b"# Originally synced\n";
+        let edited_bytes_v2 = b"# Locally edited on PC-B!\n";
+        std::fs::write(dir_old.join("moved.md"), moved_bytes).unwrap();
+        std::fs::write(dir_new.join("moved.md"), moved_bytes).unwrap();
+        std::fs::write(dir_old.join("edited_locally.md"), edited_bytes_v2).unwrap();
+
+        let mut base = SyncFolderManifest::default();
+        base.files.insert(
+            "01 测试文件夹/moved.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "01 测试文件夹/moved.md".into(),
+                remote_rel: "01 测试文件夹/moved.md".into(),
+                sha256: sha256_hex(moved_bytes),
+                size: moved_bytes.len() as u64,
+                updated_at: 100,
+                encrypted: false,
+            },
+        );
+        base.files.insert(
+            "01 测试文件夹/edited_locally.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "01 测试文件夹/edited_locally.md".into(),
+                remote_rel: "01 测试文件夹/edited_locally.md".into(),
+                sha256: sha256_hex(edited_bytes_v1),
+                size: edited_bytes_v1.len() as u64,
+                updated_at: 100,
+                encrypted: false,
+            },
+        );
+
+        // Remote manifest after PC-A moved `moved.md` into `06 杂项测试/` and deleted `edited_locally.md`
+        let mut remote = SyncFolderManifest::default();
+        remote.files.insert(
+            "01 测试文件夹/06 杂项测试/moved.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "01 测试文件夹/06 杂项测试/moved.md".into(),
+                remote_rel: "01 测试文件夹/06 杂项测试/moved.md".into(),
+                sha256: sha256_hex(moved_bytes),
+                size: moved_bytes.len() as u64,
+                updated_at: 200,
+                encrypted: false,
+            },
+        );
+
+        let removed = cleanup_remotely_deleted_local_files(ws, &remote, Some(&base), 5, "cloud_api");
+        assert_eq!(removed, 1, "unmodified stale file at old path must be removed");
+        assert!(!dir_old.join("moved.md").exists(), "old moved.md must be deleted");
+        assert!(dir_new.join("moved.md").exists(), "new moved.md must remain");
+        assert!(
+            dir_old.join("edited_locally.md").exists(),
+            "locally modified file must NOT be deleted silently"
+        );
+
+        let mut matched = HashSet::new();
+        matched.insert("01 测试文件夹/06 杂项测试/moved.md".into());
+        write_local_base_manifest_after_pull(ws, &remote, Some(&base), &matched);
+        let next_base = read_local_base_manifest(ws).unwrap();
+        assert!(!next_base.files.contains_key("01 测试文件夹/moved.md"));
+        assert!(next_base.files.contains_key("01 测试文件夹/06 杂项测试/moved.md"));
+    }
+
+    #[test]
+    fn issue_743_http_date_calibration_and_clock_skew_journal_conflict_detection() {
+        // RFC 7231 HTTP Date header parsing
+        let unix = parse_http_date_to_unix_secs("Sun, 29 Nov 2026 07:05:54 GMT").unwrap();
+        assert!(unix > 1_790_000_000 && unix < 1_800_000_000);
+        assert!(parse_http_date_to_unix_secs("not-a-date").is_none());
+
+        // PC-A's clock is 60s ahead of PC-B:
+        // PC-A wrote at ts=1060, then PC-B modified `note.md` 30s later at ts=1030 (< 1060!).
+        // Set-difference conflict check MUST still catch PC-B's unseen entry!
+        let local_journal = "1060: device-A\n[MOD]note.md\n";
+        let remote_journal = "1060: device-A\n[MOD]note.md\n1030: device-B\n[MOD]note.md\n";
+        let conflict = check_journal_conflict_inner(
+            local_journal,
+            remote_journal,
+            "device-A",
+            &["note.md".into()],
+        );
+        assert!(conflict.has_conflict, "clock-skewed edit from device-B must be detected");
+        assert_eq!(conflict.other_devices, vec!["device-B"]);
+        assert_eq!(conflict.conflicting_files, vec!["note.md"]);
+
+        // Same for clock-skewed remote removals
+        let remote_rmv = "1060: device-A\n[MOD]note.md\n1030: device-B\n[RMV]old.md\n";
+        let removals = extract_remote_removals_inner(local_journal, remote_rmv, "device-A");
+        assert_eq!(removals.len(), 1);
+        assert_eq!(removals[0].paths, vec!["old.md"]);
     }
 }

@@ -2561,5 +2561,8 @@ export const ru: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Сохранить",
+    cancel: "Отмена",
+    confirmDelete: "Удалить сниппет «{name}»? Это действие нельзя отменить.",
   },
 };

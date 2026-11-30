@@ -43,11 +43,14 @@ import { DsButton, DsModal } from '../ui';
 import { parentDirOf, setTreeSelection } from '../lib/new-file-target';
 import {
   dragPath,
+  dragPaths,
   dragIsDir,
   dropTarget,
   endDrag,
   suppressClick,
   canDropInto,
+  canDropAnyInto,
+  pruneNestedPaths,
   baseName,
   sepOf,
   reorderTarget,
@@ -166,6 +169,8 @@ const root = ref<Node | null>(null);
 // row highlighted in the tree.
 // ---------------------------------------------------------------------------
 const selected = ref<{ path: string; isDir: boolean } | null>(null);
+/** #742 — Multi-selected node paths (Ctrl/Cmd+Click toggle, Shift+Click range) for batch drag-move. */
+const multiSelected = ref<Set<string>>(new Set());
 
 watch(selected, (sel) => setTreeSelection(sel), { immediate: true });
 watch(
@@ -533,7 +538,42 @@ async function refreshRoot() {
   }
 }
 
-async function toggle(node: Node, how: 'click' | 'dblclick' | 'caret' = 'click') {
+async function toggle(node: Node, how: 'click' | 'dblclick' | 'caret' = 'click', ev?: MouseEvent) {
+  // #742 — Ctrl/Cmd+Click toggles membership in multiSelected; Shift+Click selects
+  // a contiguous range of visible tree rows so users can batch-drag multiple files.
+  if (how === 'click' && ev && (ev.ctrlKey || ev.metaKey)) {
+    const next = new Set(multiSelected.value);
+    if (next.size === 0 && selected.value?.path) {
+      next.add(selected.value.path);
+    }
+    if (next.has(node.path)) {
+      next.delete(node.path);
+    } else {
+      next.add(node.path);
+    }
+    multiSelected.value = next;
+    selected.value = { path: node.path, isDir: !!node.is_dir };
+    return;
+  }
+  if (how === 'click' && ev && ev.shiftKey && selected.value?.path) {
+    const renderedRows = Array.from(
+      treeBody.value?.querySelectorAll<HTMLElement>('.ftree__item[data-path]') ?? [],
+    ).map((el) => el.dataset.path || '');
+    const fromIdx = renderedRows.findIndex((p) => samePath(p, selected.value!.path));
+    const toIdx = renderedRows.findIndex((p) => samePath(p, node.path));
+    if (fromIdx >= 0 && toIdx >= 0) {
+      const [lo, hi] = fromIdx <= toIdx ? [fromIdx, toIdx] : [toIdx, fromIdx];
+      const next = new Set(ev.ctrlKey || ev.metaKey ? multiSelected.value : []);
+      for (let i = lo; i <= hi; i++) {
+        if (renderedRows[i]) next.add(renderedRows[i]);
+      }
+      multiSelected.value = next;
+      return;
+    }
+  }
+  if (how === 'click' && multiSelected.value.size > 0) {
+    multiSelected.value = new Set();
+  }
   // #338 — with "double-click opens folders" a single click on a folder only
   // selects it, and the double click toggles. Without it, a double click is
   // just two clicks (open, close) as it always was, so its own event is
@@ -962,10 +1002,18 @@ function openCtx(e: MouseEvent, node: Node | null) {
   openCtxAt(e.clientX, e.clientY, node);
 }
 function openCtxAt(x: number, y: number, node: Node | null) {
+  // #741 — Close any previously open main/context menu before opening ours.
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'filetree-ctx' } }));
   // Right-clicking a row selects it (the usual desktop convention), so the
   // menu's actions and "new file" agree about what "here" means. Empty-area
-  // clicks keep whatever was selected.
-  if (node) selected.value = { path: node.path, isDir: !!node.is_dir };
+  // clicks keep whatever was selected. Preserve multi-selection when right-clicking
+  // an item that is already part of it (#742).
+  if (node) {
+    if (!(multiSelected.value.size > 1 && multiSelected.value.has(node.path))) {
+      multiSelected.value = new Set();
+    }
+    selected.value = { path: node.path, isDir: !!node.is_dir };
+  }
   ctx.value = { x, y, node };
   // Keep it on screen: on a phone a press near the right or bottom edge
   // put half the menu (often Delete) out of reach.
@@ -1249,6 +1297,71 @@ async function moveNode(from: string, destDir: string, isDir: boolean) {
   );
 }
 
+/** #742 — Move multiple selected files/folders into `destDir` in one gesture. */
+async function moveNodesBatch(paths: string[], destDir: string) {
+  const uniqueTop = pruneNestedPaths(paths).filter((p) => canDropInto(p, destDir));
+  if (uniqueTop.length === 0) return;
+  if (uniqueTop.length === 1) {
+    const n = findNode(uniqueTop[0]);
+    await moveNode(uniqueTop[0], destDir, !!n?.is_dir);
+    multiSelected.value = new Set();
+    return;
+  }
+  const movedEntries: Array<{ from: string; to: string; isDir: boolean; name: string }> = [];
+  const allUpdated = new Set<string>();
+  let failedCount = 0;
+  for (const from of uniqueTop) {
+    const node = findNode(from);
+    const isDir = !!node?.is_dir;
+    const name = baseName(from);
+    const target = joinPath(destDir, name);
+    try {
+      await pendingDeletes.flushUnder(target);
+      const updated = await invoke<string[]>('fs_move', {
+        from,
+        to: target,
+        workspaceRoot: workspace.currentFolder ?? undefined,
+        updateLinks: settings.autoUpdateLinksOnRename,
+      });
+      repointTabs(from, target, isDir);
+      for (const u of updated) allUpdated.add(u);
+      movedEntries.push({ from, to: target, isDir, name });
+    } catch {
+      failedCount++;
+    }
+  }
+  multiSelected.value = new Set();
+  if (movedEntries.length === 0) {
+    toasts.error(
+      settings.language === 'zh'
+        ? `批量移动失败：目标目录可能已存在同名文件`
+        : `Batch move failed: target files may already exist`,
+    );
+    return;
+  }
+  if (allUpdated.size > 0) {
+    void refreshRewrittenTabs(Array.from(allUpdated), movedEntries[0].to);
+  }
+  scheduleRefresh();
+  const destLabel = rootRelative(destDir) || rootLabel();
+  const msg = settings.language === 'zh'
+    ? `已移动 ${movedEntries.length} 项到「${destLabel}」${failedCount > 0 ? `（${failedCount} 项跳过）` : ''}`
+    : `Moved ${movedEntries.length} items to "${destLabel}"${failedCount > 0 ? ` (${failedCount} skipped)` : ''}`;
+  toasts.push(
+    msg,
+    'success',
+    UNDO_WINDOW_MS,
+    () => {
+      void (async () => {
+        for (const item of [...movedEntries].reverse()) {
+          await undoMove(item.to, item.from, item.isDir, item.name);
+        }
+      })();
+    },
+    { actionLabel: t('explorer.undo') },
+  );
+}
+
 /** Undo is the same move run backwards, which also puts the rewritten
  *  relative links back the way they were. */
 async function undoMove(current: string, original: string, isDir: boolean, name: string) {
@@ -1301,7 +1414,11 @@ async function onMovePicked(relDir: string) {
     relDir === ''
       ? rootPath
       : relDir.split('/').reduce((acc, seg) => joinPath(acc, seg), rootPath);
-  await moveNode(pending.node.path, dest, !!pending.node.is_dir);
+  if (multiSelected.value.size > 1 && multiSelected.value.has(pending.node.path)) {
+    await moveNodesBatch(Array.from(multiSelected.value), dest);
+  } else {
+    await moveNode(pending.node.path, dest, !!pending.node.is_dir);
+  }
 }
 
 // --- the drag itself -------------------------------------------------------
@@ -1686,27 +1803,46 @@ function onDragMove(e: PointerEvent) {
     const moved = Math.abs(e.clientX - pointerStart.x) + Math.abs(e.clientY - pointerStart.y);
     if (moved < DRAG_THRESHOLD) return;
     dragActive = true;
+    const isBatch = multiSelected.value.size > 1 && multiSelected.value.has(pointerStart.node.path);
+    const activePaths = isBatch
+      ? pruneNestedPaths(Array.from(multiSelected.value))
+      : [pointerStart.node.path];
     dragPath.value = pointerStart.node.path;
+    dragPaths.value = activePaths;
     dragIsDir.value = !!pointerStart.node.is_dir;
     document.body.style.cursor = 'grabbing';
     document.body.style.userSelect = 'none';
     dragGhost.value = {
-      name: pointerStart.node.name || baseName(pointerStart.node.path),
-      isDir: !!pointerStart.node.is_dir,
+      name:
+        activePaths.length > 1
+          ? (settings.language === 'zh' ? `已选 ${activePaths.length} 项` : `${activePaths.length} items`)
+          : (pointerStart.node.name || baseName(pointerStart.node.path)),
+      isDir: activePaths.length === 1 && !!pointerStart.node.is_dir,
       action: '',
       invalid: false,
     };
   }
   const from = dragPath.value ?? '';
-  const reorder = reorderAt(e.clientX, e.clientY, from, dragIsDir.value);
+  const activePaths = dragPaths.value.length > 0 ? dragPaths.value : [from];
+  const isBatch = activePaths.length > 1;
+  const reorder = isBatch ? null : reorderAt(e.clientX, e.clientY, from, dragIsDir.value);
   reorderTarget.value = reorder;
   const dest = reorder ? null : destinationAt(e.clientX, e.clientY);
-  const legal = dest && canDropInto(from, dest) ? dest : null;
+  const legal = dest && (isBatch ? canDropAnyInto(activePaths, dest) : canDropInto(from, dest)) ? dest : null;
   dropTarget.value = legal;
   armAutoExpand(legal);
   autoScroll(e.clientY);
 
-  const { action, invalid } = describeDrop(from, reorder, dest);
+  const { action, invalid } = isBatch
+    ? (legal
+        ? {
+            action: t('explorer.dragMoveInto', {
+              name: legal === root.value?.path ? rootLabel() : baseName(legal),
+            }),
+            invalid: false,
+          }
+        : { action: t('explorer.dragCannotMove'), invalid: true })
+    : describeDrop(from, reorder, dest);
   if (dragGhost.value) {
     dragGhost.value.action = action;
     dragGhost.value.invalid = invalid;
@@ -1739,6 +1875,7 @@ function onDragCancel() {
 
 function onDragUp() {
   const from = dragPath.value;
+  const batch = [...dragPaths.value];
   const dest = dropTarget.value;
   const reorder = reorderTarget.value;
   const isDir = dragIsDir.value;
@@ -1747,7 +1884,8 @@ function onDragUp() {
   if (!wasDrag) return;
   // The click that follows this pointerup belongs to the drag, not to the row.
   suppressClick.value = true;
-  if (from && reorder) void applyReorder(from, reorder);
+  if (batch.length > 1 && dest) void moveNodesBatch(batch, dest);
+  else if (from && reorder) void applyReorder(from, reorder);
   else if (from && dest) void moveNode(from, dest, isDir);
 }
 
@@ -2285,7 +2423,7 @@ function closeFolder() {
   workspace.setFolder(null);
 }
 
-// Close the context menu on any outside click / escape.
+// Close the context menu on any outside click / right-click / escape (#741).
 function onWindowClick() {
   filterOpen.value = false;
   sortOpen.value = false;
@@ -2294,6 +2432,23 @@ function onWindowClick() {
   // The click that ends the long-press which opened the menu.
   if (Date.now() - ctxOpenedAt < 700) return;
   closeCtx();
+}
+function onWindowPointerDown(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.ftree__menu')) return;
+  if (ctx.value && Date.now() - ctxOpenedAt >= 700) closeCtx();
+  if (switcherOpen.value && !target?.closest('.ftree__ws')) closeSwitcher();
+  if (filterOpen.value && !target?.closest('.ftree__tool')) filterOpen.value = false;
+  if (sortOpen.value && !target?.closest('.ftree__tool')) sortOpen.value = false;
+}
+function onGlobalCloseMenus(e: Event) {
+  const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+  if (except !== 'filetree-ctx') {
+    closeCtx();
+    if (switcherOpen.value) closeSwitcher();
+    filterOpen.value = false;
+    sortOpen.value = false;
+  }
 }
 function onWindowKey(e: KeyboardEvent) {
   if (
@@ -2317,11 +2472,15 @@ function onWindowKey(e: KeyboardEvent) {
     closeSwitcher();
     filterOpen.value = false;
     sortOpen.value = false;
+    multiSelected.value = new Set();
     if (editing.value) editing.value = null;
   }
 }
 onMounted(() => {
   window.addEventListener('click', onWindowClick);
+  window.addEventListener('mousedown', onWindowPointerDown, true);
+  window.addEventListener('contextmenu', onWindowPointerDown, true);
+  window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
   window.addEventListener('keydown', onWindowKey);
   window.addEventListener('solomd:android-storage-resume', onAndroidStorageResume);
   document.addEventListener('visibilitychange', onAndroidStorageResume);
@@ -2336,6 +2495,9 @@ watch(
 onBeforeUnmount(() => {
   cancelLongPress();
   window.removeEventListener('click', onWindowClick);
+  window.removeEventListener('mousedown', onWindowPointerDown, true);
+  window.removeEventListener('contextmenu', onWindowPointerDown, true);
+  window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
   window.removeEventListener('keydown', onWindowKey);
   window.removeEventListener('solomd:android-storage-resume', onAndroidStorageResume);
   document.removeEventListener('visibilitychange', onAndroidStorageResume);
@@ -2667,6 +2829,7 @@ onBeforeUnmount(() => {
           :node="child"
           :depth="0"
           :selected-path="selected?.path ?? ''"
+          :selected-paths="multiSelected"
           :inbox-only="showInboxOnly"
           :inbox-paths="inbox.inboxPaths.value"
           :ext-filter="extFilter"
@@ -2977,6 +3140,8 @@ export const FileTreeNode = defineComponent({
     /** Path of the selected row, so FileTreeNode can tint it without holding
      *  any selection state of its own. */
     selectedPath: { type: String, default: '' },
+    /** #742 — Multi-selected paths for batch drag-move highlighting. */
+    selectedPaths: { type: Object as () => Set<string>, default: () => new Set() },
     inboxOnly: { type: Boolean, default: false },
     inboxPaths: { type: Object as () => Set<string>, default: () => new Set() },
     /** #282 — lower-case extensions without the dot ('' = no extension).
@@ -3051,8 +3216,8 @@ export const FileTreeNode = defineComponent({
             class: [
               'ftree__item',
               n.is_dir ? 'ftree__item--dir' : 'ftree__item--file',
-              samePath(props.selectedPath, n.path) ? 'ftree__item--selected' : '',
-              dragPath.value === n.path ? 'ftree__item--dragging' : '',
+              samePath(props.selectedPath, n.path) || props.selectedPaths.has(n.path) ? 'ftree__item--selected' : '',
+              dragPath.value === n.path || dragPaths.value.includes(n.path) ? 'ftree__item--dragging' : '',
               n.is_dir && dropTarget.value === n.path ? 'ftree__item--drop' : '',
               revealedPath.value === n.path ? 'ftree__item--revealed' : '',
               reorderTarget.value && reorderTarget.value.path === n.path ? `ftree__item--insert-${reorderTarget.value.pos}` : '',
@@ -3063,14 +3228,14 @@ export const FileTreeNode = defineComponent({
             'data-path': n.path,
             'data-dir': n.is_dir ? '1' : '0',
             onPointerdown: (e: PointerEvent) => emit('press', e, n),
-            onClick: () => {
+            onClick: (ev: MouseEvent) => {
               // Swallow the click that ends a drag, or dropping a file would
               // also open it and dropping a folder would toggle it.
               if (suppressClick.value) {
                 suppressClick.value = false;
                 return;
               }
-              emit('toggle', n, 'click');
+              emit('toggle', n, 'click', ev);
             },
             onDblclick: () => emit('toggle', n, 'dblclick'),
             onContextmenu: (e: MouseEvent) => {
@@ -3148,11 +3313,12 @@ export const FileTreeNode = defineComponent({
               node: c,
               depth: props.depth + 1,
               selectedPath: props.selectedPath,
+              selectedPaths: props.selectedPaths,
               inboxOnly: props.inboxOnly,
               inboxPaths: props.inboxPaths,
               extFilter: props.extFilter,
               filterDirs: props.filterDirs,
-              onToggle: (target: any, how?: 'click' | 'dblclick' | 'caret') => emit('toggle', target, how),
+              onToggle: (target: any, how?: 'click' | 'dblclick' | 'caret', ev?: MouseEvent) => emit('toggle', target, how, ev),
               onContextmenu: (event: MouseEvent, target: any) => emit('contextmenu', event, target),
               onPress: (event: PointerEvent, target: any) => emit('press', event, target),
             })
@@ -3190,17 +3356,25 @@ export const FileTreeNode = defineComponent({
    right-click. */
 .ftree--embedded {
   width: auto;
+  min-width: 100%;
   height: auto;
   flex: 1 0 auto;
   background: transparent;
   border-right: 0;
 }
+/* #748 — Let the parent .sb__scroll own BOTH vertical and horizontal scrolling
+   so the horizontal scrollbar stays visible at the bottom of the sidebar
+   viewport regardless of vertical scroll position. */
 .ftree--embedded .ftree__body {
   overflow-y: visible;
-  overflow-x: auto;
+  overflow-x: visible;
   flex: 1 0 auto;
   display: flex;
   flex-direction: column;
+}
+.ftree--embedded .ftree__section {
+  position: sticky;
+  left: 0;
 }
 .ftree--embedded .ftree__list {
   flex: 1 0 auto;

@@ -552,6 +552,7 @@ function toggleMenubar(name: MenubarName, e: MouseEvent) {
   const wasOpen = menubarOpen.value === name;
   closeAllDropdowns();
   if (wasOpen) return;
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'toolbar' } }));
   positionMenuFromButton(e.currentTarget as HTMLElement);
   menubarOpen.value = name;
 }
@@ -858,14 +859,22 @@ function onScrollAnywhere(e: Event) {
   if (t && t !== document && toolbarRef.value && !toolbarRef.value.contains(t)) return;
   closeAllDropdowns();
 }
+function onGlobalCloseMenus(e: Event) {
+  const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+  if (except !== 'toolbar') closeAllDropdowns();
+}
 onMounted(() => {
   document.addEventListener('click', onDocClick, true);
+  // #741 — Also close open main/dropdown menus on any left or right mousedown
+  // or contextmenu outside the menu so right-clicking closes the main menu first.
+  document.addEventListener('mousedown', onDocClick, true);
+  document.addEventListener('contextmenu', onDocClick, true);
   document.addEventListener('keydown', onEscapeKey, true);
   window.addEventListener('resize', onViewportChange);
   window.addEventListener('scroll', onScrollAnywhere, true);
   window.addEventListener('popstate', onMenuPopState);
   // Android Back on the phone shell (App.vue) closes an open menu too.
-  window.addEventListener('solomd:close-menus', closeAllDropdowns);
+  window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
   // Two Toolbars exist on Windows; only the header answers these.
   if (isTitlebar.value) return;
   window.addEventListener('solomd:open-pomodoro', onOpenPomodoroEvent);
@@ -874,8 +883,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', onMenuPopState);
-  window.removeEventListener('solomd:close-menus', closeAllDropdowns);
+  window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
   document.removeEventListener('click', onDocClick, true);
+  document.removeEventListener('mousedown', onDocClick, true);
+  document.removeEventListener('contextmenu', onDocClick, true);
   document.removeEventListener('keydown', onEscapeKey, true);
   window.removeEventListener('resize', onViewportChange);
   window.removeEventListener('scroll', onScrollAnywhere, true);

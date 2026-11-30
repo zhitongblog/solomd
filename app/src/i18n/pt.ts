@@ -2572,5 +2572,8 @@ export const pt: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Salvar",
+    cancel: "Cancelar",
+    confirmDelete: "Excluir o snippet \"{name}\"? Esta ação não pode ser desfeita.",
   },
 };

@@ -65,6 +65,12 @@ import {
 } from '../lib/editor-commands';
 import { CursorHistoryQueue } from '../lib/cursor-history';
 import { caretRowInfo, caretTopPx, caretPointPx, lastVisualRowStart, firstVisualRowEnd, measureLineHeights, offsetAtPoint, selectionBoxPx } from '../lib/textarea-metrics';
+import {
+  safeCursorLineBoundaryBackward,
+  safeSelectLineBoundaryBackward,
+  safeCursorLineBoundaryForward,
+  safeSelectLineBoundaryForward,
+} from '../lib/cm-line-boundary';
 import { activeParagraphLines, lineAt } from '../lib/focus-paragraph';
 import { transformCase, nextCaseInCycle, caseTargetRange, type CaseMode } from '../lib/text-case';
 import { applyFormat, applyHighlightColor, FORMAT_KINDS, listIndentEdit, type FormatKind } from '../lib/md-format';
@@ -5110,6 +5116,21 @@ function buildExtensions() {
     // the app shortcut listens on window, after CodeMirror has already acted.
     baseKeymapCompartment.of(baseKeymap()),
     keymap.of([
+      // #749 — Guard Home / Shift+Home / End / Shift+End against CodeMirror 6
+      // `posAtCoords` jumping to the next line on paragraph lines with bottom
+      // spacing in Live Edit mode.
+      {
+        key: 'Home',
+        run: safeCursorLineBoundaryBackward,
+        shift: safeSelectLineBoundaryBackward,
+        preventDefault: true,
+      },
+      {
+        key: 'End',
+        run: safeCursorLineBoundaryForward,
+        shift: safeSelectLineBoundaryForward,
+        preventDefault: true,
+      },
       ...historyKeymap,
       // CodeMirror redoes on Ctrl+Y only on Windows (Ctrl+Shift+Z is Linux's,
       // ⌘⇧Z the Mac's); people type Ctrl+Shift+Z there too, and the plain

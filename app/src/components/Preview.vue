@@ -21,6 +21,7 @@ import { useTabsStore } from '../stores/tabs';
 import PreviewSearch from './PreviewSearch.vue';
 import { applySearchMarksIn, clearSearchMarksIn } from '../lib/preview-search-hits';
 import { attachCodeCopyButtons as attachSharedCodeCopyButtons } from '../lib/code-copy';
+import { serializePreviewRangeWithTable } from '../lib/preview-copy';
 import { writePngToClipboard } from '../lib/image-clipboard';
 import { previewScrollMemory, tabTopLineMemory, tabViewportAnchorMemory } from '../lib/scroll-memory';
 
@@ -1031,35 +1032,17 @@ function onHostScroll() {
   });
 }
 
-// #189 — copying rendered content into mail clients / rich editors dropped
-// the table borders: the copied HTML referenced our stylesheet classes,
-// which don't travel with the clipboard. When the selection contains a
-// table, rewrite the text/html clipboard flavor with the essential styles
-// inlined (neutral light palette — the paste target is typically a white
-// document regardless of the app theme).
+// #189 / #739 — copying rendered content into WeChat MP / mail clients / rich
+// editors dropped table borders AND (previously) stripped computed typography
+// styles from headings/paragraphs surrounding the table. Inline both computed
+// styles and crisp table borders whenever the selection includes a <table>.
 function onPreviewCopy(e: ClipboardEvent) {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !e.clipboardData) return;
   const range = sel.getRangeAt(0);
-  const frag = range.cloneContents();
-  if (!frag.querySelector('table')) return;
-  const wrap = document.createElement('div');
-  wrap.appendChild(frag);
-  for (const table of Array.from(wrap.querySelectorAll('table'))) {
-    table.setAttribute(
-      'style',
-      'border-collapse:collapse;border-spacing:0;' + (table.getAttribute('style') || ''),
-    );
-    for (const cell of Array.from(table.querySelectorAll('th,td'))) {
-      const isHeader = cell.tagName === 'TH';
-      cell.setAttribute(
-        'style',
-        `border:1px solid #c9c9c9;padding:6px 12px;${isHeader ? 'background:#f2f2f2;font-weight:600;' : ''}` +
-          (cell.getAttribute('style') || ''),
-      );
-    }
-  }
-  e.clipboardData.setData('text/html', wrap.innerHTML);
+  const html = serializePreviewRangeWithTable(range, host.value);
+  if (!html) return;
+  e.clipboardData.setData('text/html', html);
   e.clipboardData.setData('text/plain', sel.toString());
   e.preventDefault();
 }

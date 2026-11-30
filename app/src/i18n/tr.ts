@@ -2587,5 +2587,8 @@ export const tr: I18n = {
     contentLabel: "Content (supports %% selection, @@ cursor, and ${date} variables)",
     contentPlaceholder: "Enter Markdown or HTML snippet…",
     varsHint: "Click to insert variable:",
+    save: "Kaydet",
+    cancel: "İptal",
+    confirmDelete: "\"{name}\" kod parçacığı silinsin mi? Bu işlem geri alınamaz.",
   },
 };

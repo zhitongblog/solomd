@@ -45,12 +45,13 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
       window.dispatchEvent(new Event('solomd:flush-content-sync'));
     }
     tabs.persist();
+    const isPortable = ok === 'portable';
     const stillDirty = countUnsavedTabs(tabs.tabs, (id) => tabs.isDirty(id));
     if (stillDirty > 0) {
       toasts.push(
         isZh
-          ? `v${cleanVer} 下载完成，正在启动安装程序（仍有 ${stillDirty} 个未保存文档）`
-          : `v${cleanVer} downloaded — launching installer (${stillDirty} unsaved document(s))`,
+          ? `v${cleanVer} ${isPortable ? '便携版下载完成，正在原地替换并重启' : '下载完成，正在启动安装程序'}（仍有 ${stillDirty} 个未保存文档）`
+          : `v${cleanVer} ${isPortable ? 'portable update ready — replacing in place and restarting' : 'downloaded — launching installer'} (${stillDirty} unsaved document(s))`,
         'warning',
         0,
         () => { void files.saveAll(); },
@@ -59,8 +60,8 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
     } else {
       toasts.success(
         isZh
-          ? `v${cleanVer} 下载完成，正在启动安装程序…`
-          : `v${cleanVer} downloaded — launching installer…`,
+          ? (isPortable ? `v${cleanVer} 便携版下载完成，正在原地替换并重启…` : `v${cleanVer} 下载完成，正在启动安装程序…`)
+          : (isPortable ? `v${cleanVer} portable update ready — replacing in place and restarting…` : `v${cleanVer} downloaded — launching installer…`),
         5000,
       );
     }

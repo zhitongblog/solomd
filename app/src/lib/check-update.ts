@@ -234,7 +234,7 @@ let activeUpdateDownload = false;
 export async function downloadAndInstallUpdate(
   version: string,
   onProgress?: (p: UpdateProgressPayload) => void,
-): Promise<boolean> {
+): Promise<boolean | 'portable'> {
   if (activeUpdateDownload) return false;
   activeUpdateDownload = true;
   let unlisten: (() => void) | null = null;
@@ -245,11 +245,11 @@ export async function downloadAndInstallUpdate(
         onProgress(ev.payload);
       });
     }
-    await invoke<string>('download_and_install_update', {
+    const res = await invoke<string>('download_and_install_update', {
       version,
       preferCn,
     });
-    return true;
+    return typeof res === 'string' && res.startsWith('portable:') ? 'portable' : true;
   } catch {
     await openReleaseUrl('', version);
     return false;

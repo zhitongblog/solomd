@@ -61,14 +61,20 @@
         <button @click="insertSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.insert') }}</button>
         <button @click="openEdit(ctxMenu.item); ctxMenu = null">{{ t('snippets.edit') }}</button>
         <button @click="duplicateSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.duplicate') }}</button>
-        <button class="danger" @click="removeSnippet(ctxMenu.item.id); ctxMenu = null">{{ t('snippets.delete') }}</button>
+        <button class="danger" @click="removeSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.delete') }}</button>
         <div class="snippets-panel__ctx-sep" />
       </template>
       <button @click="openCreate(); ctxMenu = null">+ {{ t('snippets.add') }}</button>
     </div>
 
-    <!-- Add / Edit modal -->
-    <div v-if="editorOpen" class="snippets-panel__modal-mask" @click.self="editorOpen = false">
+    <!-- Add / Edit modal (#745 i18n keys, #747 ignore drag-select mouseup outside panel) -->
+    <div
+      v-if="editorOpen"
+      class="snippets-panel__modal-mask"
+      @pointerdown="onMaskPointerDown"
+      @pointerup="onMaskPointerUp"
+      @click="onMaskClick"
+    >
       <div class="snippets-panel__modal">
         <header class="snippets-panel__modal-head">
           <h4>{{ editingId ? t('snippets.editTitle') : t('snippets.addTitle') }}</h4>
@@ -109,9 +115,9 @@
           </div>
         </div>
         <footer class="snippets-panel__modal-foot">
-          <button class="btn-secondary" @click="editorOpen = false">{{ t('common.cancel') }}</button>
+          <button class="btn-secondary" @click="editorOpen = false">{{ t('snippets.cancel') }}</button>
           <button class="btn-primary" :disabled="!draftName.trim() || !draftContent" @click="saveDraft">
-            {{ t('common.save') }}
+            {{ t('snippets.save') }}
           </button>
         </footer>
       </div>
@@ -121,6 +127,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import PanelHeader from './panel/PanelHeader.vue';
 import { useSettingsStore } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
@@ -279,8 +286,41 @@ function saveDraft() {
   editorOpen.value = false;
 }
 
-function removeSnippet(id: string) {
-  snippets.value = snippets.value.filter((s) => s.id !== id);
+// #747 — require both pointerdown and pointerup on the backdrop itself so
+// drag-selecting text inside inputs/textarea and releasing outside does not
+// accidentally dismiss the snippet modal.
+let maskPointerDown = false;
+let maskPointerUp = false;
+function onMaskPointerDown(e: PointerEvent) {
+  maskPointerDown = e.button === 0 && e.target === e.currentTarget;
+  maskPointerUp = false;
+}
+function onMaskPointerUp(e: PointerEvent) {
+  maskPointerUp = e.target === e.currentTarget;
+}
+function onMaskClick(e: MouseEvent) {
+  const ok = maskPointerDown && maskPointerUp && e.target === e.currentTarget;
+  maskPointerDown = false;
+  maskPointerUp = false;
+  if (ok) editorOpen.value = false;
+}
+
+async function removeSnippet(item: SnippetItem) {
+  // #746 — confirm before deleting a snippet so accidental clicks cannot lose data.
+  const msg = t('snippets.confirmDelete', { name: item.name });
+  let approved = false;
+  try {
+    approved = await tauriConfirm(msg, {
+      title: t('snippets.delete'),
+      kind: 'warning',
+    });
+  } catch {
+    approved = typeof window !== 'undefined' && typeof window.confirm === 'function'
+      ? window.confirm(msg)
+      : true;
+  }
+  if (!approved) return;
+  snippets.value = snippets.value.filter((s) => s.id !== item.id);
   saveSnippets(snippets.value);
 }
 
@@ -301,10 +341,12 @@ function appendVarToken(token: string) {
 }
 
 function openCtx(e: MouseEvent, item: SnippetItem) {
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'snippets-ctx' } }));
   ctxMenu.value = { x: e.clientX, y: e.clientY, item };
 }
 
 function openBlankCtx(e: MouseEvent) {
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'snippets-ctx' } }));
   ctxMenu.value = { x: e.clientX, y: e.clientY, item: null };
 }
 
@@ -312,12 +354,30 @@ function closeCtx() {
   ctxMenu.value = null;
 }
 
+function onGlobalPointerDown(e: MouseEvent) {
+  if (!ctxMenu.value) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.snippets-panel__ctx')) return;
+  ctxMenu.value = null;
+}
+
+function onGlobalCloseMenus(e: Event) {
+  const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+  if (except !== 'snippets-ctx') ctxMenu.value = null;
+}
+
 onMounted(() => {
+  window.addEventListener('mousedown', onGlobalPointerDown, true);
+  window.addEventListener('contextmenu', onGlobalPointerDown, true);
   window.addEventListener('click', closeCtx);
+  window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('mousedown', onGlobalPointerDown, true);
+  window.removeEventListener('contextmenu', onGlobalPointerDown, true);
   window.removeEventListener('click', closeCtx);
+  window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
 });
 </script>
 

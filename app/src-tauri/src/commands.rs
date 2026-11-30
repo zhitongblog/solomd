@@ -3542,29 +3542,171 @@ pub struct UpdateProgressPayload {
     pub source: String,
 }
 
-fn installer_asset_name(clean_ver: &str) -> Option<String> {
+/// #740 — Detect whether the current Windows executable is running as a
+/// portable build rather than an MSI/NSIS system install, Scoop install, or
+/// cargo dev binary.
+#[cfg(any(target_os = "windows", test))]
+pub fn is_windows_portable_install(
+    exe_path: &Path,
+    program_files: Option<&str>,
+    program_files_x86: Option<&str>,
+    local_app_data: Option<&str>,
+) -> bool {
+    let Some(exe_dir) = exe_path.parent() else {
+        return false;
+    };
+    // Explicit portable data folder beside SoloMD.exe always wins (#295).
+    if exe_dir.join("data").is_dir() {
+        return true;
+    }
+    // NSIS uninstaller beside exe means installed build.
+    if exe_dir.join("uninstall.exe").is_file() {
+        return false;
+    }
+    // Portable README marker from release.yml.
+    if let Ok(readme) = fs::read_to_string(exe_dir.join("README.txt")) {
+        if readme.to_ascii_lowercase().contains("portable build") {
+            return true;
+        }
+    }
+    let norm = |s: &str| {
+        s.trim()
+            .trim_matches('"')
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_ascii_lowercase()
+    };
+    let dir_norm = norm(&exe_dir.to_string_lossy());
+    if dir_norm.contains("\\scoop\\apps\\")
+        || dir_norm.contains("\\target\\debug")
+        || dir_norm.contains("\\target\\release")
+    {
+        return false;
+    }
+    for sys_root in [program_files, program_files_x86].into_iter().flatten() {
+        let root_norm = norm(sys_root);
+        if !root_norm.is_empty()
+            && (dir_norm == root_norm || dir_norm.starts_with(&format!("{root_norm}\\")))
+        {
+            return false;
+        }
+    }
+    if let Some(local) = local_app_data {
+        let legacy_nsis = format!("{}\\solomd", norm(local));
+        if dir_norm == legacy_nsis || dir_norm.starts_with(&format!("{legacy_nsis}\\")) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(target_os = "windows")]
+fn running_as_windows_portable() -> bool {
+    if super::portable::root().is_some() {
+        return true;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let pf = std::env::var("ProgramFiles").ok();
+    let pf86 = std::env::var("ProgramFiles(x86)").ok();
+    let local = std::env::var("LOCALAPPDATA").ok();
+    is_windows_portable_install(&exe, pf.as_deref(), pf86.as_deref(), local.as_deref())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn running_as_windows_portable() -> bool {
+    false
+}
+
+/// #740 — Extract a downloaded Windows portable ZIP into `stage_dir`, flattening
+/// an optional single top-level directory, and verify `SoloMD.exe` is present.
+#[cfg(any(target_os = "windows", test))]
+pub fn extract_portable_zip_to_stage(
+    zip_path: &Path,
+    stage_dir: &Path,
+) -> Result<std::path::PathBuf, String> {
+    let file = fs::File::open(zip_path).map_err(|e| format!("open portable zip failed: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("invalid portable zip: {e}"))?;
+    if stage_dir.exists() {
+        let _ = fs::remove_dir_all(stage_dir);
+    }
+    fs::create_dir_all(stage_dir).map_err(|e| format!("create portable stage dir failed: {e}"))?;
+
+    let mut extracted_exe: Option<std::path::PathBuf> = None;
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("read portable zip entry failed: {e}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let raw_name = entry.name().replace('\\', "/");
+        let segs: Vec<&str> = raw_name
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != ".")
+            .collect();
+        if segs.is_empty() || segs.iter().any(|s| *s == "..") {
+            continue;
+        }
+        // Only take the leaf filename (portable zip ships SoloMD.exe, solomd-mcp.exe, README.txt).
+        // Never overwrite or touch any `data/` directory!
+        let leaf = *segs.last().unwrap();
+        if segs.iter().any(|s| s.eq_ignore_ascii_case("data")) {
+            continue;
+        }
+        let allowed = leaf.eq_ignore_ascii_case("SoloMD.exe")
+            || leaf.eq_ignore_ascii_case("solomd-mcp.exe")
+            || leaf.eq_ignore_ascii_case("README.txt");
+        if !allowed {
+            continue;
+        }
+        let target = stage_dir.join(leaf);
+        let mut out = fs::File::create(&target)
+            .map_err(|e| format!("create staged file {leaf} failed: {e}"))?;
+        std::io::copy(&mut entry, &mut out)
+            .map_err(|e| format!("extract staged file {leaf} failed: {e}"))?;
+        if leaf.eq_ignore_ascii_case("SoloMD.exe") {
+            extracted_exe = Some(target);
+        }
+    }
+    extracted_exe.ok_or_else(|| "portable zip does not contain SoloMD.exe".to_string())
+}
+
+fn installer_asset_name(clean_ver: &str, portable_win: bool) -> Option<String> {
     #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
     {
+        if portable_win {
+            return Some(format!("SoloMD_{clean_ver}_arm64-portable.zip"));
+        }
         return Some(format!("SoloMD_{clean_ver}_arm64_en-US.msi"));
     }
     #[cfg(all(target_os = "windows", not(target_arch = "aarch64")))]
     {
+        if portable_win {
+            return Some(format!("SoloMD_{clean_ver}_x64-portable.zip"));
+        }
         return Some(format!("SoloMD_{clean_ver}_x64_en-US.msi"));
     }
     #[cfg(target_os = "macos")]
     {
+        let _ = portable_win;
         return Some(format!("SoloMD_{clean_ver}_universal.dmg"));
     }
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     {
+        let _ = portable_win;
         return Some(format!("SoloMD_{clean_ver}_aarch64.AppImage"));
     }
     #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
     {
+        let _ = portable_win;
         return Some(format!("SoloMD_{clean_ver}_amd64.AppImage"));
     }
     #[cfg(target_os = "android")]
     {
+        let _ = portable_win;
         return Some(format!("SoloMD_{clean_ver}_arm64-v8a.apk"));
     }
     #[allow(unreachable_code)]
@@ -3658,7 +3800,8 @@ pub async fn download_and_install_update(
         return Err("empty version".to_string());
     }
     let tag = format!("v{clean_ver}");
-    let asset_name = installer_asset_name(&clean_ver)
+    let is_portable_win = running_as_windows_portable();
+    let asset_name = installer_asset_name(&clean_ver, is_portable_win)
         .ok_or_else(|| "direct update installer not supported on this platform".to_string())?;
 
     let client = reqwest::Client::builder()
@@ -3828,6 +3971,69 @@ pub async fn download_and_install_update(
 
     #[cfg(target_os = "windows")]
     {
+        if is_portable_win {
+            // #740 — Windows portable in-place update: extract the downloaded
+            // portable zip to a temp staging directory, spawn a detached helper
+            // script that waits for this PID to exit, replaces SoloMD.exe (and
+            // solomd-mcp.exe / README.txt) in place without touching `data/`,
+            // cleans up the staging dir + zip, and relaunches the new portable exe.
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+            let current_exe = std::env::current_exe()
+                .map_err(|e| format!("locate current portable exe failed: {e}"))?;
+            let exe_dir = current_exe
+                .parent()
+                .ok_or_else(|| "current portable exe has no parent directory".to_string())?;
+            let pid = std::process::id();
+            let stage_dir = std::env::temp_dir().join(format!("solomd-portable-stage-{pid}"));
+            let _ = extract_portable_zip_to_stage(&dest_path, &stage_dir)?;
+
+            let script_path = std::env::temp_dir().join(format!("solomd-portable-swap-{pid}.cmd"));
+            let exe_dir_str = exe_dir.to_string_lossy().replace('"', "");
+            let stage_str = stage_dir.to_string_lossy().replace('"', "");
+            let zip_str = dest_path.to_string_lossy().replace('"', "");
+            let target_exe_str = current_exe.to_string_lossy().replace('"', "");
+            // Wait for PID to exit, copy staged binaries over existing folder
+            // (preserving data/), relaunch portable exe, clean up temp files.
+            let script = format!(
+                "@echo off\r\n\
+                 setlocal\r\n\
+                 set \"PID={pid}\"\r\n\
+                 for /L %%i in (1,1,30) do (\r\n\
+                   tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
+                   if errorlevel 1 goto :do_swap\r\n\
+                   timeout /t 1 /nobreak >NUL\r\n\
+                 )\r\n\
+                 :do_swap\r\n\
+                 for /L %%r in (1,1,10) do (\r\n\
+                   copy /Y \"{stage_str}\\SoloMD.exe\" \"{target_exe_str}\" >NUL 2>&1\r\n\
+                   if not errorlevel 1 goto :copy_rest\r\n\
+                   timeout /t 1 /nobreak >NUL\r\n\
+                 )\r\n\
+                 :copy_rest\r\n\
+                 if exist \"{stage_str}\\solomd-mcp.exe\" copy /Y \"{stage_str}\\solomd-mcp.exe\" \"{exe_dir_str}\\solomd-mcp.exe\" >NUL 2>&1\r\n\
+                 if exist \"{stage_str}\\README.txt\" copy /Y \"{stage_str}\\README.txt\" \"{exe_dir_str}\\README.txt\" >NUL 2>&1\r\n\
+                 start \"\" \"{target_exe_str}\"\r\n\
+                 rmdir /S /Q \"{stage_str}\" >NUL 2>&1\r\n\
+                 del /F /Q \"{zip_str}\" >NUL 2>&1\r\n\
+                 del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+            );
+            fs::write(&script_path, script)
+                .map_err(|e| format!("write portable swap helper failed: {e}"))?;
+            std::process::Command::new("cmd")
+                .args(["/C", &script_path.to_string_lossy()])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("launch portable update helper failed: {e}"))?;
+
+            let app_for_exit = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+                app_for_exit.exit(0);
+            });
+            return Ok(format!("portable:{}", target_exe_str));
+        }
         std::process::Command::new("msiexec")
             .arg("/i")
             .arg(&dest_path)
@@ -4251,5 +4457,67 @@ mod v523_regression_tests {
             fs::read(work_dir.join("assets").join("pic.jpg")).unwrap(),
             b"\xff\xd8\xffFAKEJPG"
         );
+    }
+
+    #[test]
+    fn issue_740_windows_portable_detection_and_zip_extraction() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+
+        let dir = tempfile::tempdir().unwrap();
+        // 1. Portable folder with `data/` directory is always detected as portable
+        let portable_dir = dir.path().join("MyPortable");
+        fs::create_dir_all(portable_dir.join("data")).unwrap();
+        let exe = portable_dir.join("SoloMD.exe");
+        fs::write(&exe, b"old").unwrap();
+        assert!(is_windows_portable_install(
+            &exe,
+            Some(r"C:\Program Files"),
+            Some(r"C:\Program Files (x86)"),
+            Some(r"C:\Users\u\AppData\Local"),
+        ));
+
+        // 2. MSI under Program Files & NSIS under LocalAppData\SoloMD are NOT portable
+        assert!(!is_windows_portable_install(
+            Path::new(r"C:\Program Files\SoloMD\SoloMD.exe"),
+            Some(r"C:\Program Files"),
+            Some(r"C:\Program Files (x86)"),
+            Some(r"C:\Users\u\AppData\Local"),
+        ));
+        assert!(!is_windows_portable_install(
+            Path::new(r"C:\Users\u\AppData\Local\SoloMD\SoloMD.exe"),
+            Some(r"C:\Program Files"),
+            Some(r"C:\Program Files (x86)"),
+            Some(r"C:\Users\u\AppData\Local"),
+        ));
+
+        // 3. Asset name switches to -portable.zip when portable_win is true on Windows
+        #[cfg(target_os = "windows")]
+        {
+            let p_name = installer_asset_name("5.4.7", true).unwrap();
+            assert!(p_name.ends_with("-portable.zip"), "got {p_name}");
+            let m_name = installer_asset_name("5.4.7", false).unwrap();
+            assert!(m_name.ends_with(".msi"), "got {m_name}");
+        }
+
+        // 4. Zip extraction stages SoloMD.exe & solomd-mcp.exe and ignores any data/ entry
+        let zip_path = dir.path().join("SoloMD_5.4.7_x64-portable.zip");
+        {
+            let file = fs::File::create(&zip_path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            let opts = SimpleFileOptions::default();
+            zip.start_file("SoloMD.exe", opts).unwrap();
+            zip.write_all(b"NEW_EXE_BYTES").unwrap();
+            zip.start_file("solomd-mcp.exe", opts).unwrap();
+            zip.write_all(b"NEW_MCP_BYTES").unwrap();
+            zip.start_file("data/evil.txt", opts).unwrap();
+            zip.write_all(b"SHOULD_NOT_EXTRACT").unwrap();
+            zip.finish().unwrap();
+        }
+        let stage = dir.path().join("stage");
+        let staged_exe = extract_portable_zip_to_stage(&zip_path, &stage).unwrap();
+        assert_eq!(fs::read(&staged_exe).unwrap(), b"NEW_EXE_BYTES");
+        assert_eq!(fs::read(stage.join("solomd-mcp.exe")).unwrap(), b"NEW_MCP_BYTES");
+        assert!(!stage.join("data").exists());
     }
 }
