@@ -1,0 +1,4 @@
+• GitHub-Markdown-Stilvorlage: Neue integrierte GitHub-Darstellung für Vorschau, HTML- und PDF-Export
+• Bild-Cache & Zeilennummern: In-Memory-LRU-Cache für entfernte Bilder beim Tab-Wechsel sowie automatische Zeilennummern in Quell- und Split-Ansicht
+• Cloud-Sync-Stabilität & Tempo: Workspace-Synchronisierung serialisiert gegen Selbstkonflikte, passive Taktkalibrierung, automatische Bereinigung gelöschter/verschobener Dateien und Baidu-Manifest-Cache
+• Editor, Dateibaum & Snippets: Mehrfachauswahl-Drag-and-Drop mit Rückgängig im Dateibaum, verbesserte Tabellenkopie, einheitliches Menü-Schließen, Snippets-Übersetzungen und korrigiertes Home/End im Live-Modus

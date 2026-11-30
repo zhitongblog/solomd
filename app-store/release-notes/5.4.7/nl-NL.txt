@@ -1,0 +1,4 @@
+• GitHub Markdown-stijlpreset: Ingebouwde GitHub-weergavestijl voor Voorbeeld, HTML- en PDF-export
+• Cache voor externe afbeeldingen en regelnummers: Geheugen-LRU-cache bij tabbladwissels en automatische regelnummers in Bron- en Gesplitste weergave
+• Betrouwbaarheid en snelheid van cloudsync: Werkruimtesynchronisatie geserialiseerd tegen zelfconflicten, passieve klokklibratie, automatische opschoning en Baidu-manifestcache
+• Editor, bestandsboom en fragmenten: Meervoudige selectie met slepen en ongedaan maken, verbeterd kopiëren van tabellen, uniform sluiten van menu's, vertalingen voor fragmenten en gecorrigeerde Home/End

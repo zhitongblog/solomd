@@ -1,0 +1,4 @@
+• Estilo de renderizado GitHub Markdown: Nuevo ajuste preestablecido de GitHub para Vista previa y exportación HTML/PDF
+• Caché de imágenes remotas y números de línea: Caché LRU en memoria al cambiar de pestaña y numeración automática de líneas en vistas Código y Dividida
+• Fiabilidad y velocidad de sincronización: Serialización por espacio de trabajo contra conflictos propios, calibración pasiva de reloj, limpieza de archivos eliminados/movidos y caché de manifiesto para Baidu
+• Editor, árbol de archivos y fragmentos: Movimiento por lotes con selección múltiple y deshacer, copia mejorada de tablas, cierre unificado de menús, traducción de fragmentos y límites Home/End corregidos

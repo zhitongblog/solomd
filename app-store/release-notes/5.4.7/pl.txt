@@ -1,0 +1,4 @@
+• Styl renderowania GitHub Markdown: Wbudowany preset GitHub dla Podglądu oraz eksportu HTML i PDF
+• Pamięć podręczna obrazów zdalnych i numery linii: Cache LRU w pamięci przy zmianie kart oraz automatyczne numery linii w widokach Źródła i Podzielonym
+• Stabilność i szybkość synchronizacji: Serializacja synchronizacji obszaru roboczego przeciw samokonfliktom, pasywna kalibracja zegara, czyszczenie usuniętych/przeniesionych plików i cache manifestu Baidu
+• Edytor, drzewo plików i fragmenty: Zbiorcze przenoszenie wielu plików z cofaniem, ulepszone kopiowanie tabel, spójne zamykanie menu, tłumaczenia fragmentów i poprawione Home/End

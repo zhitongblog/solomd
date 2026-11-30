@@ -1,0 +1,4 @@
+• GitHub Markdown-stilmall: Inbyggd GitHub-rendering för Förhandsgranskning samt HTML- och PDF-export
+• Cache för fjärrbilder och radnummer: Minnes-LRU-cache vid flikbyten och automatiska radnummer i Käll- och Delad vy
+• Stabilitet och hastighet i molnsynk: Serialiserad arbetsytsynk mot självkonflikter, passiv klockkalibrering, städning av borttagna/flyttade filer och Baidu-manifestcache
+• Redigerare, filträd och kodsnuttar: Flervals-dra-och-släpp med ångra i filträdet, förbättrad tabellkopiering, enhetlig menystängning, översättningar för kodsnuttar och korrigerad Home/End

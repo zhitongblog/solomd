@@ -1,0 +1,4 @@
+• GitHub Markdown render style preset: Added a built-in GitHub rendering preset across Preview, HTML export, and PDF export with full 15-locale i18n
+• Remote image cache & source line numbers: Added an in-memory LRU cache for remote images across tab switches while keeping original URLs on copy/export, plus automatic line numbers in Source and Split views
+• Cloud sync reliability & speed: Added per-workspace sync serialization to prevent rapid-save self-conflicts, passive HTTP clock-skew calibration, automatic cleanup of remotely deleted/moved files, and Baidu Netdisk manifest caching
+• Editor, FileTree & Snippets polish: Added Ctrl/Shift multi-select batch drag-move with Undo and anchored horizontal scrolling in FileTree; improved rich table copy from Preview, unified menu dismissal, fixed Snippets modal i18n and delete confirmation, and clamped Home/End in Live Edit

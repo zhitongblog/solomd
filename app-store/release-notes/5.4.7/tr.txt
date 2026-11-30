@@ -1,0 +1,4 @@
+• GitHub Markdown işleme stili: Önizleme, HTML ve PDF dışa aktarımında yerleşik GitHub stili ön ayarı eklendi
+• Uzak görsel önbelleği ve satır numaraları: Sekme geçişlerinde yeniden indirmeyi önleyen bellek içi LRU önbelleği ve Kaynak/Bölünmüş görünümlerde otomatik satır numaraları
+• Bulut eşitleme kararlılığı ve hızı: Kendi kendine çakışmaları önleyen çalışma alanı eşitleme sırası, pasif saat kalibrasyonu, silinen/taşınan dosya temizliği ve Baidu manifest önbelleği
+• Düzenleyici, dosya ağacı ve kod parçacıkları: Çoklu seçimle toplu sürükle-taşı ve geri alma, gelişmiş tablo kopyalama, birleşik menü kapatma, kod parçacığı çevirileri ve düzeltilmiş Home/End sınırları

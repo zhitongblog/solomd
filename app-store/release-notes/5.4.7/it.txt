@@ -1,0 +1,4 @@
+• Stile di rendering GitHub Markdown: Nuovo preset GitHub per Anteprima ed esportazione HTML/PDF
+• Cache immagini remote e numeri di riga: Cache LRU in memoria al cambio scheda e numerazione automatica nelle viste Sorgente e Divisa
+• Affidabilità e velocità di sincronizzazione: Serializzazione per area di lavoro contro auto-conflitti, calibrazione passiva dell'orologio, pulizia dei file eliminati/spostati e cache del manifest Baidu
+• Editor, albero file e snippet: Spostamento multiplo con trascinamento e annulla, copia tabelle migliorata, chiusura unificata dei menu, traduzioni snippet e limiti Home/End corretti
