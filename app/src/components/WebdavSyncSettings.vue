@@ -1499,8 +1499,8 @@ async function pullCloudVault() {
         <strong>{{ settings.language === 'zh' ? '说明：' : 'Note: ' }}</strong>
         {{
           settings.language === 'zh'
-            ? '无需申请开放平台 Key：直接选择本机网盘客户端同步盘目录。SoloMD 会自动在网盘下创建当前工作区专用目录，将笔记与图片分门别类存放，并同步版本历史快照（可选明文存放或开启 .enc 端到端加密）。'
-            : 'No API key required: select your local cloud drive client folder. SoloMD creates a dedicated workspace folder, categorizes your files, and syncs version snapshots with optional XChaCha20-Poly1305 encryption.'
+            ? '无需申请开放平台 Key：直接选择本机网盘客户端同步盘目录。Prodigy Brain 会自动在网盘下创建当前工作区专用目录，将笔记与图片分门别类存放，并同步版本历史快照（可选明文存放或开启 .enc 端到端加密）。'
+            : 'No API key required: select your local cloud drive client folder. Prodigy Brain creates a dedicated workspace folder, categorizes your files, and syncs version snapshots with optional XChaCha20-Poly1305 encryption.'
         }}
       </div>
 

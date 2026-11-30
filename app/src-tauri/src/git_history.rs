@@ -100,7 +100,7 @@ fn build_signature(repo: &Repository) -> Result<Signature<'static>, String> {
         .get_string("user.name")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "SoloMD".to_string());
+        .unwrap_or_else(|| "Prodigy Brain".to_string());
     let email = cfg
         .get_string("user.email")
         .ok()
@@ -187,7 +187,7 @@ fn write_default_gitignore(folder: &Path, exclude_assets: bool) -> std::io::Resu
         return Ok(());
     }
     let mut body = String::from(
-        "# SoloMD AutoGit defaults\n\
+        "# Prodigy Brain AutoGit defaults\n\
          .DS_Store\n\
          Thumbs.db\n\
          desktop.ini\n\
@@ -358,7 +358,7 @@ pub fn git_init_workspace_inner(
 
     stage(&repo, None)?;
     let sig = build_signature(&repo)?;
-    let msg = initial_message.unwrap_or_else(|| "init: SoloMD workspace".to_string());
+    let msg = initial_message.unwrap_or_else(|| "init: Prodigy Brain workspace".to_string());
 
     let _ = commit_staged(&repo, &sig, &msg)?;
     Ok(())

@@ -2,7 +2,7 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { windowChromeOptions } from './window-chrome-options';
 
 /**
- * #280 — open a second SoloMD window.
+ * #280 — open a second Prodigy Brain window.
  *
  * There are two ways in: the native menu (File → New Window) and the command
  * palette. They used to be separate implementations — the palette built a
@@ -21,7 +21,7 @@ export function openNewWindow(): Promise<void> {
     try {
       win = new WebviewWindow(label, {
         url: '/',
-        title: 'SoloMD',
+        title: 'Prodigy Brain',
         width: 1000,
         height: 700,
         ...windowChromeOptions(),

@@ -355,7 +355,7 @@ onMounted(async () => {
     }
     source = source.slice(fmMatch[0].length);
   }
-  document.title = `${title.value} — SoloMD Slideshow`;
+  document.title = `${title.value} — Prodigy Brain Slideshow`;
 
   // Build the DOM once into the .slides container, then init Reveal on
   // the wrapper. Reveal expects the structure to be present at init time.
@@ -522,7 +522,7 @@ onBeforeUnmount(() => {
 }
 /*
  * Reveal injects its own classes (.reveal, .slides). We override visuals
- * to match the SoloMD slideshow look-and-feel — dark or light canvas,
+ * to match the Prodigy Brain slideshow look-and-feel — dark or light canvas,
  * scalable font size, accent-orange links — without pulling in reveal's
  * bundled themes.
  */

@@ -83,7 +83,7 @@ pub fn quick_capture_open_inner(app: AppHandle) -> Result<(), String> {
             CAPTURE_LABEL,
             WebviewUrl::App("index.html?quickCapture=1".into()),
         )
-        .title("SoloMD — Quick Capture")
+        .title("Prodigy Brain — Quick Capture")
         .inner_size(560.0, 180.0)
         .resizable(false)
         .decorations(false)

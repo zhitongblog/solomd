@@ -95,6 +95,7 @@ import { useSavedViewsStore } from './stores/savedViews';
 import { usePropertiesStore } from './stores/properties';
 import { useRagStore } from './stores/rag';
 import { IS_APP_STORE_BUILD } from './lib/app-build';
+import { UPSTREAM_SERVICES_ENABLED } from './lib/brand';
 import { runWhenIdle } from './lib/idle';
 import { MERMAID_INSERT_SNIPPET } from './lib/insert-snippet';
 import { focusActiveEditorSoon } from './lib/editor-focus';
@@ -622,13 +623,13 @@ watch(
   },
 );
 
-// Window title — keep "<filename> — SoloMD" so the OS taskbar /
-// dock / Cmd-Tab can distinguish multiple SoloMD windows. Falls back
-// to "SoloMD" when no document is active. Issue #53.
+// Window title — keep "<filename> — Prodigy Brain" so the OS taskbar /
+// dock / Cmd-Tab can distinguish multiple Prodigy Brain windows. Falls back
+// to "Prodigy Brain" when no document is active. Issue #53.
 //
 // Win11-ARM regression (v4.5 report, but pre-existing since v4.4.x — the
 // cold-start-with-file path is byte-identical): the document loaded but
-// the title stayed "SoloMD". On Windows the JS `setTitle()` issued during
+// the title stayed "Prodigy Brain". On Windows the JS `setTitle()` issued during
 // the cold-start mount burst didn't land (the window isn't ready to accept
 // it yet, and the rejected promise was swallowed), whereas macOS WKWebView
 // applied it fine. Two-pronged, platform-agnostic fix:
@@ -639,10 +640,10 @@ watch(
 //   2. Await `setTitle()` so a rejection is actually caught + logged,
 //      instead of floating off as an unhandled promise.
 const applyWindowTitle = async (name?: string) => {
-  const title = name ? `${name} — SoloMD` : 'SoloMD';
+  const title = name ? `${name} — Prodigy Brain` : 'Prodigy Brain';
   document.title = title;
   // macOS uses `titleBarStyle: "Overlay"` + `hiddenTitle: true` — the
-  // document name is shown in the in-app toolbar (SoloMD mark + filename).
+  // document name is shown in the in-app toolbar (Prodigy Brain mark + filename).
   // Calling setTitle() here would un-hide the native macOS title bar text,
   // which overlaps and obscures the in-app toolbar's document name.
   // Skip the native call on macOS; document.title above is enough for
@@ -1379,7 +1380,7 @@ function dispatchMenuAction(id: string) {
 /**
  * Backstop for any external link a component renders without handling the
  * click itself (the preview and the live-edit blocks do): the webview must
- * never navigate away from SoloMD — the UI is replaced by the page, and on
+ * never navigate away from Prodigy Brain — the UI is replaced by the page, and on
  * Windows nothing short of right-click → Back gets out. Runs after the
  * components' own handlers, so anything they prevented is left alone.
  */
@@ -1461,11 +1462,12 @@ async function reconcileIosFolder() {
 
 /**
  * Ask for a GitHub star (an App Store rating in App Store builds) once,
- * after SoloMD has been opened on several different days (lib/star-prompt) — never on day one, never twice, and not
+ * after Prodigy Brain has been opened on several different days (lib/star-prompt) — never on day one, never twice, and not
  * in the first minute of a session, when the user came to write.
  */
 const STAR_PROMPT_KEY = 'solomd.starPrompt';
 function scheduleStarPrompt() {
+  if (!UPSTREAM_SERVICES_ENABLED) return;
   const today = new Date().toISOString().slice(0, 10);
   let state: StarPromptState | null = null;
   try {
@@ -1498,7 +1500,7 @@ function scheduleStarPrompt() {
         t('starPrompt.message'),
         'info',
         20000,
-        () => void openUrl('https://github.com/zhitongblog/solomd').catch(() => {}),
+        () => {},
         { actionLabel: t('starPrompt.action') },
       );
     });
@@ -2399,7 +2401,7 @@ function closeNarrowDrawer(): void {
 const visibleRsPanes = computed(() => {
   // v4.3.0 issue #57b — order driven by settings.rsPaneOrder so users can
   // drag-reorder. Unknown ids (newly-shipped future panes) get appended at
-  // the end so a SoloMD update doesn't blow away an existing user layout.
+  // the end so a Prodigy Brain update doesn't blow away an existing user layout.
   const all: Record<'search' | 'outline' | 'backlinks' | 'relationships' | 'tags' | 'tasks' | 'snippets' | 'neighborhood' | 'types' | 'history' | 'inspector' | 'agent', boolean> = {
     search: showSearchPane.value,
     outline: showOutlinePane.value,
@@ -3107,11 +3109,11 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
         <div class="arn__title">重启一次即可读取文件夹</div>
         <p class="arn__body">
           文件访问权限已开启 ✅。安卓要求 App 重启后才能真正读取手机存储。<br /><br />
-          点「关闭 SoloMD」→ 从后台任务里划掉 → 重新打开 App,再点「打开文件夹」就能选你的笔记文件夹了。
+          点「关闭 Prodigy Brain」→ 从后台任务里划掉 → 重新打开 App,再点「打开文件夹」就能选你的笔记文件夹了。
         </p>
         <div class="arn__foot">
           <button class="arn__btn" @click="androidRestartNeeded = false">稍后</button>
-          <button class="arn__btn arn__btn--primary" @click="doAndroidRestart">关闭 SoloMD</button>
+          <button class="arn__btn arn__btn--primary" @click="doAndroidRestart">关闭 Prodigy Brain</button>
         </div>
       </div>
     </div>

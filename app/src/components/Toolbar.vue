@@ -180,7 +180,7 @@ function isInteractiveTitleBarTarget(el: EventTarget | null): boolean {
 // #630 — On Windows (`winTitleBar`), the dedicated 44px `variant="titlebar"`
 // row above the header handles window dragging and double-click maximize.
 // Running `startDragging()` from `variant="header"` (the tab bar row) causes
-// WebView2 to release capture and click-through to windows behind SoloMD.
+// WebView2 to release capture and click-through to windows behind Prodigy Brain.
 const canDragThisBar = computed(() =>
   isTitlebar.value ? winTitleBar : macTitleBar,
 );
@@ -965,7 +965,7 @@ onBeforeUnmount(() => {
     <!-- #622 — Slot right after the menubar where the header's toolbar docks
          when `toolbarInTitlebar` is enabled on Windows. -->
     <div id="titlebar-toolbar-slot" class="titlebar__toolbar-slot" data-no-drag></div>
-    <span class="titlebar__title" aria-hidden="true">{{ activeTabDisplayTitle ? `${activeTabDisplayTitle} — SoloMD` : 'SoloMD' }}</span>
+    <span class="titlebar__title" aria-hidden="true">{{ activeTabDisplayTitle ? `${activeTabDisplayTitle} — Prodigy Brain` : 'Prodigy Brain' }}</span>
     <div class="win-controls" data-no-drag>
       <button
         class="win-controls__btn"

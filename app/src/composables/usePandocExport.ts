@@ -241,7 +241,7 @@ export function usePandocExport() {
     }
     if (opts.extraArgs) extraArgs.push(...opts.extraArgs);
     // #141 & #591 — keep pandoc's line-break and table semantics in lockstep
-    // with SoloMD's CommonMark/GFM preview unless the caller specified `--from`/`-f`.
+    // with Prodigy Brain's CommonMark/GFM preview unless the caller specified `--from`/`-f`.
     const hasCustomFrom = extraArgs.some((a) => a === '-f' || a.startsWith('--from=') || a === '--from');
     if (!hasCustomFrom) {
       extraArgs.push(buildPandocFromArg(settings.markdownHardBreaks));

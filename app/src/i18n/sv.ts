@@ -4,10 +4,10 @@ export const sv: I18n = {
   iosFolder: {
     pickerUnavailable: 'Mappväljaren är inte tillgänglig, så SoloMD använder sin egen mapp (Filer › På min iPhone › SoloMD).',
     savedAs: 'Sparad som {name}',
-    restoreFailed: 'Det gick inte att öppna mappen du valde senast igen — SoloMD:s egen mapp visas. Välj den igen med Öppna mapp.',
+    restoreFailed: 'Det gick inte att öppna mappen du valde senast igen — Prodigy Brain:s egen mapp visas. Välj den igen med Öppna mapp.',
   },
   starPrompt: {
-    message: 'Gillar du SoloMD? En stjärna på GitHub hjälper andra att hitta den — den är gratis och gjord av en enda person.',
+    message: 'Gillar du Prodigy Brain? En stjärna på GitHub hjälper andra att hitta den — den är gratis och gjord av en enda person.',
     action: '★ Stjärna på GitHub',
   },
   menubar: {
@@ -63,7 +63,7 @@ export const sv: I18n = {
     helpCli: 'Kommandorad (CLI)',
     zoom: 'Zooma',
     find: "Sök…",
-    about: 'Om SoloMD',
+    about: 'Om Prodigy Brain',
     aboutShort: 'Om',
     openLogDir: 'Öppna loggmapp',
     exportLogs: 'Exportera loggar till skrivbordet',
@@ -90,10 +90,10 @@ export const sv: I18n = {
     theme: "Tema",
     checkUpdate: "Sök efter uppdateringar…",
     services: "Tjänster",
-    hide: "Göm SoloMD",
+    hide: "Göm Prodigy Brain",
     hideOthers: "Göm övriga",
     showAll: "Visa alla",
-    quit: "Avsluta SoloMD",
+    quit: "Avsluta Prodigy Brain",
     window: "Fönster",
     quickCapture: "Snabbanteckning…",
     daily: "Daglig anteckning",
@@ -317,7 +317,7 @@ export const sv: I18n = {
     empty: 'Inga undermappar här.',
     cancel: 'Avbryt',
     use: 'Använd den här mappen',
-    permNeeded: 'SoloMD behöver ”åtkomst till alla filer” för att bläddra bland mappar på enheten.',
+    permNeeded: 'Prodigy Brain behöver ”åtkomst till alla filer” för att bläddra bland mappar på enheten.',
     permGrant: 'Ge åtkomst',
   },
   plainFind: {
@@ -450,7 +450,7 @@ export const sv: I18n = {
     catAdvanced: 'Avancerat',
     catKeys: 'Kortkommandon',
     keysInterceptedTitle: "Några kortkommandon tas av annan programvara",
-    keysInterceptedBody: "Programmen nedan registrerar de här tangentkombinationerna som globala snabbtangenter, så de når aldrig SoloMD. Att flytta kommandona till tangenterna till höger påverkar inte dina övriga kortkommandon.",
+    keysInterceptedBody: "Programmen nedan registrerar de här tangentkombinationerna som globala snabbtangenter, så de når aldrig Prodigy Brain. Att flytta kommandona till tangenterna till höger påverkar inte dina övriga kortkommandon.",
     keysApplyCompat: "Flytta kommandona till lediga tangenter",
     keysCompatApplied: "{count} kortkommandon flyttade. Använd ”Återställ alla” för att ångra.",
     keysSearch: "Sök kortkommandon – ett namn eller en tangent…",
@@ -464,7 +464,7 @@ export const sv: I18n = {
     keysWriterApply: "Använd {bold} för fetstil",
     keysWriterUndo: "Byt tillbaka",
     keysWriterApplied: "{bold} är nu fetstil. Filträdet ligger på {tree}.",
-    keysInterceptedBy: "Fångas oftast av {source} innan SoloMD ser det",
+    keysInterceptedBy: "Fångas oftast av {source} innan Prodigy Brain ser det",
     keysHint: 'Klicka på Ändra och tryck önskad tangentkombination. Esc avbryter. Gäller direkt.',
     keysCatFile: 'Arkiv',
     keysCatEdit: 'Redigera',
@@ -629,7 +629,7 @@ export const sv: I18n = {
       codeThemeDark: 'Alltid mörkt',
       frontmatterHint: 'Åsidosätt per dokument med ett `pdf:`-block i YAML-front matter (pageSize / margin / font / fontSize / footer / toc).',
     },
-    imageExportBranding: 'Lägg till sidfoten "Created with SoloMD" vid bildexport',
+    imageExportBranding: 'Lägg till sidfoten "Created with Prodigy Brain" vid bildexport',
     imageExportBrandingHint: 'På som standard — mild självreklam på delade skärmdumpar. Stäng av om du inte vill ha vattenstämpeln, då exporteras korta anteckningar också tätare utan kortet i slutet.',
     attachmentMode: 'Where to save pasted/dropped images',
     attachmentModeShared: 'Shared `_assets/` folder per directory',
@@ -671,9 +671,9 @@ export const sv: I18n = {
     customCssReloadFailed: 'Det gick inte att ladda om det anpassade CSS-temat',
     clear: 'Rensa',
     fileAssoc: 'Filassociation',
-    setDefault: '⭐ Sätt SoloMD som standard Markdown-editor',
+    setDefault: '⭐ Sätt Prodigy Brain som standard Markdown-editor',
     settingDefault: 'Sätter…',
-    setDefaultHint: 'Registrerar SoloMD som standardapp för .md / .markdown / .mdown / .mkd-filer. På Windows läggs SoloMD också till i menyn "Öppna med". På Linux krävs xdg-utils.',
+    setDefaultHint: 'Registrerar Prodigy Brain som standardapp för .md / .markdown / .mdown / .mkd-filer. På Windows läggs Prodigy Brain också till i menyn "Öppna med". På Linux krävs xdg-utils.',
     language: 'Språk / 语言',
     restoreSession: 'Återställ tidigare flikar och paneler vid start',
     restoreSessionHint: 'Stäng av för att alltid starta med ett tomt fönster.',
@@ -693,7 +693,7 @@ export const sv: I18n = {
     revealInFileTreeOnOpen: 'Visa fil i filträdet vid öppning',
     revealInFileTreeOnOpenHint: "När på pekar filträdet på filens mapp när du öppnar en fil. Ett dolt filträd förblir dolt.",
     openLinkedFilesExternally: 'Öppna länkade filer med systemets standardapp',
-    openLinkedFilesExternallyHint: 'När på öppnar ett klick på en Markdown-länk till en lokal PDF- / Office- / annan dokumentfil den i systemets standardapp. Stäng av för att i stället konvertera den till Markdown. Länkar till .md / text / bilder öppnas alltid i SoloMD.',
+    openLinkedFilesExternallyHint: 'När på öppnar ett klick på en Markdown-länk till en lokal PDF- / Office- / annan dokumentfil den i systemets standardapp. Stäng av för att i stället konvertera den till Markdown. Länkar till .md / text / bilder öppnas alltid i Prodigy Brain.',
     autoCheckUpdate: 'Sök efter uppdateringar automatiskt',
     checkUpdate: 'Sök efter uppdateringar nu',
     checkingUpdate: 'Söker…',
@@ -702,9 +702,9 @@ export const sv: I18n = {
     updateCheckFailed: 'Kunde inte nå uppdateringsservern — kontrollera ditt nätverk och försök igen',
     telemetry: 'Skicka anonym användardata',
     telemetryHint:
-      'Hjälper till att förbättra SoloMD. Ingen IP-adress, inget filinnehåll, ingen personlig information.',
+      'Hjälper till att förbättra Prodigy Brain. Ingen IP-adress, inget filinnehåll, ingen personlig information.',
     telemetryNotice:
-      'SoloMD samlar in anonym användardata (funktionsanvändning, version, OS) för att förbättra produkten. Ingen IP-adress, inget filinnehåll och ingen personlig information. Du kan stänga av detta när som helst i inställningarna.',
+      'Prodigy Brain samlar in anonym användardata (funktionsanvändning, version, OS) för att förbättra produkten. Ingen IP-adress, inget filinnehåll och ingen personlig information. Du kan stänga av detta när som helst i inställningarna.',
     telemetryNoticeOk: 'Uppfattat',
     telemetryNoticeDisable: 'Stäng av nu',
     imageUploaderSection: 'Bilduppladdning (bildhotell)',
@@ -796,7 +796,7 @@ export const sv: I18n = {
     desc: 'En lättviktig, plattformsoberoende editor för Markdown och vanlig text.',
   },
   help: {
-    about: 'Om SoloMD',
+    about: 'Om Prodigy Brain',
     markdownGuide: 'Markdown-guide',
     keyboardShortcuts: 'Tangentbordsgenvägar',
     noMatchingSyntax: "Ingen matchande syntax",
@@ -804,7 +804,7 @@ export const sv: I18n = {
   },
   toast: {
     imageInsertFailed: "Kunde inte infoga bilden: {error}",
-    imageSavedOutsideVault: "Den här mappen kan inte lagra bilder ännu, så bilden sparades i SoloMD:s Dokument-mapp och länkades därifrån.",
+    imageSavedOutsideVault: "Den här mappen kan inte lagra bilder ännu, så bilden sparades i Prodigy Brain:s Dokument-mapp och länkades därifrån.",
     newWindowFailed: 'Det gick inte att öppna ett nytt fönster',
     noActiveDoc: 'Inget aktivt dokument',
     copied: 'Kopierat',
@@ -877,7 +877,7 @@ export const sv: I18n = {
     selectTextForAi: "Markera lite text först och klicka sedan på AI-omskrivning (eller tryck {chord}).",
     shareUnsupported: "Delning stöds inte i den här iOS-versionen",
     shareFailed: "Delningen misslyckades: {error}",
-    androidAllFilesReturn: "Slå på ”Åtkomst till alla filer” och kom sedan tillbaka — SoloMD startar om sig själv så att behörigheten börjar gälla.",
+    androidAllFilesReturn: "Slå på ”Åtkomst till alla filer” och kom sedan tillbaka — Prodigy Brain startar om sig själv så att behörigheten börjar gälla.",
     pinyinCopied: "Pinyin kopierat till urklipp",
   },
   dialog: {
@@ -1122,7 +1122,7 @@ export const sv: I18n = {
   integrations: {
     heading: 'Integrationer',
     intro:
-      'SoloMD pratar med din terminal och med MCP-medvetna AI-klienter (Claude Desktop, Codex CLI, Cursor) så att du kan läsa/skriva dina anteckningar utanför appen.',
+      'Prodigy Brain pratar med din terminal och med MCP-medvetna AI-klienter (Claude Desktop, Codex CLI, Cursor) så att du kan läsa/skriva dina anteckningar utanför appen.',
     cliTitle: 'CLI (solomd)',
     cliInstalled: 'Installerad i {path}',
     cliNotInstalled: 'Inte installerad',
@@ -1135,7 +1135,7 @@ export const sv: I18n = {
       'Kör detta i din terminal — sudo krävs för /usr/local/bin:',
     cliSubcommandsHeading: 'Vad kan den göra?',
     cliSubcommands: {
-      open: 'open <titel|sökväg> — öppna en anteckning i SoloMD',
+      open: 'open <titel|sökväg> — öppna en anteckning i Prodigy Brain',
       new: 'new <titel> [text] — skapa + öppna en ny anteckning',
       list: 'list [mapp] — lista markdown-filer',
       search: 'search <fråga> — sök i dina anteckningar',
@@ -1171,9 +1171,9 @@ export const sv: I18n = {
     mcpWriteNote:
       'write_note + append_to_note är avstängda som standard. Skicka --allow-write för att slå på dem.',
     // ---- v4.4.5: MCP auto-install across 6 AI clients (EN backfill) ----
-    aiClientsTitle: 'Hook SoloMD into your AI clients',
+    aiClientsTitle: 'Hook Prodigy Brain into your AI clients',
     aiClientsIntro:
-      'One click and SoloMD writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
+      'One click and Prodigy Brain writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
     aiClientsNotInstalled: 'not installed',
     aiClientsAlreadyConfigured: 'configured ✓',
     aiClientsReady: 'ready to inject',
@@ -1181,11 +1181,11 @@ export const sv: I18n = {
     aiClientsRemoveBtn: 'Remove',
     aiClientsAllowWrite:
       'Allow writes (--allow-write on the MCP server)',
-    aiClientsInjectBtn: 'Inject SoloMD into {n} client(s)',
+    aiClientsInjectBtn: 'Inject Prodigy Brain into {n} client(s)',
     aiClientsInjectBtnZero: 'Nothing to inject',
     aiClientsInjectedToast:
-      '✓ Injected SoloMD into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
-    aiClientsRemovedToast: '✓ Removed SoloMD entry from {name}.',
+      '✓ Injected Prodigy Brain into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
+    aiClientsRemovedToast: '✓ Removed Prodigy Brain entry from {name}.',
     aiClientsRestartHint:
       'After injecting, restart the AI client (or use its "Reload MCP servers" command if it has one) for the new server to load.'
 ,
@@ -1484,7 +1484,7 @@ export const sv: I18n = {
     captureHeading: 'HTTP-uppfångningsändpunkt',
     enableCapture: 'Aktivera uppfångningsändpunkt',
     enableCaptureHint:
-      'Av som standard. När påslagen lyssnar SoloMD på 127.0.0.1 (endast loopback) efter POST-förfrågningar för nya anteckningar från ett webbläsartillägg, iOS Genväg, shellskript eller curl. Anteckningar landar i arbetsytans inkorgsmapp med `inbox: true` i sin YAML.',
+      'Av som standard. När påslagen lyssnar Prodigy Brain på 127.0.0.1 (endast loopback) efter POST-förfrågningar för nya anteckningar från ett webbläsartillägg, iOS Genväg, shellskript eller curl. Anteckningar landar i arbetsytans inkorgsmapp med `inbox: true` i sin YAML.',
     endpoint: 'Ändpunkt',
     statusRunning: 'körs',
     statusStarting: 'startar…',
@@ -1510,7 +1510,7 @@ export const sv: I18n = {
       'HTTP-yta som endast är tillgänglig på localhost och som exponerar samma valvverktyg som MCP. Användbar för Alfred, Raycast, n8n, shellskript, iOS Genvägar — allt som inte talar MCP.',
     enable: 'Aktivera REST-API',
     enableHint:
-      'Av som standard. När påslagen lyssnar SoloMD på 127.0.0.1 (endast loopback). Alla rutter utom den publika bannern kräver bearer-token nedan.',
+      'Av som standard. När påslagen lyssnar Prodigy Brain på 127.0.0.1 (endast loopback). Alla rutter utom den publika bannern kräver bearer-token nedan.',
     endpoint: 'Ändpunkt',
     statusRunning: 'körs',
     statusStarting: 'startar…',
@@ -1537,7 +1537,7 @@ export const sv: I18n = {
     close: 'Stäng',
     chooseTitle: 'Konfigurera din AI-assistent',
     chooseSub:
-      'SoloMD fungerar utan AI, men agentpanelen och recepten behöver en modell. Välj en väg — du kan ändra den när som helst i Inställningar → AI.',
+      'Prodigy Brain fungerar utan AI, men agentpanelen och recepten behöver en modell. Välj en väg — du kan ändra den när som helst i Inställningar → AI.',
     cloudTitle: 'Moln (BYOK)',
     cloudBody:
       'Anthropic Claude, OpenAI ChatGPT, Google Gemini, DeepSeek och 10+ till. Ta med din egen API-nyckel.',
@@ -1550,7 +1550,7 @@ export const sv: I18n = {
     localDetecting: 'Letar efter en körande Ollama-server…',
     localNotRunning: 'Ingen Ollama-server upptäckt på localhost:11434.',
     localNotRunningHint:
-      'Installera Ollama (~80 MB), starta det och klicka sedan på Försök igen. SoloMD bundlar inte Ollama.',
+      'Installera Ollama (~80 MB), starta det och klicka sedan på Försök igen. Prodigy Brain bundlar inte Ollama.',
     localInstallBtn: 'Installera Ollama',
     localRetryBtn: 'Försök upptäcka igen',
     localRunningNoModel:
@@ -1672,7 +1672,7 @@ export const sv: I18n = {
     autoEngageFocusHint: 'Att starta en pomodoro slår på fokusläget under tiden; när sessionen avslutas återställs ditt tidigare läge.',
     defaultDuration: 'Standardlängd',
     customDurationLabel: 'Anpassad (minuter)',
-    notificationTitle: 'SoloMD — fokussession klar',
+    notificationTitle: 'Prodigy Brain — fokussession klar',
     notificationBody: '{minutes} min · {words} ord skrivna',
   },
   quickSwitcher: {
@@ -1743,7 +1743,7 @@ export const sv: I18n = {
   cloudSync: {
     detectedTitle: 'Arbetsytan ligger i {label}',
     detectedHint:
-      'Filer som sparas här sprids automatiskt till dina andra enheter via molnleverantören. SoloMD lägger till sessionsåterställning mellan enheter ovanpå — öppna samma arbetsyta på en annan maskin och samma flikar kommer tillbaka.',
+      'Filer som sparas här sprids automatiskt till dina andra enheter via molnleverantören. Prodigy Brain lägger till sessionsåterställning mellan enheter ovanpå — öppna samma arbetsyta på en annan maskin och samma flikar kommer tillbaka.',
     siblingCount: '{n} andra enhet(er) har öppnat denna arbetsyta.',
     restoreTitle: 'Fortsätt där du slutade?',
     restoreLead:
@@ -1761,7 +1761,7 @@ export const sv: I18n = {
   githubSync: {
     heading: 'GitHub-synk',
     intro:
-      'Pusha ditt valv till en privat GitHub-repo så att det följer dig mellan enheter. Dina data stannar på ditt konto — SoloMD kör bara git push och git pull.',
+      'Pusha ditt valv till en privat GitHub-repo så att det följer dig mellan enheter. Dina data stannar på ditt konto — Prodigy Brain kör bara git push och git pull.',
     signInTitle: 'Anslut till GitHub',
     signInHint:
       'Klistra in en personlig åtkomsttoken. Lagras i ditt OS:s nyckelring — skickas aldrig någonstans utom till api.github.com.',
@@ -1851,11 +1851,11 @@ export const sv: I18n = {
     conflictResolveFailed: 'Lösningen misslyckades',
     keychainHintTitle: 'macOS frågar efter ditt lösenord — klicka "Tillåt alltid"',
     keychainHintBody:
-      'Första gången SoloMD pushar till GitHub visar macOS en Keychain-dialog så det kan läsa din sparade token. Om end-to-end-kryptering är på får du en till fråga om krypteringsnyckeln. Klicka "Tillåt alltid" (inte bara "Tillåt") på varje — det ger SoloMD permanent åtkomst och du ser inte frågan igen på den här Mac-en. Om du klickar "Tillåt" en gång får du frågan vid varje push.',
+      'Första gången Prodigy Brain pushar till GitHub visar macOS en Keychain-dialog så det kan läsa din sparade token. Om end-to-end-kryptering är på får du en till fråga om krypteringsnyckeln. Klicka "Tillåt alltid" (inte bara "Tillåt") på varje — det ger Prodigy Brain permanent åtkomst och du ser inte frågan igen på den här Mac-en. Om du klickar "Tillåt" en gång får du frågan vid varje push.',
     proxyTitle: 'HTTPS-proxy (för GFW / företagsnätverk)',
     proxyPlaceholder: 'http://127.0.0.1:7897 eller socks5://127.0.0.1:1080',
     proxyHint:
-      'Dirigerar git push / pull genom denna proxy. Lämna tomt för direktanslutning. macOS GUI-appar ärver inte HTTPS_PROXY från shellet, så ange den här specifikt för SoloMD. Löser också "Operation timed out" när github.com inte är direkt nåbar.',
+      'Dirigerar git push / pull genom denna proxy. Lämna tomt för direktanslutning. macOS GUI-appar ärver inte HTTPS_PROXY från shellet, så ange den här specifikt för Prodigy Brain. Löser också "Operation timed out" när github.com inte är direkt nåbar.',
     proxySaveBtn: 'Spara proxy',
     proxySaving: 'Sparar…',
     proxySavedToast: 'Proxy sparad.',
@@ -1875,7 +1875,7 @@ export const sv: I18n = {
     upgradeRowBtn: 'Aktivera kryptering',
     upgradeFormTitle: 'Aktivera end-to-end-kryptering',
     upgradeFormBody:
-      'Sätt en lösenfras. SoloMD härleder en nyckel (Argon2id) och krypterar om varje fil innan nästa push.',
+      'Sätt en lösenfras. Prodigy Brain härleder en nyckel (Argon2id) och krypterar om varje fil innan nästa push.',
     upgradeForcePushWarning:
       'Detta force-pushar den krypterade historiken över fjärrkopian — gamla klartextcommits blir onåbara på GitHub. Den som redan klonat repot måste klona om. Om du glömmer lösenfrasen är dina data oåterkalleliga.',
     upgradePassphrasePlaceholder: 'Valv-lösenfras (minst 8 tecken)',
@@ -1918,7 +1918,7 @@ export const sv: I18n = {
       'Push your vault to a Gitea server. Enter your server URL and a Personal Access Token to get started.',
     giteaUrlTitle: 'Gitea server URL',
     giteaUrlHint:
-      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). SoloMD will append /api/v1 automatically.',
+      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). Prodigy Brain will append /api/v1 automatically.',
     giteaUrlValidateBtn: 'Validate URL',
     giteaUrlValidating: 'Validating...',
     giteaTokenTitle: 'Gitea Personal Access Token',

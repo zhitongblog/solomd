@@ -320,7 +320,7 @@ pub async fn fetch_image_bytes(url: String) -> Result<Vec<u8>, String> {
     }
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
-        .user_agent(concat!("SoloMD/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ProdigyBrain/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("client: {e}"))?;
     let resp = client
@@ -1273,7 +1273,7 @@ pub async fn print_webview_to_pdf(
             if let Some((w_pt, h_pt)) = paper {
                 let paper_size = gtk::PaperSize::new_custom(
                     "solomd-paper",
-                    "SoloMD Paper",
+                    "Prodigy Brain Paper",
                     w_pt,
                     h_pt,
                     gtk::Unit::Points,
@@ -3640,6 +3640,9 @@ pub fn cancel_update_download() {
 /// Download the platform installer for `version` (switching to Gitee automatically
 /// when the visitor is in China, with cross-mirror fallback between Gitee and GitHub)
 /// and launch the installer directly.
+/// Fork switch: see the note inside `download_and_install_update`.
+const UPSTREAM_UPDATER_ENABLED: bool = false;
+
 #[tauri::command]
 pub async fn download_and_install_update(
     version: String,
@@ -3650,6 +3653,13 @@ pub async fn download_and_install_update(
     use std::io::Write;
     use std::sync::atomic::Ordering;
     use tauri::Emitter;
+
+    // Prodigy Brain: the upstream self-updater downloads and runs SoloMD
+    // installers from the original author's release hosts with no signature
+    // check. It stays off until this fork has its own signed release feed.
+    if !UPSTREAM_UPDATER_ENABLED {
+        return Err("Updates are not available in this build.".to_string());
+    }
 
     UPDATE_CANCELLED.store(false, Ordering::SeqCst);
 

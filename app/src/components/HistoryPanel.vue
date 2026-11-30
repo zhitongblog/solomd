@@ -221,7 +221,7 @@ async function onRestoreSnapshot(entry: SyncVersionEntry) {
 async function onInit() {
   if (!folder.value) return;
   try {
-    await gh.init(folder.value, 'init: SoloMD workspace');
+    await gh.init(folder.value, 'init: Prodigy Brain workspace');
     toasts.success(t('history.initialized'));
     reload();
   } catch (e) {

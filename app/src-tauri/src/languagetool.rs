@@ -267,7 +267,7 @@ static CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(5))
-        .user_agent(concat!("SoloMD/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("ProdigyBrain/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|e| format!("http client init failed: {e}"))
 });

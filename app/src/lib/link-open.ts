@@ -1,7 +1,7 @@
 /**
  * What a click on a rendered Markdown link does — shared by the preview and
  * the Windows live-edit blocks, so neither can ever let the webview follow
- * the link itself. Following it replaced the whole SoloMD UI with the web
+ * the link itself. Following it replaced the whole Prodigy Brain UI with the web
  * page (and on Windows left no way out but right-click → Back).
  *
  *   - wikilink            → resolved in-app (`solomd:wiki-open`)

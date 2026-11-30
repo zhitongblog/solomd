@@ -451,7 +451,7 @@ md.inline.ruler.after('strikethrough', 'subscript', (state, silent) => {
 
 // ---- Image with a space in its path (#345) -----------------------------------
 // CommonMark doesn't allow a space in a bare link destination, so
-// `![](D:/Program Files/a.png)` renders as literal text. SoloMD used to write
+// `![](D:/Program Files/a.png)` renders as literal text. Prodigy Brain used to write
 // exactly that when pasting into an image folder whose path had a space (it
 // now percent-encodes, see md-image-url.ts), so notes in the wild still carry
 // such links. Accept them as images — but only when the destination is a

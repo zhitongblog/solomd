@@ -51,7 +51,7 @@ const KEYRING_SERVICE: &str = "solomd-github";
 const KEYRING_USER: &str = "personal-access-token";
 const SYNC_CONFIG_FILE: &str = ".solomd/sync.json";
 const GITHUB_API: &str = "https://api.github.com";
-const USER_AGENT: &str = "SoloMD-sync/2.6";
+const USER_AGENT: &str = "ProdigyBrain-sync/2.6";
 
 /// v3.0 — process-local token cache. Auto-push fires every save and
 /// auto-pull every N minutes; without this each call would re-read the
@@ -484,7 +484,7 @@ pub async fn github_create_vault_repo(name: String, private: bool) -> Result<Git
         // remote, which simplifies the first push. Without it a brand-new
         // vault would have to push --set-upstream into nothing.
         auto_init: true,
-        description: "Notes vault — synced by SoloMD",
+        description: "Notes vault — synced by Prodigy Brain",
     };
     api_post("/user/repos", &token, &req).await
 }
@@ -577,7 +577,7 @@ fn ensure_gitignore_excludes_solomd(workspace: &Path) -> Result<(), String> {
     if !new.is_empty() && !new.ends_with('\n') {
         new.push('\n');
     }
-    new.push_str("# SoloMD workspace metadata — per-device, do not sync.\n");
+    new.push_str("# Prodigy Brain workspace metadata — per-device, do not sync.\n");
     new.push_str(".solomd/\n");
     fs::write(&gitignore, new).map_err(|e| e.to_string())
 }
@@ -1162,7 +1162,7 @@ pub async fn gitea_create_vault_repo(
         name: &name,
         private,
         auto_init: true,
-        description: "Notes vault — synced by SoloMD",
+        description: "Notes vault — synced by Prodigy Brain",
     };
     // Gitea uses the same POST /api/v1/user/repos endpoint.
     gitea_api_post(&base, "/api/v1/user/repos", &token, &req).await
@@ -1281,7 +1281,7 @@ pub async fn gitee_create_vault_repo(name: String, private: bool) -> Result<GitH
         name: &name,
         private,
         auto_init: true,
-        description: "Notes vault — synced by SoloMD",
+        description: "Notes vault — synced by Prodigy Brain",
     };
     let res = reqwest::Client::new()
         .post(&url)
@@ -1557,7 +1557,7 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
                 .map_err(|e| e.to_string())?;
             let upstream_oid = upstream_commit.id();
             head_ref
-                .set_target(upstream_oid, "fast-forward via SoloMD GitHub sync")
+                .set_target(upstream_oid, "fast-forward via Prodigy Brain GitHub sync")
                 .map_err(|e| e.to_string())?;
             repo.set_head(&format!("refs/heads/{}", branch_name))
                 .map_err(|e| e.to_string())?;
@@ -1674,7 +1674,7 @@ fn signature(repo: &Repository) -> Result<Signature<'static>, String> {
     if let Ok(sig) = repo.signature() {
         return Ok(sig.to_owned());
     }
-    Signature::now("SoloMD", "solomd@local").map_err(|e| e.to_string())
+    Signature::now("Prodigy Brain", "prodigybrain@local").map_err(|e| e.to_string())
 }
 
 fn read_config_opt(workspace: &Path) -> Option<SyncConfig> {

@@ -1,7 +1,7 @@
 /**
  * Custom CSS theme injection.
  *
- * Lets the user point SoloMD at any .css file on disk; we read it via Tauri
+ * Lets the user point Prodigy Brain at any .css file on disk; we read it via Tauri
  * and inject as a <style id="solomd-custom-theme"> element. Re-applying
  * replaces the previous content. Empty path removes the style element.
  */
@@ -14,7 +14,7 @@ const STYLE_ID = 'solomd-custom-theme';
 
 /**
  * A selector that (also) targets `body` — `body`, `body:root`, `html body`,
- * `body, .foo`, `body[data-theme]`, … SoloMD forces
+ * `body, .foo`, `body[data-theme]`, … Prodigy Brain forces
  * `background-attachment: scroll !important` on body to stop drag flicker; a
  * theme that (re)sets it to `fixed` on body would override that and make the
  * whole viewport re-rasterize on every frame while dragging → flicker.

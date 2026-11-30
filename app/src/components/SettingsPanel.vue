@@ -43,6 +43,7 @@ import { usesCommandKey } from '../lib/platform';
 import { isMasBuild } from '../lib/check-update';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { UPSTREAM_SERVICES_ENABLED } from '../lib/brand';
 import { useFiles } from '../composables/useFiles';
 import AISettings from './AISettings.vue';
 import CitationPickerSettings from './CitationPickerSettings.vue';
@@ -52,7 +53,7 @@ import CostMeterSettings from './CostMeterSettings.vue';
 import IntegrationsSettings from './IntegrationsSettings.vue';
 // v4.0 Pillar 2 — Agent Recipes panel. Mounted under the existing
 // "Integrations" category so users find Recipes alongside CLI / MCP /
-// AI rewrite — i.e. the cluster of "things SoloMD talks to" rather
+// AI rewrite — i.e. the cluster of "things Prodigy Brain talks to" rather
 // than a brand-new top-level category.
 import RecipesSettings from './RecipesSettings.vue';
 import GithubSyncSettings from './GithubSyncSettings.vue';
@@ -271,7 +272,7 @@ function isCustomised(action: KeyActionDef): boolean {
   return action.id in settings.keybindings;
 }
 /**
- * Shortcuts another program takes over before SoloMD sees them — AMD
+ * Shortcuts another program takes over before Prodigy Brain sees them — AMD
  * Software's global hotkeys own most of the Ctrl+Shift row, Microsoft Pinyin
  * takes one more. Nothing can be detected at runtime (the chord never
  * arrives), so the panel names them and offers somewhere else to put the
@@ -1441,6 +1442,7 @@ function onSelectPdfFont(v: string) {
 
         <!-- Supporter micro-guide card on the first page (Option A) -->
         <div
+          v-if="UPSTREAM_SERVICES_ENABLED"
           data-cat="basics" data-basics="appearance"
           class="settings__supporter-guide"
           :class="{ 'settings__supporter-guide--active': Boolean(activeSupporterBadge) }"
@@ -1451,8 +1453,8 @@ function onSelectPdfFont(v: string) {
               <span>
                 {{
                   activeSupporterBadge
-                    ? (isZhLocale ? '感谢你支持 SoloMD 独立开发' : 'Thank you for supporting SoloMD')
-                    : (isZhLocale ? '喜欢 SoloMD？' : 'Enjoying SoloMD?')
+                    ? (isZhLocale ? '感谢你支持 Prodigy Brain 独立开发' : 'Thank you for supporting Prodigy Brain')
+                    : (isZhLocale ? '喜欢 Prodigy Brain？' : 'Enjoying Prodigy Brain?')
                 }}
               </span>
               <span v-if="activeSupporterBadge" class="settings__supporter-guide-tag">
@@ -1464,10 +1466,10 @@ function onSelectPdfFont(v: string) {
                 activeSupporterBadge
                   ? (isZhLocale
                       ? '你的专属「✨ 支持者」徽章已永久点亮，再次感谢你的认可与鼓励。'
-                      : 'Your exclusive "✨ Supporter" badge is permanently active. Thank you for helping keep SoloMD independent.')
+                      : 'Your exclusive "✨ Supporter" badge is permanently active. Thank you for helping keep Prodigy Brain independent.')
                   : (isZhLocale
-                      ? 'SoloMD 坚持本地优先、永久免费无广告。请开发者喝杯咖啡，即可永久点亮专属「✨ 支持者」徽章。'
-                      : 'SoloMD is local-first, free forever, and ad-free. Buy the developer a coffee to permanently unlock your "✨ Supporter" badge.')
+                      ? 'Prodigy Brain 坚持本地优先、永久免费无广告。请开发者喝杯咖啡，即可永久点亮专属「✨ 支持者」徽章。'
+                      : 'Prodigy Brain is local-first, free forever, and ad-free. Buy the developer a coffee to permanently unlock your "✨ Supporter" badge.')
               }}
             </p>
           </div>
@@ -1481,7 +1483,7 @@ function onSelectPdfFont(v: string) {
               {{
                 activeSupporterBadge
                   ? (isZhLocale ? '查看支持者徽章' : 'View Badge')
-                  : (isZhLocale ? '支持独立开发' : 'Support SoloMD')
+                  : (isZhLocale ? '支持独立开发' : 'Support Prodigy Brain')
               }}
             </span>
           </button>
@@ -2410,7 +2412,7 @@ function onSelectPdfFont(v: string) {
           <p class="setting-hint">
             {{ isZhLocale
               ? '无需重新编译即可添加自定义「/」斜杠命令、文本转换规则（正则/模板）、权限隔离沙箱脚本与 Webhook 发布动作。支持保存在本地或工作区 .solomd/plugins/*.json。'
-              : 'Extend SoloMD with declarative JSON manifests for custom "/" slash commands, regex/template transforms, capability-scoped sandboxed scripts, and webhook publishers.' }}
+              : 'Extend Prodigy Brain with declarative JSON manifests for custom "/" slash commands, regex/template transforms, capability-scoped sandboxed scripts, and webhook publishers.' }}
           </p>
           <div style="display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0;">
             <button

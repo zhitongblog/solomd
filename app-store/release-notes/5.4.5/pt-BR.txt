@@ -1,5 +1,0 @@
-• Exportação em streaming para DOCX grandes: IPC binário em blocos sem JSON, pré-carregamento limitado de imagens e armazenamento sem recompressão de word/media/* para documentos de 289 MB+
-• Ocultar linhas em branco na Edição ao Vivo: Nova opção para recolher linhas vazias extras e obter um layout WYSIWYG mais limpo
-• Imagens em blocos HTML na Edição ao Vivo: Imagens e badges Markdown dentro de div agora são renderizados mesmo com o cursor dentro do bloco
-• Alinhamento de mídia: Corrigido o alinhamento de imagens consecutivas na Visualização, HTML e PDF
-• Sincronização Baidu Netdisk: Listagem recursiva corrigida para xpan/multimedia?method=listall, fallback paralelo em 4 vias e logs detalhados por etapa

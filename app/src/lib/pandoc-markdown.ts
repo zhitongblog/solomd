@@ -8,7 +8,7 @@
  * Pandoc misinterprets `--- ... ---` as a 3-character-wide `multiline_table`
  * (`<table style="width:6%">`), crushing the footer into a vertical narrow strip.
  * Disabling those legacy ASCII table extensions while keeping `pipe_tables`
- * matches SoloMD's CommonMark/GFM preview semantics.
+ * matches Prodigy Brain's CommonMark/GFM preview semantics.
  */
 export function buildPandocFromArg(hardBreaks: boolean): string {
   // #683 — Enable `lists_without_preceding_blankline` and disable
@@ -21,7 +21,7 @@ export function buildPandocFromArg(hardBreaks: boolean): string {
 }
 
 /**
- * Strip SoloMD internal TOC / merged-book HTML markers and ensure standalone
+ * Strip Prodigy Brain internal TOC / merged-book HTML markers and ensure standalone
  * `---` horizontal rules outside leading YAML front matter and fenced code blocks
  * are surrounded by blank lines so Pandoc never parses them as setext headings
  * or mid-document YAML metadata blocks.

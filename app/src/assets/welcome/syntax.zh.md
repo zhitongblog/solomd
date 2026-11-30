@@ -1,4 +1,4 @@
-# Markdown 语法 — SoloMD 都支持哪些
+# Markdown 语法 — Prodigy Brain 都支持哪些
 
 这是一份能动手验证的速查表。切到 **预览** 模式（按 `Ctrl+Shift+P` 直到看到预览）就能看到每个块的渲染效果。
 
@@ -87,7 +87,7 @@ imageRoot: ./images
 ---
 ```
 
-`imageRoot` 是 SoloMD 的扩展 —— 粘贴/拖拽进来的图片会保存到这个目录（相对于文档所在位置）。
+`imageRoot` 是 Prodigy Brain 的扩展 —— 粘贴/拖拽进来的图片会保存到这个目录（相对于文档所在位置）。
 
 ## 横线 = 演讲分页符
 

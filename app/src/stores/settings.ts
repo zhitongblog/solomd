@@ -197,7 +197,7 @@ interface Settings {
   highlightCurrentLine: boolean;
   /** Use the document's first non-empty line as the tab title instead of the
    *  on-disk filename (off by default). Useful when a 3rd-party tool opens
-   *  temporary/UUID-named files in SoloMD. */
+   *  temporary/UUID-named files in Prodigy Brain. */
   tabTitleFromFirstLine: boolean;
   /** Before saving an existing file path, check whether the file still exists
    *  on disk; if missing (e.g. a 3rd-party app cleaned up its temporary file),
@@ -339,7 +339,7 @@ interface Settings {
   // don't clobber one shared tab blob. Unsaved + untitled tabs always follow
   // the user across workspaces so no in-progress work is lost.
   perWorkspaceTabs: boolean;
-  // When a file watched by SoloMD is modified by another program (other
+  // When a file watched by Prodigy Brain is modified by another program (other
   // editor, git checkout, sync client), reload the buffer automatically
   // if the tab has no unsaved changes. Default on. Dirty tabs always
   // show the reload/overwrite/cancel dialog regardless of this setting —
@@ -542,7 +542,7 @@ interface Settings {
   // the keyboard interception.
   slashCommandsEnabled: boolean;
   fenceLanguageSuggestions: boolean;
-  // v3.6: PNG export — show "Created with SoloMD · solomd.app" footer
+  // v3.6: PNG export — show "Created with Prodigy Brain · solomd.app" footer
   // under the rendered note. Default ON (mild self-promotion is fine
   // for a free MIT app), but explicitly toggleable in Settings → Export
   // for users who don't want the watermark on screenshots they share.
@@ -718,7 +718,7 @@ interface Settings {
   // is a pane id (search / outline / backlinks / tags / history / agent).
   // Default matches the pre-v4.3.0 hardcoded order. Panes not in the list
   // (newly added in a future release) get appended to the end so the user's
-  // saved layout isn't blown away by a SoloMD update. Issue #57b.
+  // saved layout isn't blown away by a Prodigy Brain update. Issue #57b.
   rsPaneOrder: string[];
   // v4.3.0: preview-pane font size (px). Decoupled from editor `fontSize`
   // so users can tune editor density and preview readability separately
@@ -968,7 +968,7 @@ function defaults(): Settings {
     windowsEditorEngine: 'auto',
     windowsEditorEngineExplicit: false,
     uiFontSize: 13,
-    autoCheckUpdate: true,
+    autoCheckUpdate: false,
     language: (() => {
       // Detect browser language on first run. Maps navigator BCP-47 tag
       // to one of the 15 shipped UI locales; everything else → 'en'.
@@ -997,7 +997,7 @@ function defaults(): Settings {
     plantumlServer: 'https://www.plantuml.com/plantuml',
     limitEditorWidth: true,
     customCssPath: '',
-    telemetryEnabled: true,
+    telemetryEnabled: false,
     telemetryNoticeAck: false,
     restoreSession: true,
     perWorkspaceTabs: true,
@@ -1111,7 +1111,7 @@ function defaults(): Settings {
     pomodoroDefaultMinutes: 25,
     slashCommandsEnabled: true,
     fenceLanguageSuggestions: true,
-    imageExportBranding: true,
+    imageExportBranding: false,
     exportHtmlWithNav: true,
     exportHtmlPaginated: false,
     exportHtmlTopicNav: true,

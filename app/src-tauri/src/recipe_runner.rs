@@ -1100,7 +1100,7 @@ async fn run_recipe_chat_loop(
     // itself materialises the tool schema array via `agent_tools`.
     let tools_list = recipe.tools.join(", ");
     let system_text = format!(
-        "You are a SoloMD agent running a recipe ({}).\n\
+        "You are a Prodigy Brain agent running a recipe ({}).\n\
          Allowed tools: {tools_list}.\n\
          Write-cap: {} (writes beyond this will be refused).\n\
          Use the tools to gather information and (when allow-write is set) save results.\n",
@@ -1375,7 +1375,7 @@ fn commit_branch_changes(
         .get_string("user.name")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "SoloMD Agent".to_string());
+        .unwrap_or_else(|| "Prodigy Brain Agent".to_string());
     let email = cfg
         .get_string("user.email")
         .ok()
@@ -1475,7 +1475,7 @@ fn commit_on_branch(
         .get_string("user.name")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "SoloMD Agent".to_string());
+        .unwrap_or_else(|| "Prodigy Brain Agent".to_string());
     let email = cfg
         .get_string("user.email")
         .ok()

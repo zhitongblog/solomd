@@ -1081,7 +1081,7 @@ pub async fn sync_export_logs_to_desktop(app: tauri::AppHandle) -> Result<String
 
     tauri::async_runtime::spawn_blocking(move || {
         let date_tag = chrono::Local::now().format("%Y-%m-%d_%H%M%S").to_string();
-        let zip_path = desktop_dir.join(format!("SoloMD-logs-{date_tag}.zip"));
+        let zip_path = desktop_dir.join(format!("ProdigyBrain-logs-{date_tag}.zip"));
         let file = std::fs::File::create(&zip_path)
             .map_err(|e| format!("failed to create log archive: {e}"))?;
         let mut zip = zip::ZipWriter::new(file);
@@ -1711,7 +1711,7 @@ fn unlock_vault_manifest(
 fn build_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .timeout(Duration::from_secs(45))
-        .user_agent("SoloMD-WebDAV/5.0")
+        .user_agent("ProdigyBrain-WebDAV/5.0")
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {e}"))
 }

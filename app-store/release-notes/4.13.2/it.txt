@@ -1,9 +1,0 @@
-Una nota non può più eseguire codice. L'HTML inline di un file markdown veniva reso direttamente nell'app, senza alcun filtro: uno script nascosto nella nota di qualcun altro girava dentro l'editor. Il markdown reso viene ora sanificato ovunque compaia — anteprima, modifica live, presentazione e tutte le esportazioni. L'HTML inline normale continua a funzionare; script, gestori di eventi e link javascript: no. Se hai aperto markdown che non hai scritto tu, è l'aggiornamento da installare.
-
-I diagrammi Mermaid vengono resi quando esporti un PDF testuale. Prima quel percorso stampava il sorgente del diagramma. La stampa non scarica più il foglio di stile matematico dalla rete, così le equazioni mantengono la formattazione offline.
-
-Il nome del documento non sparisce più nelle finestre strette e la barra degli strumenti espansa è alta un terzo di prima, senza vuoto in mezzo alla seconda riga.
-
-Scegliere un tema e non vedere alcun cambiamento ora viene spiegato: un tema del marketplace che definisce insieme i colori chiari e scuri ha la meglio sul selettore integrato, che adesso lo nomina e lo disattiva con un clic.
-
-L'app si avvia più in fretta. Prima veniva compilato tutto prima del primo fotogramma: il motore dei diagrammi, entrambi i dizionari cinesi, le esportazioni PDF e Word, la presentazione. Ora si caricano quando servono e il primo disegno è circa il 30% più rapido.

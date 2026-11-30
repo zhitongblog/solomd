@@ -3,10 +3,11 @@
 
 mod linux_a11y;
 mod runner;
+#[allow(dead_code)]
 mod windows_install_migration;
 
 #[cfg(any(target_os = "windows", test))]
-const WINDOWS_APP_USER_MODEL_ID: &str = "app.solomd";
+const WINDOWS_APP_USER_MODEL_ID: &str = "app.prodigybrain";
 
 #[cfg(any(target_os = "windows", test))]
 fn windows_app_user_model_id_wide() -> Vec<u16> {
@@ -33,13 +34,15 @@ fn main() {
     // v4.11.7: the MSI in Program Files is now the only installed Windows
     // channel. If this user still has the retired per-user NSIS build, let its
     // own uninstaller remove only that legacy installation before any UI opens.
-    windows_install_migration::migrate_legacy_nsis_install();
+    // Prodigy Brain: the SoloMD legacy-install migration is disabled so this
+    // fork never touches a real SoloMD installation on the same machine.
+    // windows_install_migration::migrate_legacy_nsis_install();
 
     // The NSIS uninstaller above cannot remove taskbar pins; a pin against
     // the retired %LOCALAPPDATA% install lives on as a dead, blank-icon
     // button. Sweep those on every launch (also heals machines that
     // migrated before this fix shipped).
-    windows_install_migration::remove_stale_taskbar_pins();
+    // windows_install_migration::remove_stale_taskbar_pins();
 
     // Keep the running process on the same stable Windows identity as the MSI
     // shortcuts. Taskbar pins and icon caches use this identity across upgrades.

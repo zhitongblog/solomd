@@ -439,11 +439,11 @@ async function copyExample(text: string) {
 
         <template v-if="activeTab === 'cli'">
           <p class="help__lead">
-            SoloMD 自带一个 <code>solomd</code> 命令行工具，方便从终端开 / 建 / 搜笔记。
+            Prodigy Brain 自带一个 <code>solomd</code> 命令行工具，方便从终端开 / 建 / 搜笔记。
           </p>
           <section class="help__section">
             <h3>安装 / Install</h3>
-            <pre class="help__code" @click="copyExample('curl -fsSL https://raw.githubusercontent.com/zhitongblog/solomd/main/scripts/install-cli.sh | bash')" :title="t('help.clickToCopy')">curl -fsSL https://raw.githubusercontent.com/zhitongblog/solomd/main/scripts/install-cli.sh | bash</pre>
+            <pre class="help__code" @click="copyExample('bash scripts/install-cli.sh')" :title="t('help.clickToCopy')">bash scripts/install-cli.sh</pre>
             <p class="help__hint">
               脚本会装到 <code>/usr/local/bin/solomd</code>（或 <code>~/.local/bin</code>）。装完直接 <code>solomd help</code>。
             </p>
@@ -452,7 +452,7 @@ async function copyExample(text: string) {
             <h3>子命令 / Commands</h3>
             <table class="help__keys">
               <tbody>
-              <tr><td class="help__keys-key"><code>solomd open &lt;title|path&gt;</code></td><td class="help__keys-desc"><div>在 SoloMD 中打开指定笔记</div><div class="help__keys-en">Open note in SoloMD</div></td></tr>
+              <tr><td class="help__keys-key"><code>solomd open &lt;title|path&gt;</code></td><td class="help__keys-desc"><div>在 Prodigy Brain 中打开指定笔记</div><div class="help__keys-en">Open note in Prodigy Brain</div></td></tr>
               <tr><td class="help__keys-key"><code>solomd new &lt;title&gt; [text]</code></td><td class="help__keys-desc"><div>在笔记目录创建新笔记并打开</div><div class="help__keys-en">Create + open new note</div></td></tr>
               <tr><td class="help__keys-key"><code>solomd list [folder]</code></td><td class="help__keys-desc"><div>列出文件夹内的 markdown 文件</div><div class="help__keys-en">List markdown files in a folder</div></td></tr>
               <tr><td class="help__keys-key"><code>solomd search &lt;query&gt;</code></td><td class="help__keys-desc"><div>在笔记目录搜索文本（自动用 ripgrep）</div><div class="help__keys-en">Search markdown content (uses ripgrep if available)</div></td></tr>

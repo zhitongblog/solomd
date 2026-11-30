@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { IS_APP_STORE_BUILD } from './app-build';
+import { UPSTREAM_SERVICES_ENABLED } from './brand';
 
 /**
  * Update check & direct installer download protocol.
@@ -12,7 +13,7 @@ import { IS_APP_STORE_BUILD } from './app-build';
  *   1. solomd.app /api/stats — Cloudflare Pages Function that proxies the
  *      GitHub releases API server-side, edge-cached for 5 min. Clients hit
  *      our own domain so they're never rate-limited (regardless of how many
- *      SoloMD installs share the same NAT IP).
+ *      Prodigy Brain installs share the same NAT IP).
  *   2. Gitee Releases API (prioritized in mainland China) / GitHub API
  *      fallback — used if #1 is unreachable.
  *
@@ -92,6 +93,7 @@ function isChinaByLocaleOrTimezone(): boolean {
  * system timezone (`Asia/Shanghai`) and locale (`zh-CN`).
  */
 export async function detectVisitorIsChina(): Promise<boolean> {
+  if (!UPSTREAM_SERVICES_ENABLED) return false;
   if (cachedIsChina !== null) return cachedIsChina;
   for (const traceUrl of [
     'https://solomd.app/cdn-cgi/trace',
@@ -163,6 +165,10 @@ async function fetchFromGiteeDirect(): Promise<{ tag: string; url: string } | nu
 }
 
 export async function checkForUpdate(): Promise<UpdateResult> {
+  if (!UPSTREAM_SERVICES_ENABLED) {
+    const current = await getVersion();
+    return { current, latest: null, hasUpdate: false, url: '', error: false };
+  }
   const current = await getVersion().catch(() => '0.0.0');
   if (MAS_BUILD) {
     return { current, latest: null, hasUpdate: false, url: '', error: false };
@@ -205,6 +211,7 @@ export async function checkForUpdate(): Promise<UpdateResult> {
  * mirror and international visitors to GitHub / solomd.app.
  */
 export async function openReleaseUrl(_url: string, version?: string | null): Promise<void> {
+  if (!UPSTREAM_SERVICES_ENABLED) return;
   try {
     const isCn = await detectVisitorIsChina();
     const cleanVer = (version || '').trim().replace(/^v/, '');
@@ -235,7 +242,7 @@ export async function downloadAndInstallUpdate(
   version: string,
   onProgress?: (p: UpdateProgressPayload) => void,
 ): Promise<boolean> {
-  if (activeUpdateDownload) return false;
+  if (!UPSTREAM_SERVICES_ENABLED || activeUpdateDownload) return false;
   activeUpdateDownload = true;
   let unlisten: (() => void) | null = null;
   try {
@@ -268,6 +275,7 @@ const LS_KEY = 'solomd.update.last-check';
 const CHECK_INTERVAL = 24 * 3600 * 1000; // 24 hours
 
 export async function checkForUpdateOnStartup(): Promise<UpdateResult | null> {
+  if (!UPSTREAM_SERVICES_ENABLED) return null;
   if (MAS_BUILD) return null;
   try {
     const raw = localStorage.getItem(LS_KEY);

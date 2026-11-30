@@ -8,7 +8,7 @@
  *
  * Designed to be embedded inline inside SettingsPanel.vue right under the
  * AI rewrite section (so users see CLI + MCP + AI as a related cluster of
- * "things SoloMD talks to").
+ * "things Prodigy Brain talks to").
  */
 
 import { ref, computed, onMounted } from 'vue';
@@ -27,19 +27,19 @@ const workspace = useWorkspaceStore();
 
 // One-liner the user pastes in their terminal. Mirrors scripts/install-cli.sh.
 const CLI_INSTALL_CMD =
-  'curl -fsSL https://raw.githubusercontent.com/zhitongblog/solomd/main/scripts/install-cli.sh | bash';
+  'bash scripts/install-cli.sh';
 
 const settings = useSettingsStore();
-// Locale-aware so a Chinese-language SoloMD links to the Chinese docs.
+// Locale-aware so a Chinese-language Prodigy Brain links to the Chinese docs.
 const MCP_DOCS_URL = computed(() =>
   settings.language === 'zh'
-    ? 'https://solomd.app/zh/docs/mcp/'
-    : 'https://solomd.app/docs/mcp/',
+    ? 'https://modelcontextprotocol.io/'
+    : 'https://modelcontextprotocol.io/',
 );
 const CLI_DOCS_URL = computed(() =>
   settings.language === 'zh'
-    ? 'https://solomd.app/zh/docs/cli/'
-    : 'https://solomd.app/docs/cli/',
+    ? 'https://modelcontextprotocol.io/'
+    : 'https://modelcontextprotocol.io/',
 );
 
 // ---------------------------------------------------------------------------

@@ -1,3 +1,0 @@
-• Renforcement de la sécurité (bac à sable isolé pour les extensions) : Les scripts d'extension s'exécutent désormais dans un bac à sable d'origine opaque et un Web Worker isolé, sans accès au DOM, au stockage ni au réseau
-• Approbation de confiance des extensions d'espace de travail : Les extensions de script et webhook issues d'un espace de travail nécessitent une approbation explicite dans les Réglages avant exécution
-• CSP WebView renforcée : Suppression de unsafe-eval de la politique de sécurité de contenu principale

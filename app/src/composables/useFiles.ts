@@ -72,7 +72,7 @@ export function useFiles() {
       // native chrome PLUS the in-app caption buttons Toolbar.vue renders.
       new WebviewWindow(label, {
         url,
-        title: 'SoloMD',
+        title: 'Prodigy Brain',
         width: 1000,
         height: 700,
         ...windowChromeOptions(),
@@ -146,7 +146,7 @@ export function useFiles() {
   // preview pane uses), not the document converter.
   const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']);
 
-  // Text / code files SoloMD opens natively as an editor tab. A Markdown link
+  // Text / code files Prodigy Brain opens natively as an editor tab. A Markdown link
   // to one of these always opens in-app, regardless of the
   // `openLinkedFilesExternally` setting (that setting only diverts non-text
   // documents like PDF / Office / audio to the OS default app). `md` is here
@@ -210,7 +210,7 @@ export function useFiles() {
    *  `content://` URIs, which neither std::fs nor our whole path-based stack
    *  can read (the raw URI reached fs::read and failed with os error 2).
    *  Import the bytes through the fs plugin's ContentResolver bridge into the
-   *  SoloMD Documents folder — mirroring what iOS does with Files-app opens —
+   *  Prodigy Brain Documents folder — mirroring what iOS does with Files-app opens —
    *  and hand back a real filesystem path for the rest of openPath. */
   async function importContentUri(uri: string): Promise<string> {
     const { readFile, exists } = await import('@tauri-apps/plugin-fs');
@@ -541,7 +541,7 @@ export function useFiles() {
    * non-image document (PDF, Office, audio, archives, unknown binaries) is
    * handed to the OS default app — matching the "click the link to open the
    * file" intuition users have from Typora / Obsidian. Markdown / text / code
-   * and images always stay inside SoloMD (editor tab / image overlay). When
+   * and images always stay inside Prodigy Brain (editor tab / image overlay). When
    * the setting is off, everything routes through `openPath` as before
    * (PDF/PPTX/EPUB → markitdown conversion).
    */
@@ -806,7 +806,7 @@ export function useFiles() {
     // Open the OS folder picker rooted at the previously chosen workspace
     // so the user lands in a familiar tree, not at $HOME or wherever the
     // OS defaults. Without `defaultPath` Tauri's picker re-opens at the
-    // OS-level last-used directory, which is unrelated to SoloMD state
+    // OS-level last-used directory, which is unrelated to Prodigy Brain state
     // and surprised users with a "why isn't my last folder remembered"
     // bug. We persist `currentFolder` already; this just feeds it back —
     // via pickerStartDir(), which guarantees the folder it hands over
@@ -817,14 +817,14 @@ export function useFiles() {
     // directory-tree picker on Android, so the button looked dead. Mirror
     // iOS behaviour and pin the workspace to the app's Documents dir.
     // The user can drop .md files into that folder via the Files app
-    // ("On My Device > SoloMD"); SoloMD reads them back on next open.
+    // ("On My Device > Prodigy Brain"); Prodigy Brain reads them back on next open.
     // #139 — neither Android nor iOS surfaces a usable OS folder picker
     // through Tauri's dialog plugin (`openDialog({directory:true})` resolves to
     // null), so the "Open Folder" button looked dead on both. Mirror the
     // Android behaviour on iOS: pin the workspace to the app's own Documents
     // dir ("On My iPhone/iPad › SoloMD" via UIFileSharingEnabled). Users drop
     // .md files there through the Files app and they show up in the tree.
-    // #148 / #151 — Android: with all-files access the user can point SoloMD
+    // #148 / #151 — Android: with all-files access the user can point Prodigy Brain
     // at a REAL vault folder anywhere on shared storage (…/Documents, a
     // Syncthing/Dropbox dir) and edit in place, instead of being stuck with
     // the unreachable /Android/data sandbox. Check the permission; if missing,

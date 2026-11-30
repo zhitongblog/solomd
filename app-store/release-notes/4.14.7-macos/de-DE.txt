@@ -1,3 +1,0 @@
-Die App-Store-Version von SoloMD sendet keine Nutzungsdaten mehr.
-
-Um Bewertungen wird nur über Apples eigenes Bewertungsfenster gebeten – selten und nie beim ersten Start.

@@ -8,6 +8,7 @@ import Icons from './Icons.vue';
 import SupportDialog from './SupportDialog.vue';
 import { useI18n } from '../i18n';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { UPSTREAM_SERVICES_ENABLED } from '../lib/brand';
 import {
   supporterRecord,
   iapUseStoreFlow,
@@ -57,7 +58,7 @@ const promoters = ref<string[]>([
 const testers = ref<string[]>(['张工', '冰瞬若风', 'tyysoft(太阳雨)', 'lcfactorization', 'ScienceZone', 'Limoncello-Zoey', 'davi-jorge-art', 'zhuhaisto', 'licryle', 'ed-edwin', 'xjfnet', 'Snowboy801']);
 let sponsorsLoaded = false;
 async function loadSponsors() {
-  if (IS_APP_STORE_BUILD || sponsorsLoaded) return;
+  if (!UPSTREAM_SERVICES_ENABLED || IS_APP_STORE_BUILD || sponsorsLoaded) return;
   sponsorsLoaded = true;
   try {
     const res = await fetch('https://solomd.app/sponsors.json', { signal: AbortSignal.timeout(5000) });
@@ -119,14 +120,14 @@ async function visit(url: string) {
     <!-- Empty header slot keeps DsModal's × close button without a title bar,
          since the About content is centered branding rather than a labelled
          form. -->
-    <template #header><span class="about__hdr" aria-label="About SoloMD"></span></template>
+    <template #header><span class="about__hdr" aria-label="About Prodigy Brain"></span></template>
 
     <div class="about">
       <div class="about__brand">
-        <BrandMark class="brand" :size="64" label="SoloMD" />
+        <BrandMark class="brand" :size="64" label="Prodigy Brain" />
       </div>
 
-      <h2 class="about__name">SoloMD</h2>
+      <h2 class="about__name">Prodigy Brain</h2>
       <div class="about__version-row">
         <span class="about__version">v{{ VERSION }}</span>
         <button
@@ -150,7 +151,7 @@ async function visit(url: string) {
         <span class="about__desc-zh">一款轻量、跨平台的 Markdown 与纯文本编辑器。</span>
       </p>
 
-      <div class="about__links">
+      <div v-if="UPSTREAM_SERVICES_ENABLED" class="about__links">
         <button class="about__link" @click="visit(links.website)">
           <Icons class="about__link-icon" name="globe" :size="16" />
           <div>
@@ -193,24 +194,25 @@ async function visit(url: string) {
         </button>
       </div>
 
-      <div v-if="sponsors.length" class="about__sponsors">
+      <div v-if="UPSTREAM_SERVICES_ENABLED && sponsors.length" class="about__sponsors">
         <div class="about__sponsors-title">Thanks to our sponsors / 感谢赞助者</div>
         <div class="about__sponsors-names">{{ sponsors.join(' · ') }}</div>
       </div>
-      <div v-if="testers.length" class="about__sponsors">
+      <div v-if="UPSTREAM_SERVICES_ENABLED && testers.length" class="about__sponsors">
         <div class="about__sponsors-title">Thanks to our testers / 感谢测试者</div>
         <div class="about__sponsors-names">{{ testers.join(' · ') }}</div>
       </div>
-      <div v-if="promoters.length" class="about__sponsors">
+      <div v-if="UPSTREAM_SERVICES_ENABLED && promoters.length" class="about__sponsors">
         <div class="about__sponsors-title">Thanks to our promoters / 感谢推广者</div>
         <div class="about__sponsors-names">{{ promoters.join(' · ') }}</div>
       </div>
-      <button v-if="!iapUseStoreFlow" class="about__promote" @click="visit(links.promote)">
-        Help spread the word / 帮忙推广 SoloMD
+      <button v-if="UPSTREAM_SERVICES_ENABLED && !iapUseStoreFlow" class="about__promote" @click="visit(links.promote)">
+        Help spread the word / 帮忙推广 Prodigy Brain
       </button>
 
       <div class="about__footer">
-        © 2026 xiangdong li · MIT License<br />
+        Prodigy Brain · MIT License<br />
+        Based on SoloMD © 2026 xiangdong li<br />
         Tauri 2 · Vue 3 · CodeMirror 6 · Rust
       </div>
     </div>

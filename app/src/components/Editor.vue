@@ -454,8 +454,8 @@ if (!(globalThis as { __solomdVimEx?: boolean }).__solomdVimEx) {
   Vim.defineEx('quit', 'q', () => menu('file.closeTab'));
 
   // #447 — Sync Vim unnamed / clipboard registers (`"`, `+`, `*`) with the OS
-  // pasteboard so yanking/deleting in Vim mode can be pasted outside SoloMD,
-  // and copying outside SoloMD can be pasted with `p` / `P` in Vim mode.
+  // pasteboard so yanking/deleting in Vim mode can be pasted outside Prodigy Brain,
+  // and copying outside Prodigy Brain can be pasted with `p` / `P` in Vim mode.
   try {
     const regCtrl = (
       Vim as unknown as {

@@ -4,10 +4,10 @@ export const tr: I18n = {
   iosFolder: {
     pickerUnavailable: 'Klasör seçici kullanılamıyor; SoloMD kendi klasörünü kullanıyor (Dosyalar › iPhone’umda › SoloMD).',
     savedAs: '{name} olarak kaydedildi',
-    restoreFailed: 'Son seçtiğin klasör yeniden açılamadı — SoloMD\'nin kendi klasörü gösteriliyor. Klasör Aç ile tekrar seçebilirsin.',
+    restoreFailed: 'Son seçtiğin klasör yeniden açılamadı — Prodigy Brain\'nin kendi klasörü gösteriliyor. Klasör Aç ile tekrar seçebilirsin.',
   },
   starPrompt: {
-    message: 'SoloMD\'yi beğendin mi? GitHub\'daki bir yıldız başkalarının da bulmasına yardım eder — ücretsiz ve tek bir kişi tarafından geliştiriliyor.',
+    message: 'Prodigy Brain\'yi beğendin mi? GitHub\'daki bir yıldız başkalarının da bulmasına yardım eder — ücretsiz ve tek bir kişi tarafından geliştiriliyor.',
     action: '★ GitHub\'da yıldız ver',
   },
   menubar: {
@@ -63,7 +63,7 @@ export const tr: I18n = {
     helpCli: 'Komut satırı (CLI)',
     zoom: 'Yakınlaştırma',
     find: "Bul…",
-    about: 'SoloMD Hakkında',
+    about: 'Prodigy Brain Hakkında',
     aboutShort: 'Hakkında',
     openLogDir: 'Günlük Klasörünü Aç',
     exportLogs: 'Günlükleri Masaüstüne Aktar',
@@ -90,10 +90,10 @@ export const tr: I18n = {
     theme: "Tema",
     checkUpdate: "Güncellemeleri denetle…",
     services: "Servisler",
-    hide: "SoloMD'yi gizle",
+    hide: "Prodigy Brain'yi gizle",
     hideOthers: "Diğerlerini gizle",
     showAll: "Tümünü göster",
-    quit: "SoloMD'den çık",
+    quit: "Prodigy Brain'den çık",
     window: "Pencere",
     quickCapture: "Hızlı Not…",
     daily: "Günlük Not",
@@ -317,7 +317,7 @@ export const tr: I18n = {
     empty: 'Burada alt klasör yok.',
     cancel: 'İptal',
     use: 'Bu klasörü kullan',
-    permNeeded: 'SoloMD’nin bu cihazdaki klasörlere göz atması için “tüm dosyalara erişim” izni gerekir.',
+    permNeeded: 'Prodigy Brain’nin bu cihazdaki klasörlere göz atması için “tüm dosyalara erişim” izni gerekir.',
     permGrant: 'İzin ver',
   },
   plainFind: {
@@ -450,7 +450,7 @@ export const tr: I18n = {
     catAdvanced: 'Gelişmiş',
     catKeys: 'Kısayollar',
     keysInterceptedTitle: "Bazı kısayolları başka yazılımlar alıyor",
-    keysInterceptedBody: "Aşağıdaki programlar bu tuş birleşimlerini genel kısayol olarak kaydediyor, bu yüzden SoloMD'ye hiç ulaşmıyorlar. Komutları sağdaki tuşlara taşımak diğer kısayollarınıza dokunmaz.",
+    keysInterceptedBody: "Aşağıdaki programlar bu tuş birleşimlerini genel kısayol olarak kaydediyor, bu yüzden Prodigy Brain'ye hiç ulaşmıyorlar. Komutları sağdaki tuşlara taşımak diğer kısayollarınıza dokunmaz.",
     keysApplyCompat: "Bu komutları boş tuşlara taşı",
     keysCompatApplied: "{count} kısayol taşındı. Geri almak için “Tümünü sıfırla”yı kullanın.",
     keysSearch: "Kısayol ara — bir ad veya tuş…",
@@ -464,7 +464,7 @@ export const tr: I18n = {
     keysWriterApply: "Kalın için {bold} kullan",
     keysWriterUndo: "Geri al",
     keysWriterApplied: "{bold} artık kalın. Dosya ağacı {tree} üzerinde.",
-    keysInterceptedBy: "Genellikle SoloMD görmeden {source} tarafından alınır",
+    keysInterceptedBy: "Genellikle Prodigy Brain görmeden {source} tarafından alınır",
     keysHint: 'Değiştir’e tıklayıp istediğiniz tuş birleşimine basın. Esc iptal eder. Hemen geçerli olur.',
     keysCatFile: 'Dosya',
     keysCatEdit: 'Düzen',
@@ -629,7 +629,7 @@ export const tr: I18n = {
       codeThemeDark: 'Her zaman koyu',
       frontmatterHint: 'Belge başına YAML ön bilgisindeki `pdf:` bloğu ile geçersiz kılın (pageSize / margin / font / fontSize / footer / toc).',
     },
-    imageExportBranding: 'Görsel olarak dışa aktarırken "SoloMD ile oluşturuldu" alt bilgisini ekle',
+    imageExportBranding: 'Görsel olarak dışa aktarırken "Prodigy Brain ile oluşturuldu" alt bilgisini ekle',
     imageExportBrandingHint: 'Varsayılan açık — paylaşılan ekran görüntülerinde hafif bir tanıtım. Filigran istemiyorsanız kapatın; kısa notlar da arka kart olmadan daha derli toplu dışa aktarılır.',
     attachmentMode: 'Where to save pasted/dropped images',
     attachmentModeShared: 'Shared `_assets/` folder per directory',
@@ -671,9 +671,9 @@ export const tr: I18n = {
     customCssReloadFailed: 'Özel CSS teması yeniden yüklenemedi',
     clear: 'Temizle',
     fileAssoc: 'Dosya İlişkilendirme',
-    setDefault: '⭐ SoloMD\'yi varsayılan Markdown düzenleyici yap',
+    setDefault: '⭐ Prodigy Brain\'yi varsayılan Markdown düzenleyici yap',
     settingDefault: 'Ayarlanıyor…',
-    setDefaultHint: 'SoloMD\'yi .md / .markdown / .mdown / .mkd dosyaları için varsayılan uygulama olarak kaydeder. Windows\'ta SoloMD\'yi "Birlikte aç" menüsüne de ekler. Linux\'ta xdg-utils gerektirir.',
+    setDefaultHint: 'Prodigy Brain\'yi .md / .markdown / .mdown / .mkd dosyaları için varsayılan uygulama olarak kaydeder. Windows\'ta Prodigy Brain\'yi "Birlikte aç" menüsüne de ekler. Linux\'ta xdg-utils gerektirir.',
     language: 'Dil / 语言',
     restoreSession: 'Başlangıçta önceki sekmeleri ve panelleri geri yükle',
     restoreSessionHint: 'Her seferinde boş bir pencereyle başlamak için kapatın.',
@@ -693,7 +693,7 @@ export const tr: I18n = {
     revealInFileTreeOnOpen: 'Açılan dosyayı dosya ağacında göster',
     revealInFileTreeOnOpenHint: "Açıkken bir dosya açıldığında dosya ağacı onun klasörüne geçer. Gizli dosya ağacı gizli kalır.",
     openLinkedFilesExternally: 'Bağlantılı dosyaları varsayılan uygulamayla aç',
-    openLinkedFilesExternallyHint: 'Açıkken, Markdown içindeki yerel bir PDF / Office / başka belgeye giden bağlantıya tıklamak onu sistemin varsayılan uygulamasında açar. Bunun yerine Markdown\'a dönüştürmek için kapatın. .md / metin / görsel bağlantıları her zaman SoloMD içinde açılır.',
+    openLinkedFilesExternallyHint: 'Açıkken, Markdown içindeki yerel bir PDF / Office / başka belgeye giden bağlantıya tıklamak onu sistemin varsayılan uygulamasında açar. Bunun yerine Markdown\'a dönüştürmek için kapatın. .md / metin / görsel bağlantıları her zaman Prodigy Brain içinde açılır.',
     autoCheckUpdate: 'Güncellemeleri otomatik denetle',
     checkUpdate: 'Şimdi güncelleme denetle',
     checkingUpdate: 'Denetleniyor…',
@@ -702,9 +702,9 @@ export const tr: I18n = {
     updateCheckFailed: 'Güncelleme sunucusuna ulaşılamadı — ağınızı denetleyip yeniden deneyin',
     telemetry: 'Anonim kullanım verisi gönder',
     telemetryHint:
-      'SoloMD\'yi geliştirmeye yardımcı olur. IP adresi, dosya içeriği veya kişisel bilgi gönderilmez.',
+      'Prodigy Brain\'yi geliştirmeye yardımcı olur. IP adresi, dosya içeriği veya kişisel bilgi gönderilmez.',
     telemetryNotice:
-      'SoloMD, ürünü geliştirmeye yardımcı olmak için anonim kullanım verisi (özellik kullanımı, sürüm, işletim sistemi) toplar. IP adresi, dosya içeriği veya kişisel bilgi toplanmaz. Bunu istediğiniz zaman ayarlardan kapatabilirsiniz.',
+      'Prodigy Brain, ürünü geliştirmeye yardımcı olmak için anonim kullanım verisi (özellik kullanımı, sürüm, işletim sistemi) toplar. IP adresi, dosya içeriği veya kişisel bilgi toplanmaz. Bunu istediğiniz zaman ayarlardan kapatabilirsiniz.',
     telemetryNoticeOk: 'Anladım',
     telemetryNoticeDisable: 'Şimdi kapat',
     imageUploaderSection: 'Görsel yükleme (görsel barındırma)',
@@ -796,7 +796,7 @@ export const tr: I18n = {
     desc: 'Hafif, çapraz platform Markdown + düz metin düzenleyici.',
   },
   help: {
-    about: 'SoloMD Hakkında',
+    about: 'Prodigy Brain Hakkında',
     markdownGuide: 'Markdown Kılavuzu',
     keyboardShortcuts: 'Klavye Kısayolları',
     noMatchingSyntax: "Eşleşen sözdizimi yok",
@@ -804,7 +804,7 @@ export const tr: I18n = {
   },
   toast: {
     imageInsertFailed: "Görsel eklenemedi: {error}",
-    imageSavedOutsideVault: "Bu klasör henüz görsel saklayamıyor; görsel SoloMD'nin Belgeler klasörüne kaydedildi ve oradan bağlandı.",
+    imageSavedOutsideVault: "Bu klasör henüz görsel saklayamıyor; görsel Prodigy Brain'nin Belgeler klasörüne kaydedildi ve oradan bağlandı.",
     newWindowFailed: 'Yeni pencere açılamadı',
     noActiveDoc: 'Etkin belge yok',
     copied: 'Kopyalandı',
@@ -877,7 +877,7 @@ export const tr: I18n = {
     selectTextForAi: "Önce bir metin seçin, ardından YZ ile yeniden yaz'a tıklayın (veya {chord} tuşlarına basın).",
     shareUnsupported: "Bu iOS sürümünde paylaşım desteklenmiyor",
     shareFailed: "Paylaşım başarısız: {error}",
-    androidAllFilesReturn: "“Tüm dosyalara erişim”i açın ve geri dönün — iznin geçerli olması için SoloMD kendini yeniden başlatır.",
+    androidAllFilesReturn: "“Tüm dosyalara erişim”i açın ve geri dönün — iznin geçerli olması için Prodigy Brain kendini yeniden başlatır.",
     pinyinCopied: "Pinyin panoya kopyalandı",
   },
   dialog: {
@@ -1122,7 +1122,7 @@ export const tr: I18n = {
   integrations: {
     heading: 'Entegrasyonlar',
     intro:
-      'SoloMD, terminalinizle ve MCP destekli YZ istemcileriyle (Claude Desktop, Codex CLI, Cursor) konuşur; böylece notlarınızı uygulama dışından okuyabilir/yazabilirsiniz.',
+      'Prodigy Brain, terminalinizle ve MCP destekli YZ istemcileriyle (Claude Desktop, Codex CLI, Cursor) konuşur; böylece notlarınızı uygulama dışından okuyabilir/yazabilirsiniz.',
     cliTitle: 'CLI (solomd)',
     cliInstalled: 'Kurulu: {path}',
     cliNotInstalled: 'Kurulu değil',
@@ -1135,7 +1135,7 @@ export const tr: I18n = {
       'Bunu terminalinizde çalıştırın — /usr/local/bin için sudo gerekir:',
     cliSubcommandsHeading: 'Neler yapabilir?',
     cliSubcommands: {
-      open: 'open <başlık|yol> — SoloMD\'de bir not aç',
+      open: 'open <başlık|yol> — Prodigy Brain\'de bir not aç',
       new: 'new <başlık> [metin] — yeni not oluştur ve aç',
       list: 'list [klasör] — markdown dosyalarını listele',
       search: 'search <sorgu> — notlarınızda grep yap',
@@ -1171,9 +1171,9 @@ export const tr: I18n = {
     mcpWriteNote:
       'write_note + append_to_note varsayılan olarak kapalıdır. Etkinleştirmek için --allow-write geçirin.',
     // ---- v4.4.5: MCP auto-install across 6 AI clients (EN backfill) ----
-    aiClientsTitle: 'Hook SoloMD into your AI clients',
+    aiClientsTitle: 'Hook Prodigy Brain into your AI clients',
     aiClientsIntro:
-      'One click and SoloMD writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
+      'One click and Prodigy Brain writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
     aiClientsNotInstalled: 'not installed',
     aiClientsAlreadyConfigured: 'configured ✓',
     aiClientsReady: 'ready to inject',
@@ -1181,11 +1181,11 @@ export const tr: I18n = {
     aiClientsRemoveBtn: 'Remove',
     aiClientsAllowWrite:
       'Allow writes (--allow-write on the MCP server)',
-    aiClientsInjectBtn: 'Inject SoloMD into {n} client(s)',
+    aiClientsInjectBtn: 'Inject Prodigy Brain into {n} client(s)',
     aiClientsInjectBtnZero: 'Nothing to inject',
     aiClientsInjectedToast:
-      '✓ Injected SoloMD into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
-    aiClientsRemovedToast: '✓ Removed SoloMD entry from {name}.',
+      '✓ Injected Prodigy Brain into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
+    aiClientsRemovedToast: '✓ Removed Prodigy Brain entry from {name}.',
     aiClientsRestartHint:
       'After injecting, restart the AI client (or use its "Reload MCP servers" command if it has one) for the new server to load.'
 ,
@@ -1484,7 +1484,7 @@ export const tr: I18n = {
     captureHeading: 'HTTP yakalama uç noktası',
     enableCapture: 'Yakalama uç noktasını etkinleştir',
     enableCaptureHint:
-      'Varsayılan olarak kapalı. Açıkken SoloMD, tarayıcı uzantısı, iOS Kısayolu, kabuk betiği veya curl\'dan gelen yeni-not POST\'larını dinlemek için 127.0.0.1\'i (yalnızca loopback) dinler. Notlar, YAML\'lerinde `inbox: true` ile çalışma alanının gelen kutusu klasörüne düşer.',
+      'Varsayılan olarak kapalı. Açıkken Prodigy Brain, tarayıcı uzantısı, iOS Kısayolu, kabuk betiği veya curl\'dan gelen yeni-not POST\'larını dinlemek için 127.0.0.1\'i (yalnızca loopback) dinler. Notlar, YAML\'lerinde `inbox: true` ile çalışma alanının gelen kutusu klasörüne düşer.',
     endpoint: 'Uç nokta',
     statusRunning: 'çalışıyor',
     statusStarting: 'başlatılıyor…',
@@ -1510,7 +1510,7 @@ export const tr: I18n = {
       'MCP ile aynı vault araçlarını yayınlayan yalnızca-localhost HTTP yüzeyi. Alfred, Raycast, n8n, kabuk betikleri, iOS Kısayolları — MCP konuşmayan her şey için kullanışlıdır.',
     enable: 'REST API\'yi etkinleştir',
     enableHint:
-      'Varsayılan olarak kapalı. Açıkken SoloMD 127.0.0.1\'i (yalnızca loopback) dinler. Genel banner dışındaki her rota aşağıdaki bearer belirtecini gerektirir.',
+      'Varsayılan olarak kapalı. Açıkken Prodigy Brain 127.0.0.1\'i (yalnızca loopback) dinler. Genel banner dışındaki her rota aşağıdaki bearer belirtecini gerektirir.',
     endpoint: 'Uç nokta',
     statusRunning: 'çalışıyor',
     statusStarting: 'başlatılıyor…',
@@ -1537,7 +1537,7 @@ export const tr: I18n = {
     close: 'Kapat',
     chooseTitle: 'YZ asistanınızı kurun',
     chooseSub:
-      'SoloMD YZ olmadan da çalışır, ancak aracı paneli ve tarifler bir model gerektirir. Bir yol seçin — istediğiniz zaman Ayarlar → YZ\'den değiştirebilirsiniz.',
+      'Prodigy Brain YZ olmadan da çalışır, ancak aracı paneli ve tarifler bir model gerektirir. Bir yol seçin — istediğiniz zaman Ayarlar → YZ\'den değiştirebilirsiniz.',
     cloudTitle: 'Bulut (BYOK)',
     cloudBody:
       'Anthropic Claude, OpenAI ChatGPT, Google Gemini, DeepSeek ve 10\'dan fazlası. Kendi API anahtarınızı kullanın.',
@@ -1550,7 +1550,7 @@ export const tr: I18n = {
     localDetecting: 'Çalışan bir Ollama sunucusu aranıyor…',
     localNotRunning: 'localhost:11434 adresinde Ollama sunucusu algılanmadı.',
     localNotRunningHint:
-      'Ollama\'yı kurun (~80 MB), başlatın, sonra Yeniden Dene\'ye tıklayın. SoloMD Ollama\'yı paketle birlikte sunmaz.',
+      'Ollama\'yı kurun (~80 MB), başlatın, sonra Yeniden Dene\'ye tıklayın. Prodigy Brain Ollama\'yı paketle birlikte sunmaz.',
     localInstallBtn: 'Ollama\'yı kur',
     localRetryBtn: 'Algılamayı yeniden dene',
     localRunningNoModel:
@@ -1672,7 +1672,7 @@ export const tr: I18n = {
     autoEngageFocusHint: 'Bir Pomodoro başlatmak süre boyunca odak modunu açar; oturum bittiğinde önceki durumunuz geri yüklenir.',
     defaultDuration: 'Varsayılan süre',
     customDurationLabel: 'Özel (dakika)',
-    notificationTitle: 'SoloMD — odak oturumu tamamlandı',
+    notificationTitle: 'Prodigy Brain — odak oturumu tamamlandı',
     notificationBody: '{minutes} dk · {words} kelime yazıldı',
   },
   quickSwitcher: {
@@ -1743,7 +1743,7 @@ export const tr: I18n = {
   cloudSync: {
     detectedTitle: 'Çalışma alanı {label} içinde',
     detectedHint:
-      'Buraya kaydedilen dosyalar bulut sağlayıcınız aracılığıyla diğer cihazlarınıza otomatik yayılır. SoloMD bunun üstüne cihazlar arası oturum geri yüklemesi ekler — aynı çalışma alanını başka bir makinede açın, aynı sekmeler geri gelir.',
+      'Buraya kaydedilen dosyalar bulut sağlayıcınız aracılığıyla diğer cihazlarınıza otomatik yayılır. Prodigy Brain bunun üstüne cihazlar arası oturum geri yüklemesi ekler — aynı çalışma alanını başka bir makinede açın, aynı sekmeler geri gelir.',
     siblingCount: 'Bu çalışma alanını {n} başka cihaz açtı.',
     restoreTitle: 'Kaldığınız yerden devam edilsin mi?',
     restoreLead:
@@ -1761,7 +1761,7 @@ export const tr: I18n = {
   githubSync: {
     heading: 'GitHub eşitleme',
     intro:
-      'Vault\'unuzu özel bir GitHub deposuna gönderin; cihazlar arası takip edilsin. Verileriniz hesabınızda kalır — SoloMD yalnızca git push ve git pull çalıştırır.',
+      'Vault\'unuzu özel bir GitHub deposuna gönderin; cihazlar arası takip edilsin. Verileriniz hesabınızda kalır — Prodigy Brain yalnızca git push ve git pull çalıştırır.',
     signInTitle: 'GitHub ile bağlan',
     signInHint:
       'Bir Personal Access Token yapıştırın. İşletim sisteminizin anahtarlığında saklanır — api.github.com dışında hiçbir yere gönderilmez.',
@@ -1851,11 +1851,11 @@ export const tr: I18n = {
     conflictResolveFailed: 'Çözüm başarısız',
     keychainHintTitle: 'macOS parolanızı isteyecek — "Her Zaman İzin Ver"e tıklayın',
     keychainHintBody:
-      'SoloMD GitHub\'a ilk push yaptığında macOS, kayıtlı belirtecinizi okuyabilmesi için bir Keychain iletişim kutusu açar. Uçtan uca şifreleme açıksa şifreleme anahtarı için ikinci bir istem görürsünüz. Her birinde "Her Zaman İzin Ver"e tıklayın (sadece "İzin Ver" değil) — bu, SoloMD\'yi kalıcı olarak beyaz listeye alır ve bu Mac\'te bu istemi bir daha görmezsiniz. Yalnızca "İzin Ver"e tıklarsanız her push\'ta yeniden sorulur.',
+      'Prodigy Brain GitHub\'a ilk push yaptığında macOS, kayıtlı belirtecinizi okuyabilmesi için bir Keychain iletişim kutusu açar. Uçtan uca şifreleme açıksa şifreleme anahtarı için ikinci bir istem görürsünüz. Her birinde "Her Zaman İzin Ver"e tıklayın (sadece "İzin Ver" değil) — bu, Prodigy Brain\'yi kalıcı olarak beyaz listeye alır ve bu Mac\'te bu istemi bir daha görmezsiniz. Yalnızca "İzin Ver"e tıklarsanız her push\'ta yeniden sorulur.',
     proxyTitle: 'HTTPS proxy (GFW / kurumsal ağlar için)',
     proxyPlaceholder: 'http://127.0.0.1:7897 veya socks5://127.0.0.1:1080',
     proxyHint:
-      'git push / pull\'u bu proxy üzerinden yönlendirir. Doğrudan bağlantı için boş bırakın. macOS GUI uygulamaları kabuğun HTTPS_PROXY ortam değişkenini devralmaz, bu yüzden SoloMD için özel olarak burada ayarlayın. github.com\'a doğrudan ulaşılamadığında "Operation timed out" sorununu da çözer.',
+      'git push / pull\'u bu proxy üzerinden yönlendirir. Doğrudan bağlantı için boş bırakın. macOS GUI uygulamaları kabuğun HTTPS_PROXY ortam değişkenini devralmaz, bu yüzden Prodigy Brain için özel olarak burada ayarlayın. github.com\'a doğrudan ulaşılamadığında "Operation timed out" sorununu da çözer.',
     proxySaveBtn: 'Proxy\'i kaydet',
     proxySaving: 'Kaydediliyor…',
     proxySavedToast: 'Proxy kaydedildi.',
@@ -1875,7 +1875,7 @@ export const tr: I18n = {
     upgradeRowBtn: 'Şifrelemeyi etkinleştir',
     upgradeFormTitle: 'Uçtan uca şifrelemeyi etkinleştir',
     upgradeFormBody:
-      'Bir parola belirleyin. SoloMD bir anahtar türetecek (Argon2id) ve tekrar gönderilmeden önce her dosyayı yeniden şifreleyecek.',
+      'Bir parola belirleyin. Prodigy Brain bir anahtar türetecek (Argon2id) ve tekrar gönderilmeden önce her dosyayı yeniden şifreleyecek.',
     upgradeForcePushWarning:
       'Bu işlem şifreli geçmişi uzak depoya zorla gönderir — eski düz metin commit\'lere GitHub\'da artık ulaşılamaz. Bu depoyu daha önce klonlayan herkesin yeniden klonlaması gerekir. Parolayı unutursanız verileriniz kurtarılamaz.',
     upgradePassphrasePlaceholder: 'Vault parolası (en az 8 karakter)',
@@ -1918,7 +1918,7 @@ export const tr: I18n = {
       'Push your vault to a Gitea server. Enter your server URL and a Personal Access Token to get started.',
     giteaUrlTitle: 'Gitea server URL',
     giteaUrlHint:
-      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). SoloMD will append /api/v1 automatically.',
+      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). Prodigy Brain will append /api/v1 automatically.',
     giteaUrlValidateBtn: 'Validate URL',
     giteaUrlValidating: 'Validating...',
     giteaTokenTitle: 'Gitea Personal Access Token',

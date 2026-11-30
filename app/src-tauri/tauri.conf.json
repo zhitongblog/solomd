@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SoloMD",
+  "productName": "Prodigy Brain",
   "version": "5.4.6",
-  "identifier": "app.solomd",
+  "identifier": "app.prodigybrain",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "SoloMD",
+        "title": "Prodigy Brain",
         "width": 1200,
         "height": 800,
         "minWidth": 480,
@@ -34,16 +34,15 @@
       }
     }
   },
-  "mainBinaryName": "SoloMD",
+  "mainBinaryName": "ProdigyBrain",
   "bundle": {
     "active": true,
     "targets": "all",
     "category": "Productivity",
     "license": "MIT",
-    "publisher": "zhitong",
-    "homepage": "https://solomd.app",
-    "shortDescription": "Lightweight Markdown + plain text editor",
-    "longDescription": "SoloMD is a lightweight, distraction-free editor for Markdown and plain text files. One file. One window. Just write.",
+    "publisher": "Prodigy Brain",
+    "shortDescription": "Agentic second brain for your notes",
+    "longDescription": "Prodigy Brain is a local-first second brain: Markdown notes, capture, and an MCP server so your AI tools can reach your memory.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

@@ -115,14 +115,14 @@ mod windows {
 
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
 
-        // 1. Register the app under Applications\SoloMD.exe so Windows shows
+        // 1. Register the app under Applications\ProdigyBrain.exe so Windows shows
         //    it in the "Open with" list.
-        let app_root = r"Software\Classes\Applications\SoloMD.exe";
+        let app_root = r"Software\Classes\Applications\ProdigyBrain.exe";
         let (app_key, _) = hkcu
             .create_subkey(app_root)
             .map_err(|e| format!("Can't create Applications key: {e}"))?;
         app_key
-            .set_value("FriendlyAppName", &"SoloMD")
+            .set_value("FriendlyAppName", &"Prodigy Brain")
             .map_err(|e| format!("Can't set FriendlyAppName: {e}"))?;
 
         // Supported file extensions
@@ -142,18 +142,18 @@ mod windows {
             .map_err(|e| format!("Can't set shell command: {e}"))?;
 
         // 2. Create our own ProgIDs with a dedicated document icon and open
-        //    command. Do not point DefaultIcon at SoloMD.exe: Windows will then
+        //    command. Do not point DefaultIcon at ProdigyBrain.exe: Windows will then
         //    render files with the app icon instead of the document icon.
         register_progid(
             &hkcu,
-            r"Software\Classes\SoloMD.md",
+            r"Software\Classes\ProdigyBrain.md",
             "Markdown Document",
             &icon_value,
             &command_value,
         )?;
         register_progid(
             &hkcu,
-            r"Software\Classes\SoloMD.txt",
+            r"Software\Classes\ProdigyBrain.txt",
             "Plain Text",
             &icon_value,
             &command_value,
@@ -167,12 +167,12 @@ mod windows {
             let ext_key_path = format!("Software\\Classes\\{}", ext);
             if let Ok((ext_key, _)) = hkcu.create_subkey(&ext_key_path) {
                 // Set default ProgId
-                ext_key.set_value("", &"SoloMD.md").ok();
+                ext_key.set_value("", &"ProdigyBrain.md").ok();
                 // Add to OpenWithProgids
                 if let Ok((owp, _)) =
                     hkcu.create_subkey(format!("{}\\OpenWithProgids", ext_key_path))
                 {
-                    owp.set_value("SoloMD.md", &"").ok();
+                    owp.set_value("ProdigyBrain.md", &"").ok();
                 }
                 // #429 — Enable Windows Explorer right-click "New -> Markdown Document" for .md
                 if *ext == ".md" {
@@ -180,7 +180,7 @@ mod windows {
                         sn.set_value("NullFile", &"").ok();
                     }
                     if let Ok((sn_prog, _)) =
-                        hkcu.create_subkey(format!("{}\\SoloMD.md\\ShellNew", ext_key_path))
+                        hkcu.create_subkey(format!("{}\\ProdigyBrain.md\\ShellNew", ext_key_path))
                     {
                         sn_prog.set_value("NullFile", &"").ok();
                     }
@@ -194,7 +194,7 @@ mod windows {
         for ext in &extensions {
             let path = format!("Software\\Classes\\{}\\OpenWithList", ext);
             if let Ok((owl, _)) = hkcu.create_subkey(&path) {
-                owl.set_value("a", &"SoloMD.exe").ok();
+                owl.set_value("a", &"ProdigyBrain.exe").ok();
                 owl.set_value("MRUList", &"a").ok();
             }
         }
@@ -215,13 +215,13 @@ mod windows {
             if let Ok(prog_id) = uc_key.get_value::<String, _>("ProgId") {
                 let p = prog_id.trim();
                 if !p.is_empty()
-                    && !p.eq_ignore_ascii_case("SoloMD.md")
-                    && !p.eq_ignore_ascii_case(r"Applications\SoloMD.exe")
+                    && !p.eq_ignore_ascii_case("ProdigyBrain.md")
+                    && !p.eq_ignore_ascii_case(r"Applications\ProdigyBrain.exe")
                 {
                     let _ = hkcu.delete_subkey(user_choice_rel);
                     if let Ok(uc_after) = hkcu.open_subkey(user_choice_rel) {
                         if let Ok(still_prog) = uc_after.get_value::<String, _>("ProgId") {
-                            if !still_prog.eq_ignore_ascii_case("SoloMD.md") {
+                            if !still_prog.eq_ignore_ascii_case("ProdigyBrain.md") {
                                 locked_by_other = true;
                             }
                         }
@@ -237,7 +237,7 @@ mod windows {
                 .creation_flags(0x0800_0000)
                 .spawn();
             return Ok(format!(
-                "Registered SoloMD for {} Markdown extension(s). Windows requires confirming the change in Default Apps (opened for you — search for .md and pick SoloMD).",
+                "Registered Prodigy Brain for {} Markdown extension(s). Windows requires confirming the change in Default Apps (opened for you — search for .md and pick SoloMD).",
                 ok_count
             ));
         }
@@ -317,8 +317,8 @@ mod linux {
 
     pub fn set_default() -> Result<String, String> {
         // The .desktop file name comes from Tauri's deb/rpm packaging.
-        // With [[bin]] name = "SoloMD" in Cargo.toml, the file is SoloMD.desktop.
-        let desktop_file = "SoloMD.desktop";
+        // With [[bin]] name = "SoloMD" in Cargo.toml, the file is ProdigyBrain.desktop.
+        let desktop_file = "ProdigyBrain.desktop";
 
         // Markdown MIME types (some distros use one, some another)
         let mimes = ["text/markdown", "text/x-markdown", "application/x-markdown"];

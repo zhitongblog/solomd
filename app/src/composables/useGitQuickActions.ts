@@ -2,7 +2,7 @@
  * #620 — Main-UI quick actions for Git (`git add`, `git pull`, `git push`).
  *
  * Works seamlessly for both:
- *  - Workspaces linked to SoloMD's built-in GitHub / Gitee / Gitea Sync
+ *  - Workspaces linked to Prodigy Brain's built-in GitHub / Gitee / Gitea Sync
  *    (`useGithubSync`), and
  *  - Plain local Git repositories using SSH or system credential helpers
  *    (`git_stage` / `git_cli_pull` / `git_cli_push`).

@@ -1,7 +1,7 @@
 /**
  * user-plugins.ts — Lightweight User Extensions & Declarative Scripts (#173)
  *
- * Allows users to extend SoloMD without compiling source code via declarative
+ * Allows users to extend Prodigy Brain without compiling source code via declarative
  * JSON plugin manifests stored in localStorage (`solomd.userPlugins.v1`) and/or
  * `<workspace>/.solomd/plugins/*.json`:
  *   1. Custom `/` Slash Commands (with `${date}`, `${time}`, `${datetime}`,

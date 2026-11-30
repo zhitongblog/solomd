@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { DsModal } from '../ui';
 import { useI18n } from '../i18n';
+import { UPSTREAM_SERVICES_ENABLED } from '../lib/brand';
 import {
   TIP_TIERS,
   supporterRecord,
@@ -73,7 +74,7 @@ async function handleSelectTier(tier: TipTierSpec) {
         feedbackKind.value = 'ok';
         feedbackMsg.value = isZh.value
           ? '🎉 感谢你的支持！已为你点亮专属「✨ 支持者」徽章。'
-          : '🎉 Thank you for supporting SoloMD! Your "✨ Supporter" badge is now active.';
+          : '🎉 Thank you for supporting Prodigy Brain! Your "✨ Supporter" badge is now active.';
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err || '');
@@ -90,6 +91,7 @@ async function handleSelectTier(tier: TipTierSpec) {
   // Non-store desktop builds (GitHub DMG / Windows / Linux): open sponsor page
   // and unlock the Supporter badge locally.
   try {
+    if (!UPSTREAM_SERVICES_ENABLED) return;
     await openUrl('https://solomd.app/#sponsor');
   } catch {
     /* ignore */
@@ -98,7 +100,7 @@ async function handleSelectTier(tier: TipTierSpec) {
   feedbackKind.value = 'ok';
   feedbackMsg.value = isZh.value
     ? '✨ 已为你点亮「支持者」徽章，感谢支持独立开发！'
-    : '✨ Your "Supporter" badge is now active. Thank you for supporting SoloMD!';
+    : '✨ Your "Supporter" badge is now active. Thank you for supporting Prodigy Brain!';
 }
 
 async function handleRestore() {
@@ -136,7 +138,7 @@ async function handleRestore() {
   >
     <template #header>
       <span class="support-hdr__title">
-        {{ isZh ? '支持 SoloMD 独立开发' : 'Support SoloMD' }}
+        {{ isZh ? '支持 Prodigy Brain 独立开发' : 'Support Prodigy Brain' }}
       </span>
     </template>
 
@@ -171,8 +173,8 @@ async function handleRestore() {
           <template v-else>
             {{
               isZh
-                ? 'SoloMD 所有功能永久免费、无广告。选择任意一档支持，即可永久点亮专属「支持者」徽章。'
-                : 'All SoloMD features are free forever. Pick any tier below to permanently unlock your Supporter badge.'
+                ? 'Prodigy Brain 所有功能永久免费、无广告。选择任意一档支持，即可永久点亮专属「支持者」徽章。'
+                : 'All Prodigy Brain features are free forever. Pick any tier below to permanently unlock your Supporter badge.'
             }}
           </template>
         </p>

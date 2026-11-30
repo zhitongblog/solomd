@@ -1,4 +1,4 @@
-# Markdown syntax — the parts SoloMD renders
+# Markdown syntax — the parts Prodigy Brain renders
 
 This is a working cheat sheet. Switch to **Preview** (`Ctrl+Shift+P` until you land on Preview) to see each block render.
 
@@ -87,7 +87,7 @@ imageRoot: ./images
 ---
 ```
 
-`imageRoot` is a SoloMD extension — pasted/dropped images are saved to that folder relative to the file.
+`imageRoot` is a Prodigy Brain extension — pasted/dropped images are saved to that folder relative to the file.
 
 ## Horizontal rule = slide break
 

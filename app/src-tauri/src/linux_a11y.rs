@@ -129,7 +129,7 @@ pub fn guard_against_wedged_a11y_bus() {
         std::env::set_var(key, value);
     }
     eprintln!(
-        "SoloMD: the accessibility bus did not answer within {} ms — starting with \
+        "Prodigy Brain: the accessibility bus did not answer within {} ms — starting with \
          accessibility disabled for this process so the window can't hang on it (#253).",
         PROBE_BUDGET.as_millis()
     );

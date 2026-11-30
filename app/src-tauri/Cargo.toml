@@ -1,7 +1,7 @@
 [package]
 name = "solomd"
 version = "5.4.6"
-description = "SoloMD — a lightweight, cross-platform Markdown + plain text editor"
+description = "Prodigy Brain — a local-first agentic second brain"
 authors = ["zhitong"]
 edition = "2021"
 # Disable auto-discovery of bins so Cargo only produces the explicit
@@ -16,7 +16,7 @@ autobins = false
 # from [package].name) while Tauri's NSIS template was creating shortcuts
 # pointing to a different name, causing the Windows shortcut to break.
 [[bin]]
-name = "SoloMD"
+name = "ProdigyBrain"
 path = "src/main.rs"
 
 # v4.3.1 issue #73 — size-optimised release profile. Most of the Android

@@ -4,10 +4,10 @@ export const de: I18n = {
   iosFolder: {
     pickerUnavailable: 'Die Ordnerauswahl ist nicht verfügbar, daher nutzt SoloMD seinen eigenen Ordner (Dateien › Auf meinem iPhone › SoloMD).',
     savedAs: 'Gespeichert als {name}',
-    restoreFailed: 'Der zuletzt gewählte Ordner konnte nicht wieder geöffnet werden – angezeigt wird SoloMDs eigener Ordner. Mit „Ordner öffnen“ kannst du ihn erneut wählen.',
+    restoreFailed: 'Der zuletzt gewählte Ordner konnte nicht wieder geöffnet werden – angezeigt wird Prodigy Brains eigener Ordner. Mit „Ordner öffnen“ kannst du ihn erneut wählen.',
   },
   starPrompt: {
-    message: 'Gefällt dir SoloMD? Ein GitHub-Stern hilft anderen, es zu finden — es ist kostenlos und von einer einzelnen Person gemacht.',
+    message: 'Gefällt dir Prodigy Brain? Ein GitHub-Stern hilft anderen, es zu finden — es ist kostenlos und von einer einzelnen Person gemacht.',
     action: '★ Stern auf GitHub',
   },
   menubar: {
@@ -63,7 +63,7 @@ export const de: I18n = {
     helpCli: 'Befehlszeile (CLI)',
     zoom: 'Zoom',
     find: "Suchen…",
-    about: 'Über SoloMD',
+    about: 'Über Prodigy Brain',
     aboutShort: 'Über',
     openLogDir: 'Log-Ordner öffnen',
     exportLogs: 'Logs auf Desktop exportieren',
@@ -90,10 +90,10 @@ export const de: I18n = {
     theme: "Design",
     checkUpdate: "Nach Updates suchen…",
     services: "Dienste",
-    hide: "SoloMD ausblenden",
+    hide: "Prodigy Brain ausblenden",
     hideOthers: "Andere ausblenden",
     showAll: "Alle einblenden",
-    quit: "SoloMD beenden",
+    quit: "Prodigy Brain beenden",
     window: "Fenster",
     quickCapture: "Schnellnotiz…",
     daily: "Tagesnotiz",
@@ -317,7 +317,7 @@ export const de: I18n = {
     empty: 'Keine Unterordner vorhanden.',
     cancel: 'Abbrechen',
     use: 'Diesen Ordner verwenden',
-    permNeeded: 'SoloMD braucht „Zugriff auf alle Dateien“, um Ordner auf diesem Gerät zu durchsuchen.',
+    permNeeded: 'Prodigy Brain braucht „Zugriff auf alle Dateien“, um Ordner auf diesem Gerät zu durchsuchen.',
     permGrant: 'Zugriff erlauben',
   },
   plainFind: {
@@ -450,7 +450,7 @@ export const de: I18n = {
     catAdvanced: 'Erweitert',
     catKeys: 'Tastenkürzel',
     keysInterceptedTitle: "Einige Tastenkürzel werden von anderer Software abgefangen",
-    keysInterceptedBody: "Diese Tastenkombinationen sind von den unten genannten Programmen als globale Hotkeys registriert und erreichen SoloMD nie. Werden die Befehle auf die Tasten rechts verschoben, bleibt der Rest Ihrer Kürzel unverändert.",
+    keysInterceptedBody: "Diese Tastenkombinationen sind von den unten genannten Programmen als globale Hotkeys registriert und erreichen Prodigy Brain nie. Werden die Befehle auf die Tasten rechts verschoben, bleibt der Rest Ihrer Kürzel unverändert.",
     keysApplyCompat: "Diese Befehle auf freie Tasten verschieben",
     keysCompatApplied: "{count} Tastenkürzel verschoben. „Alle zurücksetzen“ macht es rückgängig.",
     keysSearch: "Tastenkürzel suchen – Name oder Taste…",
@@ -464,7 +464,7 @@ export const de: I18n = {
     keysWriterApply: "{bold} für Fett verwenden",
     keysWriterUndo: "Zurücktauschen",
     keysWriterApplied: "{bold} ist jetzt Fett. Der Dateibaum liegt auf {tree}.",
-    keysInterceptedBy: "Wird meist von {source} abgefangen, bevor SoloMD es sieht",
+    keysInterceptedBy: "Wird meist von {source} abgefangen, bevor Prodigy Brain es sieht",
     keysHint: 'Auf Ändern klicken und die gewünschte Tastenkombination drücken. Esc bricht ab. Änderungen gelten sofort.',
     keysCatFile: 'Datei',
     keysCatEdit: 'Bearbeiten',
@@ -629,7 +629,7 @@ export const de: I18n = {
       codeThemeDark: 'Immer dunkel',
       frontmatterHint: 'Pro Dokument im YAML-Frontmatter mit `pdf:`-Block überschreiben (pageSize / margin / font / fontSize / footer / toc).',
     },
-    imageExportBranding: '"Created with SoloMD"-Fußzeile beim Bildexport anhängen',
+    imageExportBranding: '"Created with Prodigy Brain"-Fußzeile beim Bildexport anhängen',
     imageExportBrandingHint: 'Standardmäßig an — milde Eigenwerbung auf geteilten Screenshots. Ausschalten, wenn das Wasserzeichen unerwünscht ist; kurze Notizen werden ohne abschließende Karte kompakter exportiert.',
     attachmentMode: 'Where to save pasted/dropped images',
     attachmentModeShared: 'Shared `_assets/` folder per directory',
@@ -671,9 +671,9 @@ export const de: I18n = {
     customCssReloadFailed: 'Benutzerdefiniertes CSS-Theme konnte nicht neu geladen werden',
     clear: 'Leeren',
     fileAssoc: 'Dateizuordnung',
-    setDefault: '⭐ SoloMD als Standard-Markdown-Editor festlegen',
+    setDefault: '⭐ Prodigy Brain als Standard-Markdown-Editor festlegen',
     settingDefault: 'Wird festgelegt…',
-    setDefaultHint: 'Registriert SoloMD als Standardanwendung für .md / .markdown / .mdown / .mkd-Dateien. Unter Windows wird SoloMD auch dem "Öffnen mit"-Menü hinzugefügt. Linux benötigt xdg-utils.',
+    setDefaultHint: 'Registriert Prodigy Brain als Standardanwendung für .md / .markdown / .mdown / .mkd-Dateien. Unter Windows wird Prodigy Brain auch dem "Öffnen mit"-Menü hinzugefügt. Linux benötigt xdg-utils.',
     language: 'Sprache / Language',
     restoreSession: 'Vorherige Tabs und Bereiche beim Start wiederherstellen',
     restoreSessionHint: 'Ausschalten, um jedes Mal mit einem leeren Fenster zu starten.',
@@ -693,7 +693,7 @@ export const de: I18n = {
     revealInFileTreeOnOpen: 'Datei beim Öffnen im Dateibaum anzeigen',
     revealInFileTreeOnOpenHint: "Wenn aktiv, zeigt der Dateibaum beim Öffnen einer Datei deren übergeordneten Ordner. Ein ausgeblendeter Dateibaum bleibt ausgeblendet.",
     openLinkedFilesExternally: 'Verlinkte Dateien mit der Standard-App öffnen',
-    openLinkedFilesExternallyHint: 'Wenn aktiviert, öffnet ein Klick auf einen Markdown-Link zu einer lokalen PDF- / Office- / anderen Dokumentdatei diese in der Standard-App des Systems. Ausschalten, um stattdessen in Markdown umzuwandeln. Links zu .md / Text / Bildern öffnen immer in SoloMD.',
+    openLinkedFilesExternallyHint: 'Wenn aktiviert, öffnet ein Klick auf einen Markdown-Link zu einer lokalen PDF- / Office- / anderen Dokumentdatei diese in der Standard-App des Systems. Ausschalten, um stattdessen in Markdown umzuwandeln. Links zu .md / Text / Bildern öffnen immer in Prodigy Brain.',
     autoCheckUpdate: 'Automatisch nach Updates suchen',
     checkUpdate: 'Jetzt nach Updates suchen',
     checkingUpdate: 'Wird geprüft…',
@@ -702,9 +702,9 @@ export const de: I18n = {
     updateCheckFailed: 'Update-Server nicht erreichbar — Netzwerk prüfen und erneut versuchen',
     telemetry: 'Anonyme Nutzungsdaten senden',
     telemetryHint:
-      'Hilft, SoloMD zu verbessern. Keine IP-Adresse, keine Dateiinhalte, keine personenbezogenen Daten.',
+      'Hilft, Prodigy Brain zu verbessern. Keine IP-Adresse, keine Dateiinhalte, keine personenbezogenen Daten.',
     telemetryNotice:
-      'SoloMD erhebt anonyme Nutzungsdaten (Funktionsnutzung, Version, OS), um das Produkt zu verbessern. Keine IP-Adresse, keine Dateiinhalte, keine personenbezogenen Daten. Sie können dies jederzeit in den Einstellungen deaktivieren.',
+      'Prodigy Brain erhebt anonyme Nutzungsdaten (Funktionsnutzung, Version, OS), um das Produkt zu verbessern. Keine IP-Adresse, keine Dateiinhalte, keine personenbezogenen Daten. Sie können dies jederzeit in den Einstellungen deaktivieren.',
     telemetryNoticeOk: 'Verstanden',
     telemetryNoticeDisable: 'Jetzt deaktivieren',
     imageUploaderSection: 'Bild-Upload (Bildhosting)',
@@ -796,7 +796,7 @@ export const de: I18n = {
     desc: 'Ein leichtgewichtiger, plattformübergreifender Markdown- und Textdatei-Editor.',
   },
   help: {
-    about: 'Über SoloMD',
+    about: 'Über Prodigy Brain',
     markdownGuide: 'Markdown-Anleitung',
     keyboardShortcuts: 'Tastenkürzel',
     noMatchingSyntax: "Keine passende Syntax",
@@ -804,7 +804,7 @@ export const de: I18n = {
   },
   toast: {
     imageInsertFailed: "Bild konnte nicht eingefügt werden: {error}",
-    imageSavedOutsideVault: "Dieser Ordner kann noch keine Bilder speichern. Das Bild wurde im Dokumente-Ordner von SoloMD gespeichert und von dort verlinkt.",
+    imageSavedOutsideVault: "Dieser Ordner kann noch keine Bilder speichern. Das Bild wurde im Dokumente-Ordner von Prodigy Brain gespeichert und von dort verlinkt.",
     newWindowFailed: 'Neues Fenster konnte nicht geöffnet werden',
     noActiveDoc: 'Kein aktives Dokument',
     copied: 'Kopiert',
@@ -877,7 +877,7 @@ export const de: I18n = {
     selectTextForAi: "Wähle zuerst Text aus und klicke dann auf KI-Umschreiben (oder drücke {chord}).",
     shareUnsupported: "Teilen wird in dieser iOS-Version nicht unterstützt",
     shareFailed: "Teilen fehlgeschlagen: {error}",
-    androidAllFilesReturn: "Aktiviere „Zugriff auf alle Dateien“ und kehre dann zurück — SoloMD startet sich neu, damit die Berechtigung wirksam wird.",
+    androidAllFilesReturn: "Aktiviere „Zugriff auf alle Dateien“ und kehre dann zurück — Prodigy Brain startet sich neu, damit die Berechtigung wirksam wird.",
     pinyinCopied: "Pinyin in die Zwischenablage kopiert",
   },
   dialog: {
@@ -1122,7 +1122,7 @@ export const de: I18n = {
   integrations: {
     heading: 'Integrationen',
     intro:
-      'SoloMD spricht mit Ihrem Terminal und mit MCP-fähigen KI-Clients (Claude Desktop, Codex CLI, Cursor), sodass Sie Ihre Notizen von außerhalb der App lesen/schreiben können.',
+      'Prodigy Brain spricht mit Ihrem Terminal und mit MCP-fähigen KI-Clients (Claude Desktop, Codex CLI, Cursor), sodass Sie Ihre Notizen von außerhalb der App lesen/schreiben können.',
     cliTitle: 'CLI (solomd)',
     cliInstalled: 'Installiert unter {path}',
     cliNotInstalled: 'Nicht installiert',
@@ -1135,7 +1135,7 @@ export const de: I18n = {
       'Im Terminal ausführen — sudo ist für /usr/local/bin erforderlich:',
     cliSubcommandsHeading: 'Was kann es tun?',
     cliSubcommands: {
-      open: 'open <title|path> — Notiz in SoloMD öffnen',
+      open: 'open <title|path> — Notiz in Prodigy Brain öffnen',
       new: 'new <title> [text] — neue Notiz erstellen + öffnen',
       list: 'list [folder] — Markdown-Dateien auflisten',
       search: 'search <query> — Notizen mit grep durchsuchen',
@@ -1171,9 +1171,9 @@ export const de: I18n = {
     mcpWriteNote:
       'write_note + append_to_note sind standardmäßig aus. Mit --allow-write opt-in.',
     // ---- v4.4.5: MCP auto-install across 6 AI clients (EN backfill) ----
-    aiClientsTitle: 'Hook SoloMD into your AI clients',
+    aiClientsTitle: 'Hook Prodigy Brain into your AI clients',
     aiClientsIntro:
-      'One click and SoloMD writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
+      'One click and Prodigy Brain writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
     aiClientsNotInstalled: 'not installed',
     aiClientsAlreadyConfigured: 'configured ✓',
     aiClientsReady: 'ready to inject',
@@ -1181,11 +1181,11 @@ export const de: I18n = {
     aiClientsRemoveBtn: 'Remove',
     aiClientsAllowWrite:
       'Allow writes (--allow-write on the MCP server)',
-    aiClientsInjectBtn: 'Inject SoloMD into {n} client(s)',
+    aiClientsInjectBtn: 'Inject Prodigy Brain into {n} client(s)',
     aiClientsInjectBtnZero: 'Nothing to inject',
     aiClientsInjectedToast:
-      '✓ Injected SoloMD into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
-    aiClientsRemovedToast: '✓ Removed SoloMD entry from {name}.',
+      '✓ Injected Prodigy Brain into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
+    aiClientsRemovedToast: '✓ Removed Prodigy Brain entry from {name}.',
     aiClientsRestartHint:
       'After injecting, restart the AI client (or use its "Reload MCP servers" command if it has one) for the new server to load.'
 ,
@@ -1481,7 +1481,7 @@ export const de: I18n = {
     captureHeading: 'HTTP-Capture-Endpunkt',
     enableCapture: 'Capture-Endpunkt aktivieren',
     enableCaptureHint:
-      'Standardmäßig aus. Wenn aktiv, lauscht SoloMD auf 127.0.0.1 (nur Loopback) auf POSTs neuer Notizen von einem Browser-Add-on, iOS-Shortcut, Shell-Skript oder curl. Notizen landen im Inbox-Ordner des Workspace mit `inbox: true` im YAML.',
+      'Standardmäßig aus. Wenn aktiv, lauscht Prodigy Brain auf 127.0.0.1 (nur Loopback) auf POSTs neuer Notizen von einem Browser-Add-on, iOS-Shortcut, Shell-Skript oder curl. Notizen landen im Inbox-Ordner des Workspace mit `inbox: true` im YAML.',
     endpoint: 'Endpunkt',
     statusRunning: 'läuft',
     statusStarting: 'startet…',
@@ -1507,7 +1507,7 @@ export const de: I18n = {
       'Localhost-only HTTP-Schnittstelle, die dieselben Vault-Tools wie MCP bereitstellt. Nützlich für Alfred, Raycast, n8n, Shell-Skripte, iOS-Shortcuts — alles, was kein MCP spricht.',
     enable: 'REST-API aktivieren',
     enableHint:
-      'Standardmäßig aus. Wenn aktiv, lauscht SoloMD auf 127.0.0.1 (nur Loopback). Jede Route außer dem öffentlichen Banner benötigt das Bearer-Token unten.',
+      'Standardmäßig aus. Wenn aktiv, lauscht Prodigy Brain auf 127.0.0.1 (nur Loopback). Jede Route außer dem öffentlichen Banner benötigt das Bearer-Token unten.',
     endpoint: 'Endpunkt',
     statusRunning: 'läuft',
     statusStarting: 'startet…',
@@ -1534,7 +1534,7 @@ export const de: I18n = {
     close: 'Schließen',
     chooseTitle: 'KI-Assistent einrichten',
     chooseSub:
-      'SoloMD funktioniert ohne KI, aber das Agent-Panel und Recipes brauchen ein Modell. Einen Pfad wählen — Sie können dies jederzeit in Einstellungen → KI ändern.',
+      'Prodigy Brain funktioniert ohne KI, aber das Agent-Panel und Recipes brauchen ein Modell. Einen Pfad wählen — Sie können dies jederzeit in Einstellungen → KI ändern.',
     cloudTitle: 'Cloud (BYOK)',
     cloudBody:
       'Anthropic Claude, OpenAI ChatGPT, Google Gemini, DeepSeek und 10+ weitere. Eigenen API-Schlüssel mitbringen.',
@@ -1547,7 +1547,7 @@ export const de: I18n = {
     localDetecting: 'Suche nach laufendem Ollama-Server…',
     localNotRunning: 'Kein Ollama-Server unter localhost:11434 erkannt.',
     localNotRunningHint:
-      'Ollama installieren (~80 MB), starten, dann Erneut versuchen klicken. SoloMD bündelt Ollama nicht.',
+      'Ollama installieren (~80 MB), starten, dann Erneut versuchen klicken. Prodigy Brain bündelt Ollama nicht.',
     localInstallBtn: 'Ollama installieren',
     localRetryBtn: 'Erneut versuchen',
     localRunningNoModel:
@@ -1669,7 +1669,7 @@ export const de: I18n = {
     autoEngageFocusHint: 'Beim Start eines Pomodoros wird der Fokusmodus für die Dauer eingeschaltet; das Sitzungsende stellt den vorherigen Zustand wieder her.',
     defaultDuration: 'Standarddauer',
     customDurationLabel: 'Eigene Dauer (Minuten)',
-    notificationTitle: 'SoloMD — Fokus-Sitzung abgeschlossen',
+    notificationTitle: 'Prodigy Brain — Fokus-Sitzung abgeschlossen',
     notificationBody: '{minutes} Min · {words} Wörter geschrieben',
   },
   quickSwitcher: {
@@ -1740,7 +1740,7 @@ export const de: I18n = {
   cloudSync: {
     detectedTitle: 'Workspace befindet sich in {label}',
     detectedHint:
-      'Hier gespeicherte Dateien werden automatisch über den Cloud-Anbieter auf Ihre anderen Geräte übertragen. SoloMD fügt die geräteübergreifende Sitzungswiederherstellung hinzu — denselben Workspace auf einer anderen Maschine öffnen, und dieselben Tabs sind wieder da.',
+      'Hier gespeicherte Dateien werden automatisch über den Cloud-Anbieter auf Ihre anderen Geräte übertragen. Prodigy Brain fügt die geräteübergreifende Sitzungswiederherstellung hinzu — denselben Workspace auf einer anderen Maschine öffnen, und dieselben Tabs sind wieder da.',
     siblingCount: '{n} weitere Geräte haben diesen Workspace geöffnet.',
     restoreTitle: 'Dort weitermachen, wo Sie aufgehört haben?',
     restoreLead:
@@ -1758,7 +1758,7 @@ export const de: I18n = {
   githubSync: {
     heading: 'GitHub-Synchronisierung',
     intro:
-      'Schieben Sie Ihren Vault in ein privates GitHub-Repo, damit er Ihnen geräteübergreifend folgt. Ihre Daten bleiben in Ihrem Konto — SoloMD führt nur git push und git pull aus.',
+      'Schieben Sie Ihren Vault in ein privates GitHub-Repo, damit er Ihnen geräteübergreifend folgt. Ihre Daten bleiben in Ihrem Konto — Prodigy Brain führt nur git push und git pull aus.',
     signInTitle: 'Mit GitHub verbinden',
     signInHint:
       'Persönliches Access-Token einfügen. Im OS-Schlüsselbund gespeichert — wird nur an api.github.com gesendet.',
@@ -1842,11 +1842,11 @@ export const de: I18n = {
     conflictResolveFailed: 'Auflösung fehlgeschlagen',
     keychainHintTitle: 'macOS fragt nach Ihrem Passwort — auf "Immer erlauben" klicken',
     keychainHintBody:
-      'Beim ersten Push zu GitHub öffnet macOS einen Schlüsselbund-Dialog, um Ihren gespeicherten Token zu lesen. Wenn End-to-End-Verschlüsselung aktiv ist, sehen Sie eine zweite Aufforderung für den Verschlüsselungsschlüssel. Klicken Sie auf "Immer erlauben" (nicht nur "Erlauben") bei jedem — dies setzt SoloMD dauerhaft auf die Whitelist und Sie sehen die Aufforderung auf diesem Mac nie wieder. Wenn Sie nur einmal "Erlauben" klicken, werden Sie bei jedem Push erneut gefragt.',
+      'Beim ersten Push zu GitHub öffnet macOS einen Schlüsselbund-Dialog, um Ihren gespeicherten Token zu lesen. Wenn End-to-End-Verschlüsselung aktiv ist, sehen Sie eine zweite Aufforderung für den Verschlüsselungsschlüssel. Klicken Sie auf "Immer erlauben" (nicht nur "Erlauben") bei jedem — dies setzt Prodigy Brain dauerhaft auf die Whitelist und Sie sehen die Aufforderung auf diesem Mac nie wieder. Wenn Sie nur einmal "Erlauben" klicken, werden Sie bei jedem Push erneut gefragt.',
     proxyTitle: 'HTTPS-Proxy (für GFW / Firmennetzwerke)',
     proxyPlaceholder: 'http://127.0.0.1:7897 oder socks5://127.0.0.1:1080',
     proxyHint:
-      'Leitet git push / pull über diesen Proxy. Leer lassen für direkte Verbindung. macOS-GUI-Apps erben die Shell-Umgebungsvariable HTTPS_PROXY nicht, daher hier speziell für SoloMD setzen. Behebt auch "Operation timed out", wenn github.com nicht direkt erreichbar ist.',
+      'Leitet git push / pull über diesen Proxy. Leer lassen für direkte Verbindung. macOS-GUI-Apps erben die Shell-Umgebungsvariable HTTPS_PROXY nicht, daher hier speziell für Prodigy Brain setzen. Behebt auch "Operation timed out", wenn github.com nicht direkt erreichbar ist.',
     proxySaveBtn: 'Proxy speichern',
     proxySaving: 'Wird gespeichert…',
     proxySavedToast: 'Proxy gespeichert.',
@@ -1864,7 +1864,7 @@ export const de: I18n = {
     upgradeRowBtn: 'Verschlüsselung aktivieren',
     upgradeFormTitle: 'Ende-zu-Ende-Verschlüsselung aktivieren',
     upgradeFormBody:
-      'Eine Passphrase festlegen. SoloMD leitet einen Schlüssel ab (Argon2id) und verschlüsselt jede Datei vor dem nächsten Push neu.',
+      'Eine Passphrase festlegen. Prodigy Brain leitet einen Schlüssel ab (Argon2id) und verschlüsselt jede Datei vor dem nächsten Push neu.',
     upgradeForcePushWarning:
       'Dies erzwingt einen Force-Push der verschlüsselten History über den Remote — alte Klartext-Commits werden auf GitHub unerreichbar. Wer das Repo bereits geklont hat, muss neu klonen. Wenn Sie die Passphrase vergessen, sind Ihre Daten unwiederbringlich verloren.',
     upgradePassphrasePlaceholder: 'Vault-Passphrase (mind. 8 Zeichen)',
@@ -1905,7 +1905,7 @@ export const de: I18n = {
       'Push your vault to a Gitea server. Enter your server URL and a Personal Access Token to get started.',
     giteaUrlTitle: 'Gitea server URL',
     giteaUrlHint:
-      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). SoloMD will append /api/v1 automatically.',
+      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). Prodigy Brain will append /api/v1 automatically.',
     giteaUrlValidateBtn: 'Validate URL',
     giteaUrlValidating: 'Validating...',
     giteaTokenTitle: 'Gitea Personal Access Token',

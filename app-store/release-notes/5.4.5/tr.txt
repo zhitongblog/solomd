@@ -1,5 +1,0 @@
-• Büyük DOCX dosyaları için akışlı dışa aktarım: JSON olmadan ham ikili parça IPC'ye geçildi, görsel ön yükleme eşzamanlılığı sınırlandı ve 289 MB+ belgeler için word/media/* sıkıştırmasız saklandı
-• Canlı Düzenlemede boş satırları gizle: Daha temiz bir WYSIWYG görünümü için fazladan boş satırları daraltan yeni ayar eklendi
-• Canlı Düzenlemede HTML blokları içindeki görseller: İmleç div içindeyken de Markdown görselleri ve rozetleri artık işleniyor
-• Medya hizalama iyileştirmesi: Önizleme, HTML ve PDF çıktılarında ardışık görsellerin hizalama ayarına uyması sağlandı
-• Baidu Netdisk senkronizasyonu: Özyinelemeli listeleme xpan/multimedia?method=listall olarak düzeltildi, 4 kanallı paralel yedek tarama ve ayrıntılı aşama günlükleri eklendi

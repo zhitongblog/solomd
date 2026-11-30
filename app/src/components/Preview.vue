@@ -718,7 +718,7 @@ watch(
 /**
  * Intercept all link clicks inside the preview pane and open them in the
  * system browser instead of navigating the Tauri webview (which would
- * replace the SoloMD UI with the target page). Shared with the Windows
+ * replace the Prodigy Brain UI with the target page). Shared with the Windows
  * live-edit blocks — see lib/link-open.
  */
 function handleLinkClick(e: MouseEvent) {

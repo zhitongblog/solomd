@@ -426,7 +426,7 @@ async fn handle_conn(mut stream: TcpStream, _app: AppHandle) -> Result<(), Strin
                     &mut stream,
                     503,
                     "Service Unavailable",
-                    "{\"ok\":false,\"error\":\"no workspace folder open in SoloMD; open a folder first\"}",
+                    "{\"ok\":false,\"error\":\"no workspace folder open in Prodigy Brain; open a folder first\"}",
                 )
                 .await;
             }

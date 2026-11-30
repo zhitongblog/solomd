@@ -104,7 +104,7 @@ fn with_provider_headers(
             format!("ses_solomd_{}", session_id.trim())
         };
         rb.header("x-opencode-session", sid)
-            .header("user-agent", format!("opencode/1.0 SoloMD/{}", env!("CARGO_PKG_VERSION")))
+            .header("user-agent", format!("opencode/1.0 ProdigyBrain/{}", env!("CARGO_PKG_VERSION")))
     } else {
         rb
     }

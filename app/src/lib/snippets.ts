@@ -178,7 +178,7 @@ export function expandSnippet(
   return { text: expanded, cursorOffset: expanded.length };
 }
 
-/** Convert an expanded snippet into SoloMD's `$|$` insertMarkdown payload. */
+/** Convert an expanded snippet into Prodigy Brain's `$|$` insertMarkdown payload. */
 export function toInsertMarkdownPayload(expanded: ExpandedSnippet): string {
   return (
     expanded.text.slice(0, expanded.cursorOffset) +

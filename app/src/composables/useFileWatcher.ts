@@ -195,11 +195,11 @@ export function useFileWatcher(showDialog: ShowDialog) {
    * cannot see.
    *
    * Tabs are persisted with their text, so what you see after a restart is
-   * what was in the buffer when SoloMD closed — never compared against the
+   * what was in the buffer when Prodigy Brain closed — never compared against the
    * file. The Rust watcher only reports changes while the app is running and
    * the path is registered, and it deliberately filters events that look like
    * our own writes (an mtime within tolerance of a save, and a 30s window
-   * after a sync rewrite). So a file edited in another editor while SoloMD
+   * after a sync rewrite). So a file edited in another editor while Prodigy Brain
    * was closed — the reported case — was shown stale forever, and the obvious
    * remedy of opening the file again did nothing either.
    *

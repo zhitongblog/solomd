@@ -1,3 +1,0 @@
-• Säkerhetsförstärkning (isolerad plugin-sandlåda): Pluginskript körs nu i en isolerad sandlåda och Web Worker utan åtkomst till värd-IPC, DOM, lagring eller nätverk
-• Förtroendegodkännande för arbetsyteplugins: Skript- och webhook-plugins från en arbetsyta kräver uttryckligt godkännande i Inställningar innan de körs
-• Striktare WebView-CSP: Tog bort unsafe-eval från huvudappens Content Security Policy

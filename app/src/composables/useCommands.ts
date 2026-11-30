@@ -35,6 +35,7 @@ import { useGithubSyncStore } from '../stores/githubSync';
 import { useGithubSync } from './useGithubSync';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
 import { hasGitBackend } from '../lib/platform';
+import { UPSTREAM_SERVICES_ENABLED } from '../lib/brand';
 import { getUserPlugins, isPluginPendingTrust, runUserTransform } from '../lib/user-plugins';
 
 export interface Command {
@@ -87,6 +88,7 @@ export function useCommands(): Command[] {
     const folder = ws.currentFolder;
     const tab = tabs.activeTab;
     if (!folder || !tab?.filePath) return null;
+    if (!UPSTREAM_SERVICES_ENABLED) return null;
     const remote = ghSync.status?.remote_url ?? '';
     const m = remote.match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/i);
     if (!m) return null;
@@ -285,7 +287,7 @@ export function useCommands(): Command[] {
           {
             id: 'file.openInNewWindow',
             title: 'Open in New Window',
-            hint: 'Open the active document in a separate SoloMD window',
+            hint: 'Open the active document in a separate Prodigy Brain window',
             run: () => {
               const tab = useTabsStore().activeTab;
               const path = tab?.filePath;
@@ -380,7 +382,7 @@ export function useCommands(): Command[] {
     {
       id: 'theme.customCss',
       title: 'Theme: Set Custom CSS File…',
-      hint: 'Pick a .css file to override SoloMD styles',
+      hint: 'Pick a .css file to override Prodigy Brain styles',
       run: async () => {
         const themesDir = await invoke<string>('theme_get_dir').catch(() => undefined);
         const path = await openFileDialog({
@@ -1194,7 +1196,7 @@ export function useCommands(): Command[] {
         try {
           const win = new WebviewWindow(label, {
             url: '/?slideshow=1',
-            title: 'SoloMD — Slideshow',
+            title: 'Prodigy Brain — Slideshow',
             width: 1200,
             height: 800,
             decorations: true,

@@ -29,6 +29,7 @@
 import { getVersion } from '@tauri-apps/api/app';
 import { useSettingsStore } from '../stores/settings';
 import { IS_APP_STORE_BUILD } from './app-build';
+import { UPSTREAM_SERVICES_ENABLED } from './brand';
 
 type EventProps = Record<string, string | number | boolean>;
 
@@ -129,6 +130,7 @@ async function postEvent(payload: Record<string, unknown>): Promise<void> {
 
 /** Fire-and-forget — never await, never throw into callers. */
 export function track(event: string, props?: EventProps): void {
+  if (!UPSTREAM_SERVICES_ENABLED) return;
   if (IS_APP_STORE_BUILD) return;
   try {
     const settings = useSettingsStore();

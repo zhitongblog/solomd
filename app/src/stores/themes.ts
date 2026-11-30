@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { invoke } from '@tauri-apps/api/core';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { UPSTREAM_SERVICES_ENABLED } from '../lib/brand';
 
 /**
  * v2.5 — Community theme marketplace store.
@@ -96,6 +97,7 @@ export const useThemesStore = defineStore('themes', {
      * fresh; pass `force = true` (refresh button) to bypass.
      */
     async loadManifest(force = false) {
+      if (!UPSTREAM_SERVICES_ENABLED) return;
       if (IS_APP_STORE_BUILD) {
         await this.refreshInstalled();
         return;

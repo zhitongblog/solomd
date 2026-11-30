@@ -4,10 +4,10 @@ export const en = {
   iosFolder: {
     pickerUnavailable: 'The folder picker isn\'t available, so SoloMD uses its own folder (Files app › On My iPhone › SoloMD).',
     savedAs: 'Saved as {name}',
-    restoreFailed: 'Couldn\'t reopen the folder you picked last time — showing SoloMD\'s own folder. Use Open Folder to choose it again.',
+    restoreFailed: 'Couldn\'t reopen the folder you picked last time — showing Prodigy Brain\'s own folder. Use Open Folder to choose it again.',
   },
   starPrompt: {
-    message: 'Enjoying SoloMD? A GitHub star helps other people find it — it\'s made by one developer, and free.',
+    message: 'Enjoying Prodigy Brain? A GitHub star helps other people find it — it\'s made by one developer, and free.',
     action: '★ Star on GitHub',
   },
   menubar: {
@@ -63,7 +63,7 @@ export const en = {
     helpCli: 'Command Line (CLI)',
     zoom: 'Zoom',
     find: "Find…",
-    about: 'About SoloMD',
+    about: 'About Prodigy Brain',
     aboutShort: 'About',
     openLogDir: 'Open Log Directory',
     exportLogs: 'Export Logs to Desktop',
@@ -90,10 +90,10 @@ export const en = {
     theme: "Theme",
     checkUpdate: "Check for Updates…",
     services: "Services",
-    hide: "Hide SoloMD",
+    hide: "Hide Prodigy Brain",
     hideOthers: "Hide Others",
     showAll: "Show All",
-    quit: "Quit SoloMD",
+    quit: "Quit Prodigy Brain",
     window: "Window",
     quickCapture: "Quick Capture…",
     daily: "Daily Note",
@@ -317,7 +317,7 @@ export const en = {
     empty: 'No sub-folders here.',
     cancel: 'Cancel',
     use: 'Use this folder',
-    permNeeded: 'SoloMD needs “All files access” to browse folders on this device.',
+    permNeeded: 'Prodigy Brain needs “All files access” to browse folders on this device.',
     permGrant: 'Grant access',
   },
   plainFind: {
@@ -453,7 +453,7 @@ export const en = {
     catAdvanced: 'Advanced',
     catKeys: 'Shortcuts',
     keysInterceptedTitle: "Some shortcuts are being taken by other software",
-    keysInterceptedBody: "These chords are registered as global hotkeys by the programs named below, so they never reach SoloMD. Switching the commands to the keys on the right leaves the rest of your shortcuts alone.",
+    keysInterceptedBody: "These chords are registered as global hotkeys by the programs named below, so they never reach Prodigy Brain. Switching the commands to the keys on the right leaves the rest of your shortcuts alone.",
     keysApplyCompat: "Move these commands to free keys",
     keysCompatApplied: "Moved {count} shortcuts. Use “Reset all” to undo.",
     keysSearch: "Search shortcuts — a name or a key…",
@@ -467,7 +467,7 @@ export const en = {
     keysWriterApply: "Use {bold} for bold",
     keysWriterUndo: "Switch back",
     keysWriterApplied: "{bold} is now bold. The file tree is on {tree}.",
-    keysInterceptedBy: "Usually taken by {source} before SoloMD sees it",
+    keysInterceptedBy: "Usually taken by {source} before Prodigy Brain sees it",
     keysHint: 'Click Change, then press the chord you want. Esc cancels. Bindings apply immediately.',
     keysCatFile: 'File',
     keysCatEdit: 'Edit',
@@ -632,7 +632,7 @@ export const en = {
       codeThemeDark: 'Always dark',
       frontmatterHint: 'Override per document with a `pdf:` block in YAML front matter (pageSize / margin / font / fontSize / footer / toc).',
     },
-    imageExportBranding: 'Append "Created with SoloMD" footer when exporting as image',
+    imageExportBranding: 'Append "Created with Prodigy Brain" footer when exporting as image',
     imageExportBrandingHint: 'On by default — mild self-promotion on shared screenshots. Turn off if you don\'t want the watermark, and short notes will also export tighter without the trailing card.',
     attachmentMode: 'Where to save pasted/dropped images',
     attachmentModeShared: 'Shared `_assets/` folder per directory',
@@ -646,7 +646,7 @@ export const en = {
     spellCheck: 'Spell Check (browser)',
     spellcheckLang: 'Dictionary',
     spellcheckAddDict: 'Open dictionary folder',
-    spellcheckLangHint: 'Only en_US ships with SoloMD. Drop a Hunspell <code>.aff</code> + <code>.dic</code> pair (e.g. from the LibreOffice dictionaries) into that folder and it appears here.',
+    spellcheckLangHint: 'Only en_US ships with Prodigy Brain. Drop a Hunspell <code>.aff</code> + <code>.dic</code> pair (e.g. from the LibreOffice dictionaries) into that folder and it appears here.',
     focusMode: 'Focus Mode — dim non-active paragraphs',
     toolbarHidden: "Hide toolbar buttons (keep the title bar)",
     toolbarHiddenHint: "For keyboard-only writing. Bring them back with {key} or the command palette.",
@@ -674,9 +674,9 @@ export const en = {
     customCssReloadFailed: 'Could not reload custom CSS theme',
     clear: 'Clear',
     fileAssoc: 'File Association',
-    setDefault: '⭐ Set SoloMD as default Markdown editor',
+    setDefault: '⭐ Set Prodigy Brain as default Markdown editor',
     settingDefault: 'Setting…',
-    setDefaultHint: 'Registers SoloMD as the default app for .md / .markdown / .mdown / .mkd files. On Windows, also adds SoloMD to the "Open with" menu. On Linux requires xdg-utils.',
+    setDefaultHint: 'Registers Prodigy Brain as the default app for .md / .markdown / .mdown / .mkd files. On Windows, also adds Prodigy Brain to the "Open with" menu. On Linux requires xdg-utils.',
     language: 'Language / 语言',
     restoreSession: 'Restore previous tabs and panes on startup',
     restoreSessionHint: 'Turn off to start with a blank window every time.',
@@ -696,7 +696,7 @@ export const en = {
     revealInFileTreeOnOpen: 'Reveal file in file tree on open',
     revealInFileTreeOnOpenHint: "When on, opening a file points the file tree at its parent folder. A hidden file tree stays hidden.",
     openLinkedFilesExternally: 'Open linked files with the system default app',
-    openLinkedFilesExternallyHint: 'When on, clicking a Markdown link to a local PDF / Office / other document opens it in the OS default app. Turn off to convert it to Markdown instead. Links to .md / text / images always open inside SoloMD.',
+    openLinkedFilesExternallyHint: 'When on, clicking a Markdown link to a local PDF / Office / other document opens it in the OS default app. Turn off to convert it to Markdown instead. Links to .md / text / images always open inside Prodigy Brain.',
     autoCheckUpdate: 'Automatically check for updates',
     checkUpdate: 'Check for updates now',
     checkingUpdate: 'Checking…',
@@ -705,9 +705,9 @@ export const en = {
     updateCheckFailed: "Couldn't reach update server — check your network and try again",
     telemetry: 'Send anonymous usage data',
     telemetryHint:
-      'Helps improve SoloMD. No IP address, no file contents, no personal information.',
+      'Helps improve Prodigy Brain. No IP address, no file contents, no personal information.',
     telemetryNotice:
-      'SoloMD collects anonymous usage data (feature usage, version, OS) to help improve the product. No IP address, file contents, or personal information. You can disable this any time in settings.',
+      'Prodigy Brain collects anonymous usage data (feature usage, version, OS) to help improve the product. No IP address, file contents, or personal information. You can disable this any time in settings.',
     telemetryNoticeOk: 'Got it',
     telemetryNoticeDisable: 'Disable now',
     imageUploaderSection: 'Image upload (image hosting)',
@@ -802,7 +802,7 @@ export const en = {
     desc: 'A lightweight, cross-platform Markdown + plain text editor.',
   },
   help: {
-    about: 'About SoloMD',
+    about: 'About Prodigy Brain',
     markdownGuide: 'Markdown Guide',
     keyboardShortcuts: 'Keyboard Shortcuts',
     noMatchingSyntax: "No matching syntax",
@@ -810,7 +810,7 @@ export const en = {
   },
   toast: {
     imageInsertFailed: "Couldn't insert the image: {error}",
-    imageSavedOutsideVault: "This folder can't hold images yet, so the image was saved in SoloMD's own Documents folder and linked from there.",
+    imageSavedOutsideVault: "This folder can't hold images yet, so the image was saved in Prodigy Brain's own Documents folder and linked from there.",
     newWindowFailed: 'Could not open a new window',
     noActiveDoc: 'No active document',
     copied: 'Copied',
@@ -883,7 +883,7 @@ export const en = {
     selectTextForAi: "Select some text first, then click AI rewrite (or press {chord}).",
     shareUnsupported: "Sharing is not supported on this iOS version",
     shareFailed: "Share failed: {error}",
-    androidAllFilesReturn: "Turn on “All files access”, then come back — SoloMD restarts itself so the permission takes effect.",
+    androidAllFilesReturn: "Turn on “All files access”, then come back — Prodigy Brain restarts itself so the permission takes effect.",
     pinyinCopied: "Pinyin copied to clipboard",
   },
   dialog: {
@@ -1128,7 +1128,7 @@ export const en = {
   integrations: {
     heading: 'Integrations',
     intro:
-      'SoloMD speaks to your terminal and to MCP-aware AI clients (Claude Desktop, Codex CLI, Cursor) so you can read/write your notes from outside the app.',
+      'Prodigy Brain speaks to your terminal and to MCP-aware AI clients (Claude Desktop, Codex CLI, Cursor) so you can read/write your notes from outside the app.',
     cliTitle: 'CLI (solomd)',
     cliInstalled: 'Installed at {path}',
     cliNotInstalled: 'Not installed',
@@ -1141,7 +1141,7 @@ export const en = {
       'Run this in your terminal — sudo is required for /usr/local/bin:',
     cliSubcommandsHeading: 'What can it do?',
     cliSubcommands: {
-      open: 'open <title|path> — open a note in SoloMD',
+      open: 'open <title|path> — open a note in Prodigy Brain',
       new: 'new <title> [text] — create + open a new note',
       list: 'list [folder] — list markdown files',
       search: 'search <query> — grep your notes',
@@ -1177,9 +1177,9 @@ export const en = {
     mcpWriteNote:
       'write_note + append_to_note are off by default. Pass --allow-write to opt in.',
     // ---- v4.4.5: MCP auto-install across 6 AI clients ----------------
-    aiClientsTitle: 'Hook SoloMD into your AI clients',
+    aiClientsTitle: 'Hook Prodigy Brain into your AI clients',
     aiClientsIntro:
-      'One click and SoloMD writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
+      'One click and Prodigy Brain writes its MCP server entry into the config of every AI client we recognise on this machine. Each write is JSON-merged in place (existing entries are preserved) and the original config is backed up to <path>.bak.<timestamp> before any change.',
     aiClientsNotInstalled: 'not installed',
     aiClientsAlreadyConfigured: 'configured ✓',
     aiClientsReady: 'ready to inject',
@@ -1187,11 +1187,11 @@ export const en = {
     aiClientsRemoveBtn: 'Remove',
     aiClientsAllowWrite:
       'Allow writes (--allow-write on the MCP server)',
-    aiClientsInjectBtn: 'Inject SoloMD into {n} client(s)',
+    aiClientsInjectBtn: 'Inject Prodigy Brain into {n} client(s)',
     aiClientsInjectBtnZero: 'Nothing to inject',
     aiClientsInjectedToast:
-      '✓ Injected SoloMD into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
-    aiClientsRemovedToast: '✓ Removed SoloMD entry from {name}.',
+      '✓ Injected Prodigy Brain into {n} client(s). Restart the AI client(s) for the new MCP server to load.',
+    aiClientsRemovedToast: '✓ Removed Prodigy Brain entry from {name}.',
     aiClientsRestartHint:
       'After injecting, restart the AI client (or use its "Reload MCP servers" command if it has one) for the new server to load.',
     // ---- v4.0 P4 federation: MCP profiles -----------------------------
@@ -1493,7 +1493,7 @@ export const en = {
     captureHeading: 'HTTP capture endpoint',
     enableCapture: 'Enable capture endpoint',
     enableCaptureHint:
-      'Off by default. When on, SoloMD listens on 127.0.0.1 (loopback only) for new-note POSTs from a browser extension, iOS Shortcut, shell script, or curl. Notes land in the workspace inbox folder with `inbox: true` in their YAML.',
+      'Off by default. When on, Prodigy Brain listens on 127.0.0.1 (loopback only) for new-note POSTs from a browser extension, iOS Shortcut, shell script, or curl. Notes land in the workspace inbox folder with `inbox: true` in their YAML.',
     endpoint: 'Endpoint',
     statusRunning: 'running',
     statusStarting: 'starting…',
@@ -1519,7 +1519,7 @@ export const en = {
       'Localhost-only HTTP surface that exposes the same vault tools as MCP. Useful for Alfred, Raycast, n8n, shell scripts, iOS Shortcuts — anything that does not speak MCP.',
     enable: 'Enable REST API',
     enableHint:
-      'Off by default. When on, SoloMD listens on 127.0.0.1 (loopback only). Every route except the public banner requires the bearer token below.',
+      'Off by default. When on, Prodigy Brain listens on 127.0.0.1 (loopback only). Every route except the public banner requires the bearer token below.',
     endpoint: 'Endpoint',
     statusRunning: 'running',
     statusStarting: 'starting…',
@@ -1546,7 +1546,7 @@ export const en = {
     close: 'Close',
     chooseTitle: 'Set up your AI assistant',
     chooseSub:
-      'SoloMD works without AI, but the agent panel and recipes need a model. Pick one path — you can change it any time in Settings → AI.',
+      'Prodigy Brain works without AI, but the agent panel and recipes need a model. Pick one path — you can change it any time in Settings → AI.',
     cloudTitle: 'Cloud (BYOK)',
     cloudBody:
       'Anthropic Claude, OpenAI ChatGPT, Google Gemini, DeepSeek, and 10+ more. Bring your own API key.',
@@ -1559,7 +1559,7 @@ export const en = {
     localDetecting: 'Looking for a running Ollama server…',
     localNotRunning: 'No Ollama server detected at localhost:11434.',
     localNotRunningHint:
-      'Install Ollama (~80 MB), launch it, then click Retry. SoloMD does not bundle Ollama.',
+      'Install Ollama (~80 MB), launch it, then click Retry. Prodigy Brain does not bundle Ollama.',
     localInstallBtn: 'Install Ollama',
     localRetryBtn: 'Retry detection',
     localRunningNoModel:
@@ -1681,7 +1681,7 @@ export const en = {
     autoEngageFocusHint: 'Starting a Pomodoro flips focus mode on for the duration; ending the session restores your prior state.',
     defaultDuration: 'Default duration',
     customDurationLabel: 'Custom (minutes)',
-    notificationTitle: 'SoloMD — focus session complete',
+    notificationTitle: 'Prodigy Brain — focus session complete',
     notificationBody: '{minutes} min · {words} words written',
   },
   quickSwitcher: {
@@ -1753,7 +1753,7 @@ export const en = {
   cloudSync: {
     detectedTitle: 'Workspace is in {label}',
     detectedHint:
-      'Files saved here propagate automatically to your other devices via the cloud provider. SoloMD adds cross-device session restore on top — open the same workspace on another machine and the same tabs come back.',
+      'Files saved here propagate automatically to your other devices via the cloud provider. Prodigy Brain adds cross-device session restore on top — open the same workspace on another machine and the same tabs come back.',
     siblingCount: '{n} other device(s) have opened this workspace.',
     restoreTitle: 'Pick up where you left off?',
     restoreLead:
@@ -1771,7 +1771,7 @@ export const en = {
   githubSync: {
     heading: 'GitHub sync',
     intro:
-      'Push your vault to a private GitHub repo so it follows you across devices. Your data stays on your account — SoloMD just runs git push and git pull.',
+      'Push your vault to a private GitHub repo so it follows you across devices. Your data stays on your account — Prodigy Brain just runs git push and git pull.',
     signInTitle: 'Connect with GitHub',
     signInHint:
       'Paste a Personal Access Token. Stored in your OS keychain — never sent anywhere except api.github.com.',
@@ -1861,11 +1861,11 @@ export const en = {
     conflictResolveFailed: 'Resolution failed',
     keychainHintTitle: 'macOS will ask for your password — click "Always Allow"',
     keychainHintBody:
-      'The first time SoloMD pushes to GitHub, macOS pops a Keychain dialog so it can read your saved token. If End-to-end encryption is on, you\'ll see a second prompt for the encryption key. Click "Always Allow" (not just "Allow") on each — this whitelists SoloMD permanently and you\'ll never see the prompt again on this Mac. If you click "Allow" once, you\'ll be re-prompted every push.',
+      'The first time Prodigy Brain pushes to GitHub, macOS pops a Keychain dialog so it can read your saved token. If End-to-end encryption is on, you\'ll see a second prompt for the encryption key. Click "Always Allow" (not just "Allow") on each — this whitelists Prodigy Brain permanently and you\'ll never see the prompt again on this Mac. If you click "Allow" once, you\'ll be re-prompted every push.',
     proxyTitle: 'HTTPS proxy (for GFW / corporate networks)',
     proxyPlaceholder: 'http://127.0.0.1:7897 or socks5://127.0.0.1:1080',
     proxyHint:
-      'Routes git push / pull through this proxy. Leave empty for direct connect. macOS GUI apps don\'t inherit shell HTTPS_PROXY env, so set it here for SoloMD specifically. Also fixes "Operation timed out" when github.com is unreachable directly.',
+      'Routes git push / pull through this proxy. Leave empty for direct connect. macOS GUI apps don\'t inherit shell HTTPS_PROXY env, so set it here for Prodigy Brain specifically. Also fixes "Operation timed out" when github.com is unreachable directly.',
     proxySaveBtn: 'Save proxy',
     proxySaving: 'Saving…',
     proxySavedToast: 'Proxy saved.',
@@ -1885,7 +1885,7 @@ export const en = {
     upgradeRowBtn: 'Enable encryption',
     upgradeFormTitle: 'Enable end-to-end encryption',
     upgradeFormBody:
-      'Set a passphrase. SoloMD will derive a key (Argon2id) and re-encrypt every file before pushing again.',
+      'Set a passphrase. Prodigy Brain will derive a key (Argon2id) and re-encrypt every file before pushing again.',
     upgradeForcePushWarning:
       'This force-pushes the encrypted history over the remote — old plaintext commits become unreachable on GitHub. Anyone who already cloned this repo will need to re-clone. If you forget the passphrase, your data is unrecoverable.',
     upgradePassphrasePlaceholder: 'Vault passphrase (min 8 chars)',
@@ -1928,7 +1928,7 @@ export const en = {
       'Push your vault to a Gitea server. Enter your server URL and a Personal Access Token to get started.',
     giteaUrlTitle: 'Gitea server URL',
     giteaUrlHint:
-      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). SoloMD will append /api/v1 automatically.',
+      'The base URL of your Gitea instance (e.g. https://gitea.com or your own server). Prodigy Brain will append /api/v1 automatically.',
     giteaUrlValidateBtn: 'Validate URL',
     giteaUrlValidating: 'Validating...',
     giteaTokenTitle: 'Gitea Personal Access Token',

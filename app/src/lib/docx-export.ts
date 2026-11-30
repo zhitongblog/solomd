@@ -1702,9 +1702,9 @@ export async function markdownToDocxBlob(
 
   const orderedFormats = ['decimal', 'lowerLetter', 'lowerRoman'] as const;
   const doc = new Document({
-    creator: 'SoloMD',
+    creator: 'Prodigy Brain',
     title: tpl.title || _title,
-    description: 'Exported from SoloMD',
+    description: 'Exported from Prodigy Brain',
     features: wantToc ? { updateFields: true } : undefined,
     styles: {
       default: {

@@ -1,5 +1,0 @@
-• Strumieniowy eksport dużych plików DOCX: Przejście na binarny IPC bez JSON, ograniczona współbieżność pobierania obrazów i zapis word/media/* bez ponownej kompresji dla dokumentów 289 MB+
-• Zwijanie pustych linii w trybie na żywo: Nowa opcja ukrywania dodatkowych pustych linii dla czystszego układu WYSIWYG
-• Obrazy w blokach HTML w trybie na żywo: Obrazy i odznaki Markdown wewnątrz div renderują się teraz także gdy kursor jest w bloku
-• Wyrównanie obrazów: Poprawiono wyrównanie kolejnych obrazów w podglądzie oraz eksporcie HTML i PDF
-• Synchronizacja Baidu Netdisk: Poprawiono listowanie rekurencyjne na xpan/multimedia?method=listall, dodano 4-wątkowy fallback i szczegółowe logi etapów

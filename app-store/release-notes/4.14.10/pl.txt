@@ -1,3 +1,0 @@
-⌘F znowu otwiera pasek wyszukiwania w edytorze — skrót przestał działać w wersji 4.14.8.
-
-Dziękujemy naszemu testerowi 张工, którego zgłoszenia doprowadziły do tej poprawki.

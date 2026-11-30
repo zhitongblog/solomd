@@ -1,3 +1,0 @@
-⌘F öppnar sökfältet i redigeraren igen – kortkommandot hade slutat svara sedan 4.14.8.
-
-Tack till vår testare 张工, vars rapporter ledde till den här rättningen.
