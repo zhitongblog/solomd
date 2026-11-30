@@ -3576,7 +3576,21 @@ pub fn is_windows_portable_install(
             .trim_end_matches('\\')
             .to_ascii_lowercase()
     };
-    let dir_norm = norm(&exe_dir.to_string_lossy());
+    // On POSIX test hosts, `Path::new(r"C:\Program Files\SoloMD\SoloMD.exe").parent()`
+    // returns `Some("")` because `\` is not a POSIX separator. Fall back to splitting
+    // the normalized backslash path so unit tests behave identically on all OSes.
+    let dir_norm = {
+        let p = norm(&exe_dir.to_string_lossy());
+        if p.is_empty() {
+            let full = norm(&exe_path.to_string_lossy());
+            match full.rfind('\\') {
+                Some(idx) => full[..idx].to_string(),
+                None => full,
+            }
+        } else {
+            p
+        }
+    };
     if dir_norm.contains("\\scoop\\apps\\")
         || dir_norm.contains("\\target\\debug")
         || dir_norm.contains("\\target\\release")
