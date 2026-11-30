@@ -37,6 +37,7 @@ import {
   withPrintPagination,
 } from '../lib/print-pages';
 import { inlineLocalImages, rewriteLinkUrls, rewriteImageUrls } from '../lib/image-resolve';
+import { buildGithubMarkdownCss } from '../lib/github-markdown-style';
 import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
@@ -353,6 +354,7 @@ export function useExport() {
         contentWidth: settings.exportHtmlContentWidth,
         withTocPage: settings.exportIncludeTocPage,
         mediaAlign: settings.exportMediaAlign,
+        renderStyle: settings.renderStyle,
         lang: settings.language,
       });
       toasts.dismiss(tid);
@@ -491,6 +493,7 @@ export function useExport() {
           includeOutline: settings.exportHtmlWithNav,
           includeTocPage: settings.exportIncludeTocPage,
           tocTitle: t('settings.pdfDefaults.tocTitle'),
+          renderStyle: settings.renderStyle,
         },
       );
       await writeBlobToFile(path, blob);
@@ -617,8 +620,12 @@ export function useExport() {
     // #347 — on Windows, move the page margins into the overlay so Chromium's
     // print headers/footers (date, title, URL) have nowhere to draw.
     const { exportMediaAlignCss } = await import('../lib/html-export');
+    const isDarkPrint = printTheme === 'dark' || (printTheme === 'follow' && settings.theme === 'dark');
     const printCss = [
       buildPrintStyle(pdfOpts),
+      settings.renderStyle === 'github'
+        ? buildGithubMarkdownCss('.solomd-print-content', { dark: isDarkPrint })
+        : '',
       exportMediaAlignCss(settings.exportMediaAlign),
       isWindowsDesktop() && !directPath ? buildWindowsPrintFrameStyle(pdfOpts) : '',
     ].filter(Boolean).join('\n');
@@ -1016,7 +1023,14 @@ export function useExport() {
 
       const printTheme = settings.printTheme || 'light';
       const { exportMediaAlignCss } = await import('../lib/html-export');
-      const printCss = `${buildPrintStyle(pdfOpts)}\n${exportMediaAlignCss(settings.exportMediaAlign)}`;
+      const isDarkPrint = printTheme === 'dark' || (printTheme === 'follow' && settings.theme === 'dark');
+      const printCss = [
+        buildPrintStyle(pdfOpts),
+        settings.renderStyle === 'github'
+          ? buildGithubMarkdownCss('.solomd-print-content', { dark: isDarkPrint })
+          : '',
+        exportMediaAlignCss(settings.exportMediaAlign),
+      ].filter(Boolean).join('\n');
       const { overlay: printOverlay, content: printContent, cleanup } = mountPrintOverlay(
         body,
         printTheme,
@@ -1244,6 +1258,7 @@ export function useExport() {
         contentWidth: htmlContentWidth,
         withTocPage: includeTocPage,
         mediaAlign: settings.exportMediaAlign,
+        renderStyle: settings.renderStyle,
         lang: settings.language,
       });
       await invoke('write_file', { path: outputPath, content: html, encoding: 'UTF-8' });
@@ -1296,6 +1311,7 @@ export function useExport() {
           includeTocPage,
           tocTitle: t('settings.pdfDefaults.tocTitle'),
           coverTitle: isMergedBook ? baseName : undefined,
+          renderStyle: settings.renderStyle,
         },
       );
       await writeBlobToFile(outputPath, blob);

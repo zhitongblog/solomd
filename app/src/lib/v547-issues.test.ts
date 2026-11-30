@@ -7,6 +7,9 @@ import { EditorSelection } from '@codemirror/state';
 import { computeSafeLineBoundaryHead, type LineBoundaryLikeView } from './cm-line-boundary.ts';
 import { buildComputedStyleString } from './preview-copy.ts';
 import { pruneNestedPaths, canDropAnyInto } from '../composables/useTreeDrag.ts';
+import { RemoteImageCache, sniffImageMime, remoteImageCache } from './remote-image-cache.ts';
+import { rewriteImageUrls } from './image-resolve.ts';
+import { buildGithubMarkdownCss } from './github-markdown-style.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const srcRoot = path.resolve(__dirname, '..');
@@ -216,4 +219,86 @@ test('#601 & #266: glibc 2.28 Linux CI uses Ubuntu 22.04 + cargo-zigbuild with s
   // #601 release.yml: linux-glibc228 builds natively on ubuntu-22.04 & ubuntu-22.04-arm with cargo-zigbuild
   const releaseYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
   assert.match(releaseYml, /linux-glibc228:[\s\S]*?cargo-zigbuild[\s\S]*?build-linux-glibc228\.sh --native/);
+});
+
+test('#754: RemoteImageCache deduplicates fetches, serves cached blob URLs synchronously, enforces LRU eviction, and leaves export URLs untouched', async () => {
+  let fetches = 0;
+  const revoked: string[] = [];
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  assert.equal(sniffImageMime(pngBytes), 'image/png');
+
+  const cache = new RemoteImageCache({
+    maxEntries: 2,
+    maxBytes: 1024,
+    fetcher: async () => {
+      fetches += 1;
+      return pngBytes;
+    },
+    createObjectUrl: (_bytes, mime) => `blob:test/${fetches}/${mime}`,
+    revokeObjectUrl: (u) => revoked.push(u),
+  });
+
+  // Concurrent warm calls for the same URL only hit network once
+  const [u1, u2] = await Promise.all([
+    cache.warm('https://cdn.example.com/a.png'),
+    cache.warm('https://cdn.example.com/a.png'),
+  ]);
+  assert.equal(fetches, 1);
+  assert.equal(u1, u2);
+  assert.equal(cache.get('https://cdn.example.com/a.png'), u1);
+
+  // LRU eviction revokes oldest entry when exceeding maxEntries
+  await cache.warm('https://cdn.example.com/b.png');
+  // Touch a.png so b.png becomes least recently used
+  cache.get('https://cdn.example.com/a.png');
+  await cache.warm('https://cdn.example.com/c.png');
+  assert.equal(cache.size, 2);
+  assert.equal(cache.has('https://cdn.example.com/a.png'), true);
+  assert.equal(cache.has('https://cdn.example.com/b.png'), false);
+  assert.equal(revoked.length, 1);
+
+  // rewriteImageUrls only substitutes cached blob URLs when useRemoteCache is true
+  remoteImageCache.put('https://img.example.com/pic.png', pngBytes, 'image/png');
+  try {
+    const liveHtml = rewriteImageUrls('<img src="https://img.example.com/pic.png">', null, undefined, {
+      useRemoteCache: true,
+    });
+    assert.match(liveHtml, /data-solomd-remote-src="https:\/\/img\.example\.com\/pic\.png"/);
+    assert.match(liveHtml, /\ssrc="blob:/);
+
+    const exportHtml = rewriteImageUrls('<img src="https://img.example.com/pic.png">', null, undefined);
+    assert.equal(exportHtml, '<img src="https://img.example.com/pic.png">');
+  } finally {
+    remoteImageCache.clear();
+  }
+});
+
+test('#753 & #756: Source mode line numbers and GitHub render style + exports are wired across settings & 15 locales', () => {
+  // #753: Editor.vue uses effectiveShowLineNumbers (auto ON in edit/split when sourceLineNumbers=true)
+  const editorVue = fs.readFileSync(path.join(srcRoot, 'components/Editor.vue'), 'utf8');
+  assert.match(editorVue, /const effectiveShowLineNumbers = computed/);
+  assert.match(editorVue, /settings\.sourceLineNumbers && \(settings\.viewMode === 'edit' \|\| settings\.viewMode === 'split'\)/);
+
+  // #756: GitHub Markdown CSS preset & export wiring
+  const ghCss = buildGithubMarkdownCss('.preview-content--github', { includeThemeSelectors: true });
+  assert.match(ghCss, /border-bottom:\s*1px solid var\(--gh-border-muted\)/);
+  assert.match(ghCss, /\[data-theme="dark"\] \.preview-content--github/);
+  const htmlExport = fs.readFileSync(path.join(srcRoot, 'lib/html-export.ts'), 'utf8');
+  assert.match(htmlExport, /buildGithubMarkdownCss\('body\.preview-content'\)/);
+  const pdfExport = fs.readFileSync(path.join(srcRoot, 'lib/pdf-export.ts'), 'utf8');
+  assert.match(pdfExport, /buildGithubMarkdownCss\('\.pdf-page'\)/);
+
+  const settingsTs = fs.readFileSync(path.join(srcRoot, 'stores/settings.ts'), 'utf8');
+  assert.match(settingsTs, /sourceLineNumbers:\s*true/);
+  assert.match(settingsTs, /renderStyle:\s*'default'/);
+
+  // All 15 locales have the new #753 & #756 settings keys
+  const i18nDir = path.join(srcRoot, 'i18n');
+  const localeFiles = fs.readdirSync(i18nDir).filter((f) => f.endsWith('.ts') && f !== 'index.ts');
+  assert.equal(localeFiles.length, 15);
+  for (const lf of localeFiles) {
+    const body = fs.readFileSync(path.join(i18nDir, lf), 'utf8');
+    assert.match(body, /sourceLineNumbers:/, `${lf} missing sourceLineNumbers`);
+    assert.match(body, /renderStyleGithub:/, `${lf} missing renderStyleGithub`);
+  }
 });

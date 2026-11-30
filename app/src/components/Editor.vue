@@ -789,20 +789,28 @@ const plainEditorStyle = computed(() => ({
 // them, not only when the gutter is visible.
 const plainLineHeights = ref<number[]>([]);
 const plainScrollTop = ref(0);
+// #753 — Show line numbers automatically in Source / Split modes when
+// `sourceLineNumbers` is enabled (default ON), while keeping Live / WYSIWYG
+// clean unless the global `showLineNumbers` toggle is turned on.
+const effectiveShowLineNumbers = computed(
+  () =>
+    settings.showLineNumbers ||
+    (settings.sourceLineNumbers && (settings.viewMode === 'edit' || settings.viewMode === 'split')),
+);
 const plainMetricsEnabled = computed(
   () =>
     usePlainWindowsEditor &&
     !plainLiveEnabled.value &&
     // #316 — the focus shade and the drawn caret take their y from the same
     // measured line tops, so they keep the metrics warm too.
-    (settings.showLineNumbers ||
+    (effectiveShowLineNumbers.value ||
       settings.viewMode === 'split' ||
       props.typewriterMode ||
       props.focusMode ||
       settings.solidCursor),
 );
 const plainGutterEnabled = computed(
-  () => plainMetricsEnabled.value && settings.showLineNumbers,
+  () => plainMetricsEnabled.value && effectiveShowLineNumbers.value,
 );
 const plainGutterWidth = computed(
   () => `${Math.max(String(plainLineHeights.value.length).length, 2)}ch`,
@@ -860,7 +868,7 @@ watch(
 );
 watch(plainText, schedulePlainGutter);
 watch(
-  () => [settings.wordWrap, settings.fontSize, settings.fontFamily, settings.showLineNumbers],
+  () => [settings.wordWrap, settings.fontSize, settings.fontFamily, effectiveShowLineNumbers.value],
   () => nextTick(recomputePlainGutter),
 );
 onBeforeUnmount(() => {
@@ -1145,6 +1153,7 @@ function renderPlainBlock(src: string, precomputedRoot?: string | null): string 
     rendered,
     root,
     props.tab.filePath,
+    { useRemoteCache: true },
   );
   putPlainRenderCache(key, html);
   return html;
@@ -5140,7 +5149,7 @@ function buildExtensions() {
       { key: 'Shift-Tab', run: (v) => listIndentCommand(v, true) },
       indentWithTab,
     ]),
-    lineNumCompartment.of(settings.showLineNumbers ? lineNumbers() : []),
+    lineNumCompartment.of(effectiveShowLineNumbers.value ? lineNumbers() : []),
     wrapCompartment.of(settings.wordWrap ? EditorView.lineWrapping : []),
     langCompartment.of(
       windowsImeSafeMode
@@ -6908,7 +6917,7 @@ watch(
 );
 
 watch(
-  () => settings.showLineNumbers,
+  effectiveShowLineNumbers,
   (s) => {
     view?.dispatch({ effects: lineNumCompartment.reconfigure(s ? lineNumbers() : []) });
   }

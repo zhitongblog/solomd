@@ -1619,7 +1619,7 @@ class TableWidget extends WidgetType {
     // inside a list item is rendered as a <table> rather than an indented
     // <pre><code> block when sliced out of its parent list context.
     const rawHtml = renderMarkdown(dedentTableSource(this.source));
-    wrap.innerHTML = rewriteImageUrls(rawHtml, this.imageRoot, this.filePath);
+    wrap.innerHTML = rewriteImageUrls(rawHtml, this.imageRoot, this.filePath, { useRemoteCache: true });
     installSvgImageFallbacks(wrap);
     trackImageHeights(wrap);
     const cellEditor = this.createCellEditor(wrap, view);
@@ -1883,6 +1883,7 @@ class HtmlBlockWidget extends WidgetType {
       renderMarkdown(this.source),
       this.imageRoot,
       this.filePath,
+      { useRemoteCache: true },
     );
     if (this.lineNumber > 0) {
       for (const img of Array.from(wrap.querySelectorAll('img'))) {

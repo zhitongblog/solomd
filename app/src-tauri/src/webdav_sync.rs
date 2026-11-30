@@ -205,6 +205,11 @@ pub struct SyncFileManifestEntry {
     pub updated_at: i64,
     #[serde(default)]
     pub encrypted: bool,
+    /// #752 — Per-workspace replica ID that uploaded this version, so rapid
+    /// consecutive saves on the same machine never falsely trigger multi-device
+    /// overwrite protection against this replica's own recent upload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -647,25 +652,92 @@ fn write_local_base_manifest_after_pull(
 }
 
 
-/// #700 — Write `.solomd-sync/manifest.json` after a push WITHOUT poisoning it
-/// with remote-only versions this device has never downloaded.
+/// #752 — Serialize concurrent push/pull operations targeting the same workspace
+/// so overlapping auto-sync pushes or push+pull never race on `.solomd-sync/manifest.json`.
+static WORKSPACE_SYNC_LOCKS: once_cell::sync::Lazy<
+    Mutex<std::collections::HashMap<PathBuf, std::sync::Arc<tokio::sync::Mutex<()>>>>,
+> = once_cell::sync::Lazy::new(|| Mutex::new(std::collections::HashMap::new()));
+
+fn workspace_sync_mutex(workspace: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    let key = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    let mut map = WORKSPACE_SYNC_LOCKS.lock().unwrap();
+    map.entry(key)
+        .or_insert_with(|| std::sync::Arc::new(tokio::sync::Mutex::new(())))
+        .clone()
+}
+
+/// #752 — Stable per-workspace replica identifier stored at `.solomd-sync/client_id`.
+/// Unlike a machine-wide ID, storing it inside `.solomd-sync/` keeps two test
+/// workspaces on the same PC distinct while letting a single workspace recognize
+/// its own recent uploads across rapid consecutive saves.
+fn get_or_create_workspace_client_id(workspace: &Path) -> String {
+    let path = workspace.join(SYNC_META_DIR).join("client_id");
+    if let Ok(raw) = std::fs::read_to_string(&path) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let mut rng = rand::thread_rng();
+    let id = format!("ws_{:016x}{:016x}", rand::Rng::gen::<u64>(&mut rng), rand::Rng::gen::<u64>(&mut rng));
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(&path, &id);
+    id
+}
+
+/// #706 + #752 — Decide whether pushing a locally edited file would overwrite a
+/// genuine concurrent modification from another device.
+fn is_concurrent_remote_conflict(
+    prev: &SyncFileManifestEntry,
+    remote_rel: &str,
+    encrypted: bool,
+    base_sha: Option<&str>,
+    this_client_id: &str,
+) -> bool {
+    if prev.remote_rel != remote_rel || prev.encrypted != encrypted {
+        return false;
+    }
+    let Some(base) = base_sha else {
+        return false;
+    };
+    if base == prev.sha256.as_str() {
+        return false;
+    }
+    // Same workspace replica authored `prev` (e.g. rapid consecutive edits or
+    // eventual-consistency CDN returning our own recent manifest): never block
+    // our own fast-forward upload as a cross-device conflict (#752).
+    if prev.client_id.as_deref() == Some(this_client_id) {
+        return false;
+    }
+    true
+}
+
+/// #700 + #752 — Write `.solomd-sync/manifest.json` after a push WITHOUT poisoning
+/// it with remote-only versions this device has never downloaded, WHILE always
+/// promoting entries that THIS push just uploaded (`uploaded_rels`).
 ///
-/// Only entries whose local file on disk actually matches `remote_entry.sha256`
-/// are promoted to the new remote SHA. Entries preserved from another device
-/// (local disk still holds an older version, or the file doesn't exist locally
-/// yet) keep their previous `local_base` entry (if any) or are omitted, so:
-/// 1. A subsequent pull on this device won't mistake `base_sha == remote_sha`
-///    and skip downloading the other device's newer file (#700).
-/// 2. A subsequent push on this device won't mistake an unpulled remote-only
-///    file as "deleted locally" and delete it from the cloud.
+/// Why `uploaded_rels` matters (#752):
+/// If the user edits & saves file X from V8 -> V9 while Push #1 (uploading V8)
+/// is still uploading `manifest.json`, the file on disk is already V9 so
+/// `disk_sha == remote_entry.sha256` (V9 == V8) is false. Without `uploaded_rels`,
+/// `local_base[X]` stayed stuck at V7, causing Push #2 seconds later to see
+/// `base_sha (V7) != remote_sha (V8)` and falsely fire multi-device overwrite
+/// protection against our own upload!
 fn write_local_base_manifest_after_push(
     workspace: &Path,
     remote_manifest: &SyncFolderManifest,
     local_base: Option<&SyncFolderManifest>,
+    uploaded_rels: &HashSet<String>,
 ) {
     let mut updated = remote_manifest.clone();
     let mut files = BTreeMap::new();
     for (local_rel, remote_entry) in &remote_manifest.files {
+        if uploaded_rels.contains(local_rel) {
+            files.insert(local_rel.clone(), remote_entry.clone());
+            continue;
+        }
         let local_path = workspace.join(local_rel);
         let local_matches_remote = std::fs::read(&local_path)
             .map(|bytes| sha256_hex(&bytes) == remote_entry.sha256)
@@ -2248,6 +2320,8 @@ pub async fn webdav_push_workspace(
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
     let ws_path = validate_workspace_dir(&workspace, "Open a workspace folder before syncing")?;
+    let ws_lock = workspace_sync_mutex(&ws_path);
+    let _sync_guard = ws_lock.lock().await;
     if url.trim().is_empty() {
         return Err("Configure WebDAV server URL in Settings › Sync first".into());
     }
@@ -2344,9 +2418,11 @@ pub async fn webdav_push_workspace(
     };
 
     let local_base = read_local_base_manifest(&ws_path);
+    let this_client_id = get_or_create_workspace_client_id(&ws_path);
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in files.into_iter().enumerate() {
@@ -2392,11 +2468,7 @@ pub async fn webdav_push_workspace(
                 );
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == use_encryption
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
+            if is_concurrent_remote_conflict(prev, &remote_rel, use_encryption, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -2471,8 +2543,10 @@ pub async fn webdav_push_workspace(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted: use_encryption,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "webdav",
@@ -2501,7 +2575,7 @@ pub async fn webdav_push_workspace(
     folder_manifest.encrypted = use_encryption;
     folder_manifest.files = new_files_map;
 
-    write_local_base_manifest_after_push(&ws_path, &folder_manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(&ws_path, &folder_manifest, local_base.as_ref(), &uploaded_rels);
     if ensure_remote_dir(
         &client,
         &url,
@@ -2560,6 +2634,8 @@ pub async fn webdav_pull_workspace(
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
     let ws_path = validate_workspace_dir(&workspace, "Open a workspace folder before syncing")?;
+    let ws_lock = workspace_sync_mutex(&ws_path);
+    let _sync_guard = ws_lock.lock().await;
     if url.trim().is_empty() {
         return Err("Configure WebDAV server URL in Settings › Sync first".into());
     }
@@ -3041,9 +3117,11 @@ pub fn cloud_vault_push_options_inner(
         format!("开始同步到网盘目录 ({})，共 {total_files} 个文件…", target_root.display()),
     );
 
+    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut uploaded = 0usize;
     let mut downloaded = 0usize;
     let mut conflicts = 0usize;
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in files.into_iter().enumerate() {
@@ -3191,8 +3269,10 @@ pub fn cloud_vault_push_options_inner(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "local_vault",
@@ -3228,7 +3308,7 @@ pub fn cloud_vault_push_options_inner(
     if let Ok(json) = serde_json::to_string_pretty(&folder_manifest) {
         let _ = std::fs::write(&sync_manifest_path, json);
     }
-    write_local_base_manifest_after_push(workspace, &folder_manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &folder_manifest, local_base.as_ref(), &uploaded_rels);
 
     // Sync & union-merge version history snapshots between local workspace and cloud drive folder
     sync_versions_dir_between(
@@ -3482,6 +3562,7 @@ pub fn cloud_vault_pull_options_inner(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted: is_actually_encrypted,
+                client_id: None,
             },
         );
         downloaded += 1;
@@ -4796,11 +4877,97 @@ fn sanitize_sync_error_message(msg: &str) -> String {
     }
 }
 
-async fn baidu_download_by_fsid(
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct BaiduRemoteFileMeta {
+    remote_path: String,
+    fs_id: u64,
+    md5: String,
+    size: u64,
+    server_mtime: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct BaiduRemoteManifestCache {
+    meta: BaiduRemoteFileMeta,
+    manifest: SyncFolderManifest,
+}
+
+struct BaiduManifestFetchReport {
+    manifest: Option<SyncFolderManifest>,
+    list_ms: u128,
+    filemetas_ms: u128,
+    download_ms: u128,
+    parse_ms: u128,
+    bytes_len: usize,
+    cache_hit: bool,
+}
+
+fn baidu_manifest_cache_path(workspace: &Path) -> PathBuf {
+    workspace.join(SYNC_META_DIR).join("baidu-manifest-cache.json")
+}
+
+fn read_baidu_manifest_cache(workspace: &Path, expected: &BaiduRemoteFileMeta) -> Option<SyncFolderManifest> {
+    if expected.md5.is_empty() {
+        return None;
+    }
+    let raw = std::fs::read(baidu_manifest_cache_path(workspace)).ok()?;
+    let cached: BaiduRemoteManifestCache = serde_json::from_slice(&raw).ok()?;
+    if cached.meta == *expected {
+        Some(cached.manifest)
+    } else {
+        None
+    }
+}
+
+fn write_baidu_manifest_cache(workspace: &Path, meta: BaiduRemoteFileMeta, manifest: &SyncFolderManifest) {
+    if meta.md5.is_empty() {
+        return;
+    }
+    let path = baidu_manifest_cache_path(workspace);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let cache = BaiduRemoteManifestCache {
+        meta,
+        manifest: manifest.clone(),
+    };
+    if let Ok(bytes) = serde_json::to_vec(&cache) {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+fn invalidate_baidu_manifest_cache(workspace: &Path) {
+    let _ = std::fs::remove_file(baidu_manifest_cache_path(workspace));
+}
+
+fn extract_baidu_file_meta(item: &serde_json::Value, fallback_path: &str) -> Option<BaiduRemoteFileMeta> {
+    let fs_id = item.get("fs_id").and_then(|v| v.as_u64())?;
+    let remote_path = item
+        .get("path")
+        .and_then(|v| v.as_str())
+        .unwrap_or(fallback_path)
+        .to_string();
+    let md5 = item
+        .get("md5")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let size = item.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+    let server_mtime = item.get("server_mtime").and_then(|v| v.as_i64()).unwrap_or(0);
+    Some(BaiduRemoteFileMeta {
+        remote_path,
+        fs_id,
+        md5,
+        size,
+        server_mtime,
+    })
+}
+
+async fn baidu_download_by_fsid_timed(
     client: &reqwest::Client,
     token: &str,
     fs_id: u64,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, u128, u128), String> {
     const MAX_ATTEMPTS: usize = 4;
     let backoff_ms = [400u64, 1000, 2200];
     let mut last_err = String::new();
@@ -4811,6 +4978,7 @@ async fn baidu_download_by_fsid(
             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         }
 
+        let t_meta = std::time::Instant::now();
         let meta_url = format!(
             "https://pan.baidu.com/rest/2.0/xpan/multimedia?method=filemetas&fsids=[{fs_id}]&dlink=1&access_token={}",
             percent_encode_segment(token)
@@ -4820,7 +4988,10 @@ async fn baidu_download_by_fsid(
             meta_req = meta_req.header("Connection", "close");
         }
         let meta_resp = match meta_req.send().await {
-            Ok(r) => r,
+            Ok(r) => {
+                update_network_clock_from_response(&r);
+                r
+            }
             Err(e) => {
                 last_err = sanitize_sync_error_message(&format!("获取百度网盘下载地址失败: {e}"));
                 continue;
@@ -4833,6 +5004,7 @@ async fn baidu_download_by_fsid(
                 continue;
             }
         };
+        let filemetas_ms = t_meta.elapsed().as_millis();
         let Some(dlink) = meta_json
             .get("list")
             .and_then(|v| v.as_array())
@@ -4845,6 +5017,7 @@ async fn baidu_download_by_fsid(
             continue;
         };
 
+        let t_dl = std::time::Instant::now();
         let dl_url = format!("{dlink}&access_token={}", percent_encode_segment(token));
         let mut dl_req = client.get(&dl_url).header("User-Agent", "pan.baidu.com");
         if attempt > 0 {
@@ -4863,7 +5036,7 @@ async fn baidu_download_by_fsid(
             continue;
         }
         match dl_resp.bytes().await {
-            Ok(b) => return Ok(b.to_vec()),
+            Ok(b) => return Ok((b.to_vec(), filemetas_ms, t_dl.elapsed().as_millis())),
             Err(e) => {
                 last_err = sanitize_sync_error_message(&format!("读取百度网盘文件字节失败: {e}"));
                 continue;
@@ -4878,12 +5051,22 @@ async fn baidu_download_by_fsid(
     })
 }
 
-async fn baidu_try_download_file(
+async fn baidu_download_by_fsid(
+    client: &reqwest::Client,
+    token: &str,
+    fs_id: u64,
+) -> Result<Vec<u8>, String> {
+    baidu_download_by_fsid_timed(client, token, fs_id)
+        .await
+        .map(|(bytes, _, _)| bytes)
+}
+
+async fn baidu_list_single_file_meta(
     client: &reqwest::Client,
     token: &str,
     dir_path: &str,
     file_name: &str,
-) -> Option<Vec<u8>> {
+) -> Option<BaiduRemoteFileMeta> {
     let list_url = format!(
         "https://pan.baidu.com/rest/2.0/xpan/file?method=list&dir={}&access_token={}",
         percent_encode_segment(dir_path),
@@ -4895,17 +5078,123 @@ async fn baidu_try_download_file(
         .send()
         .await
         .ok()?;
+    update_network_clock_from_response(&resp);
     let json: serde_json::Value = resp.json().await.ok()?;
     if json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1) != 0 {
         return None;
     }
     let items = json.get("list")?.as_array()?;
-    let fs_id = items
+    let fallback_path = format!("{dir_path}/{file_name}");
+    items
         .iter()
         .find(|item| item.get("server_filename").and_then(|n| n.as_str()) == Some(file_name))
-        .and_then(|item| item.get("fs_id"))
-        .and_then(|v| v.as_u64())?;
-    baidu_download_by_fsid(client, token, fs_id).await.ok()
+        .and_then(|item| extract_baidu_file_meta(item, &fallback_path))
+}
+
+/// #750 — Fetch Baidu `manifest.json` with per-step timing breakdown and live
+/// metadata (`fs_id + md5 + size + server_mtime`) cache validation so unchanged
+/// pulls/pushes skip both `filemetas` and `dlink` downloads completely.
+async fn baidu_fetch_manifest_smart(
+    client: &reqwest::Client,
+    token: &str,
+    workspace: &Path,
+    meta_remote_dir: &str,
+    prefetched_meta: Option<BaiduRemoteFileMeta>,
+) -> BaiduManifestFetchReport {
+    let mut list_ms = 0u128;
+    let meta = match prefetched_meta {
+        Some(m) => Some(m),
+        None => {
+            let t_list = std::time::Instant::now();
+            let found = baidu_list_single_file_meta(client, token, meta_remote_dir, "manifest.json").await;
+            list_ms = t_list.elapsed().as_millis();
+            found
+        }
+    };
+    let Some(meta) = meta else {
+        return BaiduManifestFetchReport {
+            manifest: None,
+            list_ms,
+            filemetas_ms: 0,
+            download_ms: 0,
+            parse_ms: 0,
+            bytes_len: 0,
+            cache_hit: false,
+        };
+    };
+
+    let t_cache = std::time::Instant::now();
+    if let Some(cached_manifest) = read_baidu_manifest_cache(workspace, &meta) {
+        return BaiduManifestFetchReport {
+            manifest: Some(cached_manifest),
+            list_ms,
+            filemetas_ms: 0,
+            download_ms: 0,
+            parse_ms: t_cache.elapsed().as_millis(),
+            bytes_len: meta.size as usize,
+            cache_hit: true,
+        };
+    }
+
+    match baidu_download_by_fsid_timed(client, token, meta.fs_id).await {
+        Ok((bytes, filemetas_ms, download_ms)) => {
+            let bytes_len = bytes.len();
+            let t_parse = std::time::Instant::now();
+            let manifest: Option<SyncFolderManifest> = serde_json::from_slice(&bytes).ok();
+            let parse_ms = t_parse.elapsed().as_millis();
+            if let Some(ref m) = manifest {
+                write_baidu_manifest_cache(workspace, meta, m);
+            }
+            BaiduManifestFetchReport {
+                manifest,
+                list_ms,
+                filemetas_ms,
+                download_ms,
+                parse_ms,
+                bytes_len,
+                cache_hit: false,
+            }
+        }
+        Err(_) => BaiduManifestFetchReport {
+            manifest: None,
+            list_ms,
+            filemetas_ms: 0,
+            download_ms: 0,
+            parse_ms: 0,
+            bytes_len: 0,
+            cache_hit: false,
+        },
+    }
+}
+
+fn format_baidu_manifest_timing_log(step_prefix: &str, report: &BaiduManifestFetchReport, total_ms: u128) -> String {
+    match &report.manifest {
+        Some(m) if report.cache_hit => format!(
+            "{step_prefix} 已读取远程同步清单：{} 条记录（命中元数据缓存，跳过下载，总耗时 {}ms：查元信息 {}ms / 读缓存 {}ms）",
+            m.files.len(),
+            total_ms,
+            report.list_ms,
+            report.parse_ms
+        ),
+        Some(m) => {
+            let kb = (report.bytes_len + 512) / 1024;
+            format!(
+                "{step_prefix} 已读取远程同步清单：{} 条记录（总耗时 {}ms：查元信息 {}ms / 取直链 {}ms / 下载 {}KB {}ms / 解析 {}ms）",
+                m.files.len(),
+                total_ms,
+                report.list_ms,
+                report.filemetas_ms,
+                kb,
+                report.download_ms,
+                report.parse_ms
+            )
+        }
+        None => format!(
+            "{step_prefix} 未找到远程同步清单，将按目录全量比对（耗时 {}ms：查元信息 {}ms）",
+            total_ms,
+            report.list_ms
+        ),
+    }
 }
 
 /// Push workspace to Baidu Netdisk as a dedicated folder (`/apps/SoloMD/<工作区名>/`)
@@ -4925,23 +5214,19 @@ async fn baidu_push_folder(
         resolve_remote_workspace_dir("baidu", remote_dir, workspace, auto_workspace_subdir);
     let meta_remote_dir = format!("{ws_remote_root}/{SYNC_META_DIR}");
 
-    // 1. Fetch existing remote manifest if present
-    let mut manifest: SyncFolderManifest = if let Some(bytes) =
-        baidu_try_download_file(client, token, &meta_remote_dir, "manifest.json").await
-    {
-        serde_json::from_slice(&bytes).unwrap_or_default()
-    } else {
-        SyncFolderManifest {
-            version: 1,
-            workspace_name: workspace_folder_name(workspace),
-            updated_at: now_unix_secs(),
-            encrypted,
-            vault_crypto: None,
-            files: BTreeMap::new(),
-        }
-    };
+    // 1. Fetch existing remote manifest (using live metadata cache validation, #750)
+    let fetch_report = baidu_fetch_manifest_smart(client, token, workspace, &meta_remote_dir, None).await;
+    let mut manifest: SyncFolderManifest = fetch_report.manifest.unwrap_or_else(|| SyncFolderManifest {
+        version: 1,
+        workspace_name: workspace_folder_name(workspace),
+        updated_at: now_unix_secs(),
+        encrypted,
+        vault_crypto: None,
+        files: BTreeMap::new(),
+    });
 
     let local_base = read_local_base_manifest(workspace);
+    let this_client_id = get_or_create_workspace_client_id(workspace);
 
     // 2. Prepare encryption key if per-file encryption is enabled
     let enc_key: Option<[u8; 32]> = if encrypted {
@@ -4978,6 +5263,7 @@ async fn baidu_push_folder(
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in local_files.into_iter().enumerate() {
@@ -5015,15 +5301,9 @@ async fn baidu_push_folder(
                 skipped += 1;
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == encrypted
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
-                // #706 — True concurrent modification: another device updated this file on
-                // Baidu Netdisk (`prev.sha256 != base_sha`) AND this device modified it locally
-                // (`sha != base_sha`) without pulling first. Block overwrite so PC-A's cloud
-                // version is preserved and PC-B is prompted to pull & merge first.
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+                // #706 + #752 — True concurrent modification by ANOTHER workspace replica:
+                // block overwrite so the other device's cloud version is preserved.
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -5086,8 +5366,10 @@ async fn baidu_push_folder(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "cloud_api",
@@ -5164,8 +5446,9 @@ async fn baidu_push_folder(
     if let Ok(manifest_bytes) = serde_json::to_vec_pretty(&manifest) {
         let manifest_remote_path = format!("{ws_remote_root}/{SYNC_MANIFEST_REL}");
         baidu_upload_single_file(client, token, &manifest_remote_path, manifest_bytes).await?;
+        invalidate_baidu_manifest_cache(workspace);
     }
-    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
         let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
@@ -5201,73 +5484,20 @@ async fn baidu_pull_folder(
     let ws_remote_root =
         resolve_remote_workspace_dir("baidu", remote_dir, workspace, auto_workspace_subdir);
     let meta_remote_dir = format!("{ws_remote_root}/{SYNC_META_DIR}");
+    let manifest_remote_path = format!("{meta_remote_dir}/manifest.json");
 
-    // #733 — Stage 1: Fetch remote manifest.json with timing log
-    let t_manifest = std::time::Instant::now();
-    append_sync_log(
-        "cloud_api",
-        "pull",
-        &format!("[1/4] 正在读取百度网盘同步清单 ({meta_remote_dir}/manifest.json)…"),
-    );
-    let manifest_opt: Option<SyncFolderManifest> = if let Some(bytes) =
-        baidu_try_download_file(client, token, &meta_remote_dir, "manifest.json").await
-    {
-        serde_json::from_slice(&bytes).ok()
-    } else {
-        None
-    };
-    append_sync_log(
-        "cloud_api",
-        "pull",
-        &match &manifest_opt {
-            Some(m) => format!(
-                "[1/4] 已读取远程同步清单：{} 条记录（耗时 {}ms）",
-                m.files.len(),
-                t_manifest.elapsed().as_millis()
-            ),
-            None => format!(
-                "[1/4] 未找到远程同步清单，将按目录全量比对（耗时 {}ms）",
-                t_manifest.elapsed().as_millis()
-            ),
-        },
-    );
-
-    let local_base = read_local_base_manifest(workspace);
-    let is_encrypted = manifest_opt
-        .as_ref()
-        .map(|m| m.encrypted)
-        .unwrap_or(encrypted);
-    let enc_key: Option<[u8; 32]> = if is_encrypted {
-        if let Some(vc) = manifest_opt
-            .as_ref()
-            .and_then(|m| m.vault_crypto.as_ref())
-            .or_else(|| local_base.as_ref().and_then(|m| m.vault_crypto.as_ref()))
-        {
-            Some(unlock_vault_manifest(vc, passphrase)?)
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let mut remote_to_entry: BTreeMap<String, SyncFileManifestEntry> = BTreeMap::new();
-    if let Some(ref m) = manifest_opt {
-        for entry in m.files.values() {
-            remote_to_entry.insert(entry.remote_rel.clone(), entry.clone());
-        }
-    }
-
-    // #733 — Stage 2: Fast path via Baidu Pan `xpan/multimedia?method=listall&recursion=1`
-    // (fetches up to 1,000 files across all subdirectories per request).
-    // Falls back to concurrent BFS `xpan/file?method=list` if `listall` errors.
+    // #733 + #750 — Stage 1: Fast path via Baidu Pan `xpan/multimedia?method=listall&recursion=1`
+    // Run `listall` BEFORE reading `manifest.json` so we harvest `.solomd-sync/manifest.json`'s
+    // live `(fs_id, md5, size, server_mtime)` in the exact same single HTTP request, eliminating
+    // the redundant `xpan/file?method=list` round-trip and enabling metadata cache hits (~1ms).
     let t_list = std::time::Instant::now();
     append_sync_log(
         "cloud_api",
         "pull",
-        &format!("[2/4] 正在获取远程文件列表（方式: multimedia/listall 递归，目录: {ws_remote_root}）…"),
+        &format!("[1/4] 正在获取远程文件列表（方式: multimedia/listall 递归，目录: {ws_remote_root}）…"),
     );
     let mut fast_files: Option<Vec<(String, String, u64)>> = None;
+    let mut manifest_meta_from_listall: Option<BaiduRemoteFileMeta> = None;
     let mut listall_fail_reason: Option<String> = None;
     let mut listall_pages: usize = 0;
     {
@@ -5331,13 +5561,18 @@ async fn baidu_pull_folder(
                     let Some(fs_id) = item.get("fs_id").and_then(|v| v.as_u64()) else {
                         continue;
                     };
-                    if name.starts_with('.') || name == SYNC_META_DIR || name == BUNDLE_FILENAME {
-                        continue;
-                    }
                     let rel = server_path
                         .strip_prefix(&ws_remote_root)
                         .unwrap_or(server_path)
                         .trim_start_matches('/');
+                    // #750 — Capture `.solomd-sync/manifest.json` metadata directly from `listall`
+                    if rel == SYNC_MANIFEST_REL || server_path == manifest_remote_path {
+                        manifest_meta_from_listall = extract_baidu_file_meta(item, &manifest_remote_path);
+                        continue;
+                    }
+                    if name.starts_with('.') || name == SYNC_META_DIR || name == BUNDLE_FILENAME {
+                        continue;
+                    }
                     // Skip files inside hidden or ignored directories
                     let mut skip = false;
                     for seg in rel.split('/').rev().skip(1) {
@@ -5367,19 +5602,70 @@ async fn baidu_pull_folder(
         }
     }
 
-    // Collect files via fast `listall` when available, else concurrent BFS traversal of ws_remote_root
-    let mut remote_files: Vec<(String, u64)> = Vec::new();
-    if let Some(fast) = fast_files {
+    if let Some(ref fast) = fast_files {
         append_sync_log(
             "cloud_api",
             "pull",
             &format!(
-                "[2/4] listall 快速列举成功：共 {} 个文件（{} 页，耗时 {}ms）",
+                "[1/4] listall 快速列举成功：共 {} 个文件（{} 页，耗时 {}ms）",
                 fast.len(),
                 listall_pages,
                 t_list.elapsed().as_millis()
             ),
         );
+    }
+
+    // #750 — Stage 2: Fetch remote manifest.json with metadata cache & fine-grained timing log
+    let t_manifest = std::time::Instant::now();
+    append_sync_log(
+        "cloud_api",
+        "pull",
+        &format!("[2/4] 正在读取百度网盘同步清单 ({manifest_remote_path})…"),
+    );
+    let manifest_report = baidu_fetch_manifest_smart(
+        client,
+        token,
+        workspace,
+        &meta_remote_dir,
+        manifest_meta_from_listall,
+    )
+    .await;
+    append_sync_log(
+        "cloud_api",
+        "pull",
+        &format_baidu_manifest_timing_log("[2/4]", &manifest_report, t_manifest.elapsed().as_millis()),
+    );
+    let manifest_opt = manifest_report.manifest;
+
+    let local_base = read_local_base_manifest(workspace);
+    let is_encrypted = manifest_opt
+        .as_ref()
+        .map(|m| m.encrypted)
+        .unwrap_or(encrypted);
+    let enc_key: Option<[u8; 32]> = if is_encrypted {
+        if let Some(vc) = manifest_opt
+            .as_ref()
+            .and_then(|m| m.vault_crypto.as_ref())
+            .or_else(|| local_base.as_ref().and_then(|m| m.vault_crypto.as_ref()))
+        {
+            Some(unlock_vault_manifest(vc, passphrase)?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mut remote_to_entry: BTreeMap<String, SyncFileManifestEntry> = BTreeMap::new();
+    if let Some(ref m) = manifest_opt {
+        for entry in m.files.values() {
+            remote_to_entry.insert(entry.remote_rel.clone(), entry.clone());
+        }
+    }
+
+    // Collect files via fast `listall` when available, else concurrent BFS traversal of ws_remote_root
+    let mut remote_files: Vec<(String, u64)> = Vec::new();
+    if let Some(fast) = fast_files {
         for (server_path, _name, fs_id) in fast {
             remote_files.push((server_path, fs_id));
         }
@@ -5715,12 +6001,14 @@ async fn onedrive_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
+    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in local_files.into_iter().enumerate() {
@@ -5749,11 +6037,7 @@ async fn onedrive_push_folder(
                 skipped += 1;
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == encrypted
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -5804,8 +6088,10 @@ async fn onedrive_push_folder(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "cloud_api",
@@ -5828,7 +6114,7 @@ async fn onedrive_push_folder(
             .send()
             .await;
     }
-    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
         let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
@@ -6045,12 +6331,14 @@ async fn dropbox_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
+    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in local_files.into_iter().enumerate() {
@@ -6079,11 +6367,7 @@ async fn dropbox_push_folder(
                 skipped += 1;
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == encrypted
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -6138,8 +6422,10 @@ async fn dropbox_push_folder(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "cloud_api",
@@ -6169,7 +6455,7 @@ async fn dropbox_push_folder(
             .send()
             .await;
     }
-    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
         let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
@@ -6505,12 +6791,14 @@ async fn alipan_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
+    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
     let mut folder_cache: BTreeMap<String, String> = BTreeMap::new();
 
@@ -6539,11 +6827,7 @@ async fn alipan_push_folder(
                 skipped += 1;
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == encrypted
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -6581,8 +6865,10 @@ async fn alipan_push_folder(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "cloud_api",
@@ -6607,7 +6893,7 @@ async fn alipan_push_folder(
         )
         .await;
     }
-    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
         let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
@@ -7014,12 +7300,14 @@ async fn gdrive_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
+    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
     let mut folder_cache: BTreeMap<String, String> = BTreeMap::new();
 
@@ -7048,11 +7336,7 @@ async fn gdrive_push_folder(
                 skipped += 1;
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == encrypted
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -7090,8 +7374,10 @@ async fn gdrive_push_folder(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "cloud_api",
@@ -7115,7 +7401,7 @@ async fn gdrive_push_folder(
         )
         .await;
     }
-    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
         let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
@@ -7567,12 +7853,14 @@ async fn r2_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
+    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
+    let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in local_files.into_iter().enumerate() {
@@ -7600,11 +7888,7 @@ async fn r2_push_folder(
                 skipped += 1;
                 continue;
             }
-            if prev.remote_rel == remote_rel
-                && prev.encrypted == encrypted
-                && base_sha.is_some()
-                && base_sha != Some(prev.sha256.as_str())
-            {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 conflict_blocked.push(rel.clone());
@@ -7637,8 +7921,10 @@ async fn r2_push_folder(
                 size: plain_bytes.len() as u64,
                 updated_at: now_unix_secs(),
                 encrypted,
+                client_id: Some(this_client_id.clone()),
             },
         );
+        uploaded_rels.insert(rel.clone());
         uploaded += 1;
         emit_sync_progress(
             "cloud_api",
@@ -7655,7 +7941,7 @@ async fn r2_push_folder(
     if let Ok(m_bytes) = serde_json::to_vec_pretty(&manifest) {
         let _ = r2_put_object(client, &creds, &manifest_key, m_bytes).await;
     }
-    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref());
+    write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
         let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
@@ -7829,6 +8115,8 @@ pub async fn cloud_api_push_workspace(
         return Err("请先授权或填入网盘 Access Token / R2 密钥".into());
     }
     let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
+    let ws_lock = workspace_sync_mutex(&ws);
+    let _sync_guard = ws_lock.lock().await;
     emit_sync_progress(
         "cloud_api",
         "push",
@@ -8005,6 +8293,8 @@ pub async fn cloud_api_pull_workspace(
         return Err("请先授权或填入网盘 Access Token / R2 密钥".into());
     }
     let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
+    let ws_lock = workspace_sync_mutex(&ws);
+    let _sync_guard = ws_lock.lock().await;
     emit_sync_progress(
         "cloud_api",
         "pull",
@@ -8809,6 +9099,7 @@ mod tests {
             size: 16,
             updated_at: 100,
             encrypted: true,
+            client_id: None,
         };
 
         // PC-B's previous local_base before pushing:
@@ -8823,7 +9114,9 @@ mod tests {
         remote_manifest.files.insert("other.md".into(), make_entry("other.md", &sha_other_v2));
         remote_manifest.files.insert("only_on_a.md".into(), make_entry("only_on_a.md", &sha_only_a));
 
-        write_local_base_manifest_after_push(&pc_b, &remote_manifest, Some(&local_base));
+        let mut uploaded_rels = HashSet::new();
+        uploaded_rels.insert("other.md".into());
+        write_local_base_manifest_after_push(&pc_b, &remote_manifest, Some(&local_base), &uploaded_rels);
 
         let updated_base = read_local_base_manifest(&pc_b).unwrap();
         // 1. `other.md` was uploaded from PC-B and matches disk -> promoted to v2.
@@ -8913,6 +9206,7 @@ mod tests {
                 size: moved_bytes.len() as u64,
                 updated_at: 100,
                 encrypted: false,
+                client_id: None,
             },
         );
         base.files.insert(
@@ -8924,6 +9218,7 @@ mod tests {
                 size: edited_bytes_v1.len() as u64,
                 updated_at: 100,
                 encrypted: false,
+                client_id: None,
             },
         );
 
@@ -8938,6 +9233,7 @@ mod tests {
                 size: moved_bytes.len() as u64,
                 updated_at: 200,
                 encrypted: false,
+                client_id: None,
             },
         );
 
@@ -8985,5 +9281,136 @@ mod tests {
         let removals = extract_remote_removals_inner(local_journal, remote_rmv, "device-A");
         assert_eq!(removals.len(), 1);
         assert_eq!(removals[0].paths, vec!["old.md"]);
+    }
+
+    #[test]
+    fn issue_752_rapid_save_during_push_updates_local_base_and_same_replica_never_self_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+
+        // Reproduce #752:
+        // Push #1 uploaded V8 of `note.md`. Before Push #1 finished writing `manifest.json`,
+        // the user edited & saved V9 on disk.
+        let sha_v7 = sha256_hex(b"version 7");
+        let sha_v8 = sha256_hex(b"version 8");
+        std::fs::write(ws.join("note.md"), b"version 9").unwrap();
+
+        let cid_a = get_or_create_workspace_client_id(ws);
+        assert_eq!(cid_a, get_or_create_workspace_client_id(ws), "client_id must persist");
+
+        let mut old_base = SyncFolderManifest::default();
+        old_base.files.insert(
+            "note.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "note.md".into(),
+                remote_rel: "note.md.enc".into(),
+                sha256: sha_v7.clone(),
+                size: 9,
+                updated_at: 100,
+                encrypted: true,
+                client_id: Some(cid_a.clone()),
+            },
+        );
+
+        let remote_v8_entry = SyncFileManifestEntry {
+            local_rel: "note.md".into(),
+            remote_rel: "note.md.enc".into(),
+            sha256: sha_v8.clone(),
+            size: 9,
+            updated_at: 200,
+            encrypted: true,
+            client_id: Some(cid_a.clone()),
+        };
+        let mut remote_manifest = SyncFolderManifest::default();
+        remote_manifest.files.insert("note.md".into(), remote_v8_entry.clone());
+
+        let mut uploaded_rels = HashSet::new();
+        uploaded_rels.insert("note.md".into());
+        write_local_base_manifest_after_push(ws, &remote_manifest, Some(&old_base), &uploaded_rels);
+
+        // 1. Even though disk already holds V9, `local_base` MUST advance to V8 because
+        //    Push #1 itself uploaded V8!
+        let new_base = read_local_base_manifest(ws).unwrap();
+        assert_eq!(
+            new_base.files.get("note.md").map(|e| e.sha256.as_str()),
+            Some(sha_v8.as_str())
+        );
+
+        // 2. Even if `local_base` were somehow still V7 (e.g. stale CDN manifest),
+        //    same replica (`cid_a`) must NOT self-conflict, whereas another replica (`ws_other`) MUST conflict!
+        assert!(
+            !is_concurrent_remote_conflict(&remote_v8_entry, "note.md.enc", true, Some(&sha_v7), &cid_a),
+            "same workspace replica must never self-conflict"
+        );
+        assert!(
+            is_concurrent_remote_conflict(&remote_v8_entry, "note.md.enc", true, Some(&sha_v7), "ws_other_pc"),
+            "different workspace replica must still trigger overwrite protection"
+        );
+    }
+
+    #[test]
+    fn issue_750_baidu_manifest_metadata_cache_and_timing_breakdown_log() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+
+        let meta_v1 = BaiduRemoteFileMeta {
+            remote_path: "/apps/SoloMD/Vault/.solomd-sync/manifest.json".into(),
+            fs_id: 123456,
+            md5: "abc123md5".into(),
+            size: 176_585,
+            server_mtime: 1_795_999_675,
+        };
+        let mut manifest = SyncFolderManifest::default();
+        manifest.files.insert(
+            "a.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "a.md".into(),
+                remote_rel: "a.md.enc".into(),
+                sha256: sha256_hex(b"hello"),
+                size: 5,
+                updated_at: 100,
+                encrypted: true,
+                client_id: None,
+            },
+        );
+
+        // Cache hit on exact metadata match, cache miss if md5 or mtime changes
+        write_baidu_manifest_cache(ws, meta_v1.clone(), &manifest);
+        assert!(read_baidu_manifest_cache(ws, &meta_v1).is_some());
+
+        let mut meta_v2 = meta_v1.clone();
+        meta_v2.md5 = "def456md5".into();
+        assert!(read_baidu_manifest_cache(ws, &meta_v2).is_none());
+
+        // Timing log includes download vs parse breakdown
+        let miss_report = BaiduManifestFetchReport {
+            manifest: Some(manifest.clone()),
+            list_ms: 0,
+            filemetas_ms: 420,
+            download_ms: 1180,
+            parse_ms: 12,
+            bytes_len: 176_585,
+            cache_hit: false,
+        };
+        let miss_line = format_baidu_manifest_timing_log("[2/4]", &miss_report, 1612);
+        assert!(miss_line.contains("查元信息 0ms"));
+        assert!(miss_line.contains("取直链 420ms"));
+        assert!(miss_line.contains("下载 172KB 1180ms"));
+        assert!(miss_line.contains("解析 12ms"));
+
+        let hit_report = BaiduManifestFetchReport {
+            manifest: Some(manifest),
+            list_ms: 0,
+            filemetas_ms: 0,
+            download_ms: 0,
+            parse_ms: 1,
+            bytes_len: 176_585,
+            cache_hit: true,
+        };
+        let hit_line = format_baidu_manifest_timing_log("[2/4]", &hit_report, 1);
+        assert!(hit_line.contains("命中元数据缓存"));
+
+        invalidate_baidu_manifest_cache(ws);
+        assert!(read_baidu_manifest_cache(ws, &meta_v1).is_none());
     }
 }

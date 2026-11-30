@@ -18,6 +18,7 @@ import { renderMarkdown, extractImageRoot } from './markdown';
 import { loadRenderDeps } from './render-deps';
 import { withPdfToc, type ResolvedPdfOptions } from './pdf-options';
 import { inlineLocalImages, rewriteImageUrls, rewriteLinkUrls } from './image-resolve';
+import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { blobToPng, loadImageBlob } from './image-clipboard';
 import { renderPlantumlForExport } from './plantuml';
 import { buildPagedCanvas, searchWindowPx } from './pdf-paginate';
@@ -888,6 +889,8 @@ export interface PdfExportFlags {
   tocTitle?: string;
   /** #597 — Optional cover page title for merged folder books (rendered as a non-heading div so it never enters bookmarks/TOC). */
   coverTitle?: string;
+  /** #756 — Markdown rendering preset ('default' or 'github'). */
+  renderStyle?: RenderStylePreset;
 }
 
 export async function capturePdfRaster(
@@ -923,7 +926,9 @@ export async function capturePdfRaster(
 
   // Build an off-screen container that mimics the preview look.
   const styleEl = document.createElement('style');
-  styleEl.textContent = PDF_CSS;
+  const githubPdfCss =
+    exportFlags?.renderStyle === 'github' ? buildGithubMarkdownCss('.pdf-page') : '';
+  styleEl.textContent = githubPdfCss ? `${PDF_CSS}\n${githubPdfCss}` : PDF_CSS;
 
   // v2.5 F3: derived font / size CSS overlay (only when caller passed
   // options that the user actually customized). Empty string when the user

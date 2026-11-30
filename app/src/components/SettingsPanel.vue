@@ -1701,6 +1701,28 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="editor">
           <label>
+            <input type="checkbox" :checked="settings.sourceLineNumbers" @change="settings.toggleSourceLineNumbers()" />
+            {{ t('settings.sourceLineNumbers') }}
+          </label>
+          <div class="hint">{{ t('settings.sourceLineNumbersHint') }}</div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            {{ t('settings.renderStyle') }}
+            <select
+              :value="settings.renderStyle"
+              @change="settings.setRenderStyle(($event.target as HTMLSelectElement).value as 'default' | 'github')"
+            >
+              <option value="default">{{ t('settings.renderStyleDefault') }}</option>
+              <option value="github">{{ t('settings.renderStyleGithub') }}</option>
+            </select>
+          </label>
+          <div class="hint">{{ t('settings.renderStyleHint') }}</div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
             <input type="checkbox" :checked="settings.solidCursor" @change="settings.toggleSolidCursor()" />
             {{ t('settings.solidCursor') }}
           </label>

@@ -22,6 +22,7 @@ import PreviewSearch from './PreviewSearch.vue';
 import { applySearchMarksIn, clearSearchMarksIn } from '../lib/preview-search-hits';
 import { attachCodeCopyButtons as attachSharedCodeCopyButtons } from '../lib/code-copy';
 import { serializePreviewRangeWithTable } from '../lib/preview-copy';
+import { syncGithubRenderStyleTag } from '../lib/github-markdown-style';
 import { writePngToClipboard } from '../lib/image-clipboard';
 import { previewScrollMemory, tabTopLineMemory, tabViewportAnchorMemory } from '../lib/scroll-memory';
 
@@ -181,6 +182,16 @@ function onMathKeydown(e: KeyboardEvent) {
 
 const renderDepsVersion = useRenderDepsVersion();
 
+// #756 — Keep the scoped GitHub Markdown stylesheet synchronized whenever the
+// user toggles between "Default" and "GitHub" render style.
+watch(
+  () => settings.renderStyle,
+  (style) => {
+    syncGithubRenderStyleTag(style === 'github');
+  },
+  { immediate: true },
+);
+
 const html = computed(() => {
   // #141 — establish a reactive dep on the hard-breaks toggle so flipping the
   // setting re-renders immediately (renderMarkdown reads the md singleton's
@@ -194,7 +205,9 @@ const html = computed(() => {
   // And for KaTeX / highlight.js arriving after the first render.
   void renderDepsVersion.value;
   const source = props.source || '';
-  return rewriteImageUrls(renderMarkdown(source), extractImageRoot(source), props.filePath);
+  return rewriteImageUrls(renderMarkdown(source), extractImageRoot(source), props.filePath, {
+    useRemoteCache: true,
+  });
 });
 
 // v4.10 issue #163 — render ```plantuml fences through the configured
@@ -1072,6 +1085,7 @@ defineExpose({ scrollToLine, openSearch });
       :class="{
         'preview-content--fit': settings.previewFitWidth,
         'preview-content--reading': skin === 'reading',
+        'preview-content--github': settings.renderStyle === 'github',
         'cb-numbered-on': settings.codeBlockLineNumbers,
         'cb-wrap-on': settings.codeBlockWrap,
       }"

@@ -9,6 +9,7 @@
  */
 import { renderMarkdown, extractImageRoot } from './markdown';
 import { inlineLocalImages, rewriteLinkUrls, rewriteImageUrls, type BinaryReader } from './image-resolve';
+import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { inlineDiagramsInHtml } from './diagram-export';
 import { hasKatex, standaloneKatexCss } from './katex-standalone';
 import { loadRenderDeps } from './render-deps';
@@ -1509,6 +1510,8 @@ export interface StandaloneHtmlInput {
   topicNav?: boolean;
   /** #624 — alignment for images, diagrams, and display math blocks (`left` | `center` | `right`). */
   mediaAlign?: 'left' | 'center' | 'right';
+  /** #756 — Markdown rendering preset ('default' or 'github'). */
+  renderStyle?: RenderStylePreset;
   /** Optional UI language ('zh' | 'en', defaults to auto-detecting CJK). */
   lang?: string;
 }
@@ -1584,11 +1587,13 @@ export async function buildStandaloneHtml(input: StandaloneHtmlInput): Promise<s
     };
   }
   const alignCss = exportMediaAlignCss(input.mediaAlign);
+  const githubCss = input.renderStyle === 'github' ? buildGithubMarkdownCss('body.preview-content') : '';
+  const combinedExtraCss = [githubCss, customCss, alignCss].filter(Boolean).join('\n');
   return HTML_TEMPLATE(
     input.title,
     body,
     headCss,
-    customCss ? `${customCss}\n${alignCss}` : alignCss,
+    combinedExtraCss,
     bodyClasses,
     navOptions,
     input.contentWidth,

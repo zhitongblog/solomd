@@ -195,8 +195,16 @@ export function serializePreviewRangeWithTable(range: Range, rootEl: HTMLElement
 
   // Strip UI chrome buttons (code copy buttons, diagram zoom buttons) so they
   // never pollute pasted content in WeChat / Word.
-  for (const ui of Array.from(wrap.querySelectorAll('.code-copy-btn, .code-block__header button, .diagram-zoom-btn'))) {
+  for (const ui of Array.from(wrap.querySelectorAll('.code-copy-btn, .code-copy-button, .code-block__header button, .diagram-zoom-btn'))) {
     ui.remove();
+  }
+
+  // #754 — Restore original remote http(s) URLs on cached blob images so pasting
+  // into external editors (WeChat MP, Word, Gmail) never copies transient blob: URLs.
+  for (const img of Array.from(wrap.querySelectorAll<HTMLImageElement>('img[data-solomd-remote-src]'))) {
+    const orig = img.getAttribute('data-solomd-remote-src');
+    if (orig) img.setAttribute('src', orig);
+    img.removeAttribute('data-solomd-remote-src');
   }
 
   const darkSurface = isDarkBackground(rootEl);

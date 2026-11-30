@@ -171,6 +171,13 @@ interface Settings {
   paragraphSpacing: number;
   wordWrap: boolean;
   showLineNumbers: boolean;
+  // #753 — Show line numbers automatically in Source & Split modes so users
+  // collaborating with AI agents can jump directly to reported line numbers
+  // without cluttering Live/WYSIWYG writing views. Default ON.
+  sourceLineNumbers: boolean;
+  // #756 — Markdown rendering preset ('default' SoloMD typography or 'github' GFM style),
+  // applied consistently across Preview, Live Edit, and HTML/PDF exports.
+  renderStyle: 'default' | 'github';
   // #193 — non-blinking (solid) caret in the editor.
   solidCursor: boolean;
   // 5.0 — floating format bar over a text selection (desktop only).
@@ -907,6 +914,8 @@ function defaults(): Settings {
     paragraphSpacing: 0.9,
     wordWrap: true,
     showLineNumbers: false,
+    sourceLineNumbers: true,
+    renderStyle: 'default',
     solidCursor: false,
     selectionBubble: true,
     formatBar: true,
@@ -1611,6 +1620,14 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleLineNumbers() {
       this.showLineNumbers = !this.showLineNumbers;
+      this.persist();
+    },
+    toggleSourceLineNumbers() {
+      this.sourceLineNumbers = !this.sourceLineNumbers;
+      this.persist();
+    },
+    setRenderStyle(style: 'default' | 'github') {
+      this.renderStyle = style === 'github' ? 'github' : 'default';
       this.persist();
     },
     toggleSolidCursor() {
