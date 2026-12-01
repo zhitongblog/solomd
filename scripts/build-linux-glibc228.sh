@@ -78,7 +78,7 @@ build_native() {
   GNU_LIBDIR="$(arch_to_gnu_libdir "$ARCH")"
   VERSION="$(node -p "require('$ROOT/app/package.json').version" 2>/dev/null || python3 -c "import json; print(json.load(open('$ROOT/app/package.json'))['version'])")"
 
-  export PATH="$HOME/.local/bin:$PATH"
+  export PATH="/usr/local/bin:$HOME/.local/bin:$HOME/.local/local/bin:$PATH"
   export SOLOMD_GLIBC_VERSION="$GLIBC_VER"
   export APPIMAGE_EXTRACT_AND_RUN=1
   export PKG_CONFIG_ALLOW_CROSS=1
@@ -86,8 +86,8 @@ build_native() {
     export LIBRARY_PATH="${GNU_LIBDIR}${LIBRARY_PATH:+:$LIBRARY_PATH}"
   fi
 
-  if ! cargo zigbuild --version >/dev/null 2>&1; then
-    echo "ERROR: cargo-zigbuild not found on PATH ($PATH). Install via: pip3 install cargo-zigbuild" >&2
+  if ! cargo zigbuild --version; then
+    echo "ERROR: cargo-zigbuild not working on PATH ($PATH). Install via: sudo python3 -m pip install cargo-zigbuild" >&2
     exit 1
   fi
 

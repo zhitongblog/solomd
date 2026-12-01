@@ -18,23 +18,24 @@ modules:
   - name: solomd
     buildsystem: simple
     build-commands:
-      - ar x solomd.deb data.tar.gz || ar x solomd.deb data.tar.xz
-      - tar -xf data.tar.* -C /tmp/solomd-extract || (mkdir -p /tmp/solomd-extract && tar -xf data.tar.* -C /tmp/solomd-extract)
-      - install -Dm755 /tmp/solomd-extract/usr/bin/SoloMD /app/bin/SoloMD
+      - mkdir -p ./solomd-extract
+      - ar x solomd.deb data.tar.gz || ar x solomd.deb data.tar.xz || ar x solomd.deb data.tar.zst
+      - tar -xf data.tar.* -C ./solomd-extract
+      - install -Dm755 ./solomd-extract/usr/bin/SoloMD /app/bin/SoloMD
       - |
-        if [ -f /tmp/solomd-extract/usr/bin/solomd-mcp ]; then
-          install -Dm755 /tmp/solomd-extract/usr/bin/solomd-mcp /app/bin/solomd-mcp
+        if [ -f ./solomd-extract/usr/bin/solomd-mcp ]; then
+          install -Dm755 ./solomd-extract/usr/bin/solomd-mcp /app/bin/solomd-mcp
         fi
       - install -Dm644 app.solomd.SoloMD.desktop /app/share/applications/app.solomd.SoloMD.desktop
       - install -Dm644 app.solomd.SoloMD.metainfo.xml /app/share/metainfo/app.solomd.SoloMD.metainfo.xml
       - |
         for sz in 32x32 128x128 256x256@2; do
-          src="/tmp/solomd-extract/usr/share/icons/hicolor/${sz}/apps/SoloMD.png"
+          src="./solomd-extract/usr/share/icons/hicolor/${sz}/apps/SoloMD.png"
           if [ -f "$src" ]; then
             install -Dm644 "$src" "/app/share/icons/hicolor/${sz}/apps/app.solomd.SoloMD.png"
           fi
         done
-      - rm -rf /tmp/solomd-extract data.tar.* solomd.deb
+      - rm -rf ./solomd-extract data.tar.* solomd.deb
     sources:
       - type: file
         only-arches:
