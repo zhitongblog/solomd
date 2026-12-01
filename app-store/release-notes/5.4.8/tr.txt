@@ -1,0 +1,4 @@
+v5.4.8 Yenilikleri:
+- 5 aşamalı milisaniye zamanlama günlükleriyle daha hızlı Baidu Netdisk yüklemeleri: HTTP bağlantı havuzu, Argon2id anahtar önbelleği, yerel hash önbelleği ve eşzamanlı yükleme (#758 / #761).
+- Tüm bulut sağlayıcılarında tutarlı klasör ağacı ve sıralama (.solomd/order.json ve sort.json) senkronizasyonu (#760).
+- Sağ kenar çubuğu, kod parçacıkları, sekmeler, görünümler ve Pomodoro bağlam menülerinin pencere dışına taşması engellendi (#738).

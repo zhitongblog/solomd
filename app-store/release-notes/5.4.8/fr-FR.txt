@@ -1,0 +1,4 @@
+Nouveautés de la v5.4.8 :
+- Envois Baidu Netdisk accélérés avec journaux de temps en 5 étapes, pool HTTP, cache de clés Argon2id, cache local de hachage et envois concurrents bornés (#758 / #761).
+- Cohérence de l'arborescence et du tri des dossiers en synchronisation cloud (.solomd/order.json et sort.json) sur tous les fournisseurs (#760).
+- Menus contextuels maintenus dans les limites de la fenêtre pour la barre latérale droite, les extraits, les onglets, les vues et Pomodoro (#738).

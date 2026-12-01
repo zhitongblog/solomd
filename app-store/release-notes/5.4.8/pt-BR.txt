@@ -1,0 +1,4 @@
+Novidades na v5.4.8:
+- Uploads mais rápidos no Baidu Netdisk com logs de tempo em 5 etapas, pool HTTP, cache de chaves Argon2id, cache local de hashes e uploads concorrentes (#758 / #761).
+- Consistência da árvore de pastas e ordenação na sincronização em nuvem (.solomd/order.json e sort.json) em todos os provedores (#760).
+- Menus de contexto sempre mantidos dentro dos limites da janela na barra lateral direita, trechos, abas, visualizações e Pomodoro (#738).

@@ -1,0 +1,4 @@
+Nowości w v5.4.8:
+- Szybsze wysyłanie do Baidu Netdisk z 5-etapowymi logami czasowymi, pulą HTTP, pamięcią podręczną kluczy Argon2id, lokalnym cache hashy i równoległym wysyłaniem (#758 / #761).
+- Spójna synchronizacja drzewa folderów i kolejności (.solomd/order.json oraz sort.json) dla wszystkich dostawców chmury (#760).
+- Menu kontekstowe w prawym panelu, fragmentach kodu, kartach, widokach i Pomodoro pozostają zawsze w granicach okna (#738).

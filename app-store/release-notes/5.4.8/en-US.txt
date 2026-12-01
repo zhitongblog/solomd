@@ -1,0 +1,4 @@
+What's New in v5.4.8:
+- Faster Baidu Netdisk uploads with 5-stage millisecond timing logs: pooled HTTP client and Argon2id key cache, stat-based local hash cache, batched remote archive/delete, bounded concurrent uploads, and direct manifest cache updates (#758 / #761).
+- Consistent cloud-synced folder trees and ordering: sync .solomd/order.json and sort.json on pull, include full recursive directory lists across all sync providers, and normalize FileTree order keys (#760).
+- Viewport-clamped context menus: right-click menus across the right sidebar, Snippets, tab bars, Views panel, and Pomodoro pill stay cleanly inside the window viewport (#738).

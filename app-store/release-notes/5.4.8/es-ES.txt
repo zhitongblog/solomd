@@ -1,0 +1,4 @@
+Novedades en v5.4.8:
+- Subidas más rápidas en Baidu Netdisk con registros de tiempo en 5 etapas, cliente HTTP reutilizable, caché de claves Argon2id, caché local de hashes y subidas concurrentes (#758 / #761).
+- Sincronización consistente del árbol de carpetas y el orden (.solomd/order.json y sort.json) en todos los proveedores de nube (#760).
+- Menús contextuales ajustados automáticamente dentro del área visible de la ventana en la barra lateral derecha, fragmentos, pestañas, vistas y Pomodoro (#738).

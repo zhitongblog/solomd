@@ -1,0 +1,4 @@
+Neu in v5.4.8:
+- Schnellere Baidu-Netdisk-Uploads mit 5-stufiger Millisekunden-Zeitprotokollierung, HTTP-Verbindungspool, Argon2id-Schlüsselcache, lokalem Hash-Cache und parallelen Uploads (#758 / #761).
+- Konsistente Ordnerbäume und Sortierung bei der Cloud-Synchronisierung inklusive .solomd/order.json und sort.json über alle Sync-Anbieter hinweg (#760).
+- Kontextmenüs bleiben in Seitenleiste, Snippets, Tableisten, Ansichten und Pomodoro stets innerhalb des sichtbaren Fensterbereichs (#738).

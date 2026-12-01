@@ -1,0 +1,4 @@
+Nyheter i v5.4.8:
+- Snabbare Baidu Netdisk-uppladdningar med 5-stegs millisekundsloggar, HTTP-pool, Argon2id-nyckelcache, lokal hash-cache och parallella uppladdningar (#758 / #761).
+- Konsekvent mappträd och sortering vid molnsynkronisering (.solomd/order.json och sort.json) för alla synkleverantörer (#760).
+- Kontextmenyer i höger sidofält, kodsnuttar, flikfält, vyer och Pomodoro hålls alltid inom fönstrets gränser (#738).

@@ -1,0 +1,4 @@
+Nieuw in v5.4.8:
+- Snellere Baidu Netdisk-uploads met 5-staps milliseconde-timinglogs, HTTP-pool, Argon2id-sleutelcache, lokale hashcache en begrensde gelijktijdige uploads (#758 / #761).
+- Consistente mappenstructuur en sortering bij cloudsynchronisatie (.solomd/order.json en sort.json) voor alle providers (#760).
+- Contextmenu's blijven altijd binnen het zichtbare venster in zijbalk, snippets, tabbalken, weergaven en Pomodoro (#738).
