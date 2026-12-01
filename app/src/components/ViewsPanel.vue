@@ -12,7 +12,8 @@
  * context menu follows the spec §6 menu style (tokens only). Re-evaluates badges on
  * `solomd://index-updated` so counts stay live as notes change on disk.
  */
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useI18n } from '../i18n';
 import { useWorkspaceStore } from '../stores/workspace';
@@ -54,11 +55,22 @@ function onRowClick(view: ViewFile) {
 
 interface Ctx { x: number; y: number; slug: string }
 const ctx = ref<Ctx | null>(null);
+const ctxEl = ref<HTMLElement | null>(null);
 
 function openCtx(e: MouseEvent, view: ViewFile) {
   e.preventDefault();
   e.stopPropagation();
-  ctx.value = { x: e.clientX, y: e.clientY, slug: view.slug };
+  const rawX = e.clientX;
+  const rawY = e.clientY;
+  const est = clampContextMenuPosition(rawX, rawY, 160, 120, window.innerWidth, window.innerHeight);
+  ctx.value = { x: est.x, y: est.y, slug: view.slug };
+  void nextTick(() => {
+    const el = ctxEl.value;
+    if (!el || !ctx.value) return;
+    const r = el.getBoundingClientRect();
+    const clamped = clampContextMenuPosition(rawX, rawY, r.width, r.height, window.innerWidth, window.innerHeight);
+    ctx.value = { ...ctx.value, x: clamped.x, y: clamped.y };
+  });
 }
 function closeCtx() { ctx.value = null; }
 
@@ -213,6 +225,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="ctx"
+      ref="ctxEl"
       class="vpanel__ctx"
       role="menu"
       :style="{ left: ctx.x + 'px', top: ctx.y + 'px' }"

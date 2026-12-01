@@ -234,7 +234,11 @@ test('#618, #601, #181: Baidu sync retry/cleanup, glibc 2.28 packaging, and AUR 
   const webdavRs = fs.readFileSync(path.join(APP_ROOT, 'src-tauri/src/webdav_sync.rs'), 'utf8');
   assert.ok(webdavRs.includes('fn sanitize_sync_error_message'), 'must redact access_token from sync errors');
   assert.ok(webdavRs.includes('const MAX_ATTEMPTS: usize = 4;'), 'baidu_download_by_fsid must retry transient errors');
-  assert.ok(webdavRs.includes('baidu_delete_remote_file(client, token, &stale_full).await;'), 'baidu_push_folder must remove renamed/deleted remote files');
+  assert.ok(
+    webdavRs.includes('baidu_delete_remote_files(client, token, &stale_remote_paths).await;')
+      || webdavRs.includes('baidu_delete_remote_file(client, token, &stale_full).await;'),
+    'baidu_push_folder must remove renamed/deleted remote files',
+  );
 
   assert.ok(fs.existsSync(path.join(REPO_ROOT, 'packaging/linux-glibc228/Dockerfile')));
   assert.ok(fs.existsSync(path.join(REPO_ROOT, 'scripts/build-linux-glibc228.sh')));

@@ -15,6 +15,7 @@ import { openNewWindow } from './lib/new-window';
 import { ensureSpellDict } from './lib/spell-suggest';
 import { buildInsertTableSnippet } from './lib/table-cell-edit';
 import { getActiveTableCellSession } from './lib/cm-live-blocks';
+import { clampContextMenuPosition } from './lib/context-menu-position';
 import Toolbar from './components/Toolbar.vue';
 import TelemetryBanner from './components/TelemetryBanner.vue';
 import TileRoot from './components/TileRoot.vue';
@@ -271,9 +272,35 @@ const searchPrefill = ref<string | undefined>(undefined);
 // visible pane auto-hides the whole sidebar (snapshotting the layout for
 // restore on next open); toggling one on while hidden brings it back.
 const sidebarCtx = ref<{ x: number; y: number } | null>(null);
+const sidebarCtxEl = ref<HTMLElement | null>(null);
 function openSidebarCtx(e: MouseEvent) {
   e.preventDefault();
-  sidebarCtx.value = { x: e.clientX, y: e.clientY };
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'sidebar-ctx' } }));
+  const rawX = e.clientX;
+  const rawY = e.clientY;
+  // #738 — Initial conservative estimate so the menu never flashes off-screen on
+  // the right sidebar rail, then refine with its exact measured bounding box.
+  sidebarCtx.value = clampContextMenuPosition(
+    rawX,
+    rawY,
+    200,
+    360,
+    window.innerWidth,
+    window.innerHeight,
+  );
+  void nextTick(() => {
+    const el = sidebarCtxEl.value;
+    if (!el || !sidebarCtx.value) return;
+    const r = el.getBoundingClientRect();
+    sidebarCtx.value = clampContextMenuPosition(
+      rawX,
+      rawY,
+      r.width,
+      r.height,
+      window.innerWidth,
+      window.innerHeight,
+    );
+  });
 }
 function closeSidebarCtx() { sidebarCtx.value = null; }
 
@@ -2952,6 +2979,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       <Teleport to="body">
         <div
           v-if="sidebarCtx"
+          ref="sidebarCtxEl"
           class="sidebar-ctx"
           :style="{ left: sidebarCtx.x + 'px', top: sidebarCtx.y + 'px' }"
           @click.stop
@@ -3006,7 +3034,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
             {{ settings.language?.startsWith('zh') ? '竖向多标签模式' : 'Vertical tab mode' }}
           </label>
         </div>
-        <div v-if="sidebarCtx" class="sidebar-ctx__backdrop" @click="closeSidebarCtx" />
+        <div v-if="sidebarCtx" class="sidebar-ctx__backdrop" @click="closeSidebarCtx" @contextmenu.prevent="closeSidebarCtx" />
       </Teleport>
 
     <AIRewriteOverlay

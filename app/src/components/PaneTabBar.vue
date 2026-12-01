@@ -12,6 +12,7 @@ import { requestRevealInTree } from '../composables/useFileTreeReveal';
 import { shortcutLabel } from '../lib/keybindings';
 import { revealLabelKey, usesCommandKey } from '../lib/platform';
 import { displayTabTitle, displayTabTooltip } from '../lib/tab-title';
+import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { useI18n } from '../i18n';
 import Icon from './Icons.vue';
 import type { SplitDirection } from '../types';
@@ -63,10 +64,22 @@ watch(
 
 // ---- Context menu ----
 const ctxMenu = ref<{ x: number; y: number; tabId: string } | null>(null);
+const ctxMenuEl = ref<HTMLElement | null>(null);
 
 function onContextMenu(e: MouseEvent, tabId: string) {
   e.preventDefault();
-  ctxMenu.value = { x: e.clientX, y: e.clientY, tabId };
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'pane-tab-ctx' } }));
+  const rawX = e.clientX;
+  const rawY = e.clientY;
+  const est = clampContextMenuPosition(rawX, rawY, 210, 320, window.innerWidth, window.innerHeight);
+  ctxMenu.value = { x: est.x, y: est.y, tabId };
+  void nextTick(() => {
+    const el = ctxMenuEl.value;
+    if (!el || !ctxMenu.value) return;
+    const r = el.getBoundingClientRect();
+    const clamped = clampContextMenuPosition(rawX, rawY, r.width, r.height, window.innerWidth, window.innerHeight);
+    ctxMenu.value = { ...ctxMenu.value, x: clamped.x, y: clamped.y };
+  });
 }
 
 function closeCtxMenu() {
@@ -717,6 +730,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div
         v-if="ctxMenu"
+        ref="ctxMenuEl"
         class="ctx-menu"
         role="menu"
         :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"

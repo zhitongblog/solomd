@@ -50,22 +50,25 @@
       </div>
     </div>
 
-    <!-- Right-click context menu (#726) -->
-    <div
-      v-if="ctxMenu"
-      class="snippets-panel__ctx"
-      :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
-      @click.stop
-    >
-      <template v-if="ctxMenu.item">
-        <button @click="insertSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.insert') }}</button>
-        <button @click="openEdit(ctxMenu.item); ctxMenu = null">{{ t('snippets.edit') }}</button>
-        <button @click="duplicateSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.duplicate') }}</button>
-        <button class="danger" @click="removeSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.delete') }}</button>
-        <div class="snippets-panel__ctx-sep" />
-      </template>
-      <button @click="openCreate(); ctxMenu = null">+ {{ t('snippets.add') }}</button>
-    </div>
+    <!-- Right-click context menu (#726, #738 viewport-clamped) -->
+    <Teleport to="body">
+      <div
+        v-if="ctxMenu"
+        ref="ctxMenuEl"
+        class="snippets-panel__ctx"
+        :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
+        @click.stop
+      >
+        <template v-if="ctxMenu.item">
+          <button @click="insertSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.insert') }}</button>
+          <button @click="openEdit(ctxMenu.item); ctxMenu = null">{{ t('snippets.edit') }}</button>
+          <button @click="duplicateSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.duplicate') }}</button>
+          <button class="danger" @click="removeSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.delete') }}</button>
+          <div class="snippets-panel__ctx-sep" />
+        </template>
+        <button @click="openCreate(); ctxMenu = null">+ {{ t('snippets.add') }}</button>
+      </div>
+    </Teleport>
 
     <!-- Add / Edit modal (#745 i18n keys, #747 ignore drag-select mouseup outside panel) -->
     <div
@@ -126,7 +129,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import PanelHeader from './panel/PanelHeader.vue';
 import { useSettingsStore } from '../stores/settings';
@@ -158,6 +162,7 @@ const { t } = useI18n();
 const snippets = ref<SnippetItem[]>(loadSnippets());
 const query = ref('');
 const ctxMenu = ref<{ x: number; y: number; item: SnippetItem | null } | null>(null);
+const ctxMenuEl = ref<HTMLElement | null>(null);
 
 const editorOpen = ref(false);
 const editingId = ref<string | null>(null);
@@ -340,14 +345,25 @@ function appendVarToken(token: string) {
   }
 }
 
-function openCtx(e: MouseEvent, item: SnippetItem) {
+function openCtxMenuAt(rawX: number, rawY: number, item: SnippetItem | null) {
   window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'snippets-ctx' } }));
-  ctxMenu.value = { x: e.clientX, y: e.clientY, item };
+  const est = clampContextMenuPosition(rawX, rawY, 150, item ? 180 : 44, window.innerWidth, window.innerHeight);
+  ctxMenu.value = { x: est.x, y: est.y, item };
+  void nextTick(() => {
+    const el = ctxMenuEl.value;
+    if (!el || !ctxMenu.value) return;
+    const r = el.getBoundingClientRect();
+    const clamped = clampContextMenuPosition(rawX, rawY, r.width, r.height, window.innerWidth, window.innerHeight);
+    ctxMenu.value = { ...ctxMenu.value, x: clamped.x, y: clamped.y };
+  });
+}
+
+function openCtx(e: MouseEvent, item: SnippetItem) {
+  openCtxMenuAt(e.clientX, e.clientY, item);
 }
 
 function openBlankCtx(e: MouseEvent) {
-  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'snippets-ctx' } }));
-  ctxMenu.value = { x: e.clientX, y: e.clientY, item: null };
+  openCtxMenuAt(e.clientX, e.clientY, null);
 }
 
 function closeCtx() {

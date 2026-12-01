@@ -8,7 +8,8 @@
  * - break: blue
  * - flashing (just-completed): green flash for 5s
  */
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { usePomodoroStore } from '../stores/pomodoro';
 import { useI18n } from '../i18n';
 import Icons from './Icons.vue';
@@ -19,6 +20,7 @@ const { t } = useI18n();
 const menuOpen = ref(false);
 const menuX = ref(0);
 const menuY = ref(0);
+const menuEl = ref<HTMLElement | null>(null);
 
 const phaseIcon = computed(() => {
   if (pomodoro.flashing) return 'check-circle';
@@ -40,9 +42,20 @@ function onClick() {
 
 function onContextMenu(e: MouseEvent) {
   e.preventDefault();
-  menuX.value = e.clientX;
-  menuY.value = e.clientY;
+  const rawX = e.clientX;
+  const rawY = e.clientY;
+  const est = clampContextMenuPosition(rawX, rawY, 120, 72, window.innerWidth, window.innerHeight);
+  menuX.value = est.x;
+  menuY.value = est.y;
   menuOpen.value = true;
+  void nextTick(() => {
+    const el = menuEl.value;
+    if (!el || !menuOpen.value) return;
+    const r = el.getBoundingClientRect();
+    const clamped = clampContextMenuPosition(rawX, rawY, r.width, r.height, window.innerWidth, window.innerHeight);
+    menuX.value = clamped.x;
+    menuY.value = clamped.y;
+  });
 }
 
 function closeMenu() { menuOpen.value = false; }
@@ -85,6 +98,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick, true));
   </button>
   <div
     v-if="menuOpen"
+    ref="menuEl"
     class="pomo-pill__menu"
     :style="{ left: `${menuX}px`, top: `${menuY}px` }"
   >

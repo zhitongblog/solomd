@@ -319,7 +319,10 @@ async function loadManualOrder() {
     if (parsed && typeof parsed === 'object') {
       const clean: Record<string, string[]> = {};
       for (const [k, v] of Object.entries(parsed)) {
-        if (Array.isArray(v)) clean[k] = v.filter((x) => typeof x === 'string');
+        if (Array.isArray(v)) {
+          const normKey = k.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+          clean[normKey] = v.filter((x) => typeof x === 'string');
+        }
       }
       manualOrder.value = clean;
       // #720 — If `.solomd/order.json` was synced from another PC (with non-empty
