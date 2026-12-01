@@ -86,7 +86,7 @@ build_native() {
     export LIBRARY_PATH="${GNU_LIBDIR}${LIBRARY_PATH:+:$LIBRARY_PATH}"
   fi
 
-  if ! cargo zigbuild --version; then
+  if ! cargo-zigbuild --version; then
     echo "ERROR: cargo-zigbuild not working on PATH ($PATH). Install via: sudo python3 -m pip install cargo-zigbuild" >&2
     exit 1
   fi

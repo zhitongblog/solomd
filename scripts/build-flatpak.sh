@@ -80,6 +80,7 @@ runtime: org.gnome.Platform
 runtime-version: '47'
 sdk: org.gnome.Sdk
 command: SoloMD
+appstream-compose: false
 
 finish-args:
   - --share=ipc

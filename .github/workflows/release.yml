@@ -509,7 +509,7 @@ jobs:
             squashfs-tools
           sudo python3 -m pip install --upgrade cargo-zigbuild
           command -v cargo-zigbuild
-          cargo zigbuild --version
+          cargo-zigbuild --version
 
       - name: Build glibc 2.28 bundles (${{ matrix.arch }})
         run: bash scripts/build-linux-glibc228.sh --native "${{ matrix.arch }}"
