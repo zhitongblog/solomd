@@ -2484,6 +2484,181 @@ fn collect_local_dirs(root: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// Case-insensitive natural string comparator ("2" before "10"), matching
+/// `Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })` in `tree-sort.ts`.
+fn natural_cmp_name(a: &str, b: &str) -> std::cmp::Ordering {
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
+    loop {
+        match (ai.peek().copied(), bi.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, Some(_)) => return std::cmp::Ordering::Less,
+            (Some(_), None) => return std::cmp::Ordering::Greater,
+            (Some(ac), Some(bc)) if ac.is_ascii_digit() && bc.is_ascii_digit() => {
+                let mut an = String::new();
+                while let Some(&c) = ai.peek() {
+                    if c.is_ascii_digit() {
+                        an.push(c);
+                        ai.next();
+                    } else {
+                        break;
+                    }
+                }
+                let mut bn = String::new();
+                while let Some(&c) = bi.peek() {
+                    if c.is_ascii_digit() {
+                        bn.push(c);
+                        bi.next();
+                    } else {
+                        break;
+                    }
+                }
+                let at = an.trim_start_matches('0');
+                let bt = bn.trim_start_matches('0');
+                let ord = at.len().cmp(&bt.len()).then_with(|| at.cmp(bt)).then_with(|| an.len().cmp(&bn.len()));
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(ac), Some(bc)) => {
+                ai.next();
+                bi.next();
+                let ord = ac.to_lowercase().cmp(bc.to_lowercase());
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+        }
+    }
+}
+
+/// #765 — When the workspace uses `manual` tree ordering (either `.solomd/sort.json`
+/// specifies `"mode": "manual"` or `.solomd/order.json` exists), snapshot the exact
+/// visible order of EVERY folder recursively (root `""`, 1st-level, 2nd-level, and
+/// all nested subdirectories + their files) into `.solomd/order.json` before push.
+///
+/// Why: `FileTree.vue` only wrote `.solomd/order.json` for folders the user manually
+/// dragged, leaving 2nd-level+ subfolders unrecorded so `byManual` fell back to OS
+/// `created` timestamps — which get scrambled when Computer B downloads files in
+/// cloud listing order. Only rewrites `.solomd/order.json` when the snapshot differs.
+pub fn snapshot_workspace_tree_order_for_push(workspace: &Path) -> bool {
+    let solomd_dir = workspace.join(".solomd");
+    let order_path = solomd_dir.join("order.json");
+    let sort_path = solomd_dir.join("sort.json");
+
+    let sort_mode: Option<String> = std::fs::read_to_string(&sort_path)
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v.get("mode").and_then(|m| m.as_str()).map(|s| s.to_string()));
+
+    let order_exists = order_path.is_file();
+    let is_manual = match sort_mode.as_deref() {
+        Some("manual") => true,
+        Some(_) => false,
+        None => order_exists,
+    };
+    if !is_manual {
+        return false;
+    }
+
+    let existing_raw = std::fs::read_to_string(&order_path).ok();
+    let mut existing: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if let Some(ref raw) = existing_raw {
+        if let Ok(parsed) = serde_json::from_str::<BTreeMap<String, Vec<String>>>(raw) {
+            for (k, v) in parsed {
+                let norm = k.replace('\\', "/").trim_matches('/').to_string();
+                existing.insert(norm, v);
+            }
+        }
+    }
+
+    let mut folder_paths: Vec<(String, PathBuf)> = vec![(String::new(), workspace.to_path_buf())];
+    let mut subdirs = Vec::new();
+    collect_local_dirs(workspace, workspace, &mut subdirs);
+    subdirs.sort();
+    for rel in subdirs {
+        folder_paths.push((rel.clone(), workspace.join(&rel)));
+    }
+
+    let mut next_order: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (rel_key, abs_dir) in folder_paths {
+        let Ok(rd) = std::fs::read_dir(&abs_dir) else {
+            continue;
+        };
+        let mut dirs: Vec<(String, Option<i128>)> = Vec::new();
+        let mut files: Vec<(String, Option<i128>)> = Vec::new();
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.') || name == "Thumbs.db" || name == ".DS_Store" {
+                continue;
+            }
+            let is_dir = path.is_dir();
+            if is_dir && (should_skip_dir(name) || name == "_assets" || name.ends_with(".assets")) {
+                continue;
+            }
+            let created_ns = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.created().ok())
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos() as i128);
+            if is_dir {
+                dirs.push((name.to_string(), created_ns));
+            } else {
+                files.push((name.to_string(), created_ns));
+            }
+        }
+        if dirs.is_empty() && files.is_empty() {
+            continue;
+        }
+        let rank: HashMap<&str, usize> = existing
+            .get(&rel_key)
+            .map(|list| list.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect())
+            .unwrap_or_default();
+        let sort_group = |group: &mut Vec<(String, Option<i128>)>| {
+            group.sort_by(|(na, ta), (nb, tb)| {
+                match (rank.get(na.as_str()), rank.get(nb.as_str())) {
+                    (Some(ra), Some(rb)) => ra.cmp(rb),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => match (ta, tb) {
+                        (Some(a), Some(b)) => a.cmp(b).then_with(|| natural_cmp_name(na, nb)),
+                        (Some(_), None) => std::cmp::Ordering::Less,
+                        (None, Some(_)) => std::cmp::Ordering::Greater,
+                        (None, None) => natural_cmp_name(na, nb),
+                    },
+                }
+            });
+        };
+        sort_group(&mut dirs);
+        sort_group(&mut files);
+        let mut combined: Vec<String> = Vec::with_capacity(dirs.len() + files.len());
+        combined.extend(dirs.into_iter().map(|(n, _)| n));
+        combined.extend(files.into_iter().map(|(n, _)| n));
+        next_order.insert(rel_key, combined);
+    }
+
+    let mut wrote = false;
+    if next_order != existing {
+        let _ = std::fs::create_dir_all(&solomd_dir);
+        if let Ok(mut json) = serde_json::to_string_pretty(&next_order) {
+            json.push('\n');
+            if std::fs::write(&order_path, json).is_ok() {
+                wrote = true;
+            }
+        }
+    }
+    if sort_mode.is_none() && !next_order.is_empty() {
+        let _ = std::fs::create_dir_all(&solomd_dir);
+        let _ = std::fs::write(&sort_path, "{\n  \"mode\": \"manual\"\n}\n");
+        wrote = true;
+    }
+    wrote
+}
+
 /// #760 — Check whether a remote relative file path (e.g. `.solomd/order.json.enc`
 /// or `01 文件夹/笔记.md.enc`) should be skipped during pull listing.
 /// Crucially ALLOWS `.solomd/order.json`, `.solomd/sort.json`, and `.solomd/sync-journal.log`
@@ -2692,6 +2867,7 @@ pub async fn webdav_push_workspace(
 
     let target_remote = resolve_remote_workspace_dir("webdav", &remote_path, &ws_path, auto_sub);
 
+    snapshot_workspace_tree_order_for_push(&ws_path);
     let mut files = Vec::new();
     collect_local_files(&ws_path, &ws_path, &mut files);
     let total_files = files.len();
@@ -3480,6 +3656,7 @@ pub fn cloud_vault_push_options_inner(
         }
     };
 
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut files = Vec::new();
     collect_local_files(workspace, workspace, &mut files);
     let total_files = files.len();
@@ -4084,6 +4261,7 @@ pub fn pack_encrypted_vault_bundle(
     let manifest_bytes =
         serde_json::to_vec(&manifest).map_err(|e| format!("序列化加密元数据失败: {e}"))?;
 
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut files = Vec::new();
     collect_local_files(workspace, workspace, &mut files);
 
@@ -5804,6 +5982,7 @@ async fn baidu_push_folder(
     let key_ms = t_key.elapsed().as_millis();
 
     let t_scan = std::time::Instant::now();
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let mut local_dirs = Vec::new();
@@ -6742,6 +6921,7 @@ async fn onedrive_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
@@ -7083,6 +7263,7 @@ async fn dropbox_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
@@ -7554,6 +7735,7 @@ async fn alipan_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
@@ -8074,6 +8256,7 @@ async fn gdrive_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
@@ -8638,6 +8821,7 @@ async fn r2_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
@@ -10335,5 +10519,53 @@ mod tests {
             remote_meta: None,
         };
         assert!(rapid.format_breakdown().contains("秒传"));
+    }
+
+    #[test]
+    fn issue_765_snapshot_tree_order_captures_recursive_subfolders_and_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+
+        // Non-manual vault (no order.json / sort.json): snapshot is a no-op
+        std::fs::create_dir_all(ws.join("01 测试文件夹/04 笔记同步测试/01 同步目录1")).unwrap();
+        std::fs::create_dir_all(ws.join("常用软件功能问题跟踪/00 SoloMD")).unwrap();
+        std::fs::create_dir_all(ws.join("常用软件功能问题跟踪/02 VNote")).unwrap();
+        std::fs::write(ws.join("01 测试文件夹/04 笔记同步测试/01 同步目录1/a.md"), b"a").unwrap();
+        std::fs::write(ws.join("01 测试文件夹/04 笔记同步测试/01 同步目录1/b.md"), b"b").unwrap();
+        assert!(!snapshot_workspace_tree_order_for_push(ws));
+        assert!(!ws.join(".solomd/order.json").exists());
+
+        // User drags only 1st-level folders in manual mode -> order.json initially only has ""
+        std::fs::create_dir_all(ws.join(".solomd")).unwrap();
+        std::fs::write(
+            ws.join(".solomd/order.json"),
+            r#"{ "": ["常用软件功能问题跟踪", "01 测试文件夹"] }"#,
+        )
+        .unwrap();
+        std::fs::write(ws.join(".solomd/sort.json"), r#"{ "mode": "manual" }"#).unwrap();
+
+        assert!(snapshot_workspace_tree_order_for_push(ws));
+        let raw = std::fs::read_to_string(ws.join(".solomd/order.json")).unwrap();
+        let map: BTreeMap<String, Vec<String>> = serde_json::from_str(&raw).unwrap();
+
+        // 1st-level manual order preserved
+        assert_eq!(
+            map.get("").unwrap(),
+            &vec!["常用软件功能问题跟踪".to_string(), "01 测试文件夹".to_string()]
+        );
+        // 2nd-level & 3rd-level folders + files are now explicitly captured!
+        assert_eq!(
+            map.get("常用软件功能问题跟踪").unwrap().len(),
+            2
+        );
+        assert!(map.contains_key("01 测试文件夹"));
+        assert!(map.contains_key("01 测试文件夹/04 笔记同步测试"));
+        assert_eq!(
+            map.get("01 测试文件夹/04 笔记同步测试/01 同步目录1").unwrap().len(),
+            2
+        );
+
+        // Second push with no changes is a clean no-op
+        assert!(!snapshot_workspace_tree_order_for_push(ws));
     }
 }

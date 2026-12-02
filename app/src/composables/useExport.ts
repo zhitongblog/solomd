@@ -36,7 +36,13 @@ import {
   printableBox,
   withPrintPagination,
 } from '../lib/print-pages';
-import { inlineLocalImages, rewriteLinkUrls, rewriteImageUrls } from '../lib/image-resolve';
+import {
+  inlineLocalImages,
+  resolveImageFallbackPaths,
+  resolveImagePath,
+  rewriteLinkUrls,
+  rewriteImageUrls,
+} from '../lib/image-resolve';
 import { buildGithubMarkdownCss } from '../lib/github-markdown-style';
 import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
@@ -1203,22 +1209,23 @@ export function useExport() {
     if (format === 'textpack') {
       const { rewriteMarkdownForTextBundle, createTextPackArchive } = await import('../lib/textbundle');
       const { rewrittenMarkdown, assets } = rewriteMarkdownForTextBundle(content);
-      const noteDir = filePath
-        ? filePath.slice(0, Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\')))
-        : '';
       const assetPairs: Array<[string, string]> = [];
+      // #768 — Resolve both standard note-relative paths AND Obsidian vault-root-relative
+      // paths (via primary + fallback candidates checked against `fs_files_exist`).
       for (const ref of assets) {
-        let absPath = ref.rawPath;
-        try {
-          absPath = decodeURIComponent(absPath);
-        } catch {
-          // keep raw
+        const primary = resolveImagePath(ref.rawPath, null, filePath);
+        const candidates = [primary, ...resolveImageFallbackPaths(ref.rawPath, null, filePath)];
+        let chosen = primary;
+        if (candidates.length > 1) {
+          try {
+            const existsList = await invoke<boolean[]>('fs_files_exist', { paths: candidates });
+            const hitIdx = existsList.findIndex(Boolean);
+            if (hitIdx >= 0) chosen = candidates[hitIdx];
+          } catch {
+            // Fall back to primary if IPC check is unavailable
+          }
         }
-        if (!absPath.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(absPath) && noteDir) {
-          const sep = noteDir.includes('\\') ? '\\' : '/';
-          absPath = `${noteDir}${sep}${absPath.replace(/^\.[\\/]/, '').replace(/[\\/]/g, sep)}`;
-        }
-        assetPairs.push([ref.bundleFileName, absPath]);
+        assetPairs.push([ref.bundleFileName, chosen]);
       }
       // #735 — Stream `.textpack` creation natively in Rust for filesystem targets so
       // 170MB+ bundles never materialize hundreds of MB of assets in WebView2 JS memory.

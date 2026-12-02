@@ -1015,6 +1015,7 @@ const plainParsedBlocks = computed<PlainBlock[]>(() => {
   const overrides = plainSourceFoldOverrides.value;
   const collapseDefault = settings.collapseBlockSource;
   const plantumlKey = settings.plantumlEnabled ? settings.plantumlServer || '' : '';
+  const renderEnvSig = `${renderDepsVersion.value}:${settings.markdownHardBreaks ? 1 : 0}:${settings.markdownAutoNumberHeadings ? 1 : 0}:${settings.alwaysShowMarkers ? 1 : 0}:${props.tab.filePath || ''}`;
   const tocSig = fullSrc.includes('[TOC]') || fullSrc.includes('[toc]') ? plainTocFingerprint(fullSrc) : '';
   const nextMap = new Map<string, PlainBlock>();
   let runningLine = 1;
@@ -1025,7 +1026,7 @@ const plainParsedBlocks = computed<PlainBlock[]>(() => {
     const hasCustomFold = Object.prototype.hasOwnProperty.call(overrides, block.start);
     const foldFlag = hasCustomFold ? String(overrides[block.start]) : `def:${collapseDefault}`;
     const isTocBlock = tocSig !== '' && /^\s*\[toc\]\s*$/im.test(block.text);
-    const reuseKey = `${index}\0${block.start}\0${startLine}\0${block.hasTrailingNewline ? 1 : 0}\0${foldFlag}\0${imageRoot ?? ''}\0${plantumlKey}\0${isTocBlock ? tocSig : ''}\0${pureMirror ? 'pm' : ''}\0${block.text}`;
+    const reuseKey = `${index}\0${block.start}\0${startLine}\0${block.hasTrailingNewline ? 1 : 0}\0${foldFlag}\0${imageRoot ?? ''}\0${plantumlKey}\0${renderEnvSig}\0${isTocBlock ? tocSig : ''}\0${pureMirror ? 'pm' : ''}\0${block.text}`;
     const prev = prevPlainBlocksMap.get(reuseKey);
     if (prev) {
       nextMap.set(reuseKey, prev);
@@ -5443,9 +5444,7 @@ onMounted(() => {
 
   if (usePlainWindowsEditor) {
     const savedInit = tabCaretMemory.get(props.tab.id);
-    syncPlainEditorFromStore(props.tab.content);
-    maybeRestoreSession();
-    void processPlainLiveRenderedBlocks();
+    plainText.value = (props.tab.content || '').replace(/\r\n?/g, '\n');
     if (savedInit && plainLiveEnabled.value && typeof savedInit.activeBlock === 'number') {
       const blocks = plainBlocks.value;
       plainActiveBlock.value = Math.max(0, Math.min(savedInit.activeBlock, Math.max(0, blocks.length - 1)));
@@ -5455,6 +5454,9 @@ onMounted(() => {
         plainActiveBlock.value = 1;
       }
     }
+    syncPlainEditorFromStore(props.tab.content);
+    maybeRestoreSession();
+    void processPlainLiveRenderedBlocks();
     focusPlainEditor(true);
     restorePlainScroll(savedInit);
     // #126 — let the toolbar AI-rewrite button read this editor's selection
@@ -5468,12 +5470,13 @@ onMounted(() => {
   }
   if (!host.value) return;
   const savedInit = tabCaretMemory.get(props.tab.id);
-  const initialCaret = savedInit?.caret ?? defaultStartAfterFrontmatter(props.tab.content);
+  const initialDoc = (props.tab.content || '').replace(/\r\n?/g, '\n');
+  const initialCaret = savedInit?.caret ?? defaultStartAfterFrontmatter(initialDoc);
   view = new EditorView({
     state: EditorState.create({
-      doc: props.tab.content,
+      doc: initialDoc,
       extensions: buildExtensions(),
-      selection: { anchor: Math.max(0, Math.min(initialCaret, props.tab.content.length)) },
+      selection: { anchor: Math.max(0, Math.min(initialCaret, initialDoc.length)) },
     }),
     parent: host.value,
   });
@@ -5483,6 +5486,7 @@ onMounted(() => {
   {
     const initHead = view.state.selection.main.head;
     const initLine = view.state.doc.lineAt(initHead);
+    emit('cursor', initLine.number, initHead - initLine.from + 1);
     getCursorHistory().record({ path: props.tab.filePath || props.tab.id, pos: initHead, line: initLine.number });
   }
   maybeRestoreSession();
@@ -5491,6 +5495,8 @@ onMounted(() => {
   }
   if (savedInit) {
     restoreCodeMirrorScroll(savedInit);
+  } else {
+    view.requestMeasure();
   }
   // Expose the focused EditorView on `window` for dev-bridge / self-test
   // harnesses. Vite injects `import.meta.env.DEV === true` only in dev
@@ -6313,6 +6319,7 @@ function applyFold(action: 'toggle' | 'all' | 'none' | 'level', level = 2): void
 
 function saveCurrentTabCaret(tabId: string) {
   if (!tabId) return;
+  const prev = tabCaretMemory.get(tabId);
   const topLine = getViewLine();
   if (topLine != null && topLine >= 1) {
     tabTopLineMemory.set(tabId, topLine);
@@ -6325,10 +6332,13 @@ function saveCurrentTabCaret(tabId: string) {
       const blockCaret = el?.selectionStart ?? 0;
       const absCaret = block ? block.start + blockCaret : 0;
       const hostEl = plainLiveHost.value;
-      const scrollTop = hostEl?.scrollTop ?? 0;
-      const blockNode = hostEl?.querySelector<HTMLElement>(`[data-plain-block-index="${idx}"]`);
-      let anchorViewportTop: number | undefined;
-      if (hostEl && blockNode) {
+      const isHidden = !hostEl || hostEl.clientHeight === 0;
+      const scrollTop = isHidden ? (prev?.scrollTop ?? 0) : hostEl.scrollTop;
+      const blockNode = !isHidden
+        ? hostEl.querySelector<HTMLElement>(`[data-plain-block-index="${idx}"]`)
+        : null;
+      let anchorViewportTop: number | undefined = isHidden ? prev?.anchorViewportTop : undefined;
+      if (hostEl && blockNode && !isHidden) {
         const hostRect = hostEl.getBoundingClientRect();
         const blockRect = blockNode.getBoundingClientRect();
         if (blockRect.bottom > hostRect.top + 4 && blockRect.top < hostRect.bottom - 4) {
@@ -6343,21 +6353,32 @@ function saveCurrentTabCaret(tabId: string) {
         anchorViewportTop,
       });
     } else if (plainEditor.value) {
+      const isHidden = plainEditor.value.clientHeight === 0;
       tabCaretMemory.set(tabId, {
-        caret: plainEditor.value.selectionStart ?? 0,
-        scrollTop: plainEditor.value.scrollTop,
+        caret: plainEditor.value.selectionStart ?? prev?.caret ?? 0,
+        scrollTop: isHidden ? (prev?.scrollTop ?? 0) : plainEditor.value.scrollTop,
       });
     }
   } else if (view) {
     const head = view.state.selection.main.head;
-    const scrollTop = view.scrollDOM.scrollTop;
     const clientHeight = view.scrollDOM.clientHeight;
+    if (clientHeight === 0) {
+      // Editor pane is hidden (e.g., Preview/Reading mode via v-show): keep
+      // the last visible scroll & viewport anchor instead of clobbering with 0.
+      tabCaretMemory.set(tabId, {
+        caret: head,
+        scrollTop: prev?.scrollTop ?? 0,
+        anchorPos: prev?.anchorPos ?? head,
+        anchorViewportTop: prev?.anchorViewportTop,
+      });
+      return;
+    }
+    const scrollTop = view.scrollDOM.scrollTop;
     let anchorPos = head;
     let anchorViewportTop: number | undefined;
     try {
       const caretBlock = view.lineBlockAt(head);
       const caretInView =
-        clientHeight > 0 &&
         caretBlock.bottom > scrollTop + 4 &&
         caretBlock.top < scrollTop + clientHeight - 4;
       if (caretInView) {
@@ -6476,7 +6497,7 @@ onBeforeUnmount(() => {
   // debounce timer was pending.
   if (view && !view.composing) {
     const doc = view.state.doc.toString();
-    if (doc !== props.tab.content) {
+    if (doc !== (props.tab.content || '').replace(/\r\n?/g, '\n')) {
       tabs.setContent(props.tab.id, doc);
     }
   }
@@ -6525,6 +6546,29 @@ function restoreCodeMirrorScroll(saved?: TabCaretSnapshot) {
     typeof saved.anchorPos === 'number' &&
     typeof saved.anchorViewportTop === 'number' &&
     (st > 0 || saved.anchorPos > 0);
+  const computeTargetScrollTop = (): number => {
+    if (!view) return st;
+    if (hasAnchor) {
+      try {
+        const pos = Math.min(saved.anchorPos!, view.state.doc.length);
+        const block = view.lineBlockAt(pos);
+        return Math.max(0, block.top - saved.anchorViewportTop!);
+      } catch {}
+    }
+    return Math.max(0, st);
+  };
+  let lastAppliedScrollTop = view.scrollDOM.scrollTop;
+  const applyTargetScroll = () => {
+    if (!view) return;
+    const desired = computeTargetScrollTop();
+    if (Math.abs(view.scrollDOM.scrollTop - desired) > 2) {
+      view.scrollDOM.scrollTop = desired;
+    }
+    lastAppliedScrollTop = view.scrollDOM.scrollTop;
+    // Force CM6 to measure the new viewport immediately after jumping scrollTop
+    // so long documents never render blank after switching tabs.
+    view.requestMeasure();
+  };
   if (hasAnchor) {
     try {
       const pos = Math.min(saved.anchorPos!, view.state.doc.length);
@@ -6540,71 +6584,87 @@ function restoreCodeMirrorScroll(saved?: TabCaretSnapshot) {
       });
     } catch {}
   }
-  const applyTargetScroll = () => {
-    if (!view) return;
-    if (hasAnchor) {
-      try {
-        const pos = Math.min(saved.anchorPos!, view.state.doc.length);
-        const block = view.lineBlockAt(pos);
-        const desired = Math.max(0, block.top - saved.anchorViewportTop!);
-        if (Math.abs(view.scrollDOM.scrollTop - desired) > 2) {
-          view.scrollDOM.scrollTop = desired;
-        }
-        return;
-      } catch {}
-    }
-    if (Math.abs(view.scrollDOM.scrollTop - st) > 2) {
-      view.scrollDOM.scrollTop = st;
-    }
-  };
   applyTargetScroll();
   if (st <= 0 && !hasAnchor) return;
   let cancelled = false;
   const dom = view.scrollDOM;
-  const intentEvents = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
-  // #522 — a note with dozens of diagrams keeps dispatching `cm-relayout`
-  // for ~1s while the shared render queue drains, well past the old fixed
-  // 760ms window. Keep reasserting until relayout goes quiet instead, with
-  // a hard cap so the listener can never outlive the tab.
+  const intentEvents = ['wheel', 'pointerdown', 'mousedown', 'keydown', 'touchstart'] as const;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  let rafId = 0;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
-  const onRelayout = () => {
-    requestAnimationFrame(reassert);
+  const scheduleTimer = (fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      const idx = timers.indexOf(id);
+      if (idx >= 0) timers.splice(idx, 1);
+      fn();
+    }, ms);
+    timers.push(id);
+    return id;
+  };
+  const reassert = () => {
+    if (cancelled || !view) return;
+    applyTargetScroll();
+  };
+  const onLayoutChange = () => {
+    if (cancelled) return;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      reassert();
+    });
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = setTimeout(() => {
       settleTimer = null;
       reassert();
       stop();
-    }, 300);
+    }, 240);
+  };
+  const onScroll = () => {
+    if (cancelled || !view) return;
+    const cur = dom.scrollTop;
+    if (Math.abs(cur - lastAppliedScrollTop) <= 12) return;
+    const target = computeTargetScrollTop();
+    if (Math.abs(cur - target) <= 12) {
+      lastAppliedScrollTop = cur;
+      return;
+    }
+    // User scrolled (e.g. scrollbar thumb drag or trackpad momentum): stop immediately.
+    stop();
   };
   const stop = () => {
     if (cancelled) return;
     cancelled = true;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     if (settleTimer) {
       clearTimeout(settleTimer);
       settleTimer = null;
     }
-    for (const ev of intentEvents) dom.removeEventListener(ev, stop);
-    window.removeEventListener('solomd:cm-relayout', onRelayout);
+    for (const id of timers.splice(0)) clearTimeout(id);
+    for (const ev of intentEvents) dom.removeEventListener(ev, stop, true);
+    dom.removeEventListener('scroll', onScroll);
+    window.removeEventListener('solomd:cm-relayout', onLayoutChange);
+    window.removeEventListener('solomd:cm-measure', onLayoutChange);
     if (cancelCmScrollRestore === stop) cancelCmScrollRestore = null;
   };
   cancelCmScrollRestore = stop;
-  for (const ev of intentEvents) dom.addEventListener(ev, stop, { passive: true });
-  window.addEventListener('solomd:cm-relayout', onRelayout);
-  const reassert = () => {
-    if (cancelled || !view) return;
-    applyTargetScroll();
-  };
-  nextTick(() => requestAnimationFrame(reassert));
-  setTimeout(reassert, 60);
-  setTimeout(reassert, 160);
-  setTimeout(reassert, 400);
-  // Hard cap: if a render stalls (or a widget never settles) the reassert
-  // listener must not live forever. Normal completion happens 300ms after the
-  // last relayout, so this is only a safety net.
-  setTimeout(() => {
-    reassert();
-    stop();
-  }, 4000);
+  for (const ev of intentEvents) dom.addEventListener(ev, stop, { passive: true, capture: true });
+  dom.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('solomd:cm-relayout', onLayoutChange);
+  window.addEventListener('solomd:cm-measure', onLayoutChange);
+  nextTick(() => {
+    if (cancelled) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      reassert();
+    });
+  });
+  scheduleTimer(reassert, 60);
+  scheduleTimer(reassert, 180);
+  // Hard cap: stop cleanly without yanking scroll back at the deadline.
+  scheduleTimer(stop, 1200);
 }
 
 // #169 (Windows) — one synchronous scrollTop assignment is not enough on the
@@ -6637,20 +6697,7 @@ function restorePlainScroll(saved?: TabCaretSnapshot) {
     });
   }
   const st = saved?.scrollTop ?? 0;
-  el.scrollTop = st;
-  let cancelled = false;
-  const intentEvents = ['wheel', 'pointerdown', 'keydown', 'touchstart'] as const;
-  const cancel = () => {
-    if (cancelled) return;
-    cancelled = true;
-    for (const ev of intentEvents) el.removeEventListener(ev, cancel);
-    if (cancelPlainScrollRestore === cancel) cancelPlainScrollRestore = null;
-  };
-  cancelPlainScrollRestore = cancel;
-  for (const ev of intentEvents) el.addEventListener(ev, cancel, { passive: true });
-  const reassert = () => {
-    const cur = scroller();
-    if (cancelled || !cur) return;
+  const computeTarget = (cur: HTMLElement): number => {
     if (
       plainLiveEnabled.value &&
       typeof saved?.anchorViewportTop === 'number' &&
@@ -6663,25 +6710,80 @@ function restorePlainScroll(saved?: TabCaretSnapshot) {
         const hostRect = cur.getBoundingClientRect();
         const blockRect = blockNode.getBoundingClientRect();
         const currentRelTop = blockRect.top - hostRect.top;
-        const desired = Math.max(0, cur.scrollTop + (currentRelTop - saved.anchorViewportTop));
-        if (Math.abs(cur.scrollTop - desired) > 1) cur.scrollTop = desired;
-        return;
+        return Math.max(0, cur.scrollTop + (currentRelTop - saved.anchorViewportTop));
       }
     }
-    if (Math.abs(cur.scrollTop - st) > 1) cur.scrollTop = st;
+    return st;
   };
-  nextTick(() => requestAnimationFrame(reassert));
-  setTimeout(reassert, 120);
-  setTimeout(reassert, 400);
-  setTimeout(() => {
-    for (const ev of intentEvents) el.removeEventListener(ev, cancel);
-  }, 800);
-  setTimeout(reassert, 780);
+  el.scrollTop = st;
+  let lastAppliedTop = el.scrollTop;
+  let cancelled = false;
+  const intentEvents = ['wheel', 'pointerdown', 'mousedown', 'keydown', 'touchstart'] as const;
+  const timers: ReturnType<typeof setTimeout>[] = [];
+  let rafId = 0;
+  const scheduleTimer = (fn: () => void, ms: number) => {
+    const id = setTimeout(() => {
+      const idx = timers.indexOf(id);
+      if (idx >= 0) timers.splice(idx, 1);
+      fn();
+    }, ms);
+    timers.push(id);
+    return id;
+  };
+  const onScroll = () => {
+    const cur = scroller();
+    if (cancelled || !cur) return;
+    if (Math.abs(cur.scrollTop - lastAppliedTop) <= 12) return;
+    const target = computeTarget(cur);
+    if (Math.abs(cur.scrollTop - target) <= 12) {
+      lastAppliedTop = cur.scrollTop;
+      return;
+    }
+    cancel();
+  };
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    for (const id of timers.splice(0)) clearTimeout(id);
+    for (const ev of intentEvents) el.removeEventListener(ev, cancel, true);
+    el.removeEventListener('scroll', onScroll);
+    if (cancelPlainScrollRestore === cancel) cancelPlainScrollRestore = null;
+  };
+  cancelPlainScrollRestore = cancel;
+  for (const ev of intentEvents) el.addEventListener(ev, cancel, { passive: true, capture: true });
+  el.addEventListener('scroll', onScroll, { passive: true });
+  const reassert = () => {
+    const cur = scroller();
+    if (cancelled || !cur) return;
+    const desired = computeTarget(cur);
+    if (Math.abs(cur.scrollTop - desired) > 1) {
+      cur.scrollTop = desired;
+    }
+    lastAppliedTop = cur.scrollTop;
+  };
+  nextTick(() => {
+    if (cancelled) return;
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
+      reassert();
+    });
+  });
+  scheduleTimer(reassert, 120);
+  scheduleTimer(reassert, 360);
+  scheduleTimer(cancel, 800);
 }
 
 watch(
   () => props.tab.id,
   (newId, oldId) => {
+    // Cancel any previous tab's pending scroll-restore timers immediately so
+    // they can never fire onto the newly selected tab.
+    cancelCmScrollRestore?.();
+    cancelPlainScrollRestore?.();
     // #450 — Flush any pending or uncommitted CodeMirror edits to the outgoing
     // tab BEFORE cancelling the timer or swapping `view`'s state to `newId`.
     if (contentSyncTimer) {
@@ -6691,7 +6793,7 @@ watch(
     if (oldId && !usePlainWindowsEditor && view && !view.composing) {
       const oldTab = tabs.tabs.find((x) => x.id === oldId);
       const doc = view.state.doc.toString();
-      if (oldTab && doc !== oldTab.content) {
+      if (oldTab && doc !== (oldTab.content || '').replace(/\r\n?/g, '\n')) {
         tabs.setContent(oldId, doc);
       }
     }
@@ -6718,13 +6820,14 @@ watch(
       // re-focus — otherwise the new doc shows stale text and can't be typed in.
       plainSelectAll.value = false;
       plainSelectAllPending = false;
-      plainActiveBlock.value = 0;
       plainUndoStack.length = 0;
       plainRedoStack = [];
       plainHistoryTs = 0;
       closePlainFind();
-      syncPlainEditorFromStore(props.tab.content);
-      maybeRestoreSession();
+      // Update plainText first so `plainBlocks` recomputes for the incoming tab,
+      // then select the target active block BEFORE syncing DOM to avoid mounting
+      // block 0 and immediately remounting `saved.activeBlock` on the same tick.
+      plainText.value = (props.tab.content || '').replace(/\r\n?/g, '\n');
       if (saved && plainLiveEnabled.value && typeof saved.activeBlock === 'number') {
         const blocks = plainBlocks.value;
         plainActiveBlock.value = Math.max(0, Math.min(saved.activeBlock, Math.max(0, blocks.length - 1)));
@@ -6733,8 +6836,14 @@ watch(
         const fm = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*$/.exec(firstSrc);
         if (fm && /^[ \t]*[A-Za-z0-9_\-\u4e00-\u9fff]+[ \t]*:/m.test(fm[1])) {
           plainActiveBlock.value = 1;
+        } else {
+          plainActiveBlock.value = 0;
         }
+      } else {
+        plainActiveBlock.value = 0;
       }
+      syncPlainEditorFromStore(props.tab.content);
+      maybeRestoreSession();
       void processPlainLiveRenderedBlocks();
       focusPlainEditor(true);
       // Restore the caret/scroll (default: document START, not end — the
@@ -6744,22 +6853,44 @@ watch(
       return;
     }
     if (!view) return;
-    const defaultAnchor = saved?.caret ?? defaultStartAfterFrontmatter(props.tab.content);
+    const normalizedDoc = (props.tab.content || '').replace(/\r\n?/g, '\n');
+    const defaultAnchor = saved?.caret ?? defaultStartAfterFrontmatter(normalizedDoc);
+    const clampedAnchor = Math.max(0, Math.min(defaultAnchor, normalizedDoc.length));
     view.setState(
       EditorState.create({
-        doc: props.tab.content,
+        doc: normalizedDoc,
         extensions: buildExtensions(),
-        selection: { anchor: Math.min(defaultAnchor, props.tab.content.length) },
+        selection: { anchor: clampedAnchor },
       })
     );
     {
       const initHead = view.state.selection.main.head;
       const initLine = view.state.doc.lineAt(initHead);
+      emit('cursor', initLine.number, initHead - initLine.from + 1);
       getCursorHistory().record({ path: props.tab.filePath || props.tab.id, pos: initHead, line: initLine.number });
     }
     maybeRestoreSession();
     focusFreshCodeMirror();
-    restoreCodeMirrorScroll(saved);
+    if (saved) {
+      restoreCodeMirrorScroll(saved);
+    } else {
+      // Unvisited tab: never inherit the previous tab's scrollTop (or CM6's
+      // internal `inputState.lastScrollTop`, which `observers.focus` otherwise
+      // reapplies when focusing a tab at scrollTop === 0!).
+      view.scrollDOM.scrollTop = 0;
+      view.scrollDOM.scrollLeft = 0;
+      try {
+        view.scrollDOM.dispatchEvent(new Event('scroll'));
+      } catch {}
+      if (clampedAnchor > 0) {
+        try {
+          view.dispatch({
+            effects: EditorView.scrollIntoView(clampedAnchor, { y: 'start', yMargin: 24 }),
+          });
+        } catch {}
+      }
+      view.requestMeasure();
+    }
   }
 );
 
@@ -6832,16 +6963,17 @@ watch(
       return;
     }
     if (!view) return;
-    if (view.state.doc.toString() !== next) {
+    const normalized = (next || '').replace(/\r\n?/g, '\n');
+    if (view.state.doc.toString() !== normalized) {
       // #186 defense-in-depth: never interrupt an active IME composition —
       // dispatching here aborts it and strands the composed text — and keep
       // the caret at its old offset instead of letting the full-doc replace
       // map it to 0. (While the user is typing, the editor is the source of
       // truth; a skipped write is re-reconciled by the next content sync.)
       if (view.composing) return;
-      const head = Math.min(view.state.selection.main.head, next.length);
+      const head = Math.min(view.state.selection.main.head, normalized.length);
       view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: next },
+        changes: { from: 0, to: view.state.doc.length, insert: normalized },
         selection: { anchor: head },
         annotations: Transaction.addToHistory.of(false),
       });

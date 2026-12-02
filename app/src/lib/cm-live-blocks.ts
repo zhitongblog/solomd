@@ -126,6 +126,18 @@ class FrontmatterWidget extends WidgetType {
     this.editPos = editPos;
   }
 
+  private get heightKey(): string {
+    return `fm:${frontmatterCollapsedSession ? '1' : '0'}:${fastWidgetHash(this.yamlBody)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    if (remembered > 0) return remembered;
+    if (frontmatterCollapsedSession) return 40;
+    const lines = Math.max(1, this.yamlBody.split('\n').length);
+    return Math.min(400, Math.max(56, lines * 24 + 44));
+  }
+
   eq(other: FrontmatterWidget): boolean {
     return this.yamlBody === other.yamlBody && this.editPos === other.editPos;
   }
@@ -222,10 +234,16 @@ class FrontmatterWidget extends WidgetType {
       frontmatterCollapsedSession = !frontmatterCollapsedSession;
       chevron.textContent = frontmatterCollapsedSession ? '▸' : '▾';
       body.style.display = frontmatterCollapsedSession ? 'none' : '';
+      scheduleMeasure();
     });
 
     card.appendChild(body);
+    observeWidgetHeight(this.heightKey, card);
     return card;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(): boolean {
@@ -418,6 +436,7 @@ const tableFoldState = StateField.define<ReadonlyMap<number, boolean>>({
 import {
   installSvgImageFallbacks,
   isLocalSvgPath,
+  resolveImageFallbackSrcs,
   resolveImagePath,
   resolveImageSrc,
   rewriteImageUrls,
@@ -548,13 +567,77 @@ function isSeparatorRow(line: string, expectedQuoteDepth?: number): boolean {
 // Images report their real height only after they load, and CM6 does not
 // re-measure widget heights on its own — until something else triggers a
 // measure, the height map (gutter numbers, scroll anchoring, click→pos
-// mapping) is off by the full image height. Nudge the relayout plugin once
-// per load burst, and remember natural sizes so re-rendered widgets reserve
-// the right box up front (no layout shift at all on subsequent renders —
-// `.cm-live-block img { max-width:100%; height:auto }` keeps the attribute
-// pair behaving as an aspect-ratio hint, not a fixed size).
+// mapping) is off by the full image height. Nudge a lightweight measure pass
+// (`solomd:cm-measure` -> `view.requestMeasure()`, NEVER a full decoration
+// rebuild) and remember both natural sizes and measured block widget heights
+// so off-screen widgets never collapse to ~20px and snap the viewport back up.
 const imageNaturalSizes = new Map<string, { w: number; h: number }>();
+const widgetHeightMemory = new Map<string, number>();
+const MAX_WIDGET_HEIGHT_ENTRIES = 1000;
+const widgetResizeObservers = new WeakMap<HTMLElement, ResizeObserver>();
 let relayoutTimer: ReturnType<typeof setTimeout> | null = null;
+let measureTimer: ReturnType<typeof setTimeout> | null = null;
+
+function fastWidgetHash(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `${str.length}:${(h >>> 0).toString(36)}`;
+}
+
+export function getRememberedWidgetHeight(key: string): number {
+  return widgetHeightMemory.get(key) ?? -1;
+}
+
+export function rememberWidgetHeight(key: string, height: number): boolean {
+  if (!Number.isFinite(height) || height <= 0) return false;
+  const rounded = Math.round(height);
+  const prev = widgetHeightMemory.get(key);
+  if (prev === rounded) return false;
+  if (widgetHeightMemory.size >= MAX_WIDGET_HEIGHT_ENTRIES && !widgetHeightMemory.has(key)) {
+    const oldest = widgetHeightMemory.keys().next().value;
+    if (oldest !== undefined) widgetHeightMemory.delete(oldest);
+  }
+  widgetHeightMemory.set(key, rounded);
+  return true;
+}
+
+function observeWidgetHeight(key: string, el: HTMLElement): void {
+  const record = (nudgeMeasure: boolean) => {
+    if (!el.isConnected) return;
+    const h = el.getBoundingClientRect().height || el.offsetHeight;
+    if (!Number.isFinite(h) || h <= 0) return;
+    const prev = widgetHeightMemory.get(key);
+    const rounded = Math.round(h);
+    rememberWidgetHeight(key, rounded);
+    if (nudgeMeasure && prev !== undefined && Math.abs(rounded - prev) >= 2) {
+      scheduleMeasure();
+    }
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => record(false));
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      const nudge = !first;
+      first = false;
+      record(nudge);
+    });
+    ro.observe(el);
+    widgetResizeObservers.set(el, ro);
+  }
+}
+
+function unobserveWidgetHeight(el: HTMLElement): void {
+  const ro = widgetResizeObservers.get(el);
+  if (ro) {
+    ro.disconnect();
+    widgetResizeObservers.delete(el);
+  }
+}
 
 // KaTeX / highlight.js finished loading: rebuild, so widgets rendered without
 // them (see the `deps` field on each) remount with the real output.
@@ -577,9 +660,23 @@ function scheduleRelayout(): void {
   }, 50);
 }
 
+// Lightweight height-only re-measure: asks CodeMirror to re-read DOM heights
+// via `view.requestMeasure()` without rebuilding decorations or remounting
+// widgets (preventing scroll-jump + flicker feedback loops on long notes).
+function scheduleMeasure(): void {
+  if (measureTimer) return;
+  measureTimer = setTimeout(() => {
+    measureTimer = null;
+    try {
+      window.dispatchEvent(new CustomEvent('solomd:cm-measure'));
+    } catch {}
+  }, 32);
+}
+
 function trackImageHeights(root: HTMLElement): void {
   for (const img of Array.from(root.querySelectorAll('img'))) {
     const cached = imageNaturalSizes.get(img.src);
+    let appliedCachedSize = false;
     if (
       cached &&
       !img.hasAttribute('width') &&
@@ -589,22 +686,35 @@ function trackImageHeights(root: HTMLElement): void {
     ) {
       img.width = cached.w;
       img.height = cached.h;
+      appliedCachedSize = true;
     }
-    const done = () => {
+    const done = (fromCacheHit = false) => {
+      const prev = imageNaturalSizes.get(img.src);
       if (img.naturalWidth && img.naturalHeight) {
         imageNaturalSizes.set(img.src, { w: img.naturalWidth, h: img.naturalHeight });
       }
-      scheduleRelayout();
+      // If we already reserved the exact aspect ratio synchronously during
+      // `toDOM()` and the cached image matches it, CM6's initial measure
+      // already has the real box height — skip redundant measure passes.
+      if (
+        fromCacheHit &&
+        appliedCachedSize &&
+        prev &&
+        prev.w === img.naturalWidth &&
+        prev.h === img.naturalHeight
+      ) {
+        return;
+      }
+      scheduleMeasure();
     };
     if (img.complete) {
-      // Cache hit: `complete` is already true here, but the box gets its real
-      // height only after the (async) decode + this widget entering layout —
-      // both past CM's initial measure. Still needs a relayout pass.
-      done();
+      // Cache hit: `complete` is already true here, but if natural dimensions
+      // were not pre-applied, schedule a single lightweight measure pass.
+      done(true);
       continue;
     }
-    img.addEventListener('load', done, { once: true });
-    img.addEventListener('error', done, { once: true });
+    img.addEventListener('load', () => done(false), { once: true });
+    img.addEventListener('error', () => done(false), { once: true });
   }
 }
 
@@ -617,6 +727,7 @@ class ImageWidget extends WidgetType {
   private readonly cleanAlt: string;
   private readonly width: string | null;
   private readonly height: string | null;
+  private readonly fallbackSrcs: string[];
 
   // Plain field assignments, not TS parameter properties: node --test strips
   // types only and rejects parameter-property syntax, and the regression
@@ -629,6 +740,7 @@ class ImageWidget extends WidgetType {
     inline: boolean = false,
     explicitWidth: string | null = null,
     explicitHeight: string | null = null,
+    fallbackSrcs: string[] = [],
   ) {
     super();
     this.src = src;
@@ -640,6 +752,29 @@ class ImageWidget extends WidgetType {
     this.cleanAlt = parsed.alt;
     this.width = explicitWidth || parsed.width;
     this.height = explicitHeight || parsed.height;
+    this.fallbackSrcs = fallbackSrcs;
+  }
+
+  private get heightKey(): string {
+    return `img:${this.src}:${this.width ?? ''}:${this.height ?? ''}`;
+  }
+
+  get estimatedHeight(): number {
+    if (this.inline) return -1;
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    if (remembered > 0) return remembered;
+    if (this.height) {
+      const m = /^(\d+(?:\.\d+)?)(?:px)?$/i.exec(this.height.trim());
+      if (m) {
+        const px = Math.round(Number(m[1]));
+        if (px > 0) return px;
+      }
+    }
+    const cached = imageNaturalSizes.get(this.src);
+    if (cached && cached.w > 0 && cached.h > 0) {
+      return Math.max(24, Math.round(cached.h * Math.min(1, 760 / cached.w)));
+    }
+    return -1;
   }
 
   eq(other: ImageWidget): boolean {
@@ -650,7 +785,9 @@ class ImageWidget extends WidgetType {
       other.lineNumber === this.lineNumber &&
       other.inline === this.inline &&
       other.width === this.width &&
-      other.height === this.height
+      other.height === this.height &&
+      other.fallbackSrcs.length === this.fallbackSrcs.length &&
+      other.fallbackSrcs.every((u, idx) => u === this.fallbackSrcs[idx])
     );
   }
 
@@ -670,7 +807,17 @@ class ImageWidget extends WidgetType {
     if (this.lineNumber > 0) img.dataset.solomdLine = String(this.lineNumber);
     if (this.localPath) img.dataset.solomdLocalSrc = this.localPath;
     img.src = this.src;
+    let fallbackIdx = 0;
     img.onerror = () => {
+      // #768 — Try Obsidian vault-root-relative / ancestor fallback URLs before
+      // declaring the image broken.
+      if (fallbackIdx < this.fallbackSrcs.length) {
+        const nextUrl = this.fallbackSrcs[fallbackIdx++];
+        if (nextUrl && img.src !== nextUrl) {
+          img.src = nextUrl;
+          return;
+        }
+      }
       // Image failed to load — fall back to a small "broken image" caption
       // rather than a giant empty box. The source text is one cursor-move
       // away regardless.
@@ -681,7 +828,14 @@ class ImageWidget extends WidgetType {
     wrap.appendChild(img);
     installSvgImageFallbacks(wrap);
     trackImageHeights(wrap);
+    if (!this.inline) {
+      observeWidgetHeight(this.heightKey, wrap);
+    }
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(event: Event): boolean {
@@ -1578,6 +1732,17 @@ class TableWidget extends WidgetType {
     this.hideSourceBtn = hideSourceBtn;
   }
 
+  private get heightKey(): string {
+    return `tbl:${fastWidgetHash(this.source)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    if (remembered > 0) return remembered;
+    const rows = Math.max(1, this.source.split('\n').filter((l) => l.trim() !== '').length - 1);
+    return Math.min(800, Math.max(72, rows * 34 + 32));
+  }
+
   eq(other: TableWidget): boolean {
     return (
       other.source === this.source &&
@@ -1742,8 +1907,13 @@ class TableWidget extends WidgetType {
         syncTableWidgetSearchMarks(wrap, view.state);
       }
 
+      observeWidgetHeight(this.heightKey, wrap);
       return wrap;
     }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
+  }
 
   /**
    * #500 — edit a table cell where it is, instead of falling back to the source.
@@ -1866,6 +2036,14 @@ class HtmlBlockWidget extends WidgetType {
     this.lineNumber = lineNumber;
   }
 
+  private get heightKey(): string {
+    return `html:${fastWidgetHash(this.source)}`;
+  }
+
+  get estimatedHeight(): number {
+    return getRememberedWidgetHeight(this.heightKey);
+  }
+
   eq(other: HtmlBlockWidget): boolean {
     return (
       other.source === this.source &&
@@ -1893,7 +2071,12 @@ class HtmlBlockWidget extends WidgetType {
     installSvgImageFallbacks(wrap);
     trackImageHeights(wrap);
     this.bindDetailsToggles(wrap);
+    observeWidgetHeight(this.heightKey, wrap);
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   /**
@@ -1916,7 +2099,7 @@ class HtmlBlockWidget extends WidgetType {
         // one toggle happens per click whatever else handles the event.
         event.preventDefault();
         details.open = !details.open;
-        scheduleRelayout();
+        scheduleMeasure();
       });
     }
   }
@@ -1943,6 +2126,30 @@ class MathWidget extends WidgetType {
     this.source = source;
   }
 
+  private get heightKey(): string {
+    return `math:${fastWidgetHash(this.source)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    if (remembered > 0) return remembered;
+    // Estimate display-math height before first mount so scrolling through a
+    // fresh LaTeX-heavy document never shocks CodeMirror's heightMap by +500px
+    // (which causes "Viewport failed to stabilize", flicker, and scroll jumps).
+    const contentLines = this.source.split('\n').filter((l) => {
+      const t = l.trim();
+      return t !== '' && t !== '$$' && t !== '\\[' && t !== '\\]';
+    });
+    const rowBreaks = (this.source.match(/\\\\/g) ?? []).length;
+    const visualRows = Math.max(1, contentLines.length, rowBreaks + 1);
+    const hasTallOps =
+      /\\(?:frac|dfrac|tfrac|sum|int|prod|lim|begin\{(?:matrix|pmatrix|bmatrix|vmatrix|Bmatrix|Vmatrix|cases|aligned|align|gather|split|array))/.test(
+        this.source,
+      );
+    const rowPx = hasTallOps ? 36 : 26;
+    return Math.min(640, Math.max(64, visualRows * rowPx + 36));
+  }
+
   eq(other: MathWidget): boolean {
     return other.source === this.source && other.deps === this.deps;
   }
@@ -1955,12 +2162,17 @@ class MathWidget extends WidgetType {
     // bleeds into the MathML / aria-hidden spans.
     wrap.contentEditable = 'false';
     try {
-      wrap.innerHTML = renderMarkdown(this.source);
+      wrap.innerHTML = renderMarkdown(dedentTableSource(this.source));
     } catch (e) {
       wrap.classList.add('cm-live-block--broken');
       wrap.textContent = `∑ ${(e as Error).message}`;
     }
+    observeWidgetHeight(this.heightKey, wrap);
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(): boolean {
@@ -1988,6 +2200,9 @@ class InlineMathWidget extends WidgetType {
   toDOM(): HTMLElement {
     const span = document.createElement('span');
     span.className = 'cm-live-inline-math';
+    // Isolate KaTeX MathML / aria-hidden subtree from CodeMirror's contentEditable
+    // selection engine so caret placement never gets trapped inside an inline formula.
+    span.contentEditable = 'false';
     // KaTeX still loading (render-deps.ts): show the source, which is what
     // the line reads without the widget; the load triggers a rebuild.
     const katex = getKatex();
@@ -2021,7 +2236,7 @@ class InlineMathWidget extends WidgetType {
 //   - currency like `$5` / `$5 and $10`: an opening `$` can't be followed by
 //     whitespace, and a closing `$` followed by a digit is rejected.
 //   - empty or space-padded content (`$ $`, `$x $`) is rejected.
-function inlineMathSpans(text: string): Array<{ start: number; end: number; tex: string }> {
+export function inlineMathSpans(text: string): Array<{ start: number; end: number; tex: string }> {
   const spans: Array<{ start: number; end: number; tex: string }> = [];
   const n = text.length;
   // Mask out inline-code spans (matched backtick runs of equal length).
@@ -2275,6 +2490,15 @@ class MermaidWidget extends WidgetType {
     this.settled = !!(cached && (cached.svg || cached.error));
   }
 
+  private get heightKey(): string {
+    return `mermaid:${this.theme}:${fastWidgetHash(this.source)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 220;
+  }
+
   eq(other: MermaidWidget): boolean {
     // A theme change must remount the widget with the other theme's SVG. So
     // must the render finishing: if the placeholder and the finished widget
@@ -2347,7 +2571,14 @@ class MermaidWidget extends WidgetType {
         scheduleRelayout();
       });
     }
+    if (this.settled) {
+      observeWidgetHeight(this.heightKey, wrap);
+    }
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(ev: Event): boolean {
@@ -2374,6 +2605,15 @@ class PlantumlWidget extends WidgetType {
     this.source = source;
     this.url = url;
   }
+  private get heightKey(): string {
+    return `plantuml:${this.url}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 220;
+  }
+
   eq(other: PlantumlWidget): boolean {
     return other.source === this.source && other.url === this.url;
   }
@@ -2386,19 +2626,20 @@ class PlantumlWidget extends WidgetType {
     img.alt = 'PlantUML diagram';
     img.src = this.url;
     img.addEventListener('load', () => {
-      try {
-        window.dispatchEvent(new CustomEvent('solomd:cm-relayout'));
-      } catch {}
+      scheduleMeasure();
     });
     img.addEventListener('error', () => {
       wrap.classList.add('cm-live-block--broken');
       wrap.textContent = 'PlantUML render failed — check the server setting';
-      try {
-        window.dispatchEvent(new CustomEvent('solomd:cm-relayout'));
-      } catch {}
+      scheduleMeasure();
     });
     wrap.appendChild(img);
+    observeWidgetHeight(this.heightKey, wrap);
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(): boolean {
@@ -2415,6 +2656,15 @@ class MarkmapWidget extends WidgetType {
     this.source = source;
   }
 
+  private get heightKey(): string {
+    return `markmap:${fastWidgetHash(this.source)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 220;
+  }
+
   eq(other: MarkmapWidget): boolean {
     return other.source === this.source;
   }
@@ -2423,7 +2673,12 @@ class MarkmapWidget extends WidgetType {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid cm-live-block--markmap';
     wrap.innerHTML = renderMarkmapSvg(this.source);
+    observeWidgetHeight(this.heightKey, wrap);
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(): boolean {
@@ -2440,6 +2695,15 @@ class ExcalidrawWidget extends WidgetType {
     this.source = source;
   }
 
+  private get heightKey(): string {
+    return `excalidraw:${fastWidgetHash(this.source)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 220;
+  }
+
   eq(other: ExcalidrawWidget): boolean {
     return other.source === this.source;
   }
@@ -2448,7 +2712,12 @@ class ExcalidrawWidget extends WidgetType {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid cm-live-block--excalidraw';
     wrap.innerHTML = renderExcalidrawSvg(this.source);
+    observeWidgetHeight(this.heightKey, wrap);
     return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(): boolean {
@@ -2889,6 +3158,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
             const filePath = opts.getFilePath?.();
             const src = resolveImageSrc(imgSpan.src, root, filePath);
             const localPath = resolveImagePath(imgSpan.src, root, filePath);
+            const fallbackSrcs = resolveImageFallbackSrcs(imgSpan.src, root, filePath);
             const needsFallback =
               isLocalSvgPath(localPath) ||
               localPath.startsWith('saf:') ||
@@ -2901,6 +3171,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               false,
               imgSpan.width ?? null,
               imgSpan.height ?? null,
+              fallbackSrcs,
             );
             if (pureWysiwyg) {
               builder.add(
@@ -2948,19 +3219,27 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               continue;
             }
             // Multi-line block — scan forward for the closing `$$` or `\]` line.
+            // Cap lookahead and stop on code fences / ATX headings so a stray
+            // unclosed `$$` while editing never swallows hundreds of lines below.
+            const maxMathEnd = Math.min(lastLine, i + 150);
             let endI = i + 1;
-            while (endI <= lastLine) {
+            let closedMath = false;
+            while (endI <= maxMathEnd) {
               const nextTrimmed = doc.line(endI).text.trim();
+              if (/^(?:`{3,}|~{3,}|#{1,6}[ \t])/.test(nextTrimmed)) {
+                break;
+              }
               if (
                 isBracket
                   ? nextTrimmed.startsWith('\\]') || nextTrimmed.endsWith('\\]')
                   : nextTrimmed.startsWith('$$') || nextTrimmed.endsWith('$$')
               ) {
+                closedMath = true;
                 break;
               }
               endI += 1;
             }
-            if (endI <= lastLine) {
+            if (closedMath && endI <= lastLine) {
               const cursorInside =
                 keepSource ||
                 (cursorLine >= i && cursorLine <= endI) ||
@@ -3404,6 +3683,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
             const filePath = opts.getFilePath?.();
             const src = resolveImageSrc(firstImg.src, root, filePath);
             const localPath = resolveImagePath(firstImg.src, root, filePath);
+            const fallbackSrcs = resolveImageFallbackSrcs(firstImg.src, root, filePath);
             const needsFallback =
               isLocalSvgPath(localPath) ||
               localPath.startsWith('saf:') ||
@@ -3420,6 +3700,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   false,
                   firstImg.width ?? null,
                   firstImg.height ?? null,
+                  fallbackSrcs,
                 ),
                 block: true,
                 side: 1,
@@ -3446,6 +3727,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               for (const imgSpan of lineImages) {
                 const src = resolveImageSrc(imgSpan.src, root, filePath);
                 const localPath = resolveImagePath(imgSpan.src, root, filePath);
+                const fallbackSrcs = resolveImageFallbackSrcs(imgSpan.src, root, filePath);
                 const needsFallback =
                   isLocalSvgPath(localPath) ||
                   localPath.startsWith('saf:') ||
@@ -3462,6 +3744,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                       true,
                       imgSpan.width ?? null,
                       imgSpan.height ?? null,
+                      fallbackSrcs,
                     ),
                   }),
                 });
@@ -3541,7 +3824,7 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
         // `keepSource` is active). Skipping intra-line selection updates avoids
         // rebuilding all block decorations on every character typed in Find
         // (`a` -> `ab` -> `abc`) or intra-line `Enter` match jumps.
-        if (opts.keepSource?.() === true || opts.pureWysiwyg?.() === true) {
+        if (opts.keepSource?.() === true) {
           return deco.map(tr.changes);
         }
         const prevSel = tr.startState.selection.main;
@@ -3551,6 +3834,39 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
         const nextFromLine = tr.state.doc.lineAt(nextSel.from).number;
         const nextToLine = tr.state.doc.lineAt(nextSel.to).number;
         if (prevFromLine !== nextFromLine || prevToLine !== nextToLine) {
+          if (opts.pureWysiwyg?.() === true) {
+            // In Pure WYSIWYG mode only MathWidget reveals its source on
+            // cursor entry — rebuild only when moving into/out of a math block
+            // so ordinary navigation stays zero-cost.
+            let touchesMath = false;
+            deco.between(
+              tr.state.doc.line(nextFromLine).from,
+              tr.state.doc.line(nextToLine).to,
+              (_f, _t, d) => {
+                if ((d.spec as { widget?: unknown }).widget instanceof MathWidget) {
+                  touchesMath = true;
+                  return false;
+                }
+              },
+            );
+            if (!touchesMath) {
+              const prevStartText = tr.state.doc.line(prevFromLine).text.trim();
+              const prevEndText = tr.state.doc.line(prevToLine).text.trim();
+              const nextStartText = tr.state.doc.line(nextFromLine).text.trim();
+              const nextEndText = tr.state.doc.line(nextToLine).text.trim();
+              const isMathEdge = (t: string) =>
+                t.startsWith('$$') || t.endsWith('$$') || t.startsWith('\\[') || t.endsWith('\\]');
+              if (
+                isMathEdge(prevStartText) ||
+                isMathEdge(prevEndText) ||
+                isMathEdge(nextStartText) ||
+                isMathEdge(nextEndText)
+              ) {
+                touchesMath = true;
+              }
+            }
+            if (!touchesMath) return deco.map(tr.changes);
+          }
           return buildBlockDecorations(tr.state, opts);
         }
       }
@@ -3566,19 +3882,27 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
   });
 
   // Mermaid renders asynchronously; when its SVG cache fills, the widget
-  // fires `solomd:cm-relayout`. Translate that into a `relayoutEffect` so the
-  // field rebuilds and the widget remounts with the finished SVG.
+  // fires `solomd:cm-relayout` to rebuild decorations and mount the finished SVG.
+  // Pure height updates (images loading, <details> toggle, PlantUML load,
+  // ResizeObserver) fire `solomd:cm-measure` instead, which only calls
+  // `view.requestMeasure()` so widgets are never torn down or remounted.
   const relayout = ViewPlugin.fromClass(
     class {
       private readonly onRelayout: () => void;
+      private readonly onMeasure: () => void;
       constructor(view: EditorView) {
         this.onRelayout = () => {
           view.dispatch({ effects: relayoutEffect.of(null) });
         };
+        this.onMeasure = () => {
+          view.requestMeasure();
+        };
         window.addEventListener('solomd:cm-relayout', this.onRelayout);
+        window.addEventListener('solomd:cm-measure', this.onMeasure);
       }
       destroy() {
         window.removeEventListener('solomd:cm-relayout', this.onRelayout);
+        window.removeEventListener('solomd:cm-measure', this.onMeasure);
       }
     },
   );
@@ -3926,6 +4250,11 @@ export const liveBlocksTheme = EditorView.theme({
     textAlign: 'var(--media-align, left)',
     userSelect: 'none',
     WebkitUserSelect: 'none',
+  },
+  // Zero inner vertical margins on rendered math blocks so CodeMirror's
+  // border-box height measurement matches the real layout height (#155).
+  '.cm-live-block--math p, .cm-live-block--math .md-math-block, .cm-live-block--math .katex-display': {
+    margin: '0',
   },
   // #719 — KaTeX's own `.katex-display` and `.katex-display > .katex` default
   // to `text-align: center`, which overrides `.cm-live-block--math` for multi-line

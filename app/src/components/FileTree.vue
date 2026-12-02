@@ -1219,9 +1219,14 @@ function repointTabs(from: string, to: string, isDir: boolean) {
 
 function rootRelative(p: string): string {
   const rootPath = workspace.currentFolder ?? '';
-  const sep = sepOf(rootPath);
-  const norm = rootPath.endsWith(sep) ? rootPath : rootPath + sep;
-  return p.startsWith(norm) ? p.slice(norm.length).split('\\').join('/') : '';
+  if (!rootPath) return '';
+  const np = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  const nr = rootPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (np === nr) return '';
+  const prefix = nr + '/';
+  if (np.startsWith(prefix)) return np.slice(prefix.length);
+  if (np.toLowerCase().startsWith(prefix.toLowerCase())) return np.slice(prefix.length);
+  return '';
 }
 
 /** The folder's name in the header. On iOS the app's own container folder is

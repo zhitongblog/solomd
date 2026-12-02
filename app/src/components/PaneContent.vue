@@ -351,7 +351,7 @@ function bindScrollSync() {
   let activePane: 'editor' | 'preview' | null = null;
   let activeTimer: ReturnType<typeof setTimeout> | null = null;
   let pointerHeldIn: 'editor' | 'preview' | null = null;
-  const markActive = (which: 'editor' | 'preview', ms = 250) => {
+  const markActive = (which: 'editor' | 'preview', ms = 450) => {
     activePane = which;
     if (activeTimer) clearTimeout(activeTimer);
     activeTimer = setTimeout(() => {
@@ -366,15 +366,15 @@ function bindScrollSync() {
       });
     });
   };
-  const intentEvents = ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const;
+  const intentEvents = ['wheel', 'pointerdown', 'mousedown', 'touchstart', 'keydown'] as const;
   const editorIntent = (e: Event) => {
-    if (e.type === 'pointerdown' && (e as PointerEvent).button === 0) {
+    if ((e.type === 'pointerdown' || e.type === 'mousedown') && (e as MouseEvent).button === 0) {
       pointerHeldIn = 'editor';
     }
     markActive('editor');
   };
   const previewIntent = (e: Event) => {
-    if (e.type === 'pointerdown' && (e as PointerEvent).button === 0) {
+    if ((e.type === 'pointerdown' || e.type === 'mousedown') && (e as MouseEvent).button === 0) {
       pointerHeldIn = 'preview';
     }
     markActive('preview');
@@ -387,10 +387,11 @@ function bindScrollSync() {
     }
   };
   for (const ev of intentEvents) {
-    editor.addEventListener(ev, editorIntent, { passive: true });
-    preview.addEventListener(ev, previewIntent, { passive: true });
+    editor.addEventListener(ev, editorIntent, { passive: true, capture: true });
+    preview.addEventListener(ev, previewIntent, { passive: true, capture: true });
   }
   window.addEventListener('pointerup', clearPointerHeld, { passive: true });
+  window.addEventListener('mouseup', clearPointerHeld, { passive: true });
   window.addEventListener('pointercancel', clearPointerHeld, { passive: true });
   window.addEventListener('blur', clearPointerHeld, { passive: true });
 
@@ -512,14 +513,15 @@ function bindScrollSync() {
   }
   syncEditorScroll = () => {
     editor.removeEventListener('scroll', onEditorScroll);
-    for (const ev of intentEvents) editor.removeEventListener(ev, editorIntent);
+    for (const ev of intentEvents) editor.removeEventListener(ev, editorIntent, true);
     window.removeEventListener('pointerup', clearPointerHeld);
+    window.removeEventListener('mouseup', clearPointerHeld);
     window.removeEventListener('pointercancel', clearPointerHeld);
     window.removeEventListener('blur', clearPointerHeld);
   };
   syncPreviewScroll = () => {
     preview.removeEventListener('scroll', onPreviewScroll);
-    for (const ev of intentEvents) preview.removeEventListener(ev, previewIntent);
+    for (const ev of intentEvents) preview.removeEventListener(ev, previewIntent, true);
     if (activeTimer) clearTimeout(activeTimer);
     markScrollDriver = null;
   };
@@ -670,15 +672,31 @@ watch(() => props.tab?.id, async () => {
   bindScrollSync();
 });
 
+let mountRestoreTimer: ReturnType<typeof setTimeout> | null = null;
+let mountSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
 onMounted(() => {
-  setTimeout(() => {
-    const savedLine = props.tab?.id ? tabTopLineMemory.get(props.tab.id) : undefined;
+  mountRestoreTimer = setTimeout(() => {
+    mountRestoreTimer = null;
+    const tabId = props.tab?.id;
+    if (!tabId) return;
+    const isEditorMode =
+      settings.viewMode === 'edit' ||
+      settings.viewMode === 'liveEdit' ||
+      settings.viewMode === 'split';
+    // Editor.vue owns exact caret + pixel-anchor scroll restoration whenever
+    // tabCaretMemory has a snapshot; do not clobber it 110ms after mount.
+    if (isEditorMode && tabCaretMemory.has(tabId)) return;
+    const savedLine = tabTopLineMemory.get(tabId);
     if (savedLine && savedLine > 1) {
       const paneEl = document.querySelector(`[data-pane-id="${props.paneId}"]`);
       if (paneEl) restoreToLine(paneEl, settings.viewMode, savedLine);
     }
   }, 110);
-  setTimeout(bindScrollSync, 300);
+  mountSyncTimer = setTimeout(() => {
+    mountSyncTimer = null;
+    bindScrollSync();
+  }, 300);
   launchCursorRestore.schedule();
   window.addEventListener('solomd:outline-goto', onOutlineGotoEvent);
   window.addEventListener('solomd:anchor-goto', onAnchorGotoEvent);
@@ -694,6 +712,14 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (mountRestoreTimer) {
+    clearTimeout(mountRestoreTimer);
+    mountRestoreTimer = null;
+  }
+  if (mountSyncTimer) {
+    clearTimeout(mountSyncTimer);
+    mountSyncTimer = null;
+  }
   launchCursorRestore.cancel();
   syncEditorScroll?.();
   syncPreviewScroll?.();

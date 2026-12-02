@@ -63,8 +63,25 @@
         "description": "Markdown text document",
         "role": "Editor",
         "mimeType": "text/markdown"
+      },
+      {
+        "ext": [
+          "txt"
+        ],
+        "name": "Plain Text Document",
+        "description": "Plain text document",
+        "role": "Editor",
+        "mimeType": "text/plain"
       }
     ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/SoloMD.desktop.hbs"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/SoloMD.desktop.hbs"
+      }
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser",

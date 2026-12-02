@@ -1709,20 +1709,6 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="editor">
           <label>
-            {{ t('settings.renderStyle') }}
-            <select
-              :value="settings.renderStyle"
-              @change="settings.setRenderStyle(($event.target as HTMLSelectElement).value as 'default' | 'github')"
-            >
-              <option value="default">{{ t('settings.renderStyleDefault') }}</option>
-              <option value="github">{{ t('settings.renderStyleGithub') }}</option>
-            </select>
-          </label>
-          <div class="hint">{{ t('settings.renderStyleHint') }}</div>
-        </section>
-
-        <section data-cat="basics" data-basics="editor">
-          <label>
             <input type="checkbox" :checked="settings.solidCursor" @change="settings.toggleSolidCursor()" />
             {{ t('settings.solidCursor') }}
           </label>
@@ -1848,6 +1834,20 @@ function onSelectPdfFont(v: string) {
               ? '在列表项内粘贴多行纯文本时，默认从第 2 行起自动缩进为软换行续行；切换为“每行转为同级列表项”后会自动补齐 - / 递增编号（表格和代码块仍保持原样缩进）。'
               : 'When pasting multi-line text inside a list item, lines 2+ align as soft breaks by default. Switch to sibling list items to prefix each line with - or incrementing numbers (tables and fenced code blocks stay intact).' }}
           </div>
+        </section>
+
+        <section data-cat="basics" data-basics="preview">
+          <label>
+            {{ t('settings.renderStyle') }}
+            <select
+              :value="settings.renderStyle"
+              @change="settings.setRenderStyle(($event.target as HTMLSelectElement).value as 'default' | 'github')"
+            >
+              <option value="default">{{ t('settings.renderStyleDefault') }}</option>
+              <option value="github">{{ t('settings.renderStyleGithub') }}</option>
+            </select>
+          </label>
+          <div class="hint">{{ t('settings.renderStyleHint') }}</div>
         </section>
 
         <section data-cat="basics" data-basics="preview">

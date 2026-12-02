@@ -152,6 +152,160 @@ function activeSafTreeUri(): string | null {
   }
 }
 
+function activeWorkspaceFolder(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem('solomd.workspace.v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { currentFolder?: unknown };
+    if (typeof parsed.currentFolder === 'string' && parsed.currentFolder && !parsed.currentFolder.startsWith('saf:')) {
+      return parsed.currentFolder;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * #768 — Detect Obsidian vault-root-relative embeds such as
+ * `![[Netdisk AI Notes Importer/attachments/pic.jpg]]` inside a note located at
+ * `.../Obsidian Vault/Netdisk AI Notes Importer/note.md`.
+ *
+ * When `relSrc` has >= 2 segments (not starting with `./` or `../`) and its
+ * leading `k` folder segments match the trailing `k` folder segments of `baseDir`,
+ * strip the duplicated trailing segments from `baseDir` so the joined path doesn't
+ * double the folder name (`.../Folder/Folder/attachments/pic.jpg`).
+ */
+export function stripOverlappingTrailingSegments(baseDir: string, relSrc: string): string | null {
+  const normBase = baseDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normRel = relSrc.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!normBase || !normRel || normRel.startsWith('./') || normRel.startsWith('../')) return null;
+
+  const relSegs = normRel.split('/').filter(Boolean);
+  if (relSegs.length < 2) return null;
+
+  const isWin = /^[a-zA-Z]:/.test(normBase);
+  const drivePrefix = isWin ? normBase.slice(0, 2) : normBase.startsWith('/') ? '/' : '';
+  const baseBody = isWin
+    ? normBase.slice(2).replace(/^\/+/, '')
+    : normBase.replace(/^\/+/, '');
+  const baseSegs = baseBody.split('/').filter(Boolean);
+  if (baseSegs.length === 0) return null;
+
+  const eq = (a: string, b: string) => (isWin ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const maxOverlap = Math.min(baseSegs.length, relSegs.length - 1);
+  for (let k = maxOverlap; k >= 1; k--) {
+    let matched = true;
+    for (let i = 0; i < k; i++) {
+      if (!eq(baseSegs[baseSegs.length - k + i], relSegs[i])) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      const kept = baseSegs.slice(0, baseSegs.length - k);
+      const prefix = isWin
+        ? kept.length > 0
+          ? `${drivePrefix}/${kept.join('/')}`
+          : drivePrefix
+        : kept.length > 0
+          ? `${drivePrefix}${kept.join('/')}`
+          : drivePrefix;
+      return prefix ? `${prefix}/${normRel}` : normRel;
+    }
+  }
+  return null;
+}
+
+/**
+ * #768 — Compute ordered fallback local paths for an Obsidian-style vault-root-relative
+ * or workspace-relative image path when the primary note-relative path 404s.
+ */
+export function resolveImageFallbackPaths(
+  src: string,
+  imageRoot: string | null,
+  filePath?: string,
+  workspaceFolderOverride?: string | null,
+): string[] {
+  if (!src || /^(https?|data|blob|asset|tauri):/i.test(src)) return [];
+  if (filePath && filePath.startsWith('saf:')) return [];
+  const p = cleanLocalImageSrc(src);
+  const isAbsolute = p.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('saf:');
+  if (isAbsolute || !filePath) return [];
+
+  const primary = resolveImagePath(src, imageRoot, filePath);
+  const candidates: string[] = [];
+  const seen = new Set<string>([primary.toLowerCase()]);
+  const add = (raw: string) => {
+    const norm = normalizePath(raw);
+    const key = norm.toLowerCase();
+    if (!norm || seen.has(key)) return;
+    seen.add(key);
+    candidates.push(norm);
+  };
+
+  const noteDir = filePath.replace(/[\\/][^\\/]*$/, '');
+  if (!noteDir || noteDir === filePath) return [];
+
+  // 1. If primary deduplicated an overlapping trailing prefix, keep the literal
+  // noteDir + '/' + p as fallback in case a genuine `Folder/Folder/img.png` exists.
+  if (!imageRoot) {
+    add(`${noteDir}/${p}`);
+  }
+
+  // 2. Skip ancestor/vault fallbacks for explicit relative prefixes (`./`, `../`).
+  const normP = p.replace(/\\/g, '/');
+  if (normP.startsWith('./') || normP.startsWith('../')) {
+    return candidates;
+  }
+
+  // 3. Vault-root-relative (Obsidian default for sibling folders like `attachments/x.jpg`).
+  const wsRoot = workspaceFolderOverride !== undefined ? workspaceFolderOverride : activeWorkspaceFolder();
+  if (wsRoot) {
+    const normWs = wsRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+    const normNote = noteDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    if (normNote.toLowerCase().startsWith(normWs.toLowerCase() + '/')) {
+      add(`${normWs}/${normP}`);
+    }
+  }
+
+  // 4. For folder-prefixed relative paths (e.g. `attachments/pic.jpg` or
+  // `SubFolder/attachments/pic.jpg`), walk up to 3 ancestor directories above
+  // `noteDir` so opening a standalone `.md` file from inside an Obsidian vault
+  // still resolves vault-root-relative embeds even without an open workspace.
+  if (normP.includes('/')) {
+    let cur = noteDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    for (let depth = 0; depth < 3; depth++) {
+      const slash = cur.lastIndexOf('/');
+      if (slash <= 0) break;
+      const parent = cur.slice(0, slash);
+      // Stop at bare Windows drive root (`C:`)
+      if (/^[a-zA-Z]:$/.test(parent)) break;
+      add(`${parent}/${normP}`);
+      cur = parent;
+    }
+  }
+
+  return candidates;
+}
+
+export function resolveImageFallbackSrcs(
+  src: string,
+  imageRoot: string | null,
+  filePath?: string,
+): string[] {
+  return resolveImageFallbackPaths(src, imageRoot, filePath)
+    .map((fp) => {
+      try {
+        return convertFileSrc(fp);
+      } catch {
+        return '';
+      }
+    })
+    .filter(Boolean);
+}
+
 /**
  * Resolve a local image src to an absolute filesystem path (or `saf:<docId>` on Android SAF).
  * Returns the original src unchanged for remote/data/blob/asset URLs.
@@ -213,6 +367,10 @@ export function resolveImagePath(
     }
     if (!base && filePath) {
       base = filePath.replace(/[\\/][^\\/]*$/, '');
+      const deduped = stripOverlappingTrailingSegments(base, p);
+      if (deduped) {
+        return normalizePath(deduped);
+      }
     }
     if (base) {
       p = base + '/' + p;
@@ -313,14 +471,34 @@ export function rewriteImageUrls(
         return `${prefix}${q}${src}${q}`;
       }
       const resolved = resolveImageSrcWithMeta(src, imageRoot, filePath);
+      const fallbackPaths = resolveImageFallbackPaths(src, imageRoot, filePath);
+      const fallbackUrls = fallbackPaths
+        .map((fp) => {
+          try {
+            return convertFileSrc(fp);
+          } catch {
+            return '';
+          }
+        })
+        .filter(Boolean);
       const needsLocalSrcAttr =
         !!resolved.localPath &&
         (isLocalSvgPath(resolved.localPath) ||
           resolved.localPath.startsWith('saf:') ||
           isAndroidSharedStoragePath(resolved.localPath));
-      const nextPrefix = needsLocalSrcAttr && resolved.localPath
-        ? prefix.replace(/^<img\b/i, `<img data-solomd-local-src="${encodeHtmlAttr(resolved.localPath)}"`)
-        : prefix;
+      let nextPrefix = prefix;
+      if (needsLocalSrcAttr && resolved.localPath) {
+        nextPrefix = nextPrefix.replace(
+          /^<img\b/i,
+          `<img data-solomd-local-src="${encodeHtmlAttr(resolved.localPath)}"`,
+        );
+      }
+      if (fallbackUrls.length > 0) {
+        nextPrefix = nextPrefix.replace(
+          /^<img\b/i,
+          `<img data-solomd-fallbacks="${encodeHtmlAttr(JSON.stringify(fallbackUrls))}"`,
+        );
+      }
       return `${nextPrefix}${q}${resolved.src}${q}`;
     },
   );
@@ -486,9 +664,17 @@ export async function inlineLocalImages(
     const cached = cache.get(path);
     if (cached !== undefined) return cached;
 
-    const mime = imageMimeForPath(path);
-    const bytes = mime ? await readBytes(path) : null;
-    const url = mime && bytes && bytes.length ? `data:${mime};base64,${bytesToBase64(bytes)}` : null;
+    const candidates = [path, ...resolveImageFallbackPaths(src, imageRoot, filePath)];
+    let url: string | null = null;
+    for (const cand of candidates) {
+      const mime = imageMimeForPath(cand);
+      if (!mime) continue;
+      const bytes = await readBytes(cand);
+      if (bytes && bytes.length) {
+        url = `data:${mime};base64,${bytesToBase64(bytes)}`;
+        break;
+      }
+    }
     cache.set(path, url);
     return url;
   };
@@ -510,6 +696,33 @@ export function installSvgImageFallbacks(root: ParentNode): void {
   // #754 — Warm & bind in-memory cache for remote http(s) images in the same pass
   // so every Preview / Live Edit surface shares zero-reload tab-switch caching.
   installRemoteImageCache(root);
+  // #768 — Cycle through vault-root-relative / ancestor fallback URLs when the
+  // primary local image URL fails to load (e.g. Obsidian `![[attachments/x.jpg]]`).
+  const fallbackImgs = root.querySelectorAll<HTMLImageElement>('img[data-solomd-fallbacks]');
+  for (const img of Array.from(fallbackImgs)) {
+    if (img.dataset.solomdPathFallbackBound === '1') continue;
+    img.dataset.solomdPathFallbackBound = '1';
+    let queue: string[] = [];
+    try {
+      const parsed = JSON.parse(img.dataset.solomdFallbacks || '[]');
+      if (Array.isArray(parsed)) queue = parsed.filter((u): u is string => typeof u === 'string' && u.length > 0);
+    } catch {
+      queue = [];
+    }
+    if (!queue.length) continue;
+    let idx = 0;
+    const tryNext = () => {
+      if (idx >= queue.length) return;
+      const nextUrl = queue[idx++];
+      if (nextUrl && img.src !== nextUrl) {
+        img.src = nextUrl;
+      }
+    };
+    img.addEventListener('error', tryNext);
+    if (img.complete && img.naturalWidth === 0) {
+      tryNext();
+    }
+  }
   const images = root.querySelectorAll<HTMLImageElement>('img[data-solomd-local-src]');
   for (const img of Array.from(images)) {
     if (img.dataset.solomdSvgFallbackBound === '1') continue;

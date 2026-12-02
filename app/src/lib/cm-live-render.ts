@@ -39,6 +39,7 @@
 import { syntaxTree, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import type { Range } from '@codemirror/state';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
+import { inlineMathSpans } from './cm-live-blocks';
 
 // Minimal structural view of a lezer `SyntaxNode`. `@lezer/common` is only a
 // transitive dependency (not in our package.json), so we describe just the
@@ -455,25 +456,78 @@ export function buildDecorations(
           mathBlockLines.add(ln);
           continue;
         }
+        const maxMathEnd = Math.min(doc.lines, ln + 150);
         let endLn = ln + 1;
-        while (endLn <= doc.lines) {
+        let closedMath = false;
+        while (endLn <= maxMathEnd) {
           const nt = doc.line(endLn).text.trim();
+          if (/^(?:`{3,}|~{3,}|#{1,6}[ \t])/.test(nt)) {
+            break;
+          }
           if (
             isBracket
               ? nt.startsWith('\\]') || nt.endsWith('\\]')
               : nt.startsWith('$$') || nt.endsWith('$$')
           ) {
+            closedMath = true;
             break;
           }
           endLn += 1;
         }
-        if (endLn <= doc.lines) {
+        if (closedMath && endLn <= doc.lines) {
           for (let k = ln; k <= endLn; k += 1) mathBlockLines.add(k);
           ln = endLn;
         }
       }
     }
   }
+
+  // Lazy per-line cache of inline math (`$...$`, `\(...\)`, `\[...\]`) ranges
+  // in document coordinates so we NEVER emit overlapping `hideDeco` / `Emphasis`
+  // / `Escape` / `sup` / `sub` / HTML decorations on top of `InlineMathWidget`.
+  const inlineMathCache = new Map<number, Array<{ from: number; to: number }>>();
+  const getLineInlineMath = (lineNo: number): Array<{ from: number; to: number }> => {
+    const hit = inlineMathCache.get(lineNo);
+    if (hit) return hit;
+    const lineObj = view.state.doc.line(lineNo);
+    const t = lineObj.text;
+    let list: Array<{ from: number; to: number }> = [];
+    if (t.includes('$') || t.includes('\\(') || t.includes('\\[')) {
+      const spans = inlineMathSpans(t);
+      if (spans.length > 0) {
+        list = spans.map((s) => ({ from: lineObj.from + s.start, to: lineObj.from + s.end }));
+      }
+    }
+    inlineMathCache.set(lineNo, list);
+    return list;
+  };
+  const overlapsInlineMath = (startPos: number, endPos: number, startLine: number, endLine: number): boolean => {
+    if (showMarkers || endPos <= startPos) return false;
+    for (let ln = startLine; ln <= endLine; ln += 1) {
+      // InlineMathWidget is suppressed while caret is on the line (unless Pure WYSIWYG)
+      if (!hideActiveLineMarkers && ln >= fromLine && ln <= toLine) continue;
+      const spans = getLineInlineMath(ln);
+      for (const s of spans) {
+        if (startPos < s.to && endPos > s.from) return true;
+      }
+    }
+    return false;
+  };
+  const INLINE_CONTAINERS = new Set([
+    'Emphasis',
+    'StrongEmphasis',
+    'Strikethrough',
+    'InlineCode',
+    'Link',
+  ]);
+  const BLOCK_CONTAINERS = new Set([
+    'Document',
+    'Paragraph',
+    'Blockquote',
+    'BulletList',
+    'OrderedList',
+    'ListItem',
+  ]);
 
   for (const { from, to } of view.visibleRanges) {
     const firstVisibleLine = view.state.doc.lineAt(from).number;
@@ -499,9 +553,17 @@ export function buildDecorations(
           Math.min(nTo, view.state.doc.length),
         ).number;
         if (
-          name !== 'Document' &&
-          name !== 'Paragraph' &&
+          !BLOCK_CONTAINERS.has(name) &&
           (mathBlockLines.has(lineAtNode) || mathBlockLines.has(lineEndAtNode))
+        ) {
+          return false;
+        }
+        // Skip inline Markdown nodes / marks that overlap an active `InlineMathWidget`
+        // (e.g. `\{`, `\_`, `$x_1$ and $x_2$` emphasis, `$a * b * c$`), preventing
+        // conflicting `Decoration.replace` sets that corrupt CM6 line layout & caret.
+        if (
+          (INLINE_CONTAINERS.has(name) || HIDDEN_MARK_NODES.has(name) || name === 'Escape' || name === 'URL') &&
+          overlapsInlineMath(nFrom, nTo, lineAtNode, lineEndAtNode)
         ) {
           return false;
         }
@@ -991,7 +1053,22 @@ export function buildDecorations(
       const hasSupSub = rawText.includes('^') || rawText.includes('~');
       if (!hasAngle && !hasMarkEq && !hasSupSub) continue;
       const base = line.from;
-      const scanText = rawText.includes('`') ? maskInlineCode(rawText) : rawText;
+      let scanText = rawText.includes('`') ? maskInlineCode(rawText) : rawText;
+      // Mask out inline math spans (`$...$`, `\(...\)`, `\[...\]`) so `<...>`
+      // (`$a < b$ and $c > d$`), `^...^` (`$x^2$`), `~...~`, and `==` inside LaTeX
+      // never emit conflicting `hideDeco` replacements on top of InlineMathWidget.
+      if (!showMarkers && (rawText.includes('$') || rawText.includes('\\(') || rawText.includes('\\['))) {
+        const mathSpans = getLineInlineMath(lineNo);
+        if (mathSpans.length > 0) {
+          const chars = scanText.split('');
+          for (const ms of mathSpans) {
+            const relFrom = Math.max(0, ms.from - base);
+            const relTo = Math.min(chars.length, ms.to - base);
+            for (let k = relFrom; k < relTo; k += 1) chars[k] = ' ';
+          }
+          scanText = chars.join('');
+        }
+      }
       const tagDeco = showMarkers ? markerMark : hideDeco;
       if (hasAngle) {
         for (const span of findInlineHtmlSpans(scanText)) {

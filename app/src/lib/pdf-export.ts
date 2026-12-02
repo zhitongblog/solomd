@@ -242,9 +242,25 @@ const PDF_CSS = `
     break-inside: avoid;
   }
   :where(.pdf-page) blockquote p { margin: .35em 0; }
-  :where(.pdf-page) blockquote ul, :where(.pdf-page) blockquote ol { padding-left: 1.3em; margin: .35em 0; }
-  :where(.pdf-page) blockquote ul.contains-task-list { padding-left: 0; }
+  :where(.pdf-page) blockquote ul, :where(.pdf-page) blockquote ol { padding-left: 1.5em; margin: .35em 0; }
+  :where(.pdf-page) blockquote ul.contains-task-list { padding-left: 1.5em; }
   :where(.pdf-page) ul, :where(.pdf-page) ol { padding-left: 1.8em; margin: .9em 0; }
+  :where(.pdf-page) ul.contains-task-list { padding-left: 1.8em; }
+  :where(.pdf-page) li.task-list-item,
+  :where(.pdf-page) ul.contains-task-list > li.task-list-item,
+  :where(.pdf-page) blockquote ul.contains-task-list > li.task-list-item {
+    list-style: none;
+    list-style-type: none;
+  }
+  :where(.pdf-page) ul.contains-task-list > li:not(.task-list-item),
+  :where(.pdf-page) blockquote ul.contains-task-list > li:not(.task-list-item) {
+    list-style-type: disc;
+  }
+  :where(.pdf-page) li.task-list-item > input.task-list-item-checkbox,
+  :where(.pdf-page) li.task-list-item > p:first-child > input.task-list-item-checkbox {
+    margin: 0 .45em 0 -1.35em;
+    vertical-align: middle;
+  }
   :where(.pdf-page) li { margin: .3em 0; }
   :where(.pdf-page) table {
     border-collapse: collapse;

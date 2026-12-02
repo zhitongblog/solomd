@@ -825,7 +825,7 @@ impl SoloMdServer {
     /// Append to an existing note. Gated by `--allow-write`.
     #[tool(
         name = "append_to_note",
-        description = "Append text to an existing note. Requires --allow-write. A newline is inserted between existing content and new text if needed. Pass `workspace` (alias or absolute path) to target a non-default workspace; omit it to use the first registered workspace."
+        description = "Append text to an existing note (.md, .markdown or .txt). Requires --allow-write. A newline is inserted between existing content and new text if needed. Pass `workspace` (alias or absolute path) to target a non-default workspace; omit it to use the first registered workspace."
     )]
     pub async fn append_to_note(
         &self,
@@ -840,8 +840,23 @@ impl SoloMdServer {
         let workspace = self
             .resolve_workspace(args.0.workspace.as_deref())
             .map_err(|e| McpError::invalid_params(e, None))?;
+        // #763 — Enforce the same note-extension whitelist as `write_note` on both
+        // the caller-supplied path and the canonicalized target (so symlinks or
+        // dotfiles like `.git/config` and `.solomd/*.json` can never be modified).
+        if !is_note_extension(Path::new(&args.0.path)) {
+            return Err(McpError::invalid_params(
+                "append_to_note only appends to .md, .markdown or .txt files",
+                None,
+            ));
+        }
         let path = safety::resolve_in(workspace, &args.0.path, true)
             .map_err(|e| McpError::invalid_params(e, None))?;
+        if !is_note_extension(&path) {
+            return Err(McpError::invalid_params(
+                "append_to_note only appends to .md, .markdown or .txt files",
+                None,
+            ));
+        }
         let mut existing = std::fs::read_to_string(&path)
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         if !existing.ends_with('\n') && !existing.is_empty() {
@@ -1900,5 +1915,52 @@ mod tests {
             backlinks_from(&server, "sub/deep.md"),
             vec!["a.md", "b.md", "c.md"]
         );
+    }
+
+    #[test]
+    fn issue_763_append_to_note_enforces_note_extension_whitelist() {
+        let dir = fresh_dir("issue-763-append").canonicalize().unwrap();
+        fs::create_dir_all(dir.join(".git")).unwrap();
+        fs::create_dir_all(dir.join(".solomd")).unwrap();
+        let git_config = dir.join(".git/config");
+        let sync_json = dir.join(".solomd/sync.json");
+        let note_md = dir.join("note.md");
+        fs::write(&git_config, "[core]\n\trepositoryformatversion = 0\n").unwrap();
+        fs::write(&sync_json, "{\"ok\":true}\n").unwrap();
+        fs::write(&note_md, "# Hello\n").unwrap();
+
+        let server = SoloMdServer::new(vec![("v".into(), dir)], true);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+
+        for blocked in [".git/config", ".solomd/sync.json"] {
+            let err = rt
+                .block_on(server.append_to_note(Parameters(AppendArgs {
+                    path: blocked.into(),
+                    content: "\n[injected]\n".into(),
+                    workspace: None,
+                })))
+                .expect_err(&format!("append_to_note must reject {blocked}"));
+            assert!(
+                err.message.contains("only appends to .md, .markdown or .txt"),
+                "unexpected error for {blocked}: {}",
+                err.message
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(&git_config).unwrap(),
+            "[core]\n\trepositoryformatversion = 0\n"
+        );
+        assert_eq!(fs::read_to_string(&sync_json).unwrap(), "{\"ok\":true}\n");
+
+        // Legitimate .md note still appends cleanly
+        let ok = rt
+            .block_on(server.append_to_note(Parameters(AppendArgs {
+                path: "note.md".into(),
+                content: "World".into(),
+                workspace: None,
+            })))
+            .expect("append_to_note should allow .md files");
+        assert!(!ok.content.is_empty());
+        assert_eq!(fs::read_to_string(&note_md).unwrap(), "# Hello\nWorld");
     }
 }

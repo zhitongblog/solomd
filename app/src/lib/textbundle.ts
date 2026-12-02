@@ -66,21 +66,49 @@ export function rewriteMarkdownForTextBundle(markdown: string): {
 } {
   const mapByRaw = new Map<string, string>();
   const usedNames = new Set<string>();
+  const emittedAssetPaths = new Set<string>();
   const assets: LocalAssetRef[] = [];
 
   const registerRef = (rawPath: string): string | null => {
     const trimmed = rawPath.trim().replace(/^<|>$/g, '');
     if (!trimmed || REMOTE_OR_DATA_RE.test(trimmed)) return null;
+    if (emittedAssetPaths.has(trimmed)) return null;
     if (mapByRaw.has(trimmed)) return `assets/${mapByRaw.get(trimmed)!}`;
     const bundleFileName = sanitizeAssetFileName(trimmed, usedNames);
+    const emitted = `assets/${bundleFileName}`;
     mapByRaw.set(trimmed, bundleFileName);
+    emittedAssetPaths.add(emitted);
     assets.push({ rawPath: trimmed, bundleFileName });
-    return `assets/${bundleFileName}`;
+    return emitted;
   };
 
-  // Rewrite Markdown image links: ![alt](url "optional title")
+  const WIKILINK_ASSET_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif|tiff?|heic|pdf)$/i;
+
+  // #768 — Rewrite Obsidian wikilink image/attachment embeds:
+  // `![[path/to/pic.jpg]]`, `![[path/to/pic.jpg|300]]`, `![[path/to/pic.jpg|alt|300x200]]`
   let out = markdown.replace(
-    /!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)(\s+"[^"]*"|\s+'[^']*')?\s*\)/g,
+    /!\[\[([^\]\r\n]+?)\]\]/g,
+    (full, inner: string) => {
+      const parts = inner.split('|');
+      const target = (parts[0] ?? '').trim();
+      if (!target || !WIKILINK_ASSET_EXT_RE.test(target.split('#')[0].split('?')[0])) {
+        return full;
+      }
+      const rewritten = registerRef(target);
+      if (!rewritten) return full;
+      const tail = parts.slice(1).map((p) => p.trim()).filter(Boolean);
+      const altText =
+        tail.length === 1 && /^\d+(?:x\d+)?(?:px|%)?$/i.test(tail[0])
+          ? `|${tail[0]}`
+          : tail.join('|');
+      return `![${altText}](${rewritten})`;
+    },
+  );
+
+  // Rewrite Markdown image links: ![alt](url "optional title") — also tolerates
+  // unencoded spaces in local relative image paths (e.g. `my folder/pic.png`).
+  out = out.replace(
+    /!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\r\n]+?)(\s+"[^"]*"|\s+'[^']*')?\s*\)/g,
     (full, alt: string, rawTarget: string, titlePart?: string) => {
       const rewritten = registerRef(rawTarget);
       if (!rewritten) return full;

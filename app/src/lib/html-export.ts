@@ -1096,9 +1096,27 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   blockquote p { margin: .4em 0; }
   blockquote > :first-child { margin-top: 0; }
   blockquote > :last-child { margin-bottom: 0; }
-  blockquote ul, blockquote ol { padding-left: 1.3em; margin: .35em 0; }
-  blockquote ul.contains-task-list { padding-left: 0; }
+  blockquote ul, blockquote ol { padding-left: 1.5em; margin: .35em 0; }
+  blockquote ul.contains-task-list { padding-left: 1.5em; }
   ul, ol { padding-left: 1.8em; margin: .9em 0; }
+  ul.contains-task-list { padding-left: 1.8em; }
+  /* #767 — Suppress bullet dots on task-list items (both normal body & inside blockquotes),
+     keep bullets on non-task items in mixed lists, and align checkbox in the marker gutter. */
+  li.task-list-item,
+  ul.contains-task-list > li.task-list-item,
+  blockquote ul.contains-task-list > li.task-list-item {
+    list-style: none;
+    list-style-type: none;
+  }
+  ul.contains-task-list > li:not(.task-list-item),
+  blockquote ul.contains-task-list > li:not(.task-list-item) {
+    list-style-type: disc;
+  }
+  li.task-list-item > input.task-list-item-checkbox,
+  li.task-list-item > p:first-child > input.task-list-item-checkbox {
+    margin: 0 .45em 0 -1.35em;
+    vertical-align: middle;
+  }
   li { margin: .3em 0; }
   li > p { margin: .3em 0; }
   table {
