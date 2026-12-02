@@ -85,6 +85,11 @@ build_native() {
   if [[ -d "$GNU_LIBDIR" ]]; then
     export LIBRARY_PATH="${GNU_LIBDIR}${LIBRARY_PATH:+:$LIBRARY_PATH}"
   fi
+  # Host shared libraries on Ubuntu 22.04 (e.g. libgmodule-2.0.so, liblzma.so)
+  # reference GLIBC_2.34 symbols internally while zigbuild links SoloMD against
+  # a GLIBC 2.28 stub libc; allow unresolved symbols inside transitive .so deps
+  # (SoloMD itself is audited strictly by verify_max_glibc right after build).
+  export RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }-C link-arg=-Wl,--allow-shlib-undefined"
 
   if ! cargo-zigbuild --version; then
     echo "ERROR: cargo-zigbuild not working on PATH ($PATH). Install via: sudo python3 -m pip install cargo-zigbuild" >&2
