@@ -1,0 +1,4 @@
+Novedades en v5.4.9:
+- Estabilidad de edición en vivo, LaTeX y cambio de pestañas: caché de altura de bloques para eliminar saltos de desplazamiento; corregidas superposiciones de LaTeX en línea y restauración de cursor/desplazamiento.
+- Imágenes de Obsidian y exportación: compatibilidad con rutas relativas a la raíz de la bóveda; corregida la sangría de listas en citas y viñetas sobrantes en HTML/PDF (#767 / #768).
+- Sincronización de orden multinivel y ajustes: guardado recursivo del orden en .solomd/order.json y estilo de renderizado movido a Básicos (#765 / #766).

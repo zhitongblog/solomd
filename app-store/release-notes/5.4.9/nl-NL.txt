@@ -1,0 +1,4 @@
+Nieuw in v5.4.9:
+- Stabiliteit van Live Edit, LaTeX en tabbladwissels: gecachete blokhoogtes voorkomen scrollsprongen; inline LaTeX en cursor-/scrollherstel gestabiliseerd.
+- Obsidian-afbeeldingen en export: relatieve afbeeldingspaden vanaf de kluishoofdmap ondersteund; lijsten in citaten en takenlijsten in HTML/PDF gecorrigeerd (#767 / #768).
+- Cloudsync-sortering en instellingen: recursieve mapvolgorde in .solomd/order.json en renderstijl verplaatst naar Basis (#765 / #766).

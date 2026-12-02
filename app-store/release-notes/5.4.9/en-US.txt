@@ -1,0 +1,5 @@
+What's New in v5.4.9:
+- Live Edit, LaTeX, Scroll & Tab-Switch Stability: cached block widget heights and lightweight measurement eliminate image/diagram scroll-jump loops; fixed inline LaTeX decoration overlaps, unclosed math blocks, and tab-switch caret/scroll restoration.
+- Obsidian Image Embeds & Export Fixes: resolved vault-root-relative image embeds with ancestor fallbacks and TextPack embed rewriting; fixed blockquote list indentation and stray task-list bullets in HTML/PDF exports (#767 / #768).
+- Cloud Sync Recursive Order & Settings: recursively snapshot multi-level folder/file order in .solomd/order.json on sync push and moved Markdown render style under Basics > Rendering & Preview (#765 / #766).
+- MCP Security & Linux Polish: enforced note-extension whitelist in solomd-mcp append_to_note (#763).

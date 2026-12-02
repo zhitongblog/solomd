@@ -1,0 +1,4 @@
+Neu in v5.4.9:
+- Live-Edit-, LaTeX- und Tab-Wechsel-Stabilität: Zwischengespeicherte Blockhöhen beseitigen Scrollsprünge; Inline-LaTeX-Darstellung und Cursor-/Scroll-Wiederherstellung stabilisiert.
+- Obsidian-Bildeinbettungen und Export: Relative Bildpfade vom Vault-Stammverzeichnis unterstützt; Einrückung und Aufgabenlisten-Aufzählungspunkte in HTML/PDF-Exporten korrigiert (#767 / #768).
+- Cloud-Sync-Sortierung und Einstellungen: Mehrstufige Ordner-Sortierung in .solomd/order.json synchronisiert und Render-Stil unter Grundlagen verschoben (#765 / #766).

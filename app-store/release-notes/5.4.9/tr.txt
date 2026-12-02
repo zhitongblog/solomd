@@ -1,0 +1,4 @@
+v5.4.9 Yenilikleri:
+- Canlı düzenleme, LaTeX ve sekme geçiş kararlılığı: blok yükseklik önbelleği kaydırma sıçramalarını giderir; satır içi LaTeX ve imleç/kaydırma geri yükleme iyileştirildi.
+- Obsidian görsel yerleştirme ve dışa aktarma: kasa köküne göreli görseller desteklendi; HTML/PDF dışa aktarmalarında alıntı ve görev listeleri düzeltildi (#767 / #768).
+- Çok düzeyli bulut sıralaması ve ayarlar: .solomd/order.json özyinelemeli eşitleme ve işleme stili Temel ayarlara taşındı (#765 / #766).

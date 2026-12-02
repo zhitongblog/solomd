@@ -1,0 +1,4 @@
+Novidades na v5.4.9:
+- Estabilidade de edição ao vivo, LaTeX e troca de abas: cache de altura de blocos elimina saltos de rolagem; corrigidos LaTeX inline e restauração de cursor/rolagem.
+- Imagens do Obsidian e exportação: suporte a caminhos relativos à raiz do cofre; corrigidos recuos de listas em citações e marcadores extras em HTML/PDF (#767 / #768).
+- Ordem multinível na nuvem e ajustes: snapshot recursivo em .solomd/order.json e estilo de renderização movido para Básico (#765 / #766).

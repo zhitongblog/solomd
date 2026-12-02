@@ -1,0 +1,4 @@
+Nouveautés de la v5.4.9 :
+- Stabilité édition en direct, LaTeX et changement d'onglet : mise en cache des hauteurs de blocs supprimant les sauts de défilement ; correction des décorations LaTeX en ligne et de la restauration du curseur.
+- Images Obsidian et exportation : résolution des images relatives à la racine du coffre et réécriture TextPack ; correction des listes dans les citations en HTML/PDF (#767 / #768).
+- Tri cloud multi-niveaux et réglages : sauvegarde récursive de l'ordre dans .solomd/order.json et déplacement du style de rendu dans Général (#765 / #766).

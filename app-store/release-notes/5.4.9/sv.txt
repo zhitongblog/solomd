@@ -1,0 +1,4 @@
+Nyheter i v5.4.9:
+- Stabilitet för live-redigering, LaTeX och flikbyten: cachade blockhöjder eliminerar rullningshopp; inline-LaTeX och markör-/rullningsåterställning stabiliserad.
+- Obsidian-bilder och export: stöd för relativa bildsökvägar från valvrot; korrigerade citatlistor och uppgiftslistor i HTML/PDF (#767 / #768).
+- Molnsynk av flernivåsortering och inställningar: rekursiv ordning i .solomd/order.json och renderingsstil flyttad till Grundläggande (#765 / #766).

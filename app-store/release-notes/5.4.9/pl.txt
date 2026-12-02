@@ -1,0 +1,4 @@
+Nowości w v5.4.9:
+- Stabilność edycji na żywo, LaTeX i przełączania kart: pamięć podręczna wysokości bloków eliminuje przeskoki przewijania; poprawiono LaTeX inline oraz przywracanie kursora i przewijania.
+- Obrazy Obsidian i eksport: obsługa ścieżek względnych od katalogu głównego skarbca; poprawiono wcięcia list w cytatach i listy zadań w HTML/PDF (#767 / #768).
+- Wielopoziomowa kolejność w synchronizacji i ustawienia: rekurencyjny zapis kolejności w .solomd/order.json i przeniesienie stylu renderowania do Podstawowych (#765 / #766).

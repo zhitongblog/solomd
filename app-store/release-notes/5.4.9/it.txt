@@ -1,0 +1,4 @@
+Novità nella v5.4.9:
+- Stabilità di modifica live, LaTeX e cambio scheda: cache delle altezze dei blocchi per eliminare salti di scorrimento; corretti LaTeX inline e ripristino cursore/scorrimento.
+- Immagini Obsidian ed esportazione: supporto ai percorsi relativi alla radice del vault; corretti rientri e punti elenco nelle esportazioni HTML/PDF (#767 / #768).
+- Ordinamento cloud multilivello e impostazioni: salvataggio ricorsivo in .solomd/order.json e stile di rendering spostato in Generali (#765 / #766).
