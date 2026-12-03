@@ -438,7 +438,9 @@ test('Feedback #2 & #3 openPath resolves .lnk shortcuts and WiX MSI fixes 1909/1
   // WiX light.exe ICE38/ICE43 requires HKCU KeyPath for non-advertised shortcut components
   assert.match(wxs, /<RegistryValue\s+Root="HKCU"[^>]*Name="Start Menu Shortcut"/);
   assert.match(wxs, /<RegistryValue\s+Root="HKCU"[^>]*Name="Desktop Shortcut"/);
-  assert.match(wxs, /<RegistryKey\s+Root="HKLM"[^>]*Key="Software\\\{\{manufacturer\}\}\\\{\{product_name\}\}"/);
+  assert.match(wxs, /<RegistryKey\s+Root="HKLM"[^>]*Key="Software\\\\\{\{manufacturer\}\}\\\\\{\{product_name\}\}"/);
+  // #784: In Handlebars, a single `\` before `{{` escapes the mustache instead of emitting a backslash.
+  assert.ok(!/[^\\]\\\{\{/.test(wxs), 'main.wxs must escape backslashes as \\\\{{ before Handlebars expressions');
 });
 
 // =========================================================================
