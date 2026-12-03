@@ -435,8 +435,9 @@ test('Feedback #2 & #3 openPath resolves .lnk shortcuts and WiX MSI fixes 1909/1
   assert.ok(!wxs.includes('<RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>'), 'RemoveShortcuts must run during upgrades');
   assert.ok(!wxs.includes('System.AppUserModel.ID'), 'omit ShortcutProperty System.AppUserModel.ID to prevent Warning 1946/1909');
   assert.ok(!wxs.includes('<RemoveFolder Id="DesktopFolder"'), 'must never request removal of DesktopFolder');
-  assert.match(wxs, /<RegistryValue\s+Root="HKLM"[^>]*Name="Start Menu Shortcut"/);
-  assert.match(wxs, /<RegistryValue\s+Root="HKLM"[^>]*Name="Desktop Shortcut"/);
+  // WiX light.exe ICE38/ICE43 requires HKCU KeyPath for non-advertised shortcut components
+  assert.match(wxs, /<RegistryValue\s+Root="HKCU"[^>]*Name="Start Menu Shortcut"/);
+  assert.match(wxs, /<RegistryValue\s+Root="HKCU"[^>]*Name="Desktop Shortcut"/);
   assert.match(wxs, /<RegistryKey\s+Root="HKLM"[^>]*Key="Software\\\{\{manufacturer\}\}\\\{\{product_name\}\}"/);
 });
 
