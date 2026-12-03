@@ -1301,6 +1301,7 @@ async function moveNode(from: string, destDir: string, isDir: boolean) {
   repointTabs(from, target, isDir);
   void refreshRewrittenTabs(updated, target);
   scheduleRefresh();
+  window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target } }));
   toasts.push(
     t('explorer.moved', { name, dest: rootRelative(destDir) || rootLabel() }),
     'success',
@@ -1358,6 +1359,7 @@ async function moveNodesBatch(paths: string[], destDir: string) {
     void refreshRewrittenTabs(Array.from(allUpdated), movedEntries[0].to);
   }
   scheduleRefresh();
+  window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: movedEntries[0].to } }));
   const destLabel = rootRelative(destDir) || rootLabel();
   const msg = settings.language === 'zh'
     ? `已移动 ${movedEntries.length} 项到「${destLabel}」${failedCount > 0 ? `（${failedCount} 项跳过）` : ''}`
@@ -1994,6 +1996,7 @@ async function commitEdit() {
       repointTabs(e.original, target, true);
       await refreshTreePreservingExpansion({ from: e.original, to: target });
       void refreshRewrittenTabs(updated, target);
+      window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target } }));
     }
   } catch (err) {
     toasts.error(String(err));
@@ -2357,13 +2360,17 @@ async function confirmDelete() {
         }
         // Close open tabs whose backing file was deleted so auto-save / blur
         // can never silently recreate a deleted daily note or blank document.
-        const toClose = tabs.tabs.filter((tb) =>
-          tb.filePath &&
-          (samePath(tb.filePath, path) || (isDir && segmentsBelow(path, tb.filePath) !== null)),
-        );
+        const toClose = tabs.tabs.filter((tb) => {
+          const backing = tb.textpackPath || tb.filePath;
+          return (
+            backing &&
+            (samePath(backing, path) || (isDir && segmentsBelow(path, backing) !== null))
+          );
+        });
         for (const tb of toClose) {
           tabs.closeTab(tb.id);
         }
+        window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path } }));
       } catch (e) {
         toasts.error(t('toast.deleteFailed', { error: String(e) }));
       }

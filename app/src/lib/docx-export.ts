@@ -1320,8 +1320,278 @@ function parseTemplateHeadingStyles(stylesXml: string): {
   return { headingIds, normalId: normalStyle ? normalStyle.styleId : null };
 }
 
+function ensureNumberingNamespaces(combined: string, genNumXml: string, splicedFragment: string): string {
+  const rootMatch = /<w:numbering\b([^>]*)>/.exec(combined);
+  if (!rootMatch) return combined;
+  const genRootMatch = /<w:numbering\b([^>]*)>/.exec(genNumXml);
+  const genAttrs = genRootMatch ? genRootMatch[1] : '';
+  let rootAttrs = rootMatch[1];
+
+  const usedPrefixes = new Set<string>();
+  for (const pm of splicedFragment.matchAll(/(?:<|\s)([a-zA-Z_][\w.-]*):[a-zA-Z_][\w.-]*(?:\s|=|>|\/)/g)) {
+    const prefix = pm[1];
+    if (prefix !== 'xml' && prefix !== 'xmlns') usedPrefixes.add(prefix);
+  }
+
+  const addedIgnorable: string[] = [];
+  const defaultNsByPrefix: Record<string, string> = {
+    w15: 'http://schemas.microsoft.com/office/word/2012/wordml',
+    w14: 'http://schemas.microsoft.com/office/word/2010/wordml',
+    w16cid: 'http://schemas.microsoft.com/office/word/2016/wordml/cid',
+  };
+
+  for (const prefix of usedPrefixes) {
+    const declRe = new RegExp(`\\bxmlns:${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}=`);
+    if (declRe.test(rootAttrs)) continue;
+    const genDeclRe = new RegExp(`\\bxmlns:${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}="([^"]+)"`);
+    const genDecl = genDeclRe.exec(genAttrs);
+    const uri = genDecl ? genDecl[1] : defaultNsByPrefix[prefix];
+    if (!uri) continue;
+    rootAttrs += ` xmlns:${prefix}="${uri}"`;
+    if (/^w1[456]/.test(prefix)) addedIgnorable.push(prefix);
+  }
+
+  if (addedIgnorable.length > 0 && /\bmc:Ignorable="([^"]*)"/.test(rootAttrs)) {
+    rootAttrs = rootAttrs.replace(/\bmc:Ignorable="([^"]*)"/, (_m, existing: string) => {
+      const tokens = existing.split(/\s+/).filter(Boolean);
+      for (const p of addedIgnorable) {
+        if (!tokens.includes(p)) tokens.push(p);
+      }
+      return `mc:Ignorable="${tokens.join(' ')}"`;
+    });
+  }
+
+  if (rootAttrs === rootMatch[1]) return combined;
+  return combined.replace(rootMatch[0], `<w:numbering${rootAttrs}>`);
+}
+
 /**
- * #603 — Merge `word/numbering.xml` from the reference template with the
+ * #779 — Normalize split multilevel heading numbering inside a custom `.docx`
+ * reference template.
+ *
+ * WPS Office / Word templates commonly end up with Heading 1, Heading 2, and
+ * Heading 3 each pointing at a *separate* `<w:numId>` (e.g. H1→numId=1,
+ * H2→numId=2, H3→numId=3 with ilvl=0) even though every underlying
+ * `<w:abstractNum>` is a multilevel decimal outline (`%1.`, `%1.%2.`,
+ * `%1.%2.%3.`). Per ECMA-376 §17.9, separate `numId`s maintain independent
+ * counters, so H2 never resets under H1 #2/#3 (`1.4.`, `1.5.`, `1.6.`) and H3
+ * degrades to `1., 2., 3., ...`.
+ *
+ * When >=2 heading styles use split multilevel `numId`s (or mismatched `ilvl`),
+ * unify them onto the primary heading's multilevel `numId` at `ilvl = level-1`
+ * and relink `<w:pStyle>` cleanly in `word/numbering.xml`. Templates that
+ * already share a single `numId` with matching `ilvl` are untouched.
+ */
+function normalizeTemplateHeadingNumbering(
+  stylesXml: string,
+  numberingXml: string,
+  headingIds: Record<number, string | null>,
+): { stylesXml: string; numberingXml: string } {
+  const numToAbstract = new Map<string, string>();
+  for (const m of numberingXml.matchAll(/<w:num\b[^>]*\bw:numId="(\d+)"[^>]*>([\s\S]*?)<\/w:num>/g)) {
+    const absM = /<w:abstractNumId\b[^>]*\bw:val="(\d+)"/.exec(m[2]);
+    if (absM) numToAbstract.set(m[1], absM[1]);
+  }
+
+  interface ParsedLvl {
+    ilvl: number;
+    numFmt: string;
+    lvlText: string;
+    pStyle: string | null;
+  }
+  interface ParsedAbstract {
+    abstractNumId: string;
+    multiLevelType: string;
+    levels: Map<number, ParsedLvl>;
+  }
+
+  const abstracts = new Map<string, ParsedAbstract>();
+  for (const m of numberingXml.matchAll(
+    /<w:abstractNum\b[^>]*\bw:abstractNumId="(\d+)"[^>]*>([\s\S]*?)<\/w:abstractNum>/g,
+  )) {
+    const abstractNumId = m[1];
+    const body = m[2];
+    const mltM = /<w:multiLevelType\b[^>]*\bw:val="([^"]+)"/.exec(body);
+    const levels = new Map<number, ParsedLvl>();
+    for (const lm of body.matchAll(/<w:lvl\b[^>]*\bw:ilvl="(\d+)"[^>]*>([\s\S]*?)<\/w:lvl>/g)) {
+      const ilvl = Number(lm[1]);
+      const lbody = lm[2];
+      const fmtM = /<w:numFmt\b[^>]*\bw:val="([^"]+)"/.exec(lbody);
+      const txtM = /<w:lvlText\b[^>]*\bw:val="([^"]*)"/.exec(lbody);
+      const psM = /<w:pStyle\b[^>]*\bw:val="([^"]+)"/.exec(lbody);
+      levels.set(ilvl, {
+        ilvl,
+        numFmt: fmtM ? fmtM[1] : '',
+        lvlText: txtM ? txtM[1] : '',
+        pStyle: psM ? psM[1] : null,
+      });
+    }
+    abstracts.set(abstractNumId, {
+      abstractNumId,
+      multiLevelType: mltM ? mltM[1] : '',
+      levels,
+    });
+  }
+
+  interface NumberedHeadingEntry {
+    level: number;
+    styleId: string;
+    numId: string;
+    ilvl: number;
+    abstractNumId: string;
+  }
+
+  const entries: NumberedHeadingEntry[] = [];
+  for (let level = 1; level <= 6; level++) {
+    const sid = headingIds[level];
+    if (!sid) continue;
+    const escapedSid = sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const sm = new RegExp(
+      `<w:style\\b[^>]*\\bw:styleId="${escapedSid}"[^>]*>([\\s\\S]*?)<\\/w:style>`,
+    ).exec(stylesXml);
+    if (!sm) continue;
+    const styleBody = sm[1];
+    const numPrM = /<w:numPr\b[^>]*>([\s\S]*?)<\/w:numPr>/.exec(styleBody);
+    let numId: string | null = null;
+    let ilvl = 0;
+    if (numPrM) {
+      const nidM = /<w:numId\b[^>]*\bw:val="(\d+)"/.exec(numPrM[1]);
+      if (nidM) {
+        if (nidM[1] === '0') continue; // explicitly disabled
+        numId = nidM[1];
+      }
+      const ilvlM = /<w:ilvl\b[^>]*\bw:val="(\d+)"/.exec(numPrM[1]);
+      if (ilvlM) ilvl = Number(ilvlM[1]);
+    }
+    if (!numId) {
+      // Fallback: linked only via `<w:pStyle w:val="..."/>` in numbering.xml.
+      for (const [nid, absId] of numToAbstract.entries()) {
+        const abs = abstracts.get(absId);
+        if (!abs) continue;
+        for (const lvl of abs.levels.values()) {
+          if (lvl.pStyle === sid) {
+            numId = nid;
+            ilvl = lvl.ilvl;
+            break;
+          }
+        }
+        if (numId) break;
+      }
+    }
+    if (!numId) continue;
+    const abstractNumId = numToAbstract.get(numId);
+    if (!abstractNumId || !abstracts.has(abstractNumId)) continue;
+    entries.push({ level, styleId: sid, numId, ilvl, abstractNumId });
+  }
+
+  if (entries.length < 2) {
+    return { stylesXml, numberingXml };
+  }
+
+  const isMultilevelAbstract = (abs: ParsedAbstract): boolean =>
+    abs.multiLevelType === 'multilevel' ||
+    abs.multiLevelType === 'hybridMultilevel' ||
+    abs.levels.size >= 2;
+  const isNumberedFmt = (fmt: string): boolean => fmt !== '' && fmt !== 'bullet' && fmt !== 'none';
+
+  const primary = entries.find((e) => {
+    const abs = abstracts.get(e.abstractNumId);
+    if (!abs || !isMultilevelAbstract(abs)) return false;
+    const lvl = abs.levels.get(e.level - 1);
+    return Boolean(lvl && isNumberedFmt(lvl.numFmt));
+  });
+  if (!primary) return { stylesXml, numberingXml };
+
+  const primaryAbs = abstracts.get(primary.abstractNumId)!;
+  const toUnify = entries.filter((e) => {
+    if (e.level <= primary.level) return false;
+    const targetIlvl = e.level - 1;
+    const alreadyAligned = e.numId === primary.numId && e.ilvl === targetIlvl;
+    if (alreadyAligned) return false;
+    const targetLvl = primaryAbs.levels.get(targetIlvl);
+    if (!targetLvl || !isNumberedFmt(targetLvl.numFmt)) return false;
+    const ownAbs = abstracts.get(e.abstractNumId);
+    const ownLvl = ownAbs?.levels.get(e.ilvl);
+    if (ownLvl && !isNumberedFmt(ownLvl.numFmt)) return false;
+    if (e.numId !== primary.numId) {
+      const looksSplitMultilevel =
+        Boolean(ownAbs && isMultilevelAbstract(ownAbs)) ||
+        e.ilvl !== targetIlvl ||
+        Boolean(ownLvl && ownLvl.lvlText.includes('%1'));
+      if (!looksSplitMultilevel) return false;
+    }
+    return true;
+  });
+
+  if (toUnify.length === 0) {
+    return { stylesXml, numberingXml };
+  }
+
+  let nextStyles = stylesXml;
+  let nextNumbering = numberingXml;
+
+  for (const e of toUnify) {
+    const targetIlvl = e.level - 1;
+    const escapedSid = e.styleId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const newNumPr = `<w:numPr><w:ilvl w:val="${targetIlvl}"/><w:numId w:val="${primary.numId}"/></w:numPr>`;
+
+    nextStyles = nextStyles.replace(
+      new RegExp(`(<w:style\\b[^>]*\\bw:styleId="${escapedSid}"[^>]*>)([\\s\\S]*?)(<\\/w:style>)`),
+      (_full, open: string, body: string, close: string) => {
+        if (/<w:numPr\b[\s\S]*?<\/w:numPr>/.test(body)) {
+          return `${open}${body.replace(/<w:numPr\b[\s\S]*?<\/w:numPr>/, newNumPr)}${close}`;
+        }
+        if (/<w:pPr\b[^>]*>/.test(body)) {
+          return `${open}${body.replace(/<w:pPr\b[^>]*>/, (m) => `${m}${newNumPr}`)}${close}`;
+        }
+        return `${open}${body}<w:pPr>${newNumPr}</w:pPr>${close}`;
+      },
+    );
+
+    // Strip stale `<w:pStyle w:val="..."/>` links to this style from every other abstractNum.
+    const stalePStyleRe = new RegExp(`<w:pStyle\\b[^>]*\\bw:val="${escapedSid}"\\s*/>`, 'g');
+    nextNumbering = nextNumbering.replace(
+      /<w:abstractNum\b([^>]*)>([\s\S]*?)<\/w:abstractNum>/g,
+      (block, attrs: string, body: string) => {
+        const idM = /\bw:abstractNumId="(\d+)"/.exec(attrs);
+        if (!idM) return block;
+        if (idM[1] !== primary.abstractNumId) {
+          return `<w:abstractNum${attrs}>${body.replace(stalePStyleRe, '')}</w:abstractNum>`;
+        }
+        // In the primary abstractNum, remove stale links on other ilvls and attach
+        // `<w:pStyle w:val="..."/>` onto `<w:lvl w:ilvl="${targetIlvl}">` in valid CT_Lvl order.
+        const updatedBody = body.replace(
+          /<w:lvl\b([^>]*)>([\s\S]*?)<\/w:lvl>/g,
+          (lvlBlock, lvlAttrs: string, lvlBody: string) => {
+            const ilvlM = /\bw:ilvl="(\d+)"/.exec(lvlAttrs);
+            if (!ilvlM) return lvlBlock;
+            const curIlvl = Number(ilvlM[1]);
+            if (curIlvl !== targetIlvl) {
+              return `<w:lvl${lvlAttrs}>${lvlBody.replace(stalePStyleRe, '')}</w:lvl>`;
+            }
+            const cleanAttrs = lvlAttrs.replace(/\bw:tentative="1"/g, 'w:tentative="0"');
+            let cleanBody = lvlBody.replace(/<w:pStyle\b[^>]*\/>/g, '');
+            const pStyleTag = `<w:pStyle w:val="${escapeXmlText(e.styleId)}"/>`;
+            if (/<w:lvlText\b/.test(cleanBody)) {
+              cleanBody = cleanBody.replace(/<w:lvlText\b/, `${pStyleTag}<w:lvlText`);
+            } else if (/<w:numFmt\b[^>]*\/>/.test(cleanBody)) {
+              cleanBody = cleanBody.replace(/<w:numFmt\b[^>]*\/>/, (m) => `${m}${pStyleTag}`);
+            } else {
+              cleanBody = `${pStyleTag}${cleanBody}`;
+            }
+            return `<w:lvl${cleanAttrs}>${cleanBody}</w:lvl>`;
+          },
+        );
+        return `<w:abstractNum${attrs}>${updatedBody}</w:abstractNum>`;
+      },
+    );
+  }
+
+  return { stylesXml: nextStyles, numberingXml: nextNumbering };
+}
+
+/**
+ * #603 / #779 — Merge `word/numbering.xml` from the reference template with the
  * generated document's list numbering so heading multilevel numbering defined
  * in `template['word/styles.xml']` (`<w:numId w:val="1"/>` etc.) keeps working
  * without colliding with `docx` library's bullet/ordered list `numId`s.
@@ -1347,6 +1617,7 @@ function mergeNumberingWithTemplate(
 
     const absBlocks = genNumXml.match(/<w:abstractNum\b[\s\S]*?<\/w:abstractNum>/g) ?? [];
     const numBlocks = genNumXml.match(/<w:num\b[\s\S]*?<\/w:num>/g) ?? [];
+    const splicedFragment = absBlocks.join('') + numBlocks.join('');
 
     let combined = tplNumXml;
     if (absBlocks.length > 0) {
@@ -1367,6 +1638,11 @@ function mergeNumberingWithTemplate(
     if (numBlocks.length > 0) {
       combined = combined.replace('</w:numbering>', `${numBlocks.join('')}</w:numbering>`);
     }
+    // #779 — Ensure any XML namespace prefixes used in spliced `docx` numbering
+    // blocks (notably `w15:restartNumberingAfterBreak` / `w15:tentative`) are
+    // declared on the template's `<w:numbering>` root so strict OOXML parsers
+    // never reject the merged numbering part.
+    combined = ensureNumberingNamespaces(combined, genNumXml, splicedFragment);
     merged['word/numbering.xml'] = strToU8(combined);
 
     let docXml = strFromU8(merged['word/document.xml']);
@@ -1479,12 +1755,22 @@ async function applyDocxReference(blob: Blob, reference: Uint8Array): Promise<Bl
     mergeNumberingWithTemplate(merged, template['word/numbering.xml']);
   }
 
-  // #603 — Remap `<w:pStyle w:val="Heading1..6"/>` to the reference template's
-  // real heading `styleId`s, or inject `<w:outlineLvl w:val="N-1"/>` when the
-  // template omits a style for that heading level so Word/WPS Navigation Pane
-  // and TOC still recognize every heading level.
+  // #603 / #779 — Parse template heading styles, unify split multilevel heading
+  // numbering lists (`numId`s) when WPS/Word templates assign separate `numId`s
+  // to Heading 1/2/3, and remap `<w:pStyle w:val="Heading1..6"/>` to the
+  // reference template's real heading `styleId`s (or inject `<w:outlineLvl>`).
+  const { headingIds, normalId } = parseTemplateHeadingStyles(strFromU8(template['word/styles.xml']));
+  if (merged['word/styles.xml'] && merged['word/numbering.xml']) {
+    const normalized = normalizeTemplateHeadingNumbering(
+      strFromU8(merged['word/styles.xml']),
+      strFromU8(merged['word/numbering.xml']),
+      headingIds,
+    );
+    merged['word/styles.xml'] = strToU8(normalized.stylesXml);
+    merged['word/numbering.xml'] = strToU8(normalized.numberingXml);
+  }
+
   if (merged['word/document.xml']) {
-    const { headingIds, normalId } = parseTemplateHeadingStyles(strFromU8(template['word/styles.xml']));
     let docXml = strFromU8(merged['word/document.xml']);
     docXml = docXml.replace(/<w:pStyle\s+w:val="Heading([1-6])"\s*\/>/g, (_match, lvlStr) => {
       const lvl = Number(lvlStr);

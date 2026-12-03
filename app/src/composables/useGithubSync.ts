@@ -130,9 +130,12 @@ export function useGithubSync() {
       );
     if (!folder) return;
 
+    let postPushPullNeeded = false;
+    const canAutoPostPushPull = () => Date.now() - lastPostPushPullAt >= 5000;
+
     if (settings.webdavEnabled && settings.webdavAutoSync && settings.webdavUrl.trim()) {
       try {
-        await invoke('webdav_push_workspace', {
+        const res = await invoke<{ remote_updates_available?: number }>('webdav_push_workspace', {
           workspace: folder,
           url: settings.webdavUrl,
           username: settings.webdavUsername,
@@ -144,6 +147,9 @@ export function useGithubSync() {
           categorizeFiles: settings.webdavCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
         });
+        if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
+          postPushPullNeeded = true;
+        }
       } catch (e) {
         await handlePushConflictError('WebDAV', e);
       }
@@ -155,7 +161,7 @@ export function useGithubSync() {
       (!settings.cloudVaultEncrypted || settings.cloudVaultPassphrase.trim())
     ) {
       try {
-        await invoke('cloud_vault_push_workspace', {
+        const res = await invoke<{ remote_updates_available?: number }>('cloud_vault_push_workspace', {
           workspace: folder,
           vaultDir: settings.cloudVaultDir,
           passphrase: settings.cloudVaultPassphrase,
@@ -164,6 +170,9 @@ export function useGithubSync() {
           categorizeFiles: settings.cloudVaultCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
         });
+        if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
+          postPushPullNeeded = true;
+        }
       } catch (e) {
         await handlePushConflictError('Cloud Vault', e);
       }
@@ -191,7 +200,7 @@ export function useGithubSync() {
         settings.cloudApiPassphrase.trim())
     ) {
       try {
-        await invoke('cloud_api_push_workspace', {
+        const res = await invoke<{ remote_updates_available?: number }>('cloud_api_push_workspace', {
           workspace: folder,
           provider: settings.cloudApiProvider,
           accessToken: effectiveApiToken,
@@ -203,9 +212,20 @@ export function useGithubSync() {
           categorizeFiles: settings.cloudApiCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
         });
+        if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
+          postPushPullNeeded = true;
+        }
       } catch (e) {
         await handlePushConflictError('Cloud API', e);
       }
+    }
+
+    // #777 — After a clean push succeeds, if the cloud manifest reported newer
+    // or added/removed files from other devices, run a follow-up pull right away
+    // to shrink the multi-device inconsistency window.
+    if (postPushPullNeeded) {
+      lastPostPushPullAt = Date.now();
+      await pullAllEnabledSyncs();
     }
 
     if (!hasGitBackend()) return;
@@ -220,7 +240,7 @@ export function useGithubSync() {
   }
 
   function onSaved(): void {
-    const activeFile = tabs.activeTab?.filePath;
+    const activeFile = tabs.activeTab?.textpackPath || tabs.activeTab?.filePath;
     const folder = resolveSyncTargetFolder(
       activeFile,
       workspace.currentFolder,
@@ -245,6 +265,27 @@ export function useGithubSync() {
       pushTimer = null;
       void pushIfWanted(folder);
     }, 5000);
+  }
+
+  /**
+   * #775 — File/folder move, rename, or delete in FileTree triggers a faster
+   * cloud sync push (1.5s debounce) so other devices learn about structural
+   * changes quickly instead of editing a stale old path.
+   */
+  function onWorkspaceMutated(e?: Event): void {
+    const mutatedPath = (e as CustomEvent<{ path?: string }> | undefined)?.detail?.path;
+    const folder = resolveSyncTargetFolder(
+      mutatedPath || tabs.activeTab?.textpackPath || tabs.activeTab?.filePath,
+      workspace.currentFolder,
+      settings.syncVaults,
+      settings.syncOnlyRegisteredVaults,
+    );
+    if (!folder) return;
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => {
+      pushTimer = null;
+      void pushIfWanted(folder);
+    }, 1500);
   }
 
   async function pullIfWanted(): Promise<void> {
@@ -294,6 +335,7 @@ export function useGithubSync() {
   let startupPullTimer: ReturnType<typeof setTimeout> | null = null;
   let wakeHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let lastHeartbeatAt = Date.now();
+  let lastPostPushPullAt = 0;
   let lastHiddenAt: number | null = null;
   let startupPullDone = false;
 
@@ -444,6 +486,7 @@ export function useGithubSync() {
     listening = true;
     lastHeartbeatAt = Date.now();
     window.addEventListener('solomd:saved', onSaved as EventListener);
+    window.addEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
     window.addEventListener('online', onNetworkOnline);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
@@ -493,6 +536,7 @@ export function useGithubSync() {
     if (!listening) return;
     listening = false;
     window.removeEventListener('solomd:saved', onSaved as EventListener);
+    window.removeEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
     window.removeEventListener('online', onNetworkOnline);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);

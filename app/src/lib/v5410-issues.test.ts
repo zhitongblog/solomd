@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createPinia, setActivePinia } from 'pinia';
 import { unzipSync, strFromU8 } from 'fflate';
+import { EditorSelection, EditorState } from '@codemirror/state';
 
 import { useTabsStore } from '../stores/tabs.ts';
 import { displayTabTooltip } from './tab-title.ts';
@@ -17,6 +18,7 @@ import { prepareHtmlNavSidebar } from './html-export.ts';
 import { markdownToDocxBlob } from './docx-export.ts';
 import { populatePdfOutline } from './pdf-export.ts';
 import { computeAutoCloseFence } from './fence-languages.ts';
+import { createWindowsPunctuationCaretGuard } from './cm-ime-guard.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(__dirname, '..');
@@ -293,4 +295,123 @@ test('#774 bare ``` + Enter creates plain code block instead of inserting mermai
   const editorSrc = fs.readFileSync(path.join(SRC_ROOT, 'components', 'Editor.vue'), 'utf8');
   assert.match(editorSrc, /acUserNavigated/);
   assert.match(editorSrc, /event\.key === 'Enter' && acKind === 'fence' && !acQuery && !acUserNavigated/);
+});
+
+// =========================================================================
+// #775, #776, #777 — Multi-device sync: immediate move/delete push,
+// conflict-free order.json merge, and automatic follow-up pull after push
+// =========================================================================
+
+test('#775 & #777 FileTree emits workspace-mutated on move/rename/delete and useGithubSync triggers fast push + post-push auto-pull', () => {
+  const treeSrc = fs.readFileSync(path.join(SRC_ROOT, 'components', 'FileTree.vue'), 'utf8');
+  const mutatedDispatches = treeSrc.match(/solomd:workspace-mutated/g) ?? [];
+  assert.ok(mutatedDispatches.length >= 4, 'FileTree must dispatch workspace-mutated on move, batch move, rename, and delete');
+
+  const syncSrc = fs.readFileSync(path.join(SRC_ROOT, 'composables', 'useGithubSync.ts'), 'utf8');
+  assert.match(syncSrc, /solomd:workspace-mutated/);
+  assert.match(syncSrc, /remote_updates_available/);
+  assert.match(syncSrc, /if \(postPushPullNeeded\)/);
+  assert.match(syncSrc, /await pullAllEnabledSyncs\(\)/);
+
+  const settingsSrc = fs.readFileSync(path.join(SRC_ROOT, 'components', 'WebdavSyncSettings.vue'), 'utf8');
+  assert.ok((settingsSrc.match(/remote_updates_available/g) ?? []).length >= 6, 'all 3 manual push handlers check remote_updates_available');
+});
+
+// =========================================================================
+// #778 — Remember collapsed left sidebar on desktop across restarts
+// =========================================================================
+
+test('#778 desktop App.vue guards foldable isNarrow watcher behind isMobile() so collapsed left sidebar stays collapsed', () => {
+  const appSrc = fs.readFileSync(path.join(SRC_ROOT, 'App.vue'), 'utf8');
+  const start = appSrc.indexOf('watch(isNarrow, (narrow, wasNarrow) => {');
+  assert.ok(start >= 0, 'watch(isNarrow) block should exist in App.vue');
+  const unfoldIdx = appSrc.indexOf('if (wasNarrow && !narrow)', start);
+  assert.ok(unfoldIdx > start, 'unfold branch should follow watch(isNarrow)');
+  const guardSlice = appSrc.slice(start, unfoldIdx);
+  assert.match(
+    guardSlice,
+    /if\s*\(!isMobile\(\)\)\s*return;/,
+    'watch(isNarrow) must bail on desktop before toggling showFileTree so initial 0x0 -> full-size resize never re-opens it',
+  );
+});
+
+// =========================================================================
+// Feedback 2026-12-03 #1 — Unordered list punctuation +1 caret jump (EditContext/TSF)
+// =========================================================================
+
+test('Feedback #1 createWindowsPunctuationCaretGuard clamps EditContext +1 overshoot and drops stray select echo in unordered lists', () => {
+  const initialDoc = '- 人最宝贵的是生命。不会因为碌碌无为虚度年华而悔恨';
+  const insertAt = initialDoc.indexOf('虚度年华');
+  assert.ok(insertAt > 2);
+
+  let state = EditorState.create({
+    doc: initialDoc,
+    selection: EditorSelection.cursor(insertAt),
+    extensions: [createWindowsPunctuationCaretGuard(true)],
+  });
+
+  // 1. Simulate Chromium EditContext.textupdate inserting '、' with a Windows TSF
+  //    +1 overshoot selection (`insertAt + 2`, right after '虚').
+  const tr1 = state.update({
+    changes: { from: insertAt, to: insertAt, insert: '、' },
+    selection: EditorSelection.cursor(insertAt + 2),
+    userEvent: 'input.type',
+  });
+  state = tr1.state;
+  assert.equal(state.doc.toString(), '- 人最宝贵的是生命。不会因为碌碌无为、虚度年华而悔恨');
+  assert.equal(state.selection.main.head, insertAt + 1, 'caret must stay immediately after "、", before "虚"');
+
+  // 2. Simulate a follow-up stray unattributed `select` echo (+1 char) from TSF.
+  const trEcho = state.update({
+    selection: EditorSelection.cursor(insertAt + 2),
+    userEvent: 'select',
+  });
+  state = trEcho.state;
+  assert.equal(state.selection.main.head, insertAt + 1, 'stray +1 select echo right after punctuation must be dropped');
+
+  // 3. Explicit pointer/keyboard selection moves must NEVER be blocked.
+  const trPointer = state.update({
+    selection: EditorSelection.cursor(insertAt + 2),
+    userEvent: 'select.pointer',
+  });
+  state = trPointer.state;
+  assert.equal(state.selection.main.head, insertAt + 2, 'select.pointer must still move the caret freely');
+
+  // 4. Auto-closing paired punctuation (`（）` with caret inside) must stay intact.
+  const pairAt = state.doc.toString().indexOf('而悔恨');
+  state = state.update({ selection: EditorSelection.cursor(pairAt), userEvent: 'select.pointer' }).state;
+  const trPair = state.update({
+    changes: { from: pairAt, to: pairAt, insert: '（）' },
+    selection: EditorSelection.cursor(pairAt + 1),
+    userEvent: 'input.type',
+  });
+  assert.equal(trPair.state.selection.main.head, pairAt + 1, 'paired punctuation keeps caret between brackets');
+});
+
+// =========================================================================
+// Feedback 2026-12-03 #2 & #3 — Shortcut resolution, atomic save & WiX MSI 1909/1946
+// =========================================================================
+
+test('Feedback #2 & #3 openPath resolves .lnk shortcuts and WiX MSI fixes 1909/1946 upgrade warnings', () => {
+  const useFilesSrc = fs.readFileSync(path.join(SRC_ROOT, 'composables', 'useFiles.ts'), 'utf8');
+  assert.match(useFilesSrc, /resolve_shortcut_path/);
+
+  const tauriConf = JSON.parse(
+    fs.readFileSync(path.resolve(SRC_ROOT, '..', 'src-tauri', 'tauri.conf.json'), 'utf8'),
+  );
+  assert.equal(
+    tauriConf.bundle?.windows?.wix?.template,
+    'wix/main.wxs',
+    'tauri.conf.json must wire custom wix/main.wxs template',
+  );
+
+  const wxs = fs
+    .readFileSync(path.resolve(SRC_ROOT, '..', 'src-tauri', 'wix', 'main.wxs'), 'utf8')
+    .replace(/<!--[\s\S]*?-->/g, '');
+  assert.ok(!wxs.includes('<RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>'), 'RemoveShortcuts must run during upgrades');
+  assert.ok(!wxs.includes('System.AppUserModel.ID'), 'omit ShortcutProperty System.AppUserModel.ID to prevent Warning 1946/1909');
+  assert.ok(!wxs.includes('<RemoveFolder Id="DesktopFolder"'), 'must never request removal of DesktopFolder');
+  assert.match(wxs, /<RegistryValue\s+Root="HKLM"[^>]*Name="Start Menu Shortcut"/);
+  assert.match(wxs, /<RegistryValue\s+Root="HKLM"[^>]*Name="Desktop Shortcut"/);
+  assert.match(wxs, /<RegistryKey\s+Root="HKLM"[^>]*Key="Software\\\{\{manufacturer\}\}\\\{\{product_name\}\}"/);
 });

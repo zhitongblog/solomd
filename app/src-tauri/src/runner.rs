@@ -700,6 +700,7 @@ pub fn run_with(initial_file: Option<String>) {
         .manage(recipe_runner::RecipesState::new())
         .invoke_handler(tauri::generate_handler![
             commands::read_file,
+            commands::resolve_shortcut_path,
             commands::read_binary_file,
             commands::read_binary_file_raw,
             commands::fetch_image_bytes,

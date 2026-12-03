@@ -218,6 +218,7 @@ pub fn run() {
             ios_folder::ios_set_appearance,
             ios_folder::ios_scoped_files,
             commands::read_file,
+            commands::resolve_shortcut_path,
             commands::read_binary_file,
             commands::read_binary_file_raw,
             commands::fetch_image_bytes,

@@ -2236,6 +2236,12 @@ function phoneShowEditor() {
 // covering it with a stale drawer scrim.
 watch(isNarrow, (narrow, wasNarrow) => {
   if (wasNarrow === undefined || narrow === wasNarrow) return;
+  // #778 — Foldable posture continuity only applies on mobile/tablet devices.
+  // On desktop (especially Linux WebKitGTK where the WebView can briefly report
+  // 0×0 before window-state restores), a `true -> false` transition saw
+  // `phone.view === 'home'` and forcibly flipped `settings.showFileTree` back
+  // to `true` on every launch, erasing the user's collapsed-sidebar preference.
+  if (!isMobile()) return;
   if (wasNarrow && !narrow) {
     // Unfolded (outer → inner display):
     if (phone.view === 'editor') {

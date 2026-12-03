@@ -1,4 +1,11 @@
-import { StateEffect, type Extension, type Transaction } from '@codemirror/state';
+import {
+  EditorSelection,
+  EditorState,
+  StateEffect,
+  type Extension,
+  type Transaction,
+  type TransactionSpec,
+} from '@codemirror/state';
 import { EditorView, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 
 /**
@@ -97,6 +104,134 @@ export function shouldInterceptWindowsCjkPunctuation(
 }
 
 /**
+ * Feedback 2026-12-03 #1 / #693 / #705 — Guard against Windows 11 WebView2
+ * (`EditContext.textupdate` and `DOMObserver` / TSF selection echo) jumping
+ * the caret +1 character past pre-existing text after inserting punctuation
+ * (notably in unordered list items where `BulletWidget` replaces `"- "` with
+ * a 1-glyph widget on the active line in Pure WYSIWYG mode).
+ *
+ * Works at the CodeMirror `EditorState.transactionFilter` layer so it catches
+ * ALL input paths — including Chromium 126+ `EditContext` where `beforeinput`
+ * does not fire for ordinary text / IME punctuation input.
+ */
+export function createWindowsPunctuationCaretGuard(
+  isWindows: boolean = isWindowsImeHost,
+): Extension {
+  if (!isWindows) return [];
+  let lastPunctInsert: { pos: number; at: number } | null = null;
+  const STRAY_SELECT_WINDOW_MS = 120;
+
+  return [
+    EditorView.domEventHandlers({
+      keydown() {
+        // Explicit keyboard navigation (e.g. ArrowRight immediately after punctuation)
+        // must never be mistaken for a stray TSF selection echo.
+        lastPunctInsert = null;
+        return false;
+      },
+      mousedown() {
+        lastPunctInsert = null;
+        return false;
+      },
+      pointerdown() {
+        lastPunctInsert = null;
+        return false;
+      },
+    }),
+    EditorState.transactionFilter.of((tr): Transaction | readonly TransactionSpec[] => {
+      // Layer 2: Drop stray non-pointer/non-keyboard +1 caret echo immediately
+      // following a Windows punctuation insertion (Chromium/TSF selectionchange
+      // fired 1 tick after EditContext.textupdate or beforeinput).
+      if (!tr.docChanged && tr.selection && lastPunctInsert) {
+        const now = Date.now();
+        const recent = now - lastPunctInsert.at <= STRAY_SELECT_WINDOW_MS;
+        const startMain = tr.startState.selection.main;
+        const nextMain = tr.newSelection.main;
+        const isUnattributedSelect =
+          tr.isUserEvent('select') &&
+          !tr.isUserEvent('select.pointer') &&
+          !tr.isUserEvent('select.keyboard');
+        if (
+          recent &&
+          isUnattributedSelect &&
+          tr.startState.selection.ranges.length === 1 &&
+          tr.newSelection.ranges.length === 1 &&
+          startMain.empty &&
+          nextMain.empty &&
+          startMain.head === lastPunctInsert.pos &&
+          nextMain.head > lastPunctInsert.pos &&
+          nextMain.head <= lastPunctInsert.pos + 2
+        ) {
+          lastPunctInsert = null;
+          return [];
+        }
+        if (!recent) lastPunctInsert = null;
+        return tr;
+      }
+
+      if (!tr.docChanged || !tr.isUserEvent('input.type')) return tr;
+      if (tr.startState.selection.ranges.length !== 1 || tr.newSelection.ranges.length !== 1) {
+        return tr;
+      }
+
+      const startSel = tr.startState.selection.main;
+      let changeCount = 0;
+      let insFrom = -1;
+      let insTo = -1;
+      let insText = '';
+      tr.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
+        changeCount += 1;
+        insFrom = fromA;
+        insTo = toA;
+        insText = inserted.toString();
+      });
+
+      if (
+        changeCount !== 1 ||
+        insText.length === 0 ||
+        insText.length > 4 ||
+        insText.includes('\n') ||
+        !WINDOWS_PUNCT_RE.test(insText)
+      ) {
+        lastPunctInsert = null;
+        return tr;
+      }
+
+      // Only guard insertions/replacements scoped to the pre-edit selection
+      // (never interfere with multi-character overtypes or mid-line rewrites).
+      if (insFrom < startSel.from || insTo > startSel.to) {
+        lastPunctInsert = null;
+        return tr;
+      }
+
+      const expectedPos = insFrom + insText.length;
+      const nextMain = tr.newSelection.main;
+      lastPunctInsert = { pos: expectedPos, at: Date.now() };
+
+      // Layer 1: If EditContext.textupdate / DOMObserver overshot the caret
+      // into pre-existing text after the inserted punctuation (+1 or +2 chars),
+      // snap it back to `insFrom + insText.length`.
+      if (
+        nextMain.empty &&
+        nextMain.head > expectedPos &&
+        nextMain.head <= expectedPos + 2 &&
+        expectedPos < tr.newDoc.length
+      ) {
+        return [
+          tr,
+          {
+            selection: EditorSelection.cursor(expectedPos),
+            sequential: true,
+          },
+        ];
+      }
+
+      return tr;
+    }),
+  ];
+}
+
+/**
  * Tracks native composition events in editor state so StateField-based
  * decoration producers can also freeze during IME input. CodeMirror exposes
  * `view.composing` to ViewPlugins, but block widgets must be provided from a
@@ -104,6 +239,7 @@ export function shouldInterceptWindowsCjkPunctuation(
  */
 export function imeCompositionGuard(): Extension {
   return [
+    createWindowsPunctuationCaretGuard(isWindowsImeHost),
     EditorView.domEventHandlers({
       compositionstart(_event, view) {
         holdImeFreeze(view, true);

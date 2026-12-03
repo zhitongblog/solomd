@@ -262,13 +262,210 @@ pub fn encode_for_disk(content: &str, encoding: &str) -> Result<Vec<u8>, String>
     Ok(cow.into_owned())
 }
 
+static ATOMIC_SAVE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn is_lnk_path(p: &Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("lnk"))
+        == Some(true)
+}
+
+fn is_transient_windows_lock(err: &std::io::Error) -> bool {
+    if err.kind() == std::io::ErrorKind::PermissionDenied {
+        return true;
+    }
+    matches!(err.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// Atomically write `bytes` to `path` via a sibling temporary file + `sync_all` + rename.
+///
+/// Feedback 2026-12-03 #2: plain `std::fs::write` opens the destination with
+/// `TRUNCATE_EXISTING` first, so any transient sharing violation (cloud sync,
+/// antivirus, Windows Search / shortcut shell handler) or I/O error mid-write
+/// leaves the original document truncated to 0 bytes while reporting a save
+/// failure. Writing to a sibling temp file first and swapping via `fs::rename`
+/// guarantees the original file is never truncated or emptied on failure.
+pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+
+    if is_lnk_path(path) && path.exists() {
+        return Err(
+            "Refusing to overwrite a Windows shortcut (.lnk) file directly; open the target document instead."
+                .to_string(),
+        );
+    }
+
+    // Preserve symlinks by targeting the canonical file behind the symlink.
+    let real_target = if fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+
+    if is_lnk_path(&real_target) && real_target.exists() {
+        return Err(
+            "Refusing to overwrite a Windows shortcut (.lnk) file directly; open the target document instead."
+                .to_string(),
+        );
+    }
+
+    // Fail fast before creating any temp file if the destination is explicitly read-only.
+    let existing_meta = fs::metadata(&real_target).ok();
+    if let Some(ref meta) = existing_meta {
+        if meta.permissions().readonly() {
+            return Err("write failed: target file is read-only".to_string());
+        }
+    }
+
+    let parent = real_target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let pid = std::process::id();
+
+    let mut tmp_path = None;
+    let mut tmp_file = None;
+    let mut create_err: Option<std::io::Error> = None;
+    for _ in 0..8 {
+        let seq = ATOMIC_SAVE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let candidate = parent.join(format!(".solomd-save-{pid}-{seq}.tmp"));
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(f) => {
+                tmp_path = Some(candidate);
+                tmp_file = Some(f);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                create_err = Some(e);
+                break;
+            }
+        }
+    }
+
+    let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
+        (Some(p), Some(f)) => (p, f),
+        _ => {
+            let reason = create_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "could not allocate temporary save file".to_string());
+            return Err(format!("write failed: {reason}"));
+        }
+    };
+
+    if let Err(e) = tmp_file.write_all(bytes).and_then(|_| tmp_file.sync_all()) {
+        drop(tmp_file);
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("write failed: {e}"));
+    }
+
+    // Preserve existing permissions on Unix (e.g. executable or group-writable notes).
+    #[cfg(unix)]
+    if let Some(ref meta) = existing_meta {
+        let _ = tmp_file.set_permissions(meta.permissions());
+    }
+
+    // Drop handle before renaming (mandatory on Windows).
+    drop(tmp_file);
+
+    // Atomically swap temp file over target, retrying briefly on transient Windows locks.
+    let retry_delays_ms: [u64; 5] = [30, 60, 120, 200, 300];
+    let mut last_err: Option<std::io::Error> = None;
+    for attempt in 0..=retry_delays_ms.len() {
+        match fs::rename(&tmp_path, &real_target) {
+            Ok(()) => {
+                last_err = None;
+                break;
+            }
+            Err(e) if attempt < retry_delays_ms.len() && is_transient_windows_lock(&e) => {
+                last_err = Some(e);
+                std::thread::sleep(std::time::Duration::from_millis(retry_delays_ms[attempt]));
+            }
+            Err(e) => {
+                last_err = Some(e);
+                break;
+            }
+        }
+    }
+
+    if let Some(e) = last_err {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("write failed: {e}"));
+    }
+
+    Ok(())
+}
+
 pub fn write_file_inner(path: String, content: String, encoding: String) -> Result<(), String> {
     let bytes = encode_for_disk(&content, &encoding)?;
-    fs::write(&path, &bytes).map_err(|e| format!("write failed: {e}"))?;
+    atomic_write_bytes(Path::new(&path), &bytes)?;
 
     super::watcher::mark_self_write(&path);
 
     Ok(())
+}
+
+/// Resolve a Windows `.lnk` shell shortcut to its real target path so opening a
+/// shortcut to a Markdown note edits/saves the underlying `.md` file rather than
+/// reading raw `.lnk` binary data. On non-Windows platforms returns `path` as-is.
+#[tauri::command]
+pub async fn resolve_shortcut_path(path: String) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        if !is_lnk_path(Path::new(&path)) {
+            return Ok(path);
+        }
+        tauri::async_runtime::spawn_blocking(move || resolve_windows_lnk_target(&path))
+            .await
+            .map_err(|e| format!("join: {e}"))?
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(path)
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn resolve_windows_lnk_target(path: &str) -> Result<String, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    if !is_lnk_path(Path::new(path)) {
+        return Ok(path.to_string());
+    }
+    let output = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); \
+             $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:SOLOMD_LNK_PATH); \
+             if ($s.TargetPath) { [Console]::Write($s.TargetPath) }",
+        ])
+        .env("SOLOMD_LNK_PATH", path)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("shortcut resolve failed: {e}"))?;
+
+    if !output.status.success() {
+        return Err(format!(
+            "shortcut resolve failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let target = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if target.is_empty() {
+        return Err("shortcut has no target path".to_string());
+    }
+    Ok(target)
 }
 
 /// Read raw bytes from disk. v3.5: counterpart to `write_binary_file` —
@@ -4624,5 +4821,58 @@ mod v523_regression_tests {
         assert_eq!(fs::read(&staged_exe).unwrap(), b"NEW_EXE_BYTES");
         assert_eq!(fs::read(stage.join("solomd-mcp.exe")).unwrap(), b"NEW_MCP_BYTES");
         assert!(!stage.join("data").exists());
+    }
+
+    #[test]
+    fn atomic_write_preserves_original_on_failure_and_protects_lnk() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("note.md");
+        let original = "# Important Note\n\nDo not lose this content.\n";
+        write_file_inner(
+            note.to_string_lossy().into_owned(),
+            original.to_string(),
+            "UTF-8".to_string(),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap(), original);
+
+        // No leftover temp save files after a clean atomic write.
+        let leftover_tmps: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".solomd-save-"))
+            .collect();
+        assert!(leftover_tmps.is_empty(), "temp file should be cleaned up");
+
+        // Read-only file: save returns Err and original bytes remain completely intact (never truncated to 0).
+        let mut perms = fs::metadata(&note).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&note, perms).unwrap();
+        let err = write_file_inner(
+            note.to_string_lossy().into_owned(),
+            "overwritten".to_string(),
+            "UTF-8".to_string(),
+        );
+        assert!(err.is_err(), "read-only file must fail save");
+        assert_eq!(
+            fs::read_to_string(&note).unwrap(),
+            original,
+            "failed save must never truncate or empty original file"
+        );
+        let mut restore = fs::metadata(&note).unwrap().permissions();
+        restore.set_readonly(false);
+        fs::set_permissions(&note, restore).unwrap();
+
+        // `.lnk` shortcut file: write_file_inner refuses to overwrite shortcut binary.
+        let shortcut = dir.path().join("note.md.lnk");
+        let lnk_bytes = b"L\x00\x00\x00fake-shortcut-payload";
+        fs::write(&shortcut, lnk_bytes).unwrap();
+        let lnk_err = write_file_inner(
+            shortcut.to_string_lossy().into_owned(),
+            "# oops".to_string(),
+            "UTF-8".to_string(),
+        );
+        assert!(lnk_err.is_err(), "must refuse overwriting .lnk shortcut");
+        assert_eq!(fs::read(&shortcut).unwrap(), lnk_bytes);
     }
 }

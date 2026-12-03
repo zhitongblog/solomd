@@ -90,6 +90,7 @@
         "installerHooks": "installer.nsh"
       },
       "wix": {
+        "template": "wix/main.wxs",
         "bannerPath": "windows/banner.bmp",
         "dialogImagePath": "windows/dialog.bmp"
       }

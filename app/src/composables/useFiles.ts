@@ -353,6 +353,20 @@ export function useFiles() {
       }
     }
 
+    // Feedback 2026-12-03 #2 — Resolve Windows `.lnk` shortcuts to their real
+    // target document before opening, so dragging or opening a shortcut to a
+    // `.md` file edits and saves the target instead of the `.lnk` binary.
+    if (/\.lnk$/i.test(path)) {
+      try {
+        const resolved = await invoke<string>('resolve_shortcut_path', { path });
+        if (resolved && resolved !== path) {
+          path = resolved;
+        }
+      } catch (e) {
+        console.warn('[openPath] failed to resolve .lnk shortcut target', e);
+      }
+    }
+
     // #139 — iOS app-container paths embed a per-install UUID
     // (/…/Data/Application/<UUID>/…) that iOS CHANGES on every app update, so
     // an absolute path persisted in "recent files" (or a restored tab) points

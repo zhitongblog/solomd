@@ -613,7 +613,7 @@ async function pushCloudApi() {
       : `Starting upload to cloud drive (${settings.cloudApiProvider})…`,
   );
   try {
-    const res = await invoke<{ uploaded: number; message: string }>('cloud_api_push_workspace', {
+    const res = await invoke<{ uploaded: number; message: string; remote_updates_available?: number }>('cloud_api_push_workspace', {
       workspace: workspace.currentFolder,
       provider: settings.cloudApiProvider,
       accessToken: getEffectiveApiToken(),
@@ -629,6 +629,9 @@ async function pushCloudApi() {
     apiStatusKind.value = 'ok';
     finishChannelProgress('cloud_api', true, `✅ ${res.message}`);
     toasts.success(res.message);
+    if ((res.remote_updates_available ?? 0) > 0) {
+      setTimeout(() => { void pullCloudApi(); }, 80);
+    }
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
@@ -776,7 +779,7 @@ async function pushWorkspace() {
       : `Starting upload to WebDAV server (${settings.webdavUrl})…`,
   );
   try {
-    const res = await invoke<{ uploaded: number; message: string }>('webdav_push_workspace', {
+    const res = await invoke<{ uploaded: number; message: string; remote_updates_available?: number }>('webdav_push_workspace', {
       workspace: workspace.currentFolder,
       url: settings.webdavUrl,
       username: settings.webdavUsername,
@@ -792,6 +795,9 @@ async function pushWorkspace() {
     statusKind.value = 'ok';
     finishChannelProgress('webdav', true, `✅ ${res.message}`);
     toasts.success(res.message);
+    if ((res.remote_updates_available ?? 0) > 0) {
+      setTimeout(() => { void pullWorkspace(); }, 80);
+    }
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
@@ -920,7 +926,7 @@ async function pushCloudVault() {
       : `Starting sync to local cloud folder (${settings.cloudVaultDir})…`,
   );
   try {
-    const res = await invoke<{ uploaded: number; message: string }>('cloud_vault_push_workspace', {
+    const res = await invoke<{ uploaded: number; message: string; remote_updates_available?: number }>('cloud_vault_push_workspace', {
       workspace: workspace.currentFolder,
       vaultDir: settings.cloudVaultDir,
       passphrase: settings.cloudVaultPassphrase,
@@ -934,6 +940,9 @@ async function pushCloudVault() {
     finishChannelProgress('local_vault', true, `✅ ${res.message}`);
     toasts.success(res.message);
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
+    if ((res.remote_updates_available ?? 0) > 0) {
+      setTimeout(() => { void pullCloudVault(); }, 80);
+    }
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     vaultStatusText.value = msg;

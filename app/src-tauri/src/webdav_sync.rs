@@ -177,6 +177,11 @@ pub struct WebdavSyncResult {
     pub uploaded: usize,
     pub downloaded: usize,
     pub message: String,
+    /// #777 — Number of other files on the cloud that are newer than (or absent
+    /// from / removed relative to) this local workspace, allowing the frontend
+    /// to trigger an automatic follow-up pull after a successful push.
+    #[serde(default)]
+    pub remote_updates_available: usize,
 }
 
 const VAULT_MANIFEST_NAME: &str = "solomd-vault.json";
@@ -999,10 +1004,12 @@ fn classify_missing_local_on_push(
     MissingLocalDisposition::SafeDelete
 }
 
-/// #769 — Merge entries that exist in the remote manifest but are absent locally:
+/// #769 + #777 — Merge entries that exist in the remote manifest but are absent locally:
 /// preserve newly created remote files (`KeepRemoteNew`) and protect files that
 /// another device modified since our `local_base` (`PreserveRemoteModified`,
-/// recording them in `conflict_blocked` so the user is prompted to pull & merge).
+/// recording non-metadata files in `conflict_blocked` so the user is prompted to
+/// pull & merge). Returns the count of newly created remote files (`KeepRemoteNew`)
+/// so the caller can report `remote_updates_available` (#777).
 fn merge_missing_remote_entries_for_push(
     remote_files: &BTreeMap<String, SyncFileManifestEntry>,
     new_files_map: &mut BTreeMap<String, SyncFileManifestEntry>,
@@ -1010,7 +1017,8 @@ fn merge_missing_remote_entries_for_push(
     this_client_id: &str,
     conflict_blocked: &mut Vec<String>,
     channel: &str,
-) {
+) -> usize {
+    let mut remote_new_count = 0usize;
     for (rem_rel_key, rem_entry) in remote_files {
         if new_files_map.contains_key(rem_rel_key) {
             continue;
@@ -1018,10 +1026,13 @@ fn merge_missing_remote_entries_for_push(
         match classify_missing_local_on_push(local_base, rem_rel_key, rem_entry, this_client_id) {
             MissingLocalDisposition::KeepRemoteNew => {
                 new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                remote_new_count += 1;
             }
             MissingLocalDisposition::PreserveRemoteModified => {
                 new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
-                if !conflict_blocked.contains(rem_rel_key) {
+                if is_sync_tree_meta(Path::new(rem_rel_key)) {
+                    remote_new_count += 1;
+                } else if !conflict_blocked.contains(rem_rel_key) {
                     conflict_blocked.push(rem_rel_key.clone());
                 }
                 append_sync_log(
@@ -1035,6 +1046,177 @@ fn merge_missing_remote_entries_for_push(
             MissingLocalDisposition::SafeDelete => {}
         }
     }
+    remote_new_count
+}
+
+/// #775 — Decide what to do on push when a local file is ABSENT from the cloud
+/// manifest (`manifest.files.get(&rel)` is `None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AbsentFromRemoteDisposition {
+    /// Truly new local file (never in `local_base`, or cloud manifest didn't exist yet).
+    UploadNew,
+    /// Previously synced (`base_sha` matches local file) and deleted/moved on another
+    /// device -> skip uploading so we never resurrect it; let follow-up pull clean up.
+    SkipRemotelyRemoved,
+    /// Previously synced, modified locally (`local_sha != base_sha`), and deleted/moved
+    /// on another device -> block upload and prompt user to pull & reconcile.
+    ConflictRemotelyRemoved,
+}
+
+fn classify_absent_from_remote_on_push(
+    remote_had_manifest: bool,
+    rel: &str,
+    local_sha: &str,
+    base_sha: Option<&str>,
+) -> AbsentFromRemoteDisposition {
+    if !remote_had_manifest {
+        return AbsentFromRemoteDisposition::UploadNew;
+    }
+    let Some(base) = base_sha else {
+        return AbsentFromRemoteDisposition::UploadNew;
+    };
+    if is_sync_tree_meta(Path::new(rel)) {
+        return AbsentFromRemoteDisposition::UploadNew;
+    }
+    if base == local_sha {
+        AbsentFromRemoteDisposition::SkipRemotelyRemoved
+    } else {
+        AbsentFromRemoteDisposition::ConflictRemotelyRemoved
+    }
+}
+
+/// #776 — Collect direct child names per directory from a set of slash-separated
+/// relative file paths and directory paths so `merge_tree_order_json` can prune
+/// entries that no longer exist on disk or in the cloud manifest.
+fn collect_live_children_by_dir(
+    files: impl IntoIterator<Item = String>,
+    dirs: impl IntoIterator<Item = String>,
+) -> BTreeMap<String, HashSet<String>> {
+    let mut by_dir: BTreeMap<String, HashSet<String>> = BTreeMap::new();
+    let mut register = |rel: &str| {
+        let clean = rel.replace('\\', "/");
+        let clean = clean.trim_matches('/');
+        if clean.is_empty() {
+            return;
+        }
+        let first_seg = clean.split('/').next().unwrap_or("");
+        if first_seg == ".solomd" || first_seg == SYNC_META_DIR || should_skip_dir(first_seg) {
+            return;
+        }
+        let mut cur = clean;
+        loop {
+            match cur.rsplit_once('/') {
+                Some((parent, name)) => {
+                    if !name.is_empty() {
+                        by_dir
+                            .entry(parent.to_string())
+                            .or_default()
+                            .insert(name.to_string());
+                    }
+                    cur = parent;
+                }
+                None => {
+                    by_dir
+                        .entry(String::new())
+                        .or_default()
+                        .insert(cur.to_string());
+                    break;
+                }
+            }
+        }
+    };
+    for f in files {
+        register(&f);
+    }
+    for d in dirs {
+        register(&d);
+    }
+    by_dir
+}
+
+/// #776 — Structurally merge two `.solomd/order.json` payloads without conflict:
+/// preserves `primary` (typically cloud/remote) ordering per directory, appends
+/// any newly created entries from `secondary` (local) not already listed, deduplicates,
+/// and optionally filters out stale entries absent from `live_children_by_dir`.
+pub fn merge_tree_order_json(
+    local_bytes: &[u8],
+    remote_bytes: &[u8],
+    live_children_by_dir: Option<&BTreeMap<String, HashSet<String>>>,
+) -> Option<Vec<u8>> {
+    let local_map: BTreeMap<String, Vec<String>> = serde_json::from_slice(local_bytes).ok()?;
+    let remote_map: BTreeMap<String, Vec<String>> = serde_json::from_slice(remote_bytes).ok()?;
+
+    let mut all_dirs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for k in remote_map.keys() {
+        all_dirs.insert(k.clone());
+    }
+    for k in local_map.keys() {
+        all_dirs.insert(k.clone());
+    }
+
+    let mut merged: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for dir_key in all_dirs {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut items: Vec<String> = Vec::new();
+        let live_set = live_children_by_dir.and_then(|m| m.get(&dir_key));
+        let keep_item = |name: &str| -> bool {
+            match live_set {
+                Some(set) => set.contains(name),
+                None => live_children_by_dir.is_none(),
+            }
+        };
+        if let Some(r_items) = remote_map.get(&dir_key) {
+            for item in r_items {
+                if !item.is_empty() && keep_item(item) && seen.insert(item.clone()) {
+                    items.push(item.clone());
+                }
+            }
+        }
+        if let Some(l_items) = local_map.get(&dir_key) {
+            for item in l_items {
+                if !item.is_empty() && keep_item(item) && seen.insert(item.clone()) {
+                    items.push(item.clone());
+                }
+            }
+        }
+        if !items.is_empty() {
+            merged.insert(dir_key, items);
+        }
+    }
+
+    serde_json::to_vec_pretty(&merged).ok()
+}
+
+/// #776 — On pull, if `.solomd/order.json` already exists locally with different
+/// content, structurally merge local + remote entries against the union of local
+/// disk files/dirs and remote manifest files/dirs so neither device loses newly
+/// created notes from the tree order.
+fn resolve_pull_tree_order_bytes(
+    workspace: &Path,
+    local_rel: &str,
+    local_target: &Path,
+    remote_plain: Vec<u8>,
+    remote_manifest: &SyncFolderManifest,
+) -> Vec<u8> {
+    if local_rel != ".solomd/order.json" || !local_target.is_file() {
+        return remote_plain;
+    }
+    let Ok(existing_bytes) = std::fs::read(local_target) else {
+        return remote_plain;
+    };
+    if existing_bytes == remote_plain {
+        return remote_plain;
+    }
+    let mut local_files_vec = Vec::new();
+    collect_local_files(workspace, workspace, &mut local_files_vec);
+    let mut local_dirs_vec = Vec::new();
+    collect_local_dirs(workspace, workspace, &mut local_dirs_vec);
+    let mut all_files: Vec<String> = local_files_vec.into_iter().map(|(r, _)| r).collect();
+    all_files.extend(remote_manifest.files.keys().cloned());
+    let mut all_dirs = local_dirs_vec;
+    all_dirs.extend(remote_manifest.dirs.iter().cloned());
+    let live = collect_live_children_by_dir(all_files, all_dirs);
+    merge_tree_order_json(&existing_bytes, &remote_plain, Some(&live)).unwrap_or(remote_plain)
 }
 
 /// #700 + #752 — Write `.solomd-sync/manifest.json` after a push WITHOUT poisoning
@@ -3005,7 +3187,7 @@ pub async fn webdav_push_workspace(
 
     // Fetch remote `.solomd-sync/manifest.json` if present for incremental SHA-256 skipping & 3-way conflict check
     let sync_manifest_url = build_target_url(&url, &target_remote, SYNC_MANIFEST_REL);
-    let mut folder_manifest: SyncFolderManifest = match client
+    let (remote_had_manifest, mut folder_manifest): (bool, SyncFolderManifest) = match client
         .get(&sync_manifest_url)
         .basic_auth(username.trim(), Some(password.as_str()))
         .send()
@@ -3013,23 +3195,27 @@ pub async fn webdav_push_workspace(
     {
         Ok(r) if r.status().is_success() => {
             let b = r.bytes().await.unwrap_or_default();
-            serde_json::from_slice(&b).unwrap_or_default()
+            (true, serde_json::from_slice(&b).unwrap_or_default())
         }
-        _ => SyncFolderManifest {
-            version: 1,
-            workspace_name: workspace_folder_name(&ws_path),
-            updated_at: now_unix_secs(),
-            encrypted: use_encryption,
-            vault_crypto: None,
-            files: BTreeMap::new(),
-            dirs: Vec::new(),
-        },
+        _ => (
+            false,
+            SyncFolderManifest {
+                version: 1,
+                workspace_name: workspace_folder_name(&ws_path),
+                updated_at: now_unix_secs(),
+                encrypted: use_encryption,
+                vault_crypto: None,
+                files: BTreeMap::new(),
+                dirs: Vec::new(),
+            },
+        ),
     };
 
     let local_base = read_local_base_manifest(&ws_path);
     let this_client_id = get_or_create_workspace_client_id(&ws_path);
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -3068,6 +3254,7 @@ pub async fn webdav_push_workspace(
                 // Local file was NOT modified on this device since last sync, while another device updated WebDAV
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 emit_sync_progress(
                     "webdav",
                     "push",
@@ -3080,7 +3267,12 @@ pub async fn webdav_push_workspace(
             if is_concurrent_remote_conflict(prev, &remote_rel, use_encryption, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel.clone());
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    // #776 — Never block push on `.solomd/order.json` / `sort.json`; merge cleanly on follow-up pull.
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel.clone());
+                }
                 continue;
             }
             if prev.remote_rel != remote_rel {
@@ -3088,7 +3280,26 @@ pub async fn webdav_push_workspace(
             }
             let _ = save_local_version_snapshot(&ws_path, &rel, &plain_bytes, "WebDAV 同步快照", max_v);
         } else {
-            let _ = save_local_version_snapshot(&ws_path, &rel, &plain_bytes, "首次 WebDAV 同步快照", max_v);
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log(
+                        "webdav",
+                        "push",
+                        &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"),
+                    );
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {
+                    let _ = save_local_version_snapshot(&ws_path, &rel, &plain_bytes, "首次 WebDAV 同步快照", max_v);
+                }
+            }
         }
 
         emit_sync_progress(
@@ -3166,7 +3377,7 @@ pub async fn webdav_push_workspace(
         );
     }
 
-    merge_missing_remote_entries_for_push(
+    remote_updates_available += merge_missing_remote_entries_for_push(
         &folder_manifest.files,
         &mut new_files_map,
         local_base.as_ref(),
@@ -3231,6 +3442,7 @@ pub async fn webdav_push_workspace(
         uploaded,
         downloaded: 0,
         message: msg,
+        remote_updates_available,
     })
 }
 
@@ -3364,6 +3576,7 @@ pub async fn webdav_pull_workspace(
                 uploaded: 0,
                 downloaded: 0,
                 message: "Remote WebDAV folder is empty".into(),
+                remote_updates_available: 0,
             });
         }
         if status == 401 || status == 403 {
@@ -3510,10 +3723,15 @@ pub async fn webdav_pull_workspace(
                         }
                     }
                 }
+                let write_bytes = if let Some(ref fm) = folder_manifest {
+                    resolve_pull_tree_order_bytes(&ws_path, &local_rel, &local_target, plain_bytes, fm)
+                } else {
+                    plain_bytes
+                };
                 if let Some(parent) = local_target.parent() {
                     let _ = std::fs::create_dir_all(parent);
                 }
-                std::fs::write(&local_target, &plain_bytes)
+                std::fs::write(&local_target, &write_bytes)
                     .map_err(|e| format!("Write error for {local_rel}: {e}"))?;
                 downloaded_or_matched.insert(local_rel.clone());
                 downloaded += 1;
@@ -3557,6 +3775,7 @@ pub async fn webdav_pull_workspace(
         uploaded: 0,
         downloaded,
         message: msg,
+        remote_updates_available: 0,
     })
 }
 
@@ -3710,7 +3929,8 @@ pub fn cloud_vault_push_options_inner(
 
     let local_base = read_local_base_manifest(workspace);
     let sync_manifest_path = target_root.join(SYNC_MANIFEST_REL);
-    let mut folder_manifest: SyncFolderManifest = if sync_manifest_path.exists() {
+    let remote_had_manifest = sync_manifest_path.exists();
+    let mut folder_manifest: SyncFolderManifest = if remote_had_manifest {
         std::fs::read_to_string(&sync_manifest_path)
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -3743,13 +3963,14 @@ pub fn cloud_vault_push_options_inner(
     let mut uploaded = 0usize;
     let mut downloaded = 0usize;
     let mut conflicts = 0usize;
+    let mut remote_updates_available = 0usize;
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
     for (idx, (rel, full_path)) in files.into_iter().enumerate() {
-        let plain_bytes = std::fs::read(&full_path)
+        let mut plain_bytes = std::fs::read(&full_path)
             .map_err(|e| format!("读取 {rel} 失败: {e}"))?;
-        let sha = sha256_hex(&plain_bytes);
+        let mut sha = sha256_hex(&plain_bytes);
         let cat_rel = map_categorized_rel_path(&rel, categorize_files);
         let remote_rel = if encrypted {
             format!("{cat_rel}.enc")
@@ -3818,20 +4039,29 @@ pub fn cloud_vault_push_options_inner(
                         };
                         if let Some(rem_plain) = rem_plain_opt {
                             if rem_plain != plain_bytes {
-                                let _ = save_local_version_snapshot(
-                                    workspace,
-                                    &rel,
-                                    &rem_plain,
-                                    "多端冲突备份 (云端另一设备版本)",
-                                    max_versions,
-                                );
-                                let _ = write_conflict_copy_file(
-                                    workspace,
-                                    &rel,
-                                    &rem_plain,
-                                    "云端版本",
-                                );
-                                conflicts += 1;
+                                if rel == ".solomd/order.json" {
+                                    // #776 — Auto-merge concurrent `.solomd/order.json` updates without conflict.
+                                    if let Some(merged) = merge_tree_order_json(&plain_bytes, &rem_plain, None) {
+                                        let _ = std::fs::write(&full_path, &merged);
+                                        plain_bytes = merged;
+                                        sha = sha256_hex(&plain_bytes);
+                                    }
+                                } else if !is_sync_tree_meta(Path::new(&rel)) {
+                                    let _ = save_local_version_snapshot(
+                                        workspace,
+                                        &rel,
+                                        &rem_plain,
+                                        "多端冲突备份 (云端另一设备版本)",
+                                        max_versions,
+                                    );
+                                    let _ = write_conflict_copy_file(
+                                        workspace,
+                                        &rel,
+                                        &rem_plain,
+                                        "云端版本",
+                                    );
+                                    conflicts += 1;
+                                }
                             }
                         }
                     }
@@ -3846,13 +4076,30 @@ pub fn cloud_vault_push_options_inner(
                 );
             }
         } else {
-            let _ = save_local_version_snapshot(
-                workspace,
-                &rel,
-                &plain_bytes,
-                "首次同步快照",
-                max_versions,
-            );
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    conflicts += 1;
+                    append_sync_log(
+                        "local_vault",
+                        "push",
+                        &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"),
+                    );
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {
+                    let _ = save_local_version_snapshot(
+                        workspace,
+                        &rel,
+                        &plain_bytes,
+                        "首次同步快照",
+                        max_versions,
+                    );
+                }
+            }
         }
 
         let target_file = target_root.join(&remote_rel);
@@ -3918,6 +4165,7 @@ pub fn cloud_vault_push_options_inner(
             ) {
                 MissingLocalDisposition::KeepRemoteNew => {
                     new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                    remote_updates_available += 1;
                 }
                 MissingLocalDisposition::PreserveRemoteModified => {
                     new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
@@ -3980,6 +4228,7 @@ pub fn cloud_vault_push_options_inner(
         uploaded,
         downloaded,
         message: final_msg,
+        remote_updates_available,
     })
 }
 
@@ -4188,7 +4437,12 @@ pub fn cloud_vault_pull_options_inner(
                             max_versions,
                         );
                     }
-                    std::fs::write(&local_target, &plain_bytes)
+                    let write_bytes = if let Some(ref fm) = folder_manifest {
+                        resolve_pull_tree_order_bytes(workspace, &local_rel, &local_target, plain_bytes.clone(), fm)
+                    } else {
+                        plain_bytes.clone()
+                    };
+                    std::fs::write(&local_target, &write_bytes)
                         .map_err(|e| format!("写入文件 {local_rel} 失败: {e}"))?;
                 }
             }
@@ -4263,6 +4517,7 @@ pub fn cloud_vault_pull_options_inner(
         uploaded: 0,
         downloaded,
         message: final_msg,
+        remote_updates_available: 0,
     })
 }
 
@@ -6097,6 +6352,7 @@ async fn baidu_push_folder(
     let mut archive_specs: Vec<(String, String, String)> = Vec::new();
     let mut stale_remote_paths: Vec<String> = Vec::new();
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut new_files_map = BTreeMap::new();
 
@@ -6134,13 +6390,19 @@ async fn baidu_push_folder(
                 // while another device updated it on Baidu Netdisk (`prev.sha256 != sha`).
                 new_files_map.insert(rel, prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 continue;
             }
             if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
-                // #706 + #752 — True concurrent modification by ANOTHER workspace replica.
+                // #706 + #752 + #776 — True concurrent modification by ANOTHER workspace replica.
+                // Never block push on `.solomd/order.json` / `sort.json`; merge cleanly on follow-up pull.
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel);
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel);
+                }
                 continue;
             }
             let old_remote_full = format!("{ws_remote_root}/{}", prev.remote_rel);
@@ -6163,15 +6425,34 @@ async fn baidu_push_folder(
                 is_first_sync: false,
             });
         } else {
-            pending_uploads.push(PendingBaiduUpload {
-                rel,
-                full_path,
-                remote_rel,
-                sha,
-                size,
-                loaded_bytes,
-                is_first_sync: true,
-            });
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log(
+                        "cloud_api",
+                        "push",
+                        &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"),
+                    );
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {
+                    pending_uploads.push(PendingBaiduUpload {
+                        rel,
+                        full_path,
+                        remote_rel,
+                        sha,
+                        size,
+                        loaded_bytes,
+                        is_first_sync: true,
+                    });
+                }
+            }
         }
     }
     if hash_cache_dirty {
@@ -6206,10 +6487,13 @@ async fn baidu_push_folder(
                 }
                 MissingLocalDisposition::KeepRemoteNew => {
                     new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                    remote_updates_available += 1;
                 }
                 MissingLocalDisposition::PreserveRemoteModified => {
                     new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
-                    if !conflict_blocked.contains(rem_rel_key) {
+                    if is_sync_tree_meta(Path::new(rem_rel_key)) {
+                        remote_updates_available += 1;
+                    } else if !conflict_blocked.contains(rem_rel_key) {
                         conflict_blocked.push(rem_rel_key.clone());
                     }
                     append_sync_log(
@@ -6476,6 +6760,7 @@ async fn baidu_push_folder(
         message: format!(
             "百度网盘{mode_label}同步完成：新增/更新 {uploaded} 个文件，跳过未改动 {skipped} 个文件（网盘路径：{ws_remote_root}）"
         ),
+        remote_updates_available,
     })
 }
 
@@ -6744,6 +7029,7 @@ async fn baidu_pull_folder(
                                 uploaded: 0,
                                 downloaded: count,
                                 message: format!("已从百度网盘旧版加密包还原 {count} 个文件"),
+                                remote_updates_available: 0,
                             });
                         }
                     }
@@ -6908,11 +7194,16 @@ async fn baidu_pull_folder(
                 }
             }
 
+            let write_bytes = if let Some(ref fm) = manifest_opt {
+                resolve_pull_tree_order_bytes(workspace, &local_rel, &local_target, plain_bytes, fm)
+            } else {
+                plain_bytes
+            };
             if let Some(parent) = local_target.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| format!("创建本地目录失败: {e}"))?;
             }
-            std::fs::write(&local_target, &plain_bytes)
+            std::fs::write(&local_target, &write_bytes)
                 .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
             downloaded_or_matched.insert(local_rel.clone());
             downloaded += 1;
@@ -6974,6 +7265,7 @@ async fn baidu_pull_folder(
         message: format!(
             "已从百度网盘专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个文件{removed_note}{conflict_note}）"
         ),
+        remote_updates_available: 0,
     })
 }
 
@@ -7032,6 +7324,8 @@ async fn onedrive_push_folder(
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -7060,18 +7354,38 @@ async fn onedrive_push_folder(
             {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 continue;
             }
             if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel.clone());
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel.clone());
+                }
                 continue;
             }
             if prev.remote_rel != remote_rel {
                 stale_remote_rel = Some(prev.remote_rel.clone());
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "OneDrive 同步快照", max_versions);
+        } else {
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log("cloud_api", "push", &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"));
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {}
+            }
         }
 
         let upload_bytes = if let Some(ref key) = enc_key {
@@ -7127,7 +7441,7 @@ async fn onedrive_push_folder(
         );
     }
 
-    merge_missing_remote_entries_for_push(
+    remote_updates_available += merge_missing_remote_entries_for_push(
         &manifest.files,
         &mut new_files_map,
         local_base.as_ref(),
@@ -7169,6 +7483,7 @@ async fn onedrive_push_folder(
         uploaded,
         downloaded: 0,
         message: format!("OneDrive 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        remote_updates_available,
     })
 }
 
@@ -7250,7 +7565,10 @@ async fn onedrive_pull_folder(
                     Some(b_sha) => local_sha != b_sha && entry.sha256 != b_sha,
                     None => true,
                 };
-                if is_conflict && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some() {
+                if is_conflict
+                    && !is_sync_tree_meta(Path::new(local_rel))
+                    && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some()
+                {
                     conflicts += 1;
                 }
             }
@@ -7277,6 +7595,13 @@ async fn onedrive_pull_folder(
         } else {
             raw_bytes
         };
+        let plain_bytes = resolve_pull_tree_order_bytes(
+            workspace,
+            local_rel,
+            &target_local,
+            plain_bytes,
+            &manifest,
+        );
         if let Some(parent) = target_local.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -7320,6 +7645,7 @@ async fn onedrive_pull_folder(
         message: format!(
             "已从 OneDrive 专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个{conflict_note}）"
         ),
+        remote_updates_available: 0,
     })
 }
 
@@ -7383,6 +7709,8 @@ async fn dropbox_push_folder(
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -7411,18 +7739,38 @@ async fn dropbox_push_folder(
             {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 continue;
             }
             if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel.clone());
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel.clone());
+                }
                 continue;
             }
             if prev.remote_rel != remote_rel {
                 stale_remote_rel = Some(prev.remote_rel.clone());
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "Dropbox 同步快照", max_versions);
+        } else {
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log("cloud_api", "push", &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"));
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {}
+            }
         }
 
         let upload_bytes = if let Some(ref key) = enc_key {
@@ -7482,7 +7830,7 @@ async fn dropbox_push_folder(
         );
     }
 
-    merge_missing_remote_entries_for_push(
+    remote_updates_available += merge_missing_remote_entries_for_push(
         &manifest.files,
         &mut new_files_map,
         local_base.as_ref(),
@@ -7531,6 +7879,7 @@ async fn dropbox_push_folder(
         uploaded,
         downloaded: 0,
         message: format!("Dropbox 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        remote_updates_available,
     })
 }
 
@@ -7609,7 +7958,10 @@ async fn dropbox_pull_folder(
                     Some(b_sha) => local_sha != b_sha && entry.sha256 != b_sha,
                     None => true,
                 };
-                if is_conflict && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some() {
+                if is_conflict
+                    && !is_sync_tree_meta(Path::new(local_rel))
+                    && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some()
+                {
                     conflicts += 1;
                 }
             }
@@ -7634,6 +7986,13 @@ async fn dropbox_pull_folder(
         } else {
             raw_bytes
         };
+        let plain_bytes = resolve_pull_tree_order_bytes(
+            workspace,
+            local_rel,
+            &target_local,
+            plain_bytes,
+            &manifest,
+        );
         if let Some(parent) = target_local.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -7677,6 +8036,7 @@ async fn dropbox_pull_folder(
         message: format!(
             "已从 Dropbox 专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个{conflict_note}）"
         ),
+        remote_updates_available: 0,
     })
 }
 
@@ -7864,6 +8224,8 @@ async fn alipan_push_folder(
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -7892,15 +8254,35 @@ async fn alipan_push_folder(
             {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 continue;
             }
             if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel.clone());
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel.clone());
+                }
                 continue;
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "阿里云盘同步快照", max_versions);
+        } else {
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log("cloud_api", "push", &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"));
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {}
+            }
         }
 
         let upload_bytes = if let Some(ref key) = enc_key {
@@ -7946,7 +8328,7 @@ async fn alipan_push_folder(
         );
     }
 
-    merge_missing_remote_entries_for_push(
+    remote_updates_available += merge_missing_remote_entries_for_push(
         &manifest.files,
         &mut new_files_map,
         local_base.as_ref(),
@@ -7990,6 +8372,7 @@ async fn alipan_push_folder(
         uploaded,
         downloaded: 0,
         message: format!("阿里云盘分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        remote_updates_available,
     })
 }
 
@@ -8069,7 +8452,10 @@ async fn alipan_pull_folder(
                     Some(b_sha) => local_sha != b_sha && entry.sha256 != b_sha,
                     None => true,
                 };
-                if is_conflict && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some() {
+                if is_conflict
+                    && !is_sync_tree_meta(Path::new(local_rel))
+                    && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some()
+                {
                     conflicts += 1;
                 }
             }
@@ -8099,6 +8485,13 @@ async fn alipan_pull_folder(
         } else {
             raw_bytes
         };
+        let plain_bytes = resolve_pull_tree_order_bytes(
+            workspace,
+            local_rel,
+            &target_local,
+            plain_bytes,
+            &manifest,
+        );
         if let Some(parent) = target_local.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -8142,6 +8535,7 @@ async fn alipan_pull_folder(
         message: format!(
             "已从阿里云盘专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个{conflict_note}）"
         ),
+        remote_updates_available: 0,
     })
 }
 
@@ -8394,6 +8788,8 @@ async fn gdrive_push_folder(
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -8422,15 +8818,35 @@ async fn gdrive_push_folder(
             {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 continue;
             }
             if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel.clone());
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel.clone());
+                }
                 continue;
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "Google Drive 同步快照", max_versions);
+        } else {
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log("cloud_api", "push", &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"));
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {}
+            }
         }
 
         let upload_bytes = if let Some(ref key) = enc_key {
@@ -8476,7 +8892,7 @@ async fn gdrive_push_folder(
         );
     }
 
-    merge_missing_remote_entries_for_push(
+    remote_updates_available += merge_missing_remote_entries_for_push(
         &manifest.files,
         &mut new_files_map,
         local_base.as_ref(),
@@ -8519,6 +8935,7 @@ async fn gdrive_push_folder(
         uploaded,
         downloaded: 0,
         message: format!("Google Drive 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        remote_updates_available,
     })
 }
 
@@ -8596,7 +9013,10 @@ async fn gdrive_pull_folder(
                     Some(b_sha) => local_sha != b_sha && entry.sha256 != b_sha,
                     None => true,
                 };
-                if is_conflict && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some() {
+                if is_conflict
+                    && !is_sync_tree_meta(Path::new(local_rel))
+                    && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some()
+                {
                     conflicts += 1;
                 }
             }
@@ -8626,6 +9046,13 @@ async fn gdrive_pull_folder(
         } else {
             raw_bytes
         };
+        let plain_bytes = resolve_pull_tree_order_bytes(
+            workspace,
+            local_rel,
+            &target_local,
+            plain_bytes,
+            &manifest,
+        );
         if let Some(parent) = target_local.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -8669,6 +9096,7 @@ async fn gdrive_pull_folder(
         message: format!(
             "已从 Google Drive 专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个{conflict_note}）"
         ),
+        remote_updates_available: 0,
     })
 }
 
@@ -8968,6 +9396,8 @@ async fn r2_push_folder(
     let total_files = local_files.len();
     let mut uploaded = 0usize;
     let mut skipped = 0usize;
+    let mut remote_updates_available = 0usize;
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -8995,12 +9425,17 @@ async fn r2_push_folder(
             {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
+                remote_updates_available += 1;
                 continue;
             }
             if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
-                conflict_blocked.push(rel.clone());
+                if is_sync_tree_meta(Path::new(&rel)) {
+                    remote_updates_available += 1;
+                } else {
+                    conflict_blocked.push(rel.clone());
+                }
                 continue;
             }
             let _ = save_local_version_snapshot(
@@ -9010,6 +9445,21 @@ async fn r2_push_folder(
                 "Cloudflare R2 同步快照",
                 max_versions,
             );
+        } else {
+            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+                AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
+                    skipped += 1;
+                    remote_updates_available += 1;
+                    continue;
+                }
+                AbsentFromRemoteDisposition::ConflictRemotelyRemoved => {
+                    skipped += 1;
+                    conflict_blocked.push(rel.clone());
+                    append_sync_log("cloud_api", "push", &format!("🛡️ 云端已由其他设备删除或移动，已阻止重新上传本地修改: {rel}"));
+                    continue;
+                }
+                AbsentFromRemoteDisposition::UploadNew => {}
+            }
         }
 
         let upload_bytes = if let Some(ref key) = enc_key {
@@ -9044,7 +9494,7 @@ async fn r2_push_folder(
         );
     }
 
-    merge_missing_remote_entries_for_push(
+    remote_updates_available += merge_missing_remote_entries_for_push(
         &manifest.files,
         &mut new_files_map,
         local_base.as_ref(),
@@ -9083,6 +9533,7 @@ async fn r2_push_folder(
             "Cloudflare R2 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({}/{prefix})",
             creds.bucket
         ),
+        remote_updates_available,
     })
 }
 
@@ -9155,7 +9606,10 @@ async fn r2_pull_folder(
                     Some(b_sha) => local_sha != b_sha && entry.sha256 != b_sha,
                     None => true,
                 };
-                if is_conflict && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some() {
+                if is_conflict
+                    && !is_sync_tree_meta(Path::new(local_rel))
+                    && write_conflict_copy_file(workspace, local_rel, &existing, "本地修改").is_some()
+                {
                     conflicts += 1;
                 }
             }
@@ -9171,6 +9625,13 @@ async fn r2_pull_folder(
         } else {
             raw_bytes
         };
+        let plain_bytes = resolve_pull_tree_order_bytes(
+            workspace,
+            local_rel,
+            &target_local,
+            plain_bytes,
+            &manifest,
+        );
         if let Some(parent) = target_local.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -9215,6 +9676,7 @@ async fn r2_pull_folder(
             "已从 Cloudflare R2 ({}/{prefix}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个{conflict_note}）",
             creds.bucket
         ),
+        remote_updates_available: 0,
     })
 }
 
@@ -9393,6 +9855,7 @@ pub async fn cloud_api_push_workspace(
         uploaded: count,
         downloaded: 0,
         message: final_msg,
+        remote_updates_available: 0,
     })
 }
 
@@ -9566,6 +10029,7 @@ pub async fn cloud_api_pull_workspace(
         uploaded: 0,
         downloaded: extracted,
         message: final_msg,
+        remote_updates_available: 0,
     })
 }
 
@@ -10870,5 +11334,105 @@ mod tests {
             &["同步目录20".into()],
         );
         assert!(!unrelated.has_conflict);
+    }
+
+    #[test]
+    fn issue_775_absent_from_remote_prevents_resurrection_and_flags_delete_modify_conflict() {
+        // Brand-new file never in local_base -> UploadNew
+        assert_eq!(
+            classify_absent_from_remote_on_push(true, "brand_new.md", "sha_new", None),
+            AbsentFromRemoteDisposition::UploadNew
+        );
+        // Remote manifest doesn't exist yet (fresh cloud folder) -> UploadNew even if base_sha existed
+        assert_eq!(
+            classify_absent_from_remote_on_push(false, "note.md", "sha_v1", Some("sha_v1")),
+            AbsentFromRemoteDisposition::UploadNew
+        );
+        // PC A deleted/moved note.md; PC B did NOT edit note.md -> SkipRemotelyRemoved (no resurrection!)
+        assert_eq!(
+            classify_absent_from_remote_on_push(true, "dirA/note.md", "sha_v1", Some("sha_v1")),
+            AbsentFromRemoteDisposition::SkipRemotelyRemoved
+        );
+        // PC A deleted/moved note.md; PC B DID edit note.md -> ConflictRemotelyRemoved (block & prompt!)
+        assert_eq!(
+            classify_absent_from_remote_on_push(true, "dirA/note.md", "sha_v2_local", Some("sha_v1")),
+            AbsentFromRemoteDisposition::ConflictRemotelyRemoved
+        );
+        // Tree metadata files never trigger delete/modify conflict
+        assert_eq!(
+            classify_absent_from_remote_on_push(true, ".solomd/order.json", "sha_v2", Some("sha_v1")),
+            AbsentFromRemoteDisposition::UploadNew
+        );
+    }
+
+    #[test]
+    fn issue_776_tree_order_json_merges_concurrent_new_files_without_conflict_and_prunes_deleted() {
+        let local_order = r#"{
+            "": ["01 笔记", "note_b.md", "deleted_on_a.md"],
+            "01 笔记": ["b1.md", "shared.md"]
+        }"#
+        .as_bytes();
+        let remote_order = r#"{
+            "": ["01 笔记", "note_a.md"],
+            "01 笔记": ["shared.md", "a1.md"]
+        }"#
+        .as_bytes();
+        let live = collect_live_children_by_dir(
+            vec![
+                "note_a.md".into(),
+                "note_b.md".into(),
+                "01 笔记/shared.md".into(),
+                "01 笔记/a1.md".into(),
+                "01 笔记/b1.md".into(),
+            ],
+            vec!["01 笔记".into()],
+        );
+        let merged_bytes = merge_tree_order_json(local_order, remote_order, Some(&live)).unwrap();
+        let merged: BTreeMap<String, Vec<String>> = serde_json::from_slice(&merged_bytes).unwrap();
+
+        // Root preserves remote order, appends PC B's new `note_b.md`, and prunes deleted `deleted_on_a.md`
+        assert_eq!(
+            merged.get("").unwrap(),
+            &vec!["01 笔记".to_string(), "note_a.md".to_string(), "note_b.md".to_string()]
+        );
+        // Subfolder merges both `a1.md` and `b1.md` cleanly with no duplicate `shared.md`
+        assert_eq!(
+            merged.get("01 笔记").unwrap(),
+            &vec!["shared.md".to_string(), "a1.md".to_string(), "b1.md".to_string()]
+        );
+    }
+
+    #[test]
+    fn issue_777_push_reports_remote_updates_available_for_auto_pull() {
+        let make = |rel: &str, sha: &str, client: Option<&str>| SyncFileManifestEntry {
+            local_rel: rel.to_string(),
+            remote_rel: rel.to_string(),
+            sha256: sha.to_string(),
+            size: 64,
+            updated_at: 2000,
+            encrypted: false,
+            client_id: client.map(|s| s.to_string()),
+        };
+
+        let mut remote_files = BTreeMap::new();
+        remote_files.insert("from_pc_b_1.md".into(), make("from_pc_b_1.md", "sha_b1", Some("ws_B")));
+        remote_files.insert("from_pc_b_2.md".into(), make("from_pc_b_2.md", "sha_b2", Some("ws_B")));
+
+        let mut new_files_map = BTreeMap::new();
+        new_files_map.insert("local_edit.md".into(), make("local_edit.md", "sha_a1", Some("ws_A")));
+
+        let mut conflict_blocked = Vec::new();
+        let remote_new = merge_missing_remote_entries_for_push(
+            &remote_files,
+            &mut new_files_map,
+            None,
+            "ws_A",
+            &mut conflict_blocked,
+            "cloud_api",
+        );
+        assert_eq!(remote_new, 2);
+        assert!(conflict_blocked.is_empty());
+        assert!(new_files_map.contains_key("from_pc_b_1.md"));
+        assert!(new_files_map.contains_key("from_pc_b_2.md"));
     }
 }
