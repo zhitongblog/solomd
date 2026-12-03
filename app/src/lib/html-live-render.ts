@@ -185,8 +185,8 @@ export function findInlineHtmlSpans(line: string): LiveInlineHtmlSpan[] {
   return spans;
 }
 
-const SUP_SPAN_RE = /(?<![\\[\]^])\^([^\s^~\\](?:[^^\s\n]*?[^\s^~\\])?)\^(?!\^)/g;
-const SUB_SPAN_RE = /(?<![\\~])~([^\s~\\](?:[^~\s\n]*?[^\s~\\])?)~(?!~)/g;
+const SUP_SPAN_RE = /\^([^\s^~\\](?:[^^\s\n]*?[^\s^~\\])?)\^(?!\^)/g;
+const SUB_SPAN_RE = /~([^\s~\\](?:[^~\s\n]*?[^\s~\\])?)~(?!~)/g;
 
 /**
  * Find Markdown superscript `^sup^` and subscript `~sub~` spans (#284) on a
@@ -195,7 +195,7 @@ const SUB_SPAN_RE = /(?<![\\~])~([^\s~\\](?:[^~\s\n]*?[^\s~\\])?)~(?!~)/g;
  */
 export function findSupSubSpans(line: string): LiveInlineHtmlSpan[] {
   const masked = line
-    .replace(/\$\$[^$\n]+\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$/g, (m) => ' '.repeat(m.length))
+    .replace(/\$\$[^$\n]+\$\$|\$(?!\s)[^$\n]*?[^\s$]\$/g, (m) => ' '.repeat(m.length))
     .replace(/\[\^[^\]\n]+\]/g, (m) => ' '.repeat(m.length))
     .replace(/\]\([^)\n]*\)/g, (m) => ' '.repeat(m.length))
     .replace(/https?:\/\/\S+/g, (m) => ' '.repeat(m.length));
@@ -205,6 +205,8 @@ export function findSupSubSpans(line: string): LiveInlineHtmlSpan[] {
   let m: RegExpExecArray | null;
   while ((m = SUP_SPAN_RE.exec(masked)) !== null) {
     const start = m.index;
+    const prev = start > 0 ? masked[start - 1] : '';
+    if (prev && (prev === '\\' || prev === '[' || prev === ']' || prev === '^')) continue;
     const end = start + m[0].length;
     spans.push({
       kind: 'sup',
@@ -219,6 +221,8 @@ export function findSupSubSpans(line: string): LiveInlineHtmlSpan[] {
   SUB_SPAN_RE.lastIndex = 0;
   while ((m = SUB_SPAN_RE.exec(masked)) !== null) {
     const start = m.index;
+    const prev = start > 0 ? masked[start - 1] : '';
+    if (prev === '\\' || prev === '~') continue;
     const end = start + m[0].length;
     spans.push({
       kind: 'sub',

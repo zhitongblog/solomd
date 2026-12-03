@@ -2,6 +2,7 @@ import { EditorView, keymap } from '@codemirror/view';
 import { Prec, type Extension } from '@codemirror/state';
 import {
   acceptCompletion,
+  closeCompletion,
   completionStatus,
   startCompletion,
   type CompletionContext,
@@ -10,6 +11,7 @@ import {
 // Explicit .ts for the same reason as in fence-languages.ts: fence-languages.test.ts
 // loads fenceLanguageComplete with plain `node --test`.
 import {
+  computeAutoCloseFence,
   filterFenceLanguages,
   isInsideFenceBefore,
   matchFenceOpener,
@@ -61,8 +63,16 @@ export function fenceLanguageComplete(context: CompletionContext): CompletionRes
  * one keystroke that opens a fence.
  */
 export function fenceLanguageExtension(enabled: () => boolean = () => true): Extension {
+  // #774 — Track whether the user explicitly moved the popup selection with
+  // ArrowDown/ArrowUp so bare ` ``` ` + immediate Enter creates a plain code
+  // block (` ```\n|\n``` `) instead of accidentally inserting `mermaid`, while
+  // ` ```sql ` + Enter or ` ``` ` + ↓ + Enter still accepts the chosen language.
+  let userNavigatedPopup = false;
   return [
     EditorView.updateListener.of((update) => {
+      if (completionStatus(update.state) === null) {
+        userNavigatedPopup = false;
+      }
       if (!enabled() || !update.docChanged || update.view.composing) return;
 
       const view = update.view;
@@ -113,12 +123,65 @@ export function fenceLanguageExtension(enabled: () => boolean = () => true): Ext
     // CM binds Ctrl-Space, Enter, Escape, ↑/↓ and PgUp/PgDn for completions but
     // not Tab. Tab already means "indent" here, so this only claims the key
     // while a completion is actually open and hands it straight back otherwise.
+    //
+    // #774 — Enter on an opening fence line (` ```sql ` + Enter): if the fence
+    // language popup is open, accept the selected language first and then
+    // auto-close the fence (`\n<indent>\n<indent>``` `) with the caret parked
+    // on the empty body line inside the block. Also works when the popup is
+    // closed (e.g. after Esc, custom language, or bare ` ``` `).
     Prec.highest(
       keymap.of([
         {
           key: 'Tab',
           run: (view) =>
             completionStatus(view.state) === 'active' ? acceptCompletion(view) : false,
+        },
+        {
+          key: 'ArrowDown',
+          run: (view) => {
+            if (completionStatus(view.state) === 'active') userNavigatedPopup = true;
+            return false;
+          },
+        },
+        {
+          key: 'ArrowUp',
+          run: (view) => {
+            if (completionStatus(view.state) === 'active') userNavigatedPopup = true;
+            return false;
+          },
+        },
+        {
+          key: 'Enter',
+          run: (view) => {
+            if (view.composing) return false;
+            const sel = view.state.selection.main;
+            if (!sel.empty) return false;
+            const status = completionStatus(view.state);
+            if (status === 'active') {
+              const line = view.state.doc.lineAt(sel.head);
+              const beforeInLine = view.state.doc.sliceString(line.from, sel.head);
+              const opener = matchFenceOpener(beforeInLine);
+              const isFencePopup =
+                opener !== null &&
+                !isInsideFenceBefore(view.state.doc.sliceString(0, line.from));
+              if (!isFencePopup) return false;
+              if (opener.query.length > 0 || userNavigatedPopup) {
+                acceptCompletion(view);
+              } else {
+                closeCompletion(view);
+              }
+              userNavigatedPopup = false;
+            }
+            const headAfter = view.state.selection.main.head;
+            const auto = computeAutoCloseFence(view.state.doc.toString(), headAfter);
+            if (!auto) return status === 'active';
+            view.dispatch({
+              changes: { from: headAfter, to: headAfter, insert: auto.insert },
+              selection: { anchor: headAfter + auto.caretDelta },
+              scrollIntoView: true,
+            });
+            return true;
+          },
         },
       ]),
     ),

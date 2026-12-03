@@ -405,6 +405,7 @@ export interface JsPdfOutlineOptions {
 export interface JsPdfOutlineLike {
   add(parent: unknown, title: string, options: JsPdfOutlineOptions): unknown;
   makeString?: (val: string) => string;
+  render?: () => string;
   renderItems?: (parent: any) => void;
   ctx?: {
     val?: string;
@@ -414,6 +415,10 @@ export interface JsPdfOutlineLike {
         getCurrentPageInfo?: () => { pageNumber?: number };
         getPageInfo?: (pageNumber: number) => { objId: number };
         getVerticalCoordinateString?: (y: number) => string;
+        write?: (str: string) => void;
+        events?: {
+          subscribe?: (topic: string, callback: () => void) => unknown;
+        };
       };
     };
   };
@@ -449,6 +454,8 @@ export interface PdfMeasuredLink {
 
 const HEX_OUTLINE_PATCHED = Symbol.for('solomd.pdfHexOutlineString');
 const OUTLINE_DEST_PATCHED = Symbol.for('solomd.pdfOutlineDestTop');
+const OUTLINE_PAGEMODE_PATCHED = Symbol.for('solomd.pdfOutlinePageMode');
+const OUTLINE_PAGEMODE_SUBSCRIBED = Symbol.for('solomd.pdfOutlinePageModeSubscribed');
 
 /**
  * #563 — Encode a PDF `/Title` string safely for jsPDF's outline dictionary.
@@ -797,6 +804,7 @@ export function populatePdfOutline(
     };
     patchedObj[OUTLINE_DEST_PATCHED] = true;
   }
+  let addedCount = 0;
   const stack: Array<{ level: number; node: unknown }> = [];
   for (const h of headings) {
     const title = h.text.replace(/\s+/g, ' ').trim();
@@ -816,6 +824,30 @@ export function populatePdfOutline(
     }
     const node = outline.add(parent, title, addOpts);
     stack.push({ level, node });
+    addedCount++;
+  }
+  // #773 — Tell PDF viewers (Acrobat, Edge, Chrome, Preview, WPS, etc.) to
+  // auto-open the left bookmark sidebar whenever the PDF has outline items.
+  if (addedCount > 0 && typeof outline.render === 'function' && !patchedObj[OUTLINE_PAGEMODE_PATCHED]) {
+    const origRender = outline.render;
+    outline.render = function renderWithUseOutlines(this: JsPdfOutlineLike) {
+      const rendered = origRender.call(this);
+      const pdfDoc = this.ctx?.pdf;
+      const internal = pdfDoc?.internal as (NonNullable<NonNullable<JsPdfOutlineLike['ctx']>['pdf']>['internal'] & Record<symbol, boolean>) | undefined;
+      if (
+        internal &&
+        typeof internal.write === 'function' &&
+        typeof internal.events?.subscribe === 'function' &&
+        !internal[OUTLINE_PAGEMODE_SUBSCRIBED]
+      ) {
+        internal[OUTLINE_PAGEMODE_SUBSCRIBED] = true;
+        internal.events.subscribe('putCatalog', () => {
+          internal.write?.('/PageMode /UseOutlines');
+        });
+      }
+      return rendered;
+    };
+    patchedObj[OUTLINE_PAGEMODE_PATCHED] = true;
   }
 }
 
@@ -1116,12 +1148,12 @@ export async function capturePdfRaster(
       };
     });
 
-    // #515 — Measure heading positions on the live container before `toCanvas()`
-    // removes the overlay, so `finish()` can inject a navigable PDF outline.
+    // #515 / #772 — Measure heading positions on the live container before `toCanvas()`
+    // removes the overlay, skipping headings nested inside blockquotes/details/TOC.
     const rawHeadingsCss = Array.from(
       measurePage.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
     )
-      .filter((el) => !el.closest('.md-toc'))
+      .filter((el) => !el.closest('.md-toc, blockquote, details'))
       .map((el) => {
         const customLevel = Number(el.getAttribute('data-toc-level'));
         const level =

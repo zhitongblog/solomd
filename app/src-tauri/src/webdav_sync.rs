@@ -963,6 +963,80 @@ fn is_concurrent_remote_conflict(
     true
 }
 
+/// #769 — Decide what to do on push when a file exists in the remote manifest
+/// but no longer exists in the local workspace (e.g. deleted locally or moved
+/// via a folder rename on this PC while another PC modified the file).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MissingLocalDisposition {
+    /// Never present in our `local_base`: created by another device. Always preserve.
+    KeepRemoteNew,
+    /// Present in our `local_base`, AND modified on the cloud by another device
+    /// since our last sync (delete/rename vs modify conflict). Never delete or drop
+    /// from the remote manifest; preserve it and alert the user to pull & merge.
+    PreserveRemoteModified,
+    /// Present in our `local_base` and unchanged on the cloud (or last updated by
+    /// this same workspace): safe to propagate our local deletion/rename.
+    SafeDelete,
+}
+
+fn classify_missing_local_on_push(
+    local_base: Option<&SyncFolderManifest>,
+    rem_rel_key: &str,
+    rem_entry: &SyncFileManifestEntry,
+    this_client_id: &str,
+) -> MissingLocalDisposition {
+    let Some(base_entry) = local_base.and_then(|b| b.files.get(rem_rel_key)) else {
+        return MissingLocalDisposition::KeepRemoteNew;
+    };
+    let remote_changed = if !rem_entry.sha256.is_empty() && !base_entry.sha256.is_empty() {
+        rem_entry.sha256 != base_entry.sha256
+    } else {
+        rem_entry.updated_at > base_entry.updated_at || rem_entry.size != base_entry.size
+    };
+    if remote_changed && rem_entry.client_id.as_deref() != Some(this_client_id) {
+        return MissingLocalDisposition::PreserveRemoteModified;
+    }
+    MissingLocalDisposition::SafeDelete
+}
+
+/// #769 — Merge entries that exist in the remote manifest but are absent locally:
+/// preserve newly created remote files (`KeepRemoteNew`) and protect files that
+/// another device modified since our `local_base` (`PreserveRemoteModified`,
+/// recording them in `conflict_blocked` so the user is prompted to pull & merge).
+fn merge_missing_remote_entries_for_push(
+    remote_files: &BTreeMap<String, SyncFileManifestEntry>,
+    new_files_map: &mut BTreeMap<String, SyncFileManifestEntry>,
+    local_base: Option<&SyncFolderManifest>,
+    this_client_id: &str,
+    conflict_blocked: &mut Vec<String>,
+    channel: &str,
+) {
+    for (rem_rel_key, rem_entry) in remote_files {
+        if new_files_map.contains_key(rem_rel_key) {
+            continue;
+        }
+        match classify_missing_local_on_push(local_base, rem_rel_key, rem_entry, this_client_id) {
+            MissingLocalDisposition::KeepRemoteNew => {
+                new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+            }
+            MissingLocalDisposition::PreserveRemoteModified => {
+                new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                if !conflict_blocked.contains(rem_rel_key) {
+                    conflict_blocked.push(rem_rel_key.clone());
+                }
+                append_sync_log(
+                    channel,
+                    "push",
+                    &format!(
+                        "🛡️ 远端存在其他设备的新修改，已阻止因本地删除/重命名而移除云端文件: {rem_rel_key}"
+                    ),
+                );
+            }
+            MissingLocalDisposition::SafeDelete => {}
+        }
+    }
+}
+
 /// #700 + #752 — Write `.solomd-sync/manifest.json` after a push WITHOUT poisoning
 /// it with remote-only versions this device has never downloaded, WHILE always
 /// promoting entries that THIS push just uploaded (`uploaded_rels`).
@@ -3092,17 +3166,14 @@ pub async fn webdav_push_workspace(
         );
     }
 
-    for (rem_rel_key, rem_entry) in &folder_manifest.files {
-        if !new_files_map.contains_key(rem_rel_key) {
-            let was_deleted_locally = local_base
-                .as_ref()
-                .map(|b| b.files.contains_key(rem_rel_key))
-                .unwrap_or(false);
-            if !was_deleted_locally {
-                new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
-            }
-        }
-    }
+    merge_missing_remote_entries_for_push(
+        &folder_manifest.files,
+        &mut new_files_map,
+        local_base.as_ref(),
+        &this_client_id,
+        &mut conflict_blocked,
+        "webdav",
+    );
 
     let mut local_dirs = Vec::new();
     collect_local_dirs(&ws_path, &ws_path, &mut local_dirs);
@@ -3834,15 +3905,32 @@ pub fn cloud_vault_push_options_inner(
         );
     }
 
-    // Preserve any files in remote manifest that were created by another device
+    // Preserve any files in remote manifest that were created OR modified by another device (#769)
     for (rem_rel_key, rem_entry) in &folder_manifest.files {
-        if !new_files_map.contains_key(rem_rel_key) {
-            let was_deleted_locally = local_base
-                .as_ref()
-                .map(|b| b.files.contains_key(rem_rel_key))
-                .unwrap_or(false);
-            if !was_deleted_locally && target_root.join(&rem_entry.remote_rel).exists() {
-                new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+        if !new_files_map.contains_key(rem_rel_key)
+            && target_root.join(&rem_entry.remote_rel).exists()
+        {
+            match classify_missing_local_on_push(
+                local_base.as_ref(),
+                rem_rel_key,
+                rem_entry,
+                &this_client_id,
+            ) {
+                MissingLocalDisposition::KeepRemoteNew => {
+                    new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                }
+                MissingLocalDisposition::PreserveRemoteModified => {
+                    new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                    conflicts += 1;
+                    append_sync_log(
+                        "local_vault",
+                        "push",
+                        &format!(
+                            "🛡️ 远端存在其他设备的新修改，已阻止因本地删除/重命名而移除云端文件: {rem_rel_key}"
+                        ),
+                    );
+                }
+                MissingLocalDisposition::SafeDelete => {}
             }
         }
     }
@@ -6098,23 +6186,40 @@ async fn baidu_push_folder(
     }
     for (rem_rel_key, rem_entry) in &manifest.files {
         if !new_files_map.contains_key(rem_rel_key) && !pending_upload_rels.contains(rem_rel_key) {
-            let was_deleted_locally = local_base
-                .as_ref()
-                .map(|b| b.files.contains_key(rem_rel_key))
-                .unwrap_or(false);
-            if was_deleted_locally {
-                stale_remote_paths.push(format!("{ws_remote_root}/{}", rem_entry.remote_rel));
-                let mut cur = rem_entry.remote_rel.as_str();
-                while let Some(slash) = cur.rfind('/') {
-                    let parent = &cur[..slash];
-                    if parent.is_empty() {
-                        break;
+            match classify_missing_local_on_push(
+                local_base.as_ref(),
+                rem_rel_key,
+                rem_entry,
+                &this_client_id,
+            ) {
+                MissingLocalDisposition::SafeDelete => {
+                    stale_remote_paths.push(format!("{ws_remote_root}/{}", rem_entry.remote_rel));
+                    let mut cur = rem_entry.remote_rel.as_str();
+                    while let Some(slash) = cur.rfind('/') {
+                        let parent = &cur[..slash];
+                        if parent.is_empty() {
+                            break;
+                        }
+                        candidate_stale_dirs.insert(parent.to_string());
+                        cur = parent;
                     }
-                    candidate_stale_dirs.insert(parent.to_string());
-                    cur = parent;
                 }
-            } else {
-                new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                MissingLocalDisposition::KeepRemoteNew => {
+                    new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                }
+                MissingLocalDisposition::PreserveRemoteModified => {
+                    new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
+                    if !conflict_blocked.contains(rem_rel_key) {
+                        conflict_blocked.push(rem_rel_key.clone());
+                    }
+                    append_sync_log(
+                        "cloud_api",
+                        "push",
+                        &format!(
+                            "🛡️ 远端存在其他设备的新修改，已阻止因本地删除/重命名而移除云端文件: {rem_rel_key}"
+                        ),
+                    );
+                }
             }
         }
     }
@@ -7022,6 +7127,15 @@ async fn onedrive_push_folder(
         );
     }
 
+    merge_missing_remote_entries_for_push(
+        &manifest.files,
+        &mut new_files_map,
+        local_base.as_ref(),
+        &this_client_id,
+        &mut conflict_blocked,
+        "cloud_api",
+    );
+
     let mut local_dirs = Vec::new();
     collect_local_dirs(workspace, workspace, &mut local_dirs);
     let (merged_dirs, _) = merge_synced_dirs_for_push(
@@ -7367,6 +7481,15 @@ async fn dropbox_push_folder(
             format!("[{}/{}] 已上传: {rel}", idx + 1, total_files),
         );
     }
+
+    merge_missing_remote_entries_for_push(
+        &manifest.files,
+        &mut new_files_map,
+        local_base.as_ref(),
+        &this_client_id,
+        &mut conflict_blocked,
+        "cloud_api",
+    );
 
     let mut local_dirs = Vec::new();
     collect_local_dirs(workspace, workspace, &mut local_dirs);
@@ -7822,6 +7945,15 @@ async fn alipan_push_folder(
             format!("[{}/{}] 已上传: {rel}", idx + 1, total_files),
         );
     }
+
+    merge_missing_remote_entries_for_push(
+        &manifest.files,
+        &mut new_files_map,
+        local_base.as_ref(),
+        &this_client_id,
+        &mut conflict_blocked,
+        "cloud_api",
+    );
 
     let mut local_dirs = Vec::new();
     collect_local_dirs(workspace, workspace, &mut local_dirs);
@@ -8343,6 +8475,15 @@ async fn gdrive_push_folder(
             format!("[{}/{}] 已上传: {rel}", idx + 1, total_files),
         );
     }
+
+    merge_missing_remote_entries_for_push(
+        &manifest.files,
+        &mut new_files_map,
+        local_base.as_ref(),
+        &this_client_id,
+        &mut conflict_blocked,
+        "cloud_api",
+    );
 
     let mut local_dirs = Vec::new();
     collect_local_dirs(workspace, workspace, &mut local_dirs);
@@ -8902,6 +9043,15 @@ async fn r2_push_folder(
             format!("[{}/{}] 已上传: {rel}", idx + 1, total_files),
         );
     }
+
+    merge_missing_remote_entries_for_push(
+        &manifest.files,
+        &mut new_files_map,
+        local_base.as_ref(),
+        &this_client_id,
+        &mut conflict_blocked,
+        "cloud_api",
+    );
 
     let mut local_dirs = Vec::new();
     collect_local_dirs(workspace, workspace, &mut local_dirs);
@@ -9498,6 +9648,21 @@ pub fn format_sync_journal_entry(
     out
 }
 
+fn journal_paths_overlap(a: &str, b: &str) -> bool {
+    let na = a.replace('\\', "/");
+    let na = na.trim_matches('/');
+    let nb = b.replace('\\', "/");
+    let nb = nb.trim_matches('/');
+    if na.is_empty() || nb.is_empty() {
+        return false;
+    }
+    if na == nb {
+        return true;
+    }
+    (na.len() > nb.len() && na.starts_with(nb) && na.as_bytes()[nb.len()] == b'/')
+        || (nb.len() > na.len() && nb.starts_with(na) && nb.as_bytes()[na.len()] == b'/')
+}
+
 pub fn check_journal_conflict_inner(
     local_journal: &str,
     remote_journal: &str,
@@ -9509,14 +9674,14 @@ pub fn check_journal_conflict_inner(
     let local_last_ts = local_entries.last().map(|e| e.timestamp).unwrap_or(0);
     let latest_remote_ts = remote_entries.last().map(|e| e.timestamp).unwrap_or(0);
 
-    let pending_set: std::collections::HashSet<&str> =
-        pending_paths.iter().map(|s| s.as_str()).collect();
     let mut other_devices: Vec<String> = Vec::new();
     let mut conflicting_files: Vec<String> = Vec::new();
 
     // #743 — Detect unseen entries from other devices BOTH by timestamp AND by
     // set-difference against `local_entries`, so multi-PC clock skew (e.g. PC A
     // running 1 minute ahead of PC B) can never hide PC B's recent edits.
+    // #769 — Also match folder prefixes (e.g. pending rename of `同步目录2` vs
+    // remote edit of `同步目录2/note.md`).
     for entry in remote_entries.iter().filter(|e| {
         e.device_id != my_device_id
             && (e.timestamp > local_last_ts || !local_entries.contains(e))
@@ -9525,16 +9690,18 @@ pub fn check_journal_conflict_inner(
             other_devices.push(entry.device_id.clone());
         }
         for op in &entry.ops {
-            if (pending_set.is_empty() || pending_set.contains(op.path.as_str()))
-                && !conflicting_files.contains(&op.path)
-            {
+            let matches_pending = pending_paths.is_empty()
+                || pending_paths
+                    .iter()
+                    .any(|p| journal_paths_overlap(p, &op.path));
+            if matches_pending && !conflicting_files.contains(&op.path) {
                 conflicting_files.push(op.path.clone());
             }
         }
     }
 
     let has_conflict = !other_devices.is_empty()
-        && (pending_set.is_empty() || !conflicting_files.is_empty());
+        && (pending_paths.is_empty() || !conflicting_files.is_empty());
 
     SyncJournalConflict {
         has_conflict,
@@ -10567,5 +10734,141 @@ mod tests {
 
         // Second push with no changes is a clean no-op
         assert!(!snapshot_workspace_tree_order_for_push(ws));
+    }
+
+    #[test]
+    fn issue_769_folder_rename_preserves_remote_modified_files_on_push() {
+        let make = |rel: &str, sha: &str, client: Option<&str>| SyncFileManifestEntry {
+            local_rel: rel.to_string(),
+            remote_rel: rel.to_string(),
+            sha256: sha.to_string(),
+            size: 128,
+            updated_at: 1000,
+            encrypted: false,
+            client_id: client.map(|s| s.to_string()),
+        };
+
+        // Initial synced baseline on PC A
+        let mut base_files = BTreeMap::new();
+        base_files.insert("同步目录2/note.md".into(), make("同步目录2/note.md", "sha_v1", Some("ws_A")));
+        base_files.insert("同步目录2/unmodified.md".into(), make("同步目录2/unmodified.md", "sha_u1", Some("ws_A")));
+        base_files.insert("同步目录2/own_edit.md".into(), make("同步目录2/own_edit.md", "sha_own1", Some("ws_A")));
+        let local_base = SyncFolderManifest {
+            version: 1,
+            workspace_name: "Vault".into(),
+            updated_at: 1000,
+            encrypted: false,
+            vault_crypto: None,
+            files: base_files,
+            dirs: vec!["同步目录2".into()],
+        };
+
+        // Cloud manifest after PC B modified `同步目录2/note.md` and added `同步目录2/new_from_b.md`
+        let mut remote_files = BTreeMap::new();
+        remote_files.insert("同步目录2/note.md".into(), make("同步目录2/note.md", "sha_v2_from_b", Some("ws_B")));
+        remote_files.insert("同步目录2/unmodified.md".into(), make("同步目录2/unmodified.md", "sha_u1", Some("ws_A")));
+        remote_files.insert("同步目录2/own_edit.md".into(), make("同步目录2/own_edit.md", "sha_own2", Some("ws_A")));
+        remote_files.insert("同步目录2/new_from_b.md".into(), make("同步目录2/new_from_b.md", "sha_new_b", Some("ws_B")));
+
+        // PC A renamed `同步目录2` -> `同步目录-2`, so local push only contains `同步目录-2/...`
+        let mut new_files_map = BTreeMap::new();
+        new_files_map.insert("同步目录-2/note.md".into(), make("同步目录-2/note.md", "sha_v1", Some("ws_A")));
+        new_files_map.insert("同步目录-2/unmodified.md".into(), make("同步目录-2/unmodified.md", "sha_u1", Some("ws_A")));
+
+        assert_eq!(
+            classify_missing_local_on_push(
+                Some(&local_base),
+                "同步目录2/note.md",
+                &remote_files["同步目录2/note.md"],
+                "ws_A"
+            ),
+            MissingLocalDisposition::PreserveRemoteModified
+        );
+        assert_eq!(
+            classify_missing_local_on_push(
+                Some(&local_base),
+                "同步目录2/new_from_b.md",
+                &remote_files["同步目录2/new_from_b.md"],
+                "ws_A"
+            ),
+            MissingLocalDisposition::KeepRemoteNew
+        );
+        assert_eq!(
+            classify_missing_local_on_push(
+                Some(&local_base),
+                "同步目录2/unmodified.md",
+                &remote_files["同步目录2/unmodified.md"],
+                "ws_A"
+            ),
+            MissingLocalDisposition::SafeDelete
+        );
+        // Same workspace client_id does not false-positive
+        assert_eq!(
+            classify_missing_local_on_push(
+                Some(&local_base),
+                "同步目录2/own_edit.md",
+                &remote_files["同步目录2/own_edit.md"],
+                "ws_A"
+            ),
+            MissingLocalDisposition::SafeDelete
+        );
+
+        let mut conflict_blocked = Vec::new();
+        merge_missing_remote_entries_for_push(
+            &remote_files,
+            &mut new_files_map,
+            Some(&local_base),
+            "ws_A",
+            &mut conflict_blocked,
+            "cloud_api",
+        );
+
+        // PC B's modified note AND newly created note are BOTH preserved in cloud manifest!
+        assert_eq!(
+            new_files_map.get("同步目录2/note.md").map(|e| e.sha256.as_str()),
+            Some("sha_v2_from_b")
+        );
+        assert!(new_files_map.contains_key("同步目录2/new_from_b.md"));
+        // Unmodified file from renamed folder is cleanly removed from old path
+        assert!(!new_files_map.contains_key("同步目录2/unmodified.md"));
+        // Only the modified-vs-deleted file triggers conflict warning
+        assert_eq!(conflict_blocked, vec!["同步目录2/note.md".to_string()]);
+
+        // Directory merge keeps `同步目录2` alive because preserved files still reside in it
+        let (merged_dirs, deleted_dirs) = merge_synced_dirs_for_push(
+            &["同步目录-2".into()],
+            &new_files_map,
+            &["同步目录2".into()],
+            Some(&local_base.dirs),
+        );
+        assert!(merged_dirs.contains(&"同步目录2".to_string()));
+        assert!(merged_dirs.contains(&"同步目录-2".to_string()));
+        assert!(deleted_dirs.is_empty());
+    }
+
+    #[test]
+    fn issue_769_journal_conflict_matches_renamed_folder_prefix() {
+        let local_journal = "1700000100: pc-a\n[ADD]同步目录2/note.md\n";
+        let remote_journal = concat!(
+            "1700000100: pc-a\n[ADD]同步目录2/note.md\n",
+            "1700000200: pc-b\n[MOD]同步目录2/note.md\n",
+        );
+        let conflict = check_journal_conflict_inner(
+            local_journal,
+            remote_journal,
+            "pc-a",
+            &["同步目录2".into()],
+        );
+        assert!(conflict.has_conflict);
+        assert_eq!(conflict.conflicting_files, vec!["同步目录2/note.md".to_string()]);
+
+        // Non-overlapping sibling directory does not false-trigger
+        let unrelated = check_journal_conflict_inner(
+            local_journal,
+            remote_journal,
+            "pc-a",
+            &["同步目录20".into()],
+        );
+        assert!(!unrelated.has_conflict);
     }
 }

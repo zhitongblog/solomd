@@ -26,8 +26,9 @@ export function cleanAIArtifacts(text: string): string {
       .replace(/【oai_citation:[^】]*】/g, '')
       .replace(/【\d+:\d+†[^】]*】/g, '')
       // Perplexity-style inline citations: [1] [2] [3] at end of sentences
-      // (only strip when they look like citation clusters, not markdown footnotes)
-      .replace(/(?<=\S)\s*\[\d+\](?:\s*\[\d+\])*/g, '')
+      // (only strip when they look like citation clusters, not markdown footnotes).
+      // Written without lookbehind for Safari 15 / macOS 12 WebKit compatibility (#770).
+      .replace(/(\S)\s*\[\d+\](?:\s*\[\d+\])*/g, '$1')
       // Generic "Source:" / "Sources:" trailing blocks at end of text
       .replace(/\n{2,}(?:Sources?|References?|Citations?):\s*\n[\s\S]*$/i, '')
 

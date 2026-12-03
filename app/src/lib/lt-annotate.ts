@@ -124,12 +124,17 @@ function collectSyntaxMarkup(node: SyntaxNode, base: number, out: Range[], sourc
   }
 }
 
+// #770 — Avoid RegExp lookbehind (`(?<!...)`) at top-level or inside runtime
+// regexes because macOS Monterey 12.x WKWebView (Safari 15.6) throws a
+// SyntaxError on lookbehind and leaves the entire app on a blank white screen.
 const RE_NEWLINE = /\r?\n[ \t>]*/g;
 const RE_WIKILINK = /\[\[([^\]|\n]+)(\|[^\]\n]*)?\]\]/g;
 const RE_MATH_BLOCK = /\$\$[\s\S]+?\$\$/g;
-const RE_MATH_INLINE = /(?<![\\$\w])\$(?=\S)[^$\n]*?\S\$(?![\d$])|(?<![\\$\w])\$\S\$(?![\d$])/g;
+const RE_MATH_INLINE = /\$(?=\S)[^$\n]*?\S\$(?![\d$])|\$\S\$(?![\d$])/g;
 const RE_FOOTNOTE = /\[\^[^\]\s]+\]/g;
-const RE_TAG = /(?<![\p{L}\p{N}_&/#])#(?=[\p{L}\p{N}_/-]*\p{L})[\p{L}\p{N}_/-]+/gu;
+const RE_TAG = /#(?=[\p{L}\p{N}_/-]*\p{L})[\p{L}\p{N}_/-]+/gu;
+const RE_MATH_PREV_BLOCK = /[\\$\w]/;
+const RE_TAG_PREV_BLOCK = /[\p{L}\p{N}_&/#]/u;
 
 function collectRegexMarkup(source: string, out: Range[]) {
   const each = (re: RegExp, fn: (m: RegExpExecArray) => void) => {
@@ -138,9 +143,17 @@ function collectRegexMarkup(source: string, out: Range[]) {
   };
   // Order matters: later ranges overwrite earlier ones.
   each(RE_NEWLINE, (m) => out.push({ from: m.index, to: m.index + m[0].length, interpretAs: ' ' }));
-  each(RE_TAG, (m) => out.push({ from: m.index, to: m.index + m[0].length, interpretAs: PLACEHOLDER }));
+  each(RE_TAG, (m) => {
+    const prev = m.index > 0 ? source[m.index - 1] : '';
+    if (prev && RE_TAG_PREV_BLOCK.test(prev)) return;
+    out.push({ from: m.index, to: m.index + m[0].length, interpretAs: PLACEHOLDER });
+  });
   each(RE_FOOTNOTE, (m) => out.push({ from: m.index, to: m.index + m[0].length, interpretAs: '' }));
-  each(RE_MATH_INLINE, (m) => out.push({ from: m.index, to: m.index + m[0].length, interpretAs: PLACEHOLDER }));
+  each(RE_MATH_INLINE, (m) => {
+    const prev = m.index > 0 ? source[m.index - 1] : '';
+    if (prev && RE_MATH_PREV_BLOCK.test(prev)) return;
+    out.push({ from: m.index, to: m.index + m[0].length, interpretAs: PLACEHOLDER });
+  });
   each(RE_MATH_BLOCK, (m) => out.push({ from: m.index, to: m.index + m[0].length, interpretAs: PLACEHOLDER }));
   each(RE_WIKILINK, (m) => {
     const start = m.index;

@@ -225,7 +225,7 @@ async function onTabAction(action: 'close' | 'closeLeft' | 'closeRight' | 'close
   const idx = list.findIndex((t) => t.id === m.tabId);
   if (idx < 0) return;
   if (action === 'openInNewWindow') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     files.spawnAuxWindow(path);
     return;
@@ -242,7 +242,7 @@ async function onTabAction(action: 'close' | 'closeLeft' | 'closeRight' | 'close
     return;
   }
   if (action === 'copyFilePath') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     try {
       await copyTextSafe(path);
@@ -253,7 +253,7 @@ async function onTabAction(action: 'close' | 'closeLeft' | 'closeRight' | 'close
     return;
   }
   if (action === 'copyRelativePath') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     try {
       await copyTextSafe(relativeFilePath(path));
@@ -264,13 +264,13 @@ async function onTabAction(action: 'close' | 'closeLeft' | 'closeRight' | 'close
     return;
   }
   if (action === 'revealInFolder') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     try { await revealInFileManager(path); } catch (e) { useToastsStore().error(`${e}`); }
     return;
   }
   if (action === 'revealInFileTree') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     if (!settings.showFileTree) settings.toggleFileTree();
     // Revealing is a view action, so the workspace is left alone when the file

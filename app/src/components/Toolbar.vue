@@ -438,11 +438,17 @@ function keepMenuOnScreen() {
   else if (r.right > window.innerWidth - margin) menuPos.value = { top: pos.top, right: margin };
 }
 
+// #774 — Unique per-instance token so the two Windows Toolbar mounts
+// (`variant="titlebar"` menubar and `variant="header"` More/Export dropdowns) close
+// each other's open menus instead of overlapping on screen.
+const toolbarInstanceId = `toolbar-${props.variant}-${Math.random().toString(36).slice(2, 8)}`;
+
 // Pomodoro popover, opened from the palette. Anchored under the right end of
 // the bar (the popover itself is `position:absolute; left:0` in its anchor).
 const pomoAnchorStyle = ref<Record<string, string | number>>({});
 function openPomodoro() {
   closeAllDropdowns();
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: toolbarInstanceId } }));
   const r = toolbarRef.value?.getBoundingClientRect();
   const top = r && r.height > 0 ? r.bottom + 4 : 44;
   pomoAnchorStyle.value = {
@@ -552,7 +558,7 @@ function toggleMenubar(name: MenubarName, e: MouseEvent) {
   const wasOpen = menubarOpen.value === name;
   closeAllDropdowns();
   if (wasOpen) return;
-  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'toolbar' } }));
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: toolbarInstanceId } }));
   positionMenuFromButton(e.currentTarget as HTMLElement);
   menubarOpen.value = name;
 }
@@ -728,6 +734,7 @@ function toggleDropdown(name: DropdownName, e?: MouseEvent) {
   const wasOpen = d.open.value;
   closeAllDropdowns();
   if (wasOpen) return;
+  window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: toolbarInstanceId } }));
   positionMenuFromButton(d.btn.value, d.align);
   d.open.value = true;
   lastTrigger = d.btn.value;
@@ -744,21 +751,40 @@ const anyToolbarMenuOpen = computed(
 );
 let menuHistoryDepth = 0;
 let menuHistoryPopping = false;
+let externalMenuPopBackIgnore = 0;
 watch(anyToolbarMenuOpen, (v, old) => {
   window.dispatchEvent(new CustomEvent('solomd:toolbar-menu-state', { detail: v }));
   if (v && !old) {
-    history.pushState({ solomdMenu: true }, '');
+    history.pushState({ solomdMenu: toolbarInstanceId }, '');
     menuHistoryDepth++;
-  } else if (!v && old && menuHistoryDepth > 0 && !menuHistoryPopping && history.state?.solomdMenu) {
+  } else if (!v && old && menuHistoryDepth > 0 && !menuHistoryPopping) {
     menuHistoryDepth--;
-    menuHistoryPopping = true;
-    window.dispatchEvent(new Event('solomd:menu-history-back'));
-    history.back();
+    // #774 — Only pop history when THIS toolbar instance still owns the top
+    // history entry. Switching directly from `文件` (titlebar) to `...` (header)
+    // leaves the other toolbar's entry on top; calling `history.back()` there
+    // would fire a popstate that immediately slams the newly opened menu shut.
+    if (history.state?.solomdMenu === toolbarInstanceId) {
+      menuHistoryPopping = true;
+      window.dispatchEvent(
+        new CustomEvent('solomd:menu-history-back', { detail: { source: toolbarInstanceId } }),
+      );
+      history.back();
+    }
   }
 });
+function onSiblingMenuHistoryBack(e: Event) {
+  const src = (e as CustomEvent<{ source?: string }>).detail?.source;
+  if (src && src !== toolbarInstanceId) {
+    externalMenuPopBackIgnore++;
+  }
+}
 function onMenuPopState() {
   if (menuHistoryPopping) {
     menuHistoryPopping = false;
+    return;
+  }
+  if (externalMenuPopBackIgnore > 0) {
+    externalMenuPopBackIgnore--;
     return;
   }
   if (menuHistoryDepth > 0) {
@@ -861,7 +887,7 @@ function onScrollAnywhere(e: Event) {
 }
 function onGlobalCloseMenus(e: Event) {
   const except = (e as CustomEvent<{ except?: string }>).detail?.except;
-  if (except !== 'toolbar') closeAllDropdowns();
+  if (except !== toolbarInstanceId) closeAllDropdowns();
 }
 onMounted(() => {
   document.addEventListener('click', onDocClick, true);
@@ -873,6 +899,7 @@ onMounted(() => {
   window.addEventListener('resize', onViewportChange);
   window.addEventListener('scroll', onScrollAnywhere, true);
   window.addEventListener('popstate', onMenuPopState);
+  window.addEventListener('solomd:menu-history-back', onSiblingMenuHistoryBack);
   // Android Back on the phone shell (App.vue) closes an open menu too.
   window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
   // Two Toolbars exist on Windows; only the header answers these.
@@ -883,6 +910,7 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   window.removeEventListener('popstate', onMenuPopState);
+  window.removeEventListener('solomd:menu-history-back', onSiblingMenuHistoryBack);
   window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
   document.removeEventListener('click', onDocClick, true);
   document.removeEventListener('mousedown', onDocClick, true);

@@ -182,9 +182,12 @@ export function collectPrintOutline(
   pageOf: ((el: Element) => number) | null,
   yRatioOf?: ((el: Element) => number) | null,
 ): Array<[number, string, number, number]> {
+  // #772 — Ignore headings nested inside blockquotes/details or the generated TOC,
+  // matching SoloMD's document Outline so quoted callout titles (`> ### ...`)
+  // are never promoted into the exported PDF bookmark tree.
   const headings = Array.from(
     content.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6'),
-  ).filter((el) => !el.closest('.md-toc'));
+  ).filter((el) => !el.closest('.md-toc, blockquote, details'));
   const entries: Array<[number, string, number, number]> = [];
   for (const el of headings) {
     const customLvl = Number(el.getAttribute('data-toc-level'));

@@ -2,6 +2,10 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { renderMarkdown } from '../lib/markdown';
 import { loadRenderDeps } from '../lib/render-deps';
+import {
+  bindMermaidInteractions,
+  renderMermaidCached,
+} from '../lib/mermaid-lazy';
 import { themeFamily } from '../lib/themes';
 import type { Theme } from '../types';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -111,6 +115,14 @@ function zoomReset() {
 }
 
 watch(slideTheme, () => {
+  if (slidesRef.value) {
+    void renderSlideMermaid(slidesRef.value).then(() => {
+      requestAnimationFrame(() => {
+        try { deck?.layout(); } catch {}
+      });
+    });
+    return;
+  }
   requestAnimationFrame(() => {
     try { deck?.layout(); } catch {}
   });
@@ -193,7 +205,8 @@ function splitSlides(src: string): string[][] {
   const decks: string[][] = [];
   let stack: string[][] = [[]]; // current horizontal slide's vertical stack
   let buf: string[] = [];
-  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
 
   function pushBuf() {
     stack[stack.length - 1].push(buf.join('\n'));
@@ -206,7 +219,19 @@ function splitSlides(src: string): string[][] {
   }
 
   for (const line of lines) {
-    if (/^```/.test(line)) inFence = !inFence;
+    const fm = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fm) {
+      const ch = fm[1][0];
+      const len = fm[1].length;
+      if (!fenceChar) {
+        fenceChar = ch;
+        fenceLen = len;
+      } else if (ch === fenceChar && len >= fenceLen && fm[2].trim() === '') {
+        fenceChar = '';
+        fenceLen = 0;
+      }
+    }
+    const inFence = fenceChar !== '';
     if (!inFence && /^---\s*$/.test(line)) {
       pushHorizontal();
     } else if (!inFence && /^--\s*$/.test(line)) {
@@ -242,6 +267,54 @@ function buildSection(meta: SlideMeta): HTMLElement {
   }
   section.innerHTML = renderMarkdown(meta.body);
   return section;
+}
+
+/**
+ * #771 — Render ` ```mermaid ` code fences inside slides into inline SVGs
+ * (and re-render them cleanly when switching between light/dark slide themes).
+ */
+async function renderSlideMermaid(root: HTMLElement): Promise<void> {
+  const theme = slideTheme.value === 'dark' ? 'dark' : 'default';
+  const codeBlocks = Array.from(
+    root.querySelectorAll<HTMLElement>('pre > code.language-mermaid'),
+  );
+  for (const codeEl of codeBlocks) {
+    const pre = codeEl.parentElement;
+    if (!pre || !pre.parentElement) continue;
+    const source = (codeEl.textContent || '').trim();
+    if (!source) continue;
+    const wrap = document.createElement('div');
+    wrap.className = 'slide-mermaid-block';
+    wrap.dataset.mermaidSource = source;
+    wrap.dataset.mermaidTheme = theme;
+    const result = await renderMermaidCached(theme, source, { front: true });
+    if (result.svg) {
+      wrap.innerHTML = result.svg;
+      bindMermaidInteractions(wrap, result.bindFunctions);
+    } else {
+      wrap.classList.add('slide-mermaid-block--error');
+      wrap.textContent = `Mermaid error: ${result.error ?? 'unknown error'}`;
+    }
+    pre.replaceWith(wrap);
+  }
+  const existingBlocks = Array.from(
+    root.querySelectorAll<HTMLElement>('.slide-mermaid-block[data-mermaid-source]'),
+  );
+  for (const wrap of existingBlocks) {
+    if (wrap.dataset.mermaidTheme === theme && wrap.querySelector('svg')) continue;
+    const source = wrap.dataset.mermaidSource || '';
+    if (!source) continue;
+    const result = await renderMermaidCached(theme, source, { front: true });
+    if (result.svg) {
+      wrap.classList.remove('slide-mermaid-block--error');
+      wrap.innerHTML = result.svg;
+      wrap.dataset.mermaidTheme = theme;
+      bindMermaidInteractions(wrap, result.bindFunctions);
+    } else {
+      wrap.classList.add('slide-mermaid-block--error');
+      wrap.textContent = `Mermaid error: ${result.error ?? 'unknown error'}`;
+    }
+  }
 }
 
 function buildDeck(src: string, host: HTMLElement) {
@@ -364,6 +437,8 @@ onMounted(async () => {
     // rendered once, so wait for them rather than present placeholders.
     await loadRenderDeps().catch(() => {});
     buildDeck(source, slidesRef.value);
+    // #771 — Render Mermaid fenced diagrams before Reveal measures slide geometry.
+    await renderSlideMermaid(slidesRef.value).catch(() => {});
   }
 
   if (containerRef.value) {
@@ -729,5 +804,23 @@ onBeforeUnmount(() => {
   background: var(--slide-code-bg);
   padding: 1px 6px;
   border-radius: 3px;
+}
+.solomd-slideshow :deep(.slide-mermaid-block) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin: 0.6em auto;
+  max-width: 100%;
+  overflow: auto;
+}
+.solomd-slideshow :deep(.slide-mermaid-block svg) {
+  max-width: 100%;
+  max-height: 68vh;
+  height: auto;
+}
+.solomd-slideshow :deep(.slide-mermaid-block--error) {
+  color: #ef4444;
+  font-size: 0.7em;
+  font-family: ui-monospace, Menlo, monospace;
 }
 </style>

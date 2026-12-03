@@ -485,6 +485,7 @@ async function buildBody(
   filePath?: string,
   tocHeadings?: CollectedDocxHeading[],
   hasReference = false,
+  insideQuote = false,
 ): Promise<BlockChild[]> {
   const out: BlockChild[] = [];
   let i = 0;
@@ -521,6 +522,18 @@ async function buildBody(
         }
         if (numberedHeadingLevelsForRun.has(rawLevelNum)) {
           stripHeadingNumberPrefixFromInline(inline);
+        }
+        if (insideQuote) {
+          // #772 — Never promote nested headings inside blockquotes (e.g.
+          // `> - ### Title`) into Word's Heading1–6 navigation outline or TOC.
+          out.push(
+            new Paragraph({
+              children: buildRuns(inline, { bold: true }) as (TextRun | ImageRun)[],
+              ...(hasReference ? {} : { alignment: AlignmentType.LEFT }),
+              spacing: { before: 120, after: 80 },
+            })
+          );
+          break;
         }
         const headingRuns = buildRuns(inline);
         const anchorId = `_TocSolomd_${++nextHeadingAnchorId}`;
@@ -781,23 +794,24 @@ async function buildBody(
         let j = 0;
         while (j < inner.length) {
           const t = inner[j];
-          if (t.type === 'paragraph_open') {
+          if (t.type === 'paragraph_open' || t.type === 'heading_open') {
+            const isQuoteHeading = t.type === 'heading_open';
             const inlineTok = inner[j + 1];
             const runs = inlineTok && inlineTok.type === 'inline'
-              ? buildRuns(inlineTok)
+              ? buildRuns(inlineTok, isQuoteHeading ? { bold: true } : undefined)
               : [];
             out.push(
               new Paragraph({
                 children: runs.length > 0 ? (runs as TextRun[]) : [new TextRun({ text: ' ' })],
                 alignment: AlignmentType.LEFT,
                 indent: { left: 360 },
-                spacing: { before: 80, after: 80 },
+                spacing: { before: isQuoteHeading ? 120 : 80, after: 80 },
                 border: {
                   left: { style: BorderStyle.SINGLE, size: 18, color: 'FF9F40', space: 8 },
                 },
               })
             );
-            // Skip paragraph_open, inline, paragraph_close
+            // Skip *_open, inline, *_close (kept out of Word's outline tree, #772)
             j += 3;
           } else {
             // Non-paragraph children (nested lists, fenced code, headings,
@@ -816,6 +830,8 @@ async function buildBody(
               imageRoot,
               filePath,
               tocHeadings,
+              hasReference,
+              true,
             );
             for (const b of nestedBlocks) out.push(b);
             j = sliceEnd;

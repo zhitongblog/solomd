@@ -41,8 +41,72 @@ export function deriveNameFromHeading(tab: Pick<Tab, 'filePath' | 'fileName' | '
 
 const SAVE_FILTERS = [
   { name: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'mkd'] },
+  { name: 'TextPack Bundle', extensions: ['textpack'] },
   { name: 'Plain Text', extensions: ['txt'] },
 ];
+
+/**
+ * #710 / #724 / #768 — Repack an opened `.textpack` archive natively in Rust,
+ * preserving both referenced markdown/HTML/wikilink assets AND any extra files
+ * already present in the extracted `assets/` folder (e.g. linked PDFs/videos).
+ */
+async function repackTabTextpack(
+  outputPath: string,
+  payload: string,
+  sourceFilePath: string,
+  textpackWorkDir?: string,
+): Promise<void> {
+  const { rewriteMarkdownForTextBundle } = await import('../lib/textbundle');
+  const { rewrittenMarkdown, assets } = rewriteMarkdownForTextBundle(payload);
+  const noteDir = sourceFilePath.slice(
+    0,
+    Math.max(sourceFilePath.lastIndexOf('/'), sourceFilePath.lastIndexOf('\\')),
+  );
+  const sep = sourceFilePath.includes('\\') ? '\\' : '/';
+  const assetPairs: Array<[string, string]> = [];
+  const seenNames = new Set<string>();
+  for (const ref of assets) {
+    let absPath = ref.rawPath;
+    try {
+      absPath = decodeURIComponent(absPath);
+    } catch {
+      // keep raw
+    }
+    if (!absPath.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(absPath) && noteDir) {
+      absPath = `${noteDir}${sep}${absPath.replace(/^\.[\\/]/, '').replace(/[\\/]/g, sep)}`;
+    }
+    seenNames.add(ref.bundleFileName.toLowerCase());
+    assetPairs.push([ref.bundleFileName, absPath]);
+  }
+  const assetsRoot = textpackWorkDir
+    ? `${textpackWorkDir}${textpackWorkDir.includes('\\') ? '\\' : '/'}assets`
+    : noteDir
+      ? `${noteDir}${sep}assets`
+      : '';
+  if (assetsRoot) {
+    try {
+      const existing = await invoke<Array<{ path: string; name: string; is_dir: boolean }>>('list_dir', {
+        path: assetsRoot,
+        showHidden: false,
+        withTimes: false,
+      });
+      for (const entry of existing) {
+        if (entry.is_dir || !entry.name) continue;
+        if (!seenNames.has(entry.name.toLowerCase())) {
+          seenNames.add(entry.name.toLowerCase());
+          assetPairs.push([entry.name, entry.path]);
+        }
+      }
+    } catch {
+      /* assets/ folder may not exist yet for text-only bundles */
+    }
+  }
+  await invoke('repack_textpack', {
+    outputPath,
+    markdown: rewrittenMarkdown,
+    assets: assetPairs,
+  });
+}
 
 // Source path → the unsaved tab its conversion opened (#356). Module-level:
 // every component calls useFiles() for its own instance, and the FileTree's
@@ -335,11 +399,14 @@ export function useFiles() {
     let textpackDisplayName: string | undefined;
     let textpackWorkDir: string | undefined;
 
-    // #505 / #710 / #724 / #735 — Open `.textpack` (ZIP bundle) or `.textbundle` (directory bundle).
-    // Stream-extract `.textpack` natively in Rust into `<temp>/solomd-textpack/<stem>-<ts>/`
-    // so 170MB–300MB+ bundles never OOM WebView2 or pollute the user's working folder,
-    // and clean up `textpackWorkDir` automatically when the tab closes.
+    // #505 / #710 / #724 / #735 / #768 — Open `.textpack` (ZIP bundle) or `.textbundle` (directory bundle).
+    // If this `.textpack` is already open in a tab, focus it instead of extracting a duplicate temp copy.
     if (ext === 'textpack') {
+      const existingTp = tabs.tabs.find((t) => t.textpackPath && samePath(t.textpackPath, path));
+      if (existingTp) {
+        tabs.activate(existingTp.id);
+        return;
+      }
       try {
         const sep = path.includes('\\') ? '\\' : '/';
         const lastSep = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
@@ -412,19 +479,22 @@ export function useFiles() {
       // untouched and ask the tree to expand down to the row.
       // Only when the file is genuinely OUTSIDE the open workspace do we point
       // the tree at its parent folder, before adding the tab.
+      // #768 — For `.textpack` archives, reveal / group / scope against the real
+      // `.textpack` path instead of the temporary extracted directory under Temp.
+      const userVisiblePath = textpackSourcePath || path;
       if (settings.revealInFileTreeOnOpen && !isSaf && !opts.fromTree) {
         const root = workspace.currentFolder;
-        const inside = !!root && segmentsBelow(root, path) !== null;
+        const inside = !!root && segmentsBelow(root, userVisiblePath) !== null;
         if (!inside) {
-          const parent = path.replace(/[\\/][^\\/]+$/, '');
-          if (parent && parent !== path) {
+          const parent = userVisiblePath.replace(/[\\/][^\\/]+$/, '');
+          if (parent && parent !== userVisiblePath) {
             // 张工 4.14.8 report #3: this used to also re-open a tree the user
             // had hidden, on every file open. Switching the folder is the
             // setting's job; whether the tree is shown is the user's.
             workspace.setFolder(parent);
           }
         }
-        requestRevealInTree(path);
+        requestRevealInTree(userVisiblePath);
       }
 
       const openedTab = tabs.openFromDisk({
@@ -433,15 +503,13 @@ export function useFiles() {
         encoding: result.encoding,
         language: result.language,
         hadBom: result.had_bom,
+        ...(textpackDisplayName ? { fileName: textpackDisplayName } : {}),
+        ...(textpackSourcePath ? { textpackPath: textpackSourcePath } : {}),
+        ...(textpackWorkDir ? { textpackWorkDir } : {}),
       });
-      if (textpackSourcePath) {
-        openedTab.textpackPath = textpackSourcePath;
-        if (textpackWorkDir) openedTab.textpackWorkDir = textpackWorkDir;
-        if (textpackDisplayName) openedTab.fileName = textpackDisplayName;
-      }
 
       // #672 — Auto-group by parent folder and/or auto-open sibling files in the same folder.
-      const parentDir = path.replace(/[\\/][^\\/]+$/, '');
+      const parentDir = userVisiblePath.replace(/[\\/][^\\/]+$/, '');
       if (parentDir && parentDir !== path) {
         if (settings.autoGroupTabsByFolder) {
           const grp = tabs.ensureFolderGroup(parentDir);
@@ -1073,13 +1141,14 @@ export function useFiles() {
         await writeContentUri(path, payload);
       } else {
         if (settings.confirmSaveMissingFile && !iosCopy) {
-          const exists = await invoke<boolean>('fs_file_exists', { path });
+          const checkPath = tab.textpackPath || path;
+          const exists = await invoke<boolean>('fs_file_exists', { path: checkPath });
           if (exists === false) {
             if (opts.silent) {
               return false;
             }
             const ok = await confirmDialog(
-              t('dialog.missingFileBody', { name: tab.fileName, path }),
+              t('dialog.missingFileBody', { name: tab.fileName, path: checkPath }),
               {
                 title: t('dialog.missingFileTitle'),
                 kind: 'warning',
@@ -1098,45 +1167,25 @@ export function useFiles() {
           content: payload,
           encoding: tab.encoding || 'UTF-8',
         });
-        // #710 / #724 — When editing an opened `.textpack` archive, repack natively
-        // in Rust (streaming assets from disk) so 30–200+ pasted images never freeze
-        // the UI or fail IPC serialization.
+        // #710 / #724 / #768 — When editing an opened `.textpack` archive, repack
+        // natively in Rust (streaming assets from disk) so 30–200+ pasted images
+        // never freeze the UI and existing bundled attachments are preserved.
         if (tab.textpackPath) {
-          const { rewriteMarkdownForTextBundle } = await import('../lib/textbundle');
-          const { rewrittenMarkdown, assets } = rewriteMarkdownForTextBundle(payload);
-          const noteDir = path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')));
-          const sep = path.includes('\\') ? '\\' : '/';
-          const assetPairs: Array<[string, string]> = [];
-          for (const ref of assets) {
-            let absPath = ref.rawPath;
-            try {
-              absPath = decodeURIComponent(absPath);
-            } catch {
-              // keep raw
-            }
-            if (!absPath.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(absPath) && noteDir) {
-              absPath = `${noteDir}${sep}${absPath.replace(/^\.[\\/]/, '').replace(/[\\/]/g, sep)}`;
-            }
-            assetPairs.push([ref.bundleFileName, absPath]);
-          }
-          await invoke('repack_textpack', {
-            outputPath: tab.textpackPath,
-            markdown: rewrittenMarkdown,
-            assets: assetPairs,
-          });
+          await repackTabTextpack(tab.textpackPath, payload, path, tab.textpackWorkDir);
         }
       }
       tabs.markSaved(tab.id, path);
       delete (tab as any).saveFailed;
+      const recordedPath = tab.textpackPath || path;
       if (!isSaf && !isContentUri) {
-        workspace.pushRecent(path);
+        workspace.pushRecent(recordedPath);
         // v2.5: feed the ⌘P quick-switcher's MFU ranking.
-        recentEdits.recordEdit(path);
+        recentEdits.recordEdit(recordedPath);
       }
       // #608 — Always dispatch `solomd:saved` (including Android SAF / content://
       // saves) so `FileTree.vue` refreshes immediately and displays newly saved notes.
       window.dispatchEvent(
-        new CustomEvent('solomd:saved', { detail: { filePath: path } }),
+        new CustomEvent('solomd:saved', { detail: { filePath: recordedPath } }),
       );
       if (!opts.silent) {
         if (isIOS() && iosCopy) {
@@ -1194,16 +1243,20 @@ export function useFiles() {
       // folder of the selected file), else the open document's folder —
       // instead of wherever the OS save dialog remembered last. An existing
       // file keeps its own path, which is what "Save As" means.
-      const dir = tab.filePath
+      const dir = (tab.textpackPath || tab.filePath)
         ? null
-        : await pickerStartDir(newFileDirFor(treeSelection(), tabs.activeTab?.filePath));
+        : await pickerStartDir(newFileDirFor(treeSelection(), tabs.activeTab?.textpackPath || tabs.activeTab?.filePath));
+      const basePath = tab.textpackPath || tab.filePath;
       const suggestedExistingPath =
-        tab.filePath && opts.suggestCopyName
-          ? tab.filePath.replace(/(\.[^./\\]+)?$/, '-copy$1')
-          : tab.filePath;
+        basePath && opts.suggestCopyName
+          ? basePath.replace(/(\.[^./\\]+)?$/, '-copy$1')
+          : basePath;
+      const filters = tab.textpackPath
+        ? [SAVE_FILTERS[1], SAVE_FILTERS[0], SAVE_FILTERS[2]]
+        : SAVE_FILTERS;
       path = await saveDialog({
         defaultPath: suggestedExistingPath ?? (dir ? joinInFolder(dir, defaultName) : defaultName),
-        filters: SAVE_FILTERS,
+        filters,
       });
       if (!path) return false;
     }
@@ -1228,13 +1281,22 @@ export function useFiles() {
         toasts.success(t('toast.savedAs', { name: fileName }));
         return true;
       }
-      noteOwnWrite(path, payload);
-      await invoke('write_file', {
-        path,
-        content: payload,
-        encoding: tab.encoding || 'UTF-8',
-      });
-      tabs.markSaved(tab.id, path);
+      if (/\.textpack$/i.test(path)) {
+        await repackTabTextpack(path, payload, tab.filePath || path, tab.textpackWorkDir);
+        tab.textpackPath = path;
+        tabs.markSaved(tab.id, tab.filePath || path);
+      } else {
+        noteOwnWrite(path, payload);
+        await invoke('write_file', {
+          path,
+          content: payload,
+          encoding: tab.encoding || 'UTF-8',
+        });
+        // Saving as a standalone .md/.txt file detaches from any previous .textpack archive.
+        tab.textpackPath = undefined;
+        tab.textpackWorkDir = undefined;
+        tabs.markSaved(tab.id, path);
+      }
       workspace.pushRecent(path);
       // v2.5: feed the ⌘P quick-switcher's MFU ranking.
       recentEdits.recordEdit(path);

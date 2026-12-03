@@ -30,6 +30,11 @@ const katexPluginStub: Plugin = {
 export default defineConfig(async () => ({
   plugins: [katexPluginStub, vue()],
 
+  // #770 — Keep production bundles compatible with macOS Monterey 12.x WKWebView (Safari 15).
+  build: {
+    target: ['es2020', 'safari14', 'chrome87', 'edge88'],
+  },
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

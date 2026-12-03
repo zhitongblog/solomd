@@ -221,3 +221,57 @@ export function isInsideFenceBefore(beforeLine: string): boolean {
   }
   return openTicks > 0;
 }
+
+export interface AutoCloseFenceResult {
+  /** Text to insert at caret: blank body line + matching closing fence. */
+  insert: string;
+  /** Caret offset from the insertion point (lands on the blank body line). */
+  caretDelta: number;
+}
+
+/**
+ * #774 — When pressing Enter at the end of an opening code fence line
+ * (e.g. ```` ```sql ```` or ```` ``` ````), auto-insert a blank code body line
+ * and matching closing fence (`\n<indent>\n<indent><ticks>`) and place the
+ * caret inside the code block (Typora-style).
+ */
+export function computeAutoCloseFence(
+  docText: string,
+  caretPos: number,
+): AutoCloseFenceResult | null {
+  if (caretPos < 0 || caretPos > docText.length) return null;
+  const lineStart = docText.lastIndexOf('\n', Math.max(0, caretPos - 1)) + 1;
+  const lineEndIdx = docText.indexOf('\n', caretPos);
+  const lineEnd = lineEndIdx === -1 ? docText.length : lineEndIdx;
+
+  // Only fire at the end of the opening fence line (trailing spaces allowed).
+  if (docText.slice(caretPos, lineEnd).trim() !== '') return null;
+
+  const lineBeforeCaret = docText.slice(lineStart, caretPos);
+  const openMatch = /^([ \t]*)(`{3,})([A-Za-z0-9_+.#-]*)[ \t]*$/.exec(lineBeforeCaret);
+  if (!openMatch) return null;
+
+  const indent = openMatch[1];
+  const marker = openMatch[2];
+
+  // Never auto-close when this line is itself a closing fence inside an open block.
+  if (isInsideFenceBefore(docText.slice(0, lineStart))) return null;
+
+  // If a matching closing fence already exists below (before any new opener),
+  // the block is already closed (e.g. user pressed Enter at the end of an
+  // existing block's opening line to insert a line at the top of the block).
+  if (lineEndIdx !== -1) {
+    const restLines = docText.slice(lineEndIdx + 1).split('\n');
+    for (const ln of restLines) {
+      const m = /^[ \t]*(`{3,})(.*)$/.exec(ln);
+      if (!m) continue;
+      if (m[2].trim() === '' && m[1].length >= marker.length) {
+        return null;
+      }
+      break;
+    }
+  }
+
+  const insert = `\n${indent}\n${indent}${marker}`;
+  return { insert, caretDelta: 1 + indent.length };
+}

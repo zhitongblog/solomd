@@ -61,13 +61,16 @@ export function useSessionRestore() {
   function snapshot(): SessionPayload | null {
     if (!cloud.deviceId) return null;
     const root = workspace.currentFolder || '';
-    const sessionTabs: SessionTab[] = tabs.tabs.map((t) => ({
-      file_path: t.filePath ?? null,
-      file_name: t.fileName,
-      cursor_line: t.cursor?.line ?? null,
-      cursor_col: t.cursor?.col ?? null,
-      rel_path: t.filePath ? workspaceRelative(t.filePath, root) : null,
-    }));
+    const sessionTabs: SessionTab[] = tabs.tabs.map((t) => {
+      const realPath = t.textpackPath || t.filePath || null;
+      return {
+        file_path: realPath,
+        file_name: t.fileName,
+        cursor_line: t.cursor?.line ?? null,
+        cursor_col: t.cursor?.col ?? null,
+        rel_path: realPath ? workspaceRelative(realPath, root) : null,
+      };
+    });
     return {
       device_id: cloud.deviceId,
       device_label: deviceLabel(),

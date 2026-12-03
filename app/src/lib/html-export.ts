@@ -753,7 +753,9 @@ const NAV_SIDEBAR_SCRIPT = `<script>
     }
   });
 
-  var headings = Array.prototype.slice.call(articleEl.querySelectorAll('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]'));
+  var headings = Array.prototype.slice.call(articleEl.querySelectorAll('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')).filter(function (el) {
+    return !(el.closest && el.closest('.md-toc, blockquote, details'));
+  });
   mainEl.addEventListener('scroll', function () {
     if (!headings.length || !navLinks.length) return;
     var mainRect = mainEl.getBoundingClientRect();
@@ -1410,25 +1412,46 @@ export function prepareHtmlNavSidebar(
   let headingCounter = 0;
   let bookRootId = '';
   const headings: ExtractedHeading[] = [];
+  let skipContainerDepth = 0;
 
+  // #772 — Skip headings nested inside <blockquote> / <details> containers so
+  // quoted callout titles (`> ### ...`) match SoloMD's document Outline and
+  // never pollute the exported HTML navigation tree.
   const bodyWithIds = rawBody.replace(
-    /<h([1-6])\b([^>]*)>([\s\S]*?)<\/h\1>/gi,
-    (_full, lvlStr: string, attrs: string, inner: string) => {
+    /<(\/?)(blockquote|details)\b[^>]*>|<h([1-6])\b([^>]*)>([\s\S]*?)<\/h\3>/gi,
+    (
+      full,
+      closingSlash?: string,
+      containerTag?: string,
+      lvlStr?: string,
+      attrs?: string,
+      inner?: string,
+    ) => {
+      if (containerTag) {
+        if (closingSlash) {
+          skipContainerDepth = Math.max(0, skipContainerDepth - 1);
+        } else {
+          skipContainerDepth += 1;
+        }
+        return full;
+      }
+      if (!lvlStr) return full;
+      if (skipContainerDepth > 0) return full;
       headingCounter++;
       const tagLevel = Number.parseInt(lvlStr, 10);
-      const customLevelMatch = /\bdata-toc-level=(["'])(\d+)\1/i.exec(attrs);
+      const customLevelMatch = /\bdata-toc-level=(["'])(\d+)\1/i.exec(attrs || '');
       const level = customLevelMatch ? Number.parseInt(customLevelMatch[2], 10) : tagLevel;
-      const isFolder = /\bdata-toc-folder=(["'])1\1/i.test(attrs);
-      const isBookRoot = /\bdata-book-root=(["'])1\1/i.test(attrs);
-      const idMatch = /\bid=(["'])([^"']+)\1/i.exec(attrs);
+      const isFolder = /\bdata-toc-folder=(["'])1\1/i.test(attrs || '');
+      const isBookRoot = /\bdata-book-root=(["'])1\1/i.test(attrs || '');
+      const idMatch = /\bid=(["'])([^"']+)\1/i.exec(attrs || '');
       const id = idMatch ? idMatch[2] : `solomd-h-${headingCounter}`;
       if (isBookRoot && !bookRootId) bookRootId = id;
-      const nextAttrs = idMatch ? attrs : `${attrs} id="${id}"`;
-      const text = stripTagsAndComments(inner);
+      const nextAttrs = idMatch ? (attrs || '') : `${attrs || ''} id="${id}"`;
+      const text = stripTagsAndComments(inner || '');
       if (text) {
         headings.push({ level, text, id, isFolder });
       }
-      return `<h${lvlStr}${nextAttrs}>${inner}</h${lvlStr}>`;
+      return `<h${lvlStr}${nextAttrs}>${inner || ''}</h${lvlStr}>`;
     },
   );
 

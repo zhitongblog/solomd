@@ -174,7 +174,7 @@ const multiSelected = ref<Set<string>>(new Set());
 
 watch(selected, (sel) => setTreeSelection(sel), { immediate: true });
 watch(
-  () => tabs.activeTab?.filePath,
+  () => tabs.activeTab?.textpackPath || tabs.activeTab?.filePath,
   (path) => {
     if (path) selected.value = { path, isDir: false };
   },
@@ -1179,9 +1179,16 @@ const canMove = localVault;
  *  is on disk. Clean tabs are reloaded because a move can rewrite the body
  *  (relative links get re-anchored to the new folder). */
 async function repointTab(
-  tab: { id: string; filePath?: string; content?: string; savedContent?: string },
+  tab: { id: string; filePath?: string; textpackPath?: string; content?: string; savedContent?: string },
   next: string,
 ) {
+  // #768 — A `.textpack` tab edits an extracted temp `.md` while pointing at
+  // the real `.textpack` archive. Never call `read_file` on the ZIP binary;
+  // just repoint its archive path & displayed tab name cleanly.
+  if (tab.textpackPath) {
+    tabs.renamePath(tab.id, next);
+    return;
+  }
   const wasClean = tab.savedContent === tab.content;
   if (!wasClean) {
     tabs.renamePath(tab.id, next);
@@ -1200,8 +1207,8 @@ async function repointTab(
 /** Every tab under the moved path follows it — a folder move has to repoint
  *  each open note inside it, not just an exact match. */
 function repointTabs(from: string, to: string, isDir: boolean) {
-  for (const tab of [...tabs.tabs] as { id: string; filePath?: string }[]) {
-    const fp = tab.filePath;
+  for (const tab of [...tabs.tabs] as { id: string; filePath?: string; textpackPath?: string; content?: string; savedContent?: string }[]) {
+    const fp = tab.textpackPath || tab.filePath;
     if (!fp) continue;
     let next: string | null = null;
     if (samePath(fp, from)) {
@@ -1575,7 +1582,7 @@ watch(
 // the tab changing triggers it, so the tree is not yanked back while the user
 // scrolls it.
 watch(
-  [() => tabs.activeTab?.filePath, () => root.value?.path, () => root.value?.loading],
+  [() => tabs.activeTab?.textpackPath || tabs.activeTab?.filePath, () => root.value?.path, () => root.value?.loading],
   ([path, , loading]) => {
     if (!settings.explorerFollowActive || !path || loading || !root.value) return;
     if (segmentsUnderRoot(path) === null && !rowElementFor(path)) return;
@@ -1584,7 +1591,7 @@ watch(
       // which also dropped the highlight when the tab was opened before the
       // tree had listed. The followed file is inside this tree, so it is the
       // selection again.
-      if (ok && samePath(tabs.activeTab?.filePath, path)) selected.value = { path, isDir: false };
+      if (ok && samePath(tabs.activeTab?.textpackPath || tabs.activeTab?.filePath, path)) selected.value = { path, isDir: false };
     });
   },
   { immediate: true },
@@ -2194,7 +2201,7 @@ function onTreeKey(e: KeyboardEvent) {
       e.preventDefault();
       e.stopPropagation();
       void (async () => {
-        if (tabs.activeTab?.filePath !== sel.path) await files.openPath(sel.path, { fromTree: true });
+        if ((tabs.activeTab?.textpackPath || tabs.activeTab?.filePath) !== sel.path) await files.openPath(sel.path, { fromTree: true });
         focusEditor();
       })();
     }

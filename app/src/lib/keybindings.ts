@@ -850,8 +850,9 @@ export function filterKeyActions(
     alt: 'Alt', option: 'Alt', opt: 'Alt', '⌥': 'Alt',
     shift: 'Shift', '⇧': 'Shift',
   };
-  // "⌘⇧k" typed without spaces still means three parts.
-  const parts = words.flatMap((w) => w.split(/(?=[⌘⌃⌥⇧])|(?<=[⌘⌃⌥⇧])/)).filter(Boolean);
+  // "⌘⇧k" typed without spaces still means three parts. Avoid regex lookbehind
+  // so Safari 15 / macOS Monterey 12 WKWebView can parse the module (#770).
+  const parts = words.flatMap((w) => w.split(/([⌘⌃⌥⇧])/)).filter(Boolean);
   const wantMods = new Set(parts.filter((w) => MODS[w]).map((w) => MODS[w]));
   const keys = parts.filter((w) => !MODS[w]);
   if (wantMods.size && keys.length <= 1) {

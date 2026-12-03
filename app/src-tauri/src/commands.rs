@@ -542,36 +542,38 @@ pub fn cleanup_temp_dir(
     cleanup_temp_dir_inner(path)
 }
 
-/// #724 — Stream-repack a `.textpack` ZIP archive natively in Rust on a
-/// blocking thread so notes with 30–200+ pasted images never freeze WebView2
-/// or blow up IPC JSON limits (`Array.from(zipBuf)`).
-#[tauri::command]
-pub async fn repack_textpack(
-    output_path: String,
-    markdown: String,
-    assets: Vec<(String, String)>,
+pub fn repack_textpack_inner(
+    output_path: &str,
+    markdown: &str,
+    assets: &[(String, String)],
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        use std::io::Write;
-        use zip::write::SimpleFileOptions;
-        use zip::CompressionMethod;
+    use std::io::Write;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use zip::write::SimpleFileOptions;
+    use zip::CompressionMethod;
 
-        let out = Path::new(&output_path);
-        if let Some(parent) = out.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent).map_err(|e| format!("mkdir failed: {e}"))?;
-            }
+    let out = Path::new(output_path);
+    if let Some(parent) = out.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| format!("mkdir failed: {e}"))?;
         }
-        let tmp_name = format!(
-            ".{}.solomd-tmp-{}",
-            out.file_name().and_then(|n| n.to_str()).unwrap_or("bundle.textpack"),
-            std::process::id()
-        );
-        let tmp_path = out
-            .parent()
-            .map(|p| p.join(&tmp_name))
-            .unwrap_or_else(|| std::path::PathBuf::from(&tmp_name));
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_name = format!(
+        ".{}.solomd-tmp-{}-{}",
+        out.file_name().and_then(|n| n.to_str()).unwrap_or("bundle.textpack"),
+        std::process::id(),
+        stamp
+    );
+    let tmp_path = out
+        .parent()
+        .map(|p| p.join(&tmp_name))
+        .unwrap_or_else(|| std::path::PathBuf::from(&tmp_name));
 
+    let write_res: Result<(), String> = (|| {
         let file = fs::File::create(&tmp_path)
             .map_err(|e| format!("create temp textpack failed: {e}"))?;
         let mut zip = zip::ZipWriter::new(file);
@@ -597,7 +599,7 @@ pub async fn repack_textpack(
             if bundle_name.is_empty() || !seen.insert(bundle_name.clone()) {
                 continue;
             }
-            if let Ok(mut src_file) = fs::File::open(&abs_src) {
+            if let Ok(mut src_file) = fs::File::open(abs_src) {
                 let entry_name = format!("assets/{bundle_name}");
                 zip.start_file(&entry_name, opts_stored)
                     .map_err(|e| format!("zip asset {bundle_name} failed: {e}"))?;
@@ -606,14 +608,40 @@ pub async fn repack_textpack(
             }
         }
 
-        zip.finish().map_err(|e| format!("zip finish failed: {e}"))?;
-        // Replace target archive atomically where supported; fall back to copy+remove on Windows if needed.
-        if let Err(_) = fs::rename(&tmp_path, out) {
-            fs::copy(&tmp_path, out).map_err(|e| format!("replace textpack failed: {e}"))?;
-            let _ = fs::remove_file(&tmp_path);
-        }
-        super::watcher::mark_self_write(&output_path);
+        let out_file = zip.finish().map_err(|e| format!("zip finish failed: {e}"))?;
+        let _ = out_file.sync_all();
+        drop(out_file);
         Ok(())
+    })();
+
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+
+    // Replace target archive atomically where supported; fall back to copy+remove on Windows if needed.
+    if let Err(_) = fs::rename(&tmp_path, out) {
+        if let Err(e) = fs::copy(&tmp_path, out) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("replace textpack failed: {e}"));
+        }
+        let _ = fs::remove_file(&tmp_path);
+    }
+    super::watcher::mark_self_write(output_path);
+    Ok(())
+}
+
+/// #724 — Stream-repack a `.textpack` ZIP archive natively in Rust on a
+/// blocking thread so notes with 30–200+ pasted images never freeze WebView2
+/// or blow up IPC JSON limits (`Array.from(zipBuf)`).
+#[tauri::command]
+pub async fn repack_textpack(
+    output_path: String,
+    markdown: String,
+    assets: Vec<(String, String)>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        repack_textpack_inner(&output_path, &markdown, &assets)
     })
     .await
     .map_err(|e| format!("repack_textpack join error: {e}"))?
@@ -1115,6 +1143,11 @@ fn inject_pdf_outlines_lopdf(
 
     if let Ok(catalog) = doc.catalog_mut() {
         catalog.set("Outlines", root_id);
+        // #773 — Ask PDF viewers (Adobe Acrobat, Edge, Chrome, Preview, WPS, etc.)
+        // to open the left-hand bookmark/outline panel automatically on load.
+        if !top_indices.is_empty() {
+            catalog.set("PageMode", Object::Name(b"UseOutlines".to_vec()));
+        }
     }
     doc.save(path).map_err(|e| format!("save pdf outlines: {e}"))?;
     Ok(())
@@ -4338,6 +4371,11 @@ mod v523_regression_tests {
         let reloaded = Document::load(&pdf_path).unwrap();
         let catalog = reloaded.catalog().unwrap();
         let outlines_id = catalog.get(b"Outlines").unwrap().as_reference().unwrap();
+        // #773 — Catalog must declare /PageMode /UseOutlines so viewers auto-open bookmarks
+        assert_eq!(
+            catalog.get(b"PageMode").unwrap().as_name().unwrap(),
+            b"UseOutlines"
+        );
         let outlines_dict = reloaded.get_dictionary(outlines_id).unwrap();
         assert_eq!(outlines_dict.get(b"Count").unwrap().as_i64().unwrap(), 3);
         let first_id = outlines_dict.get(b"First").unwrap().as_reference().unwrap();
@@ -4354,6 +4392,59 @@ mod v523_regression_tests {
         let child_dest = reloaded.get_dictionary(child_id).unwrap().get(b"Dest").unwrap().as_array().unwrap();
         let child_y = child_dest[3].as_float().expect("child bookmark /XYZ top Y must be numeric");
         assert!(child_y < top_y, "mid-page heading must have lower PDF Y than top-of-page heading");
+    }
+
+    #[test]
+    fn issue_768_textpack_edit_repack_and_reextract_persists_markdown_and_assets() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("0909（实盘验证）_笔记.textpack");
+        let src_asset = dir.path().join("chart.png");
+        let fake_png = b"\x89PNG\r\n\x1a\nFAKE_IMAGE_DATA_768";
+        fs::write(&src_asset, fake_png).unwrap();
+
+        // 1. Initial archive creation
+        repack_textpack_inner(
+            &archive.to_string_lossy(),
+            "# 初始标题\n\n![图1](assets/chart.png)\n",
+            &[("chart.png".to_string(), src_asset.to_string_lossy().to_string())],
+        )
+        .unwrap();
+
+        // 2. Extract to temp workdir (simulating openPath on .textpack)
+        let work1 = dir.path().join("work1");
+        let md1 = extract_textpack_inner(
+            &archive.to_string_lossy(),
+            &work1.to_string_lossy(),
+            "0909（实盘验证）_笔记",
+        )
+        .unwrap();
+        assert!(fs::read_to_string(&md1).unwrap().contains("初始标题"));
+        assert_eq!(fs::read(work1.join("assets/chart.png")).unwrap(), fake_png);
+
+        // 3. Edit & repack back to the SAME .textpack archive
+        let updated_md = "# 实盘验证更新\n\n新增记录内容\n\n![图1](assets/chart.png)\n";
+        repack_textpack_inner(
+            &archive.to_string_lossy(),
+            updated_md,
+            &[(
+                "chart.png".to_string(),
+                work1.join("assets/chart.png").to_string_lossy().to_string(),
+            )],
+        )
+        .unwrap();
+
+        // 4. Re-extract into a fresh workdir (simulating close + reopen)
+        let work2 = dir.path().join("work2");
+        let md2 = extract_textpack_inner(
+            &archive.to_string_lossy(),
+            &work2.to_string_lossy(),
+            "0909（实盘验证）_笔记",
+        )
+        .unwrap();
+        let reopened = fs::read_to_string(&md2).unwrap();
+        assert!(reopened.contains("实盘验证更新"));
+        assert!(reopened.contains("新增记录内容"));
+        assert_eq!(fs::read(work2.join("assets/chart.png")).unwrap(), fake_png);
     }
 
     #[test]

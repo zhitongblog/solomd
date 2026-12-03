@@ -49,7 +49,7 @@ const newId = () => `tab-${Date.now()}-${nextId++}`;
 
 function inferLanguage(name: string): Language {
   const lower = name.toLowerCase();
-  if (/\.(md|markdown|mdown|mkd)$/.test(lower)) return 'markdown';
+  if (/\.(md|markdown|mdown|mkd|textpack|textbundle)$/.test(lower)) return 'markdown';
   return 'plaintext';
 }
 
@@ -182,7 +182,7 @@ function loadPersisted(): PersistedState {
   const legacy = readBucket(LS_KEY);
   if (legacy) {
     const scoped = legacy.tabs.filter(
-      (t) => !t.filePath || inFolder(t.filePath, folder) || isDirty(t),
+      (t) => !(t.textpackPath || t.filePath) || inFolder(t.textpackPath || t.filePath, folder) || isDirty(t),
     );
     const activeKept = scoped.some((t) => t.id === legacy.activeId);
     return {
@@ -291,14 +291,24 @@ export const useTabsStore = defineStore('tabs', {
       encoding: string;
       language: Language;
       hadBom: boolean;
+      fileName?: string;
+      textpackPath?: string;
+      textpackWorkDir?: string;
     }) {
       // One file, one tab — however the path is spelled (lib/path-key.ts):
       // `c:\notes\a.md` and `C:\Notes\a.md` are the same document on Windows,
       // and two buffers of it would lose whichever is saved first.
-      const existing = this.tabs.find((t) => samePath(t.filePath, payload.filePath));
+      const existing = this.tabs.find(
+        (t) =>
+          samePath(t.filePath, payload.filePath) ||
+          (payload.textpackPath && t.textpackPath && samePath(t.textpackPath, payload.textpackPath)),
+      );
       if (existing) {
         this.activeId = existing.id;
         recordMruVisit(existing.id);
+        if (payload.textpackPath) existing.textpackPath = payload.textpackPath;
+        if (payload.textpackWorkDir) existing.textpackWorkDir = payload.textpackWorkDir;
+        if (payload.fileName) existing.fileName = payload.fileName;
         // #317 — and adopt what the caller just read off disk. Opening a file
         // that is already open used to only focus the tab and throw the fresh
         // read away, so a document another editor had changed kept showing the
@@ -314,7 +324,7 @@ export const useTabsStore = defineStore('tabs', {
         }
         return existing;
       }
-      const fileName = payload.filePath.split(/[\\/]/).pop() ?? 'Untitled';
+      const fileName = payload.fileName || (payload.filePath.split(/[\\/]/).pop() ?? 'Untitled');
       const settings = useSettingsStore();
       // CodeMirror normalizes \r\n → \n when the doc is created. Mirror
       // that normalization here so content and savedContent stay in
@@ -338,6 +348,8 @@ export const useTabsStore = defineStore('tabs', {
         hadBom: payload.hadBom,
         lineEnding,
         showOutline: payload.language === 'markdown' && settings.showOutline,
+        ...(payload.textpackPath ? { textpackPath: payload.textpackPath } : {}),
+        ...(payload.textpackWorkDir ? { textpackWorkDir: payload.textpackWorkDir } : {}),
       };
       // #649 — When opening a real file from disk, replace/dismiss a clean empty
       // default `Untitled.md` tab (only when it is the sole tab or the active tab,
@@ -439,6 +451,11 @@ export const useTabsStore = defineStore('tabs', {
     renamePath(id: string, filePath: string) {
       const t = this.tabs.find((x) => x.id === id);
       if (!t) return;
+      if (t.textpackPath && /\.textpack$/i.test(filePath)) {
+        t.textpackPath = filePath;
+        t.fileName = filePath.split(/[\\/]/).pop() ?? t.fileName;
+        return;
+      }
       t.filePath = filePath;
       t.fileName = filePath.split(/[\\/]/).pop() ?? t.fileName;
       t.language = inferLanguage(t.fileName);
@@ -450,7 +467,11 @@ export const useTabsStore = defineStore('tabs', {
       // Android SAF save-as hands back a content:// URI whose last '/'
       // segment is the percent-encoded documentId ("primary%3A…%2Fnote.md");
       // decode it so the tab shows "note.md", not the raw id.
-      if (filePath.startsWith('content://')) {
+      // #768 — When saving an opened `.textpack` archive, keep displaying the
+      // `.textpack` filename instead of replacing it with the temp extracted `.md`.
+      if (t.textpackPath) {
+        t.fileName = t.textpackPath.split(/[\\/]/).pop() ?? t.fileName;
+      } else if (filePath.startsWith('content://')) {
         try {
           t.fileName =
             decodeURIComponent(filePath).split(/[\\/:]/).filter(Boolean).pop() ?? t.fileName;
@@ -484,7 +505,7 @@ export const useTabsStore = defineStore('tabs', {
       // A blank untitled tab has nothing worth bringing back.
       if (closed && (closed.filePath || closed.content.trim())) {
         closedTabs.push({
-          filePath: closed.filePath,
+          filePath: closed.textpackPath || closed.filePath,
           fileName: closed.fileName,
           content: closed.content,
           language: closed.language,
@@ -793,7 +814,7 @@ export const useTabsStore = defineStore('tabs', {
         // workspace's bucket share an id, so without this they'd both be
         // added and untitled tabs would multiply on every workspace switch.
         if (seenIds.has(t.id)) return;
-        const pk = t.filePath ? normalizePathKey(t.filePath) : '';
+        const pk = (t.textpackPath || t.filePath) ? normalizePathKey(t.textpackPath || t.filePath!) : '';
         if (pk && seenPaths.has(pk)) return;
         seenIds.add(t.id);
         if (pk) seenPaths.add(pk);

@@ -736,9 +736,19 @@ function tocHeadingText(inline: any): string {
 
 function tocHeadingsFromTokens(tokens: any[]): TocHeading[] {
   const raw: Array<TocHeading & { tokenIndex: number; isFolder: boolean }> = [];
+  let blockquoteDepth = 0;
   for (let i = 0; i < tokens.length - 1; i++) {
     const open = tokens[i];
+    if (open.type === 'blockquote_open') {
+      blockquoteDepth += 1;
+      continue;
+    }
+    if (open.type === 'blockquote_close') {
+      blockquoteDepth = Math.max(0, blockquoteDepth - 1);
+      continue;
+    }
     const inline = tokens[i + 1];
+    if (blockquoteDepth > 0) continue;
     if (open.type !== 'heading_open' || inline?.type !== 'inline') continue;
     const customLevel = Number.parseInt(String(open.attrGet('data-toc-level') || ''), 10);
     const tagLevel = Number.parseInt(String(open.tag || '').slice(1), 10);

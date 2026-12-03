@@ -27,7 +27,7 @@ import { parseInsertSnippet } from '../lib/insert-snippet';
 import { codeLanguages, loadPlainLanguageExtension } from '../lib/code-languages';
 import { openImageOverlay } from '../lib/image-overlay';
 import { fenceLanguageComplete, fenceLanguageExtension } from '../lib/cm-fence-completion';
-import { filterFenceLanguages, isInsideFenceBefore, matchFenceOpener } from '../lib/fence-languages';
+import { computeAutoCloseFence, filterFenceLanguages, isInsideFenceBefore, matchFenceOpener } from '../lib/fence-languages';
 import { vim, Vim, getCM } from '@replit/codemirror-vim';
 import { cmThemeFor, mermaidThemeFor, activeLineExtension } from '../lib/themes';
 import { registerPlainSelectionGetter } from '../lib/plain-selection';
@@ -227,6 +227,8 @@ type PlainBlock = {
   isTable?: boolean;
   isTableBlock?: boolean;
   isMermaid?: boolean;
+  /** #774 — fenced code block: keep monospace card styling while editing. */
+  isCodeFence?: boolean;
   /** #561 — a standalone image line: source stays visible next to the picture. */
   isImageBlock?: boolean;
   sourceCollapsed?: boolean;
@@ -1036,6 +1038,7 @@ const plainParsedBlocks = computed<PlainBlock[]>(() => {
     const isMermaid =
       /^\s*(`{3,}|~{3,})\s*mermaid\b/i.test(block.text) ||
       (Boolean(plantumlKey) && /^\s*(`{3,}|~{3,})\s*(?:plantuml|puml)\b/i.test(block.text));
+    const isCodeFence = !isMermaid && /^\s*(`{3,}|~{3,})/.test(block.text);
     const isImageBlock = isStandaloneImageLine(block.text);
     const sourceCollapsed = pureMirror
       ? isTableBlock || isMermaid || isImageBlock
@@ -1051,6 +1054,7 @@ const plainParsedBlocks = computed<PlainBlock[]>(() => {
       isTable,
       isTableBlock,
       isMermaid,
+      isCodeFence,
       isImageBlock,
       sourceCollapsed,
       headingLevel,
@@ -2791,11 +2795,17 @@ const acItems = ref<AcItem[]>([]);
 const acIndex = ref(0);
 const acPos = ref<{ left: number; top: number }>({ left: 0, top: 0 });
 let acTriggerStart = -1;
+let acKind: AcKind | null = null;
+let acQuery = '';
+let acUserNavigated = false;
 
 function closePlainAutocomplete() {
   acOpen.value = false;
   acItems.value = [];
   acTriggerStart = -1;
+  acKind = null;
+  acQuery = '';
+  acUserNavigated = false;
 }
 
 function baseNoteName(path: string): string {
@@ -2891,6 +2901,9 @@ function maybeOpenPlainAutocomplete(el: HTMLTextAreaElement) {
   if (!kind) { closePlainAutocomplete(); return; }
   const items = buildAcItems(kind, query);
   if (!items.length) { closePlainAutocomplete(); return; }
+  acKind = kind;
+  acQuery = query;
+  acUserNavigated = false;
   acItems.value = items;
   acIndex.value = 0;
   acOpen.value = true;
@@ -2900,7 +2913,8 @@ function maybeOpenPlainAutocomplete(el: HTMLTextAreaElement) {
   });
 }
 
-function applyPlainAutocomplete(item: AcItem) {
+function applyPlainAutocomplete(item: AcItem, triggerKey?: string) {
+  const currentKind = acKind;
   if (!plainLiveEnabled.value) {
     // Flat plain editor — no blocks, so edit the whole-document textarea
     // directly and push the result through the same path as normal typing.
@@ -2912,8 +2926,17 @@ function applyPlainAutocomplete(item: AcItem) {
     const expanded = lineIndent && item.insert.includes('\n')
       ? indentExpandedSnippet({ text: item.insert, cursorOffset: item.cursorOffset }, lineIndent)
       : { text: item.insert, cursorOffset: item.cursorOffset };
-    const value = flat.value.slice(0, acTriggerStart) + expanded.text + flat.value.slice(caret);
-    const newCaret = acTriggerStart + expanded.cursorOffset;
+    let value = flat.value.slice(0, acTriggerStart) + expanded.text + flat.value.slice(caret);
+    let newCaret = acTriggerStart + expanded.cursorOffset;
+    // #774 — Pressing Enter on a fence-language completion opens and closes the
+    // code block in a single keypress (Typora-style), parking the caret inside.
+    if (currentKind === 'fence' && triggerKey === 'Enter') {
+      const auto = computeAutoCloseFence(value, newCaret);
+      if (auto) {
+        value = value.slice(0, newCaret) + auto.insert + value.slice(newCaret);
+        newCaret += auto.caretDelta;
+      }
+    }
     closePlainAutocomplete();
     recordPlainHistory();
     flat.value = value;
@@ -2938,8 +2961,15 @@ function applyPlainAutocomplete(item: AcItem) {
   const expanded = lineIndent && item.insert.includes('\n')
     ? indentExpandedSnippet({ text: item.insert, cursorOffset: item.cursorOffset }, lineIndent)
     : { text: item.insert, cursorOffset: item.cursorOffset };
-  const value = el.value.slice(0, start) + expanded.text + el.value.slice(caret);
-  const newCaret = start + expanded.cursorOffset;
+  let value = el.value.slice(0, start) + expanded.text + el.value.slice(caret);
+  let newCaret = start + expanded.cursorOffset;
+  if (currentKind === 'fence' && triggerKey === 'Enter') {
+    const auto = computeAutoCloseFence(value, newCaret);
+    if (auto) {
+      value = value.slice(0, newCaret) + auto.insert + value.slice(newCaret);
+      newCaret += auto.caretDelta;
+    }
+  }
   const absCaret = oldBlockStart + newCaret;
   closePlainAutocomplete();
   updatePlainBlock(index, value, newCaret);
@@ -2960,9 +2990,21 @@ function applyPlainAutocomplete(item: AcItem) {
 /** Returns true if the keydown was consumed by the autocomplete popup. */
 function handleAutocompleteKeydown(event: KeyboardEvent): boolean {
   if (!acOpen.value || !acItems.value.length) return false;
-  if (event.key === 'ArrowDown') { event.preventDefault(); acIndex.value = (acIndex.value + 1) % acItems.value.length; return true; }
-  if (event.key === 'ArrowUp') { event.preventDefault(); acIndex.value = (acIndex.value - 1 + acItems.value.length) % acItems.value.length; return true; }
-  if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); applyPlainAutocomplete(acItems.value[acIndex.value]); return true; }
+  if (event.key === 'ArrowDown') { event.preventDefault(); acUserNavigated = true; acIndex.value = (acIndex.value + 1) % acItems.value.length; return true; }
+  if (event.key === 'ArrowUp') { event.preventDefault(); acUserNavigated = true; acIndex.value = (acIndex.value - 1 + acItems.value.length) % acItems.value.length; return true; }
+  if (event.key === 'Enter' || event.key === 'Tab') {
+    // #774 — Bare ` ``` ` + immediate Enter (no language query typed and no
+    // arrow-key pick) dismisses the popup and falls through to `computeSmartEnter`
+    // so it creates a plain fenced code block (` ```\n|\n``` `) instead of
+    // inserting `mermaid`.
+    if (event.key === 'Enter' && acKind === 'fence' && !acQuery && !acUserNavigated) {
+      closePlainAutocomplete();
+      return false;
+    }
+    event.preventDefault();
+    applyPlainAutocomplete(acItems.value[acIndex.value], event.key);
+    return true;
+  }
   if (event.key === 'Escape') { event.preventDefault(); closePlainAutocomplete(); return true; }
   return false;
 }
@@ -3166,7 +3208,22 @@ function plainAbsoluteSelection(): { from: number; to: number } | null {
  * textarea insert a plain newline.
  */
 function computeSmartEnter(el: HTMLTextAreaElement): { value: string; caret: number } | null {
-  return computeListContinuation(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0);
+  const list = computeListContinuation(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0);
+  if (list) return list;
+  // #774 — Pressing Enter on an opening code fence line (` ```sql ` or ` ``` `)
+  // auto-closes the fence block and parks the caret inside it (Typora-style).
+  if (props.tab.language === 'markdown') {
+    const selStart = el.selectionStart ?? 0;
+    const selEnd = el.selectionEnd ?? 0;
+    if (selStart === selEnd) {
+      const auto = computeAutoCloseFence(el.value, selStart);
+      if (auto) {
+        const value = el.value.slice(0, selStart) + auto.insert + el.value.slice(selEnd);
+        return { value, caret: selStart + auto.caretDelta };
+      }
+    }
+  }
+  return null;
 }
 
 function computeSmartSoftBreak(el: HTMLTextAreaElement): { value: string; caret: number } | null {
@@ -7847,6 +7904,7 @@ const cls = computed(() => ({
             'plain-block--heading': !!plainHeadingFor(block),
             'plain-block--table': !!block.isTableBlock,
             'plain-block--mermaid': !!block.isMermaid,
+            'plain-block--code': !!block.isCodeFence,
           },
           block.headingLevel ? `plain-block--h${block.headingLevel}` : '',
         ]"
@@ -8778,6 +8836,30 @@ const cls = computed(() => ({
   padding: 14px 16px;
   border-radius: var(--r-lg);
   overflow-x: auto;
+}
+/* #774 — Keep fenced code blocks looking like styled monospace code cards while
+   being edited in the Windows plain live-edit mode instead of dropping back to
+   an unstyled body-font textarea. Mirrors `.plain-block__render :deep(pre)`. */
+.plain-block--code .plain-block__textarea,
+.plain-block--code .plain-block__render--pure,
+.plain-block--code .plain-block__render--pure:has(> .plain-block__markers) {
+  font-family: var(--font-mono);
+  font-size: 0.8125em;
+  line-height: 1.6;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+}
+.plain-block--code .plain-block__textarea,
+.plain-block-editor--hl-line .plain-block--code.plain-block--active .plain-block__textarea,
+.cm-host--dark.plain-block-editor--hl-line .plain-block--code.plain-block--active .plain-block__textarea,
+.plain-block--code .plain-block__render--pure {
+  background: var(--md-code-bg, var(--bg-elev));
+}
+.plain-block--code .plain-block__textarea.plain-block__textarea--pure,
+.plain-block-editor--hl-line .plain-block--code.plain-block--active .plain-block__textarea.plain-block__textarea--pure {
+  background: transparent;
 }
 .plain-block__render :deep(pre code) {
   display: block;

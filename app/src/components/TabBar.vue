@@ -87,13 +87,13 @@ async function onMenu(action: 'close' | 'closeLeft' | 'closeRight' | 'closeOther
   const idx = list.findIndex((t) => t.id === m.tabId);
   if (idx < 0) return;
   if (action === 'openInNewWindow') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     files.spawnAuxWindow(path);
     return;
   }
   if (action === 'revealInFolder') {
-    const path = list[idx]?.filePath;
+    const path = list[idx]?.textpackPath || list[idx]?.filePath;
     if (!path) return;
     try { await revealItemInDir(path); } catch (e) { console.warn('reveal failed', e); }
     return;

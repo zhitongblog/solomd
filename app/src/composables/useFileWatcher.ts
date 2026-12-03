@@ -178,6 +178,29 @@ export function useFileWatcher(showDialog: ShowDialog) {
                 content: payload,
                 encoding: tab.encoding || 'UTF-8',
               });
+              if (tab.textpackPath && tab.filePath) {
+                const { rewriteMarkdownForTextBundle } = await import('../lib/textbundle');
+                const { rewrittenMarkdown, assets } = rewriteMarkdownForTextBundle(payload);
+                const noteDir = tab.filePath.slice(
+                  0,
+                  Math.max(tab.filePath.lastIndexOf('/'), tab.filePath.lastIndexOf('\\')),
+                );
+                const sep = tab.filePath.includes('\\') ? '\\' : '/';
+                const assetPairs: Array<[string, string]> = [];
+                for (const ref of assets) {
+                  let absPath = ref.rawPath;
+                  try { absPath = decodeURIComponent(absPath); } catch {}
+                  if (!absPath.startsWith('/') && !/^[a-zA-Z]:[\\/]/.test(absPath) && noteDir) {
+                    absPath = `${noteDir}${sep}${absPath.replace(/^\.[\\/]/, '').replace(/[\\/]/g, sep)}`;
+                  }
+                  assetPairs.push([ref.bundleFileName, absPath]);
+                }
+                await invoke('repack_textpack', {
+                  outputPath: tab.textpackPath,
+                  markdown: rewrittenMarkdown,
+                  assets: assetPairs,
+                });
+              }
             }
             tabs.markSaved(tab.id, tab.filePath!);
           }

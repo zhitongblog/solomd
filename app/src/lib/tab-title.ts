@@ -108,11 +108,11 @@ export function displayTabTitle(
 }
 
 export function displayTabTooltip(
-  tab: { fileName: string; filePath?: string | null; content?: string } | null | undefined,
+  tab: { fileName: string; filePath?: string | null; textpackPath?: string | null; content?: string } | null | undefined,
   useFirstLine: boolean,
 ): string {
   if (!tab) return '';
-  const base = tab.filePath || tab.fileName;
+  const base = tab.textpackPath || tab.filePath || tab.fileName;
   if (!useFirstLine) return base;
   const first = extractFirstLineTitle(tab.content);
   if (!first || first === tab.fileName) return base;
