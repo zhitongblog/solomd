@@ -229,6 +229,100 @@ def ensure_build_ready_for_external(client: Client, build: dict, notes_zh: str, 
             )
 
 
+def ensure_beta_app_localizations(client: Client, app_id: str):
+    """Populate required Beta App Description / feedback email before external submission."""
+    existing = {}
+    for loc in client.get(f"/v1/apps/{app_id}/betaAppLocalizations").get("data", []):
+        locale = loc.get("attributes", {}).get("locale")
+        if locale:
+            existing[locale] = loc
+
+    desired = {
+        "zh-Hans": {
+            "description": (
+                "SoloMD 是一款轻量、离线优先的 Markdown 编辑器与个人知识库，支持实时编辑与预览、"
+                "「文件」App 与 iCloud 原地读写、Wiki 双链、多端加密云同步以及 9 种格式导出。"
+            ),
+            "feedbackEmail": "lixd220@gmail.com",
+            "marketingUrl": "https://solomd.app/zh/",
+            "privacyPolicyUrl": "https://solomd.app/zh/privacy/",
+        },
+        "en-US": {
+            "description": (
+                "SoloMD is a lightweight, local-first Markdown editor and personal knowledge workspace "
+                "with live editing & preview, in-place Files app / iCloud support, [[Wikilinks]], "
+                "encrypted multi-device sync, and 9 export formats."
+            ),
+            "feedbackEmail": "lixd220@gmail.com",
+            "marketingUrl": "https://solomd.app/",
+            "privacyPolicyUrl": "https://solomd.app/privacy/",
+        },
+    }
+
+    for locale, attrs in desired.items():
+        if locale in existing:
+            cur_attrs = existing[locale].get("attributes", {})
+            if not cur_attrs.get("description") or not cur_attrs.get("feedbackEmail"):
+                print(f"Updating Beta App Localization ({locale})...")
+                client.patch(
+                    f"/v1/betaAppLocalizations/{existing[locale]['id']}",
+                    {
+                        "data": {
+                            "type": "betaAppLocalizations",
+                            "id": existing[locale]["id"],
+                            "attributes": attrs,
+                        }
+                    },
+                )
+        else:
+            print(f"Creating Beta App Localization ({locale})...")
+            client.post(
+                "/v1/betaAppLocalizations",
+                {
+                    "data": {
+                        "type": "betaAppLocalizations",
+                        "attributes": {"locale": locale, **attrs},
+                        "relationships": {
+                            "app": {"data": {"type": "apps", "id": app_id}},
+                        },
+                    }
+                },
+            )
+
+
+def ensure_beta_app_review_detail(client: Client, app_id: str):
+    """Copy verified App Store review contact info into betaAppReviewDetail if missing."""
+    detail = client.get(f"/v1/apps/{app_id}/betaAppReviewDetail").get("data", {})
+    attrs = detail.get("attributes", {})
+    if attrs.get("contactFirstName") and attrs.get("contactLastName") and attrs.get("contactEmail") and attrs.get("contactPhone"):
+        return
+
+    vers = client.get(f"/v1/apps/{app_id}/appStoreVersions?limit=1").get("data", [])
+    if not vers:
+        return
+    src = client.get(f"/v1/appStoreVersions/{vers[0]['id']}/appStoreReviewDetail").get("data", {}).get("attributes", {})
+    patch_attrs = {
+        "contactFirstName": src.get("contactFirstName"),
+        "contactLastName": src.get("contactLastName"),
+        "contactPhone": src.get("contactPhone"),
+        "contactEmail": src.get("contactEmail"),
+        "demoAccountRequired": bool(src.get("demoAccountRequired", False)),
+    }
+    if src.get("notes"):
+        patch_attrs["notes"] = src["notes"]
+    print("Populating Beta App Review contact details from App Store review detail...")
+    client.patch(
+        f"/v1/betaAppReviewDetails/{detail['id']}",
+        {
+            "data": {
+                "type": "betaAppReviewDetails",
+                "id": detail["id"],
+                "attributes": patch_attrs,
+            }
+        },
+    )
+
+
 def attach_and_submit_beta_review(client: Client, group_id: str, build_id: str):
     print(f"Attaching build {build_id} to external beta group {group_id}...")
     client.post(
@@ -290,6 +384,8 @@ def main():
     group_id = group["id"]
 
     build = pick_ios_build(client, app_id, args.build)
+    ensure_beta_app_localizations(client, app_id)
+    ensure_beta_app_review_detail(client, app_id)
     ensure_build_ready_for_external(client, build, args.whats_new_zh, args.whats_new_en)
     attach_and_submit_beta_review(client, group_id, build["id"])
 
