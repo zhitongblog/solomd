@@ -1,0 +1,4 @@
+Nieuw in v5.4.10:
+- Editor en invoer: brede tabellen, formules en Mermaid-blokken scrollen binnen 100% breedte; woordafbreking in Live Edit en automatisch sluiten van codeblokken (#774 / #780 / #781).
+- Veiligere cloudsync: geen herstel van extern verwijderde bestanden bij push, structurele samenvoeging van .solomd/order.json voor alle 8 providers, automatische pull na push en atomisch opslaan (#769 / #775–#777).
+- Export en compatibiliteit: Mermaid in diavoorstellingen, automatische PDF-bladwijzers, .textpack-fixes en macOS 12 wit scherm opgelost (#768 / #770–#773 / #779).

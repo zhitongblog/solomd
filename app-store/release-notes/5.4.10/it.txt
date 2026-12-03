@@ -1,0 +1,4 @@
+Novità nella v5.4.10:
+- Editor e scrittura: scorrimento orizzontale contenuto per tabelle larghe, formule e blocchi Mermaid; a capo per parole intere in Live Edit e chiusura automatica dei blocchi di codice (#774 / #780 / #781).
+- Sincronizzazione cloud sicura: nessuna ricomparsa di file eliminati da remoto, unione strutturale di .solomd/order.json su tutti gli 8 provider, pull automatico dopo push e salvataggio atomico (#769 / #775–#777).
+- Esportazione e compatibilità: Mermaid nelle presentazioni, segnalibri PDF automatici, correzioni .textpack e schermata bianca su macOS 12 (#768 / #770–#773 / #779).

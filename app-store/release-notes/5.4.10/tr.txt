@@ -1,0 +1,4 @@
+v5.4.10 Yenilikleri:
+- Düzenleyici: geniş tablolar, formüller ve Mermaid blokları pencere genişliği içinde yatay kayar; canlı modda tam sözcük kaydırma ve otomatik kod bloğu kapatma (#774 / #780 / #781).
+- Daha güvenli bulut eşitleme: uzaktan silinen dosyaların geri gelmesi engellendi, 8 sağlayıcıda .solomd/order.json yapısal birleştirme, push sonrası otomatik pull ve atomik kaydetme (#769 / #775–#777).
+- Dışa aktarma ve uyumluluk: sunumlarda Mermaid, otomatik PDF yer imleri, .textpack düzeltmeleri ve macOS 12 beyaz ekran düzeltmesi (#768 / #770–#773 / #779).
