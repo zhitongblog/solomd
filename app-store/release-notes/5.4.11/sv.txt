@@ -1,0 +1,4 @@
+Nyheter i v5.4.11:
+- Redigerare: breda tabeller, formler och Mermaid-block rullar horisontellt inom 100 % bredd; helordsradbrytning i live-läge och automatisk stängning av kodblock (#774 / #780 / #781).
+- Säkrare molnsynk: förhindrar återuppståndelse av fjärraderade filer, strukturell sammanslagning av .solomd/order.json för alla 8 leverantörer, auto-pull efter push och atomisk lagring (#769 / #775–#777).
+- Export och kompatibilitet: Mermaid i bildspel, automatiska PDF-bokmärken, .textpack-fixar och vit skärm på macOS 12 åtgärdad (#768 / #770–#773 / #779).

@@ -1,0 +1,4 @@
+Neu in v5.4.11:
+- Editor & Eingabe: Breite Tabellen, Formeln und Mermaid-Blöcke scrollen horizontal innerhalb von 100 % Breite; Wortumbruch im Live-Modus, CJK-Cursor-Schutz und automatisches Schließen von Codeblöcken (#774 / #780 / #781).
+- Cloud-Sync & Datensicherheit: Keine Wiederherstellung remote gelöschter Dateien beim Push, strukturelle Zusammenführung von .solomd/order.json über alle 8 Anbieter, automatischer Pull nach Push und atomares Speichern (#769 / #775–#777).
+- Export & Präsentation: Mermaid in Diashows, bereinigte PDF/HTML/DOCX-Gliederungen mit PDF-Lesezeichen, .textpack-Speicherung und macOS-12-Startfix (#768 / #770–#773 / #779).

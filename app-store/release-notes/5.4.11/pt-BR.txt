@@ -1,0 +1,4 @@
+Novidades na v5.4.11:
+- Editor e digitação: tabelas largas, fórmulas e blocos Mermaid com rolagem horizontal contida; quebra por palavras inteiras no modo ao vivo e fechamento automático de blocos de código (#774 / #780 / #781).
+- Sincronização mais segura: impede ressuscitar arquivos excluídos remotamente, mesclagem estrutural de .solomd/order.json nos 8 provedores, pull automático após push e salvamento atômico (#769 / #775–#777).
+- Exportação e compatibilidade: Mermaid em apresentações, marcadores automáticos em PDF, correções de .textpack e tela branca no macOS 12 (#768 / #770–#773 / #779).

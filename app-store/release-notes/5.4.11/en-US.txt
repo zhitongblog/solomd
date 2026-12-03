@@ -1,0 +1,5 @@
+What's New in v5.4.11:
+- Editor & Input Polish: constrained wide tables, math, and Mermaid blocks to scroll horizontally within 100% width; Typora-style whole-word wrapping in Live Edit; hardened CJK punctuation caret guard and smart code-fence auto-closing (#774 / #780 / #781).
+- Safer, Smarter Cloud Sync: prevented push from resurrecting remotely deleted files, protected remote edits during folder renames, structurally merged .solomd/order.json without conflict copies across all 8 sync backends, auto-pulled remote updates after push, and switched to atomic file saves (#769 / #775 / #776 / #777).
+- .textpack, Slideshow & Export Fixes: preserved .textpack filename/attachments across saves, rendered Mermaid diagrams in Slideshow, excluded blockquote/details headings from outlines, enabled PDF /UseOutlines bookmarks, and unified multilevel DOCX heading numbering (#768 / #771–#773 / #779).
+- Compatibility & UI: fixed macOS 12 white screen on launch and preserved desktop sidebar collapsed state across restarts (#770 / #778).

@@ -1,0 +1,4 @@
+Nowości w v5.4.11:
+- Edytor: szerokie tabele, wzory i bloki Mermaid przewijają się w granicach szerokości okna; zawijanie całych słów w trybie na żywo i automatyczne zamykanie bloków kodu (#774 / #780 / #781).
+- Bezpieczniejsza synchronizacja: brak przywracania zdalnie usuniętych plików, strukturalne scalanie .solomd/order.json u wszystkich 8 dostawców, auto-pull po push i atomowy zapis (#769 / #775–#777).
+- Eksport i zgodność: Mermaid w prezentacjach, automatyczne zakładki PDF, poprawki .textpack i białego ekranu w macOS 12 (#768 / #770–#773 / #779).
