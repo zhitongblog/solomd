@@ -5100,6 +5100,25 @@ const fontSizeTheme = (
       paddingBottom: `${paraPadEm}em`,
     },
     '.cm-content': { padding: '20px 32px 30vh', caretColor: 'var(--accent)' },
+    // #780 — When line wrapping is enabled, cap `.cm-content` to the scroller
+    // viewport width so wide block widgets (e.g. multi-column tables) can never
+    // pin CodeMirror's inline `flex-basis` past the pane or break responsive resize.
+    '.cm-content.cm-lineWrapping': {
+      maxWidth: '100%',
+      minWidth: '0',
+      boxSizing: 'border-box',
+    },
+    // #781 — Prefer Typora-style whole-word wrapping in Live Edit instead of
+    // CodeMirror's default `word-break: break-word; overflow-wrap: anywhere;`
+    // which splits ordinary English words mid-word. Ultra-long links, inline
+    // code, and fenced code lines remain breakable to prevent horizontal overflow.
+    '&.cm-live-edit .cm-content.cm-lineWrapping': {
+      wordBreak: 'normal',
+      overflowWrap: 'break-word',
+    },
+    '&.cm-live-edit .cm-content.cm-lineWrapping .cm-md-link, &.cm-live-edit .cm-content.cm-lineWrapping .cm-md-code, &.cm-live-edit .cm-content.cm-lineWrapping .cm-md-fenced-line, &.cm-live-edit .cm-content.cm-lineWrapping a': {
+      overflowWrap: 'anywhere',
+    },
     '.cm-gutters': {
       backgroundColor: 'transparent',
       border: 'none',
@@ -8217,8 +8236,9 @@ const cls = computed(() => ({
    centred. .cm-content is border-box with 32px side padding plus CodeMirror's
    own 6px+2px line padding, hence the arithmetic. The Windows plain editors
    get the same column so both engines set the text identically. */
-.cm-host--limit-width :deep(.cm-content) {
-  max-width: calc(var(--measure) + 72px);
+.cm-host--limit-width :deep(.cm-editor .cm-content),
+.cm-host--limit-width :deep(.cm-editor .cm-content.cm-lineWrapping) {
+  max-width: min(100%, calc(var(--measure) + 72px));
   margin-left: auto;
   margin-right: auto;
 }

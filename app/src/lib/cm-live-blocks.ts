@@ -4142,8 +4142,14 @@ export const liveBlocksTheme = EditorView.theme({
     color: 'var(--text-faint)',
     fontStyle: 'italic',
   },
+  // #780 — Constrain live table blocks to the editor column width and scroll
+  // wide multi-column tables inside their own block container instead of
+  // forcing CodeMirror's `.cm-content` inline `flex-basis` past the pane width.
   '.cm-live-block--table': {
     position: 'relative',
+    maxWidth: '100%',
+    overflowX: 'auto',
+    boxSizing: 'border-box',
   },
   '.cm-mermaid-zoom-btn': {
     position: 'absolute',
@@ -4246,6 +4252,8 @@ export const liveBlocksTheme = EditorView.theme({
   // shared margin (see #155 note above) so the visual rhythm is unchanged.
   '.cm-live-block--math': {
     padding: '1em 0',
+    maxWidth: '100%',
+    boxSizing: 'border-box',
     overflowX: 'auto',
     textAlign: 'var(--media-align, left)',
     userSelect: 'none',
@@ -4275,6 +4283,9 @@ export const liveBlocksTheme = EditorView.theme({
   '.cm-live-block--mermaid': {
     position: 'relative',
     padding: '0.8em 0 1.2em 0',
+    maxWidth: '100%',
+    boxSizing: 'border-box',
+    overflowX: 'auto',
     textAlign: 'var(--media-align, left)',
     cursor: 'zoom-in',
   },

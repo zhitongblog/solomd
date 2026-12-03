@@ -91,6 +91,33 @@ function holdImeFreeze(view: EditorView, composing: boolean) {
  */
 const WINDOWS_PUNCT_RE = /[\u3000-\u303f\uff00-\uffef“”‘’—…·!-/:-@\[-`{-~]/;
 
+/**
+ * 2-char auto-closed CJK & ASCII bracket/quote pairs committed as a single
+ * `insertText` / composition payload by Microsoft Pinyin, Sogou, WeType, etc.
+ * When inserted at a collapsed caret, the caret belongs *inside* the pair
+ * (`sel.from + 1`, e.g. `（|）`), NOT outside (`sel.from + 2`, `（）|`).
+ */
+const WINDOWS_PAIRED_PUNCT = new Set([
+  '（）',
+  '【】',
+  '《》',
+  '“”',
+  '‘’',
+  '「」',
+  '『』',
+  '〈〉',
+  '()',
+  '[]',
+  '{}',
+  '""',
+  "''",
+]);
+
+export function computeWindowsPunctCaretOffset(data: string): number {
+  if (WINDOWS_PAIRED_PUNCT.has(data)) return 1;
+  return data.length;
+}
+
 export function shouldInterceptWindowsCjkPunctuation(
   isWindows: boolean,
   isComposing: boolean,
@@ -98,32 +125,48 @@ export function shouldInterceptWindowsCjkPunctuation(
   data: string | null | undefined,
 ): boolean {
   if (!isWindows || isComposing) return false;
-  if (inputType !== 'insertText' && inputType !== 'insertReplacementText') return false;
+  if (
+    inputType !== 'insertText' &&
+    inputType !== 'insertReplacementText' &&
+    inputType !== 'insertFromComposition'
+  ) {
+    return false;
+  }
   if (!data || data.length === 0 || data.length > 4) return false;
   return WINDOWS_PUNCT_RE.test(data);
 }
 
 /**
  * Feedback 2026-12-03 #1 / #693 / #705 — Guard against Windows 11 WebView2
- * (`EditContext.textupdate` and `DOMObserver` / TSF selection echo) jumping
- * the caret +1 character past pre-existing text after inserting punctuation
- * (notably in unordered list items where `BulletWidget` replaces `"- "` with
- * a 1-glyph widget on the active line in Pure WYSIWYG mode).
+ * (TSF `beforeinput`, `compositionend` / `DOMObserver`, and `EditContext`)
+ * jumping the caret +1 character past pre-existing text after inserting CJK or
+ * ASCII punctuation (`、` `，` `。` `（）` `【】` `“”` etc.) in the middle of
+ * existing text (including unordered list items with `BulletWidget`).
  *
  * Works at the CodeMirror `EditorState.transactionFilter` layer so it catches
- * ALL input paths — including Chromium 126+ `EditContext` where `beforeinput`
- * does not fire for ordinary text / IME punctuation input.
+ * ALL input paths:
+ *  - Layer 1A: pure insertion `[P, P] -> punct` where reported caret overshoots
+ *    into pre-existing text (`head > expectedPos`) or past a paired bracket (`（）|`);
+ *  - Layer 1B: TSF overlap replacement `[P, P+1] -> punct + nextChar` where
+ *    TSF re-emits the following character and parks the caret after it;
+ *  - Layer 2: stray unattributed `select` echo within 260ms (covering both
+ *    next-tick TSF `selectionchange` and the 180ms `imeSafeFlushEffect` rebuild).
  */
 export function createWindowsPunctuationCaretGuard(
   isWindows: boolean = isWindowsImeHost,
 ): Extension {
   if (!isWindows) return [];
   let lastPunctInsert: { pos: number; at: number } | null = null;
-  const STRAY_SELECT_WINDOW_MS = 120;
+  // Exceeds holdImeFreeze's 180ms post-composition flush timer so a DOM
+  // decoration rebuild echo at 180ms is still caught.
+  const STRAY_SELECT_WINDOW_MS = 260;
 
   return [
     EditorView.domEventHandlers({
-      keydown() {
+      keydown(event: KeyboardEvent) {
+        // Ignore synthetic Windows IME `Process` / keyCode 229 events so a
+        // trailing TSF key event never disarms the stray-select guard.
+        if (event.key === 'Process' || event.keyCode === 229) return false;
         // Explicit keyboard navigation (e.g. ArrowRight immediately after punctuation)
         // must never be mistaken for a stray TSF selection echo.
         lastPunctInsert = null;
@@ -139,21 +182,19 @@ export function createWindowsPunctuationCaretGuard(
       },
     }),
     EditorState.transactionFilter.of((tr): Transaction | readonly TransactionSpec[] => {
-      // Layer 2: Drop stray non-pointer/non-keyboard +1 caret echo immediately
+      // Layer 2: Drop stray non-pointer/non-keyboard +1/+2 caret echo immediately
       // following a Windows punctuation insertion (Chromium/TSF selectionchange
-      // fired 1 tick after EditContext.textupdate or beforeinput).
+      // fired 1 tick after beforeinput/compositionend or after imeSafeFlushEffect).
       if (!tr.docChanged && tr.selection && lastPunctInsert) {
         const now = Date.now();
         const recent = now - lastPunctInsert.at <= STRAY_SELECT_WINDOW_MS;
         const startMain = tr.startState.selection.main;
         const nextMain = tr.newSelection.main;
-        const isUnattributedSelect =
-          tr.isUserEvent('select') &&
-          !tr.isUserEvent('select.pointer') &&
-          !tr.isUserEvent('select.keyboard');
+        const isExplicitUserMove =
+          tr.isUserEvent('select.pointer') || tr.isUserEvent('select.keyboard');
         if (
           recent &&
-          isUnattributedSelect &&
+          !isExplicitUserMove &&
           tr.startState.selection.ranges.length === 1 &&
           tr.newSelection.ranges.length === 1 &&
           startMain.empty &&
@@ -186,36 +227,55 @@ export function createWindowsPunctuationCaretGuard(
         insText = inserted.toString();
       });
 
+      if (changeCount !== 1 || insText.length === 0 || insText.includes('\n')) {
+        lastPunctInsert = null;
+        return tr;
+      }
+
+      // Layer 1B: Detect Windows TSF swallowing the character immediately after
+      // the caret (`[P, P+1] -> punct + trailingChar`), landing the caret after
+      // `trailingChar` (`原有、内|容` instead of `原有、|内容`).
+      let effectivePunct = insText;
+      let swallowedTrailing = false;
       if (
-        changeCount !== 1 ||
-        insText.length === 0 ||
-        insText.length > 4 ||
-        insText.includes('\n') ||
-        !WINDOWS_PUNCT_RE.test(insText)
+        startSel.empty &&
+        insFrom === startSel.from &&
+        insTo === startSel.to + 1 &&
+        insText.length >= 2 &&
+        insText.length <= 5
+      ) {
+        const trailing = tr.startState.sliceDoc(insFrom, insTo);
+        if (trailing.length === 1 && insText.endsWith(trailing)) {
+          effectivePunct = insText.slice(0, -1);
+          swallowedTrailing = true;
+        }
+      } else if (insFrom < startSel.from || insTo > startSel.to) {
+        lastPunctInsert = null;
+        return tr;
+      }
+
+      if (
+        effectivePunct.length === 0 ||
+        effectivePunct.length > 4 ||
+        !WINDOWS_PUNCT_RE.test(effectivePunct)
       ) {
         lastPunctInsert = null;
         return tr;
       }
 
-      // Only guard insertions/replacements scoped to the pre-edit selection
-      // (never interfere with multi-character overtypes or mid-line rewrites).
-      if (insFrom < startSel.from || insTo > startSel.to) {
-        lastPunctInsert = null;
-        return tr;
-      }
-
-      const expectedPos = insFrom + insText.length;
+      const expectedPos = insFrom + computeWindowsPunctCaretOffset(effectivePunct);
       const nextMain = tr.newSelection.main;
       lastPunctInsert = { pos: expectedPos, at: Date.now() };
 
-      // Layer 1: If EditContext.textupdate / DOMObserver overshot the caret
-      // into pre-existing text after the inserted punctuation (+1 or +2 chars),
-      // snap it back to `insFrom + insText.length`.
+      // Layer 1A / 1B: If TSF/DOMObserver/EditContext overshot the caret past
+      // `expectedPos` (into pre-existing text after the inserted punctuation, or
+      // outside an auto-paired `（）` bracket), snap it back to `expectedPos`.
+      const hasTrailingDoc = expectedPos < tr.newDoc.length || swallowedTrailing;
       if (
         nextMain.empty &&
         nextMain.head > expectedPos &&
         nextMain.head <= expectedPos + 2 &&
-        expectedPos < tr.newDoc.length
+        hasTrailingDoc
       ) {
         return [
           tr,
@@ -257,9 +317,10 @@ export function imeCompositionGuard(): Extension {
           const data = event.data!;
           event.preventDefault();
           const sel = view.state.selection.main;
+          const targetCaret = sel.from + computeWindowsPunctCaretOffset(data);
           view.dispatch({
             changes: { from: sel.from, to: sel.to, insert: data },
-            selection: { anchor: sel.from + data.length },
+            selection: { anchor: targetCaret },
             userEvent: 'input.type',
           });
           return true;

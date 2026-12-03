@@ -18,7 +18,11 @@ import { prepareHtmlNavSidebar } from './html-export.ts';
 import { markdownToDocxBlob } from './docx-export.ts';
 import { populatePdfOutline } from './pdf-export.ts';
 import { computeAutoCloseFence } from './fence-languages.ts';
-import { createWindowsPunctuationCaretGuard } from './cm-ime-guard.ts';
+import {
+  computeWindowsPunctCaretOffset,
+  createWindowsPunctuationCaretGuard,
+  shouldInterceptWindowsCjkPunctuation,
+} from './cm-ime-guard.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_ROOT = path.resolve(__dirname, '..');
@@ -377,15 +381,35 @@ test('Feedback #1 createWindowsPunctuationCaretGuard clamps EditContext +1 overs
   state = trPointer.state;
   assert.equal(state.selection.main.head, insertAt + 2, 'select.pointer must still move the caret freely');
 
-  // 4. Auto-closing paired punctuation (`（）` with caret inside) must stay intact.
+  // 4. Auto-closing paired punctuation (`（）` / `【】` / `“”`) must park caret INSIDE the pair,
+  //    even if Windows TSF / beforeinput overshot past the closing bracket (`（）|`).
+  assert.equal(computeWindowsPunctCaretOffset('（）'), 1);
+  assert.equal(computeWindowsPunctCaretOffset('【】'), 1);
+  assert.equal(computeWindowsPunctCaretOffset('“”'), 1);
+  assert.equal(computeWindowsPunctCaretOffset('、'), 1);
+  assert.equal(computeWindowsPunctCaretOffset('……'), 2);
+  assert.equal(shouldInterceptWindowsCjkPunctuation(true, false, 'insertFromComposition', '、'), true);
+
   const pairAt = state.doc.toString().indexOf('而悔恨');
   state = state.update({ selection: EditorSelection.cursor(pairAt), userEvent: 'select.pointer' }).state;
-  const trPair = state.update({
+  const trPairOvershoot = state.update({
     changes: { from: pairAt, to: pairAt, insert: '（）' },
-    selection: EditorSelection.cursor(pairAt + 1),
-    userEvent: 'input.type',
+    selection: EditorSelection.cursor(pairAt + 2),
+    userEvent: 'input.type.compose',
   });
-  assert.equal(trPair.state.selection.main.head, pairAt + 1, 'paired punctuation keeps caret between brackets');
+  state = trPairOvershoot.state;
+  assert.equal(state.selection.main.head, pairAt + 1, 'paired （） overshoot must snap inside （|）');
+
+  // 5. Layer 1B: Windows TSF overlap replacement `[P, P+1] -> "、而"` (swallowing the next char
+  //    and landing caret after `而`) must snap caret right after `、`, before `而`.
+  const overlapAt = state.doc.toString().indexOf('而悔恨');
+  state = state.update({ selection: EditorSelection.cursor(overlapAt), userEvent: 'select.pointer' }).state;
+  const trOverlap = state.update({
+    changes: { from: overlapAt, to: overlapAt + 1, insert: '、而' },
+    selection: EditorSelection.cursor(overlapAt + 2),
+    userEvent: 'input.type.compose',
+  });
+  assert.equal(trOverlap.state.selection.main.head, overlapAt + 1, 'TSF overlap replacement must keep caret before swallowed char');
 });
 
 // =========================================================================
@@ -414,4 +438,34 @@ test('Feedback #2 & #3 openPath resolves .lnk shortcuts and WiX MSI fixes 1909/1
   assert.match(wxs, /<RegistryValue\s+Root="HKLM"[^>]*Name="Start Menu Shortcut"/);
   assert.match(wxs, /<RegistryValue\s+Root="HKLM"[^>]*Name="Desktop Shortcut"/);
   assert.match(wxs, /<RegistryKey\s+Root="HKLM"[^>]*Key="Software\\\{\{manufacturer\}\}\\\{\{product_name\}\}"/);
+});
+
+// =========================================================================
+// #780 & #781 — Responsive wide table blocks & Typora-style whole-word wrap
+// =========================================================================
+
+test('#780 & #781 live table blocks scroll horizontally within 100% width and Live Edit wraps whole words', () => {
+  const blocksSrc = fs.readFileSync(path.join(SRC_ROOT, 'lib', 'cm-live-blocks.ts'), 'utf8');
+  assert.match(
+    blocksSrc,
+    /'\.cm-live-block--table':\s*\{[\s\S]*?maxWidth:\s*'100%'[\s\S]*?overflowX:\s*'auto'[\s\S]*?\}/,
+    '.cm-live-block--table must cap maxWidth to 100% and scroll horizontally inside the table block',
+  );
+
+  const editorSrc = fs.readFileSync(path.join(SRC_ROOT, 'components', 'Editor.vue'), 'utf8');
+  assert.match(
+    editorSrc,
+    /'\.cm-content\.cm-lineWrapping':\s*\{[\s\S]*?maxWidth:\s*'100%'[\s\S]*?minWidth:\s*'0'[\s\S]*?boxSizing:\s*'border-box'/,
+    '.cm-content.cm-lineWrapping must constrain width to viewport so wide widgets never lock flex-basis',
+  );
+  assert.match(
+    editorSrc,
+    /'&\.cm-live-edit \.cm-content\.cm-lineWrapping':\s*\{[\s\S]*?wordBreak:\s*'normal'[\s\S]*?overflowWrap:\s*'break-word'/,
+    'Live Edit must prefer whole-word wrapping (word-break: normal + overflow-wrap: break-word)',
+  );
+  assert.match(
+    editorSrc,
+    /\.cm-host--limit-width :deep\(\.cm-editor \.cm-content\.cm-lineWrapping\)\s*\{[\s\S]*?max-width:\s*min\(100%,\s*calc\(var\(--measure\)\s*\+\s*72px\)\)/,
+    'limitEditorWidth must cap at min(100%, calc(var(--measure) + 72px)) with higher specificity than .cm-lineWrapping',
+  );
 });
