@@ -36,6 +36,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { isIOS, isMobile, isWindowsDesktop, usesCommandKey } from '../lib/platform';
 import { macTitleBar, winTitleBar } from '../lib/chrome';
 import { displayTabTitle } from '../lib/tab-title';
+import { isHtmlTab } from '../lib/html-preview';
 
 const hasTauriShell = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
@@ -96,6 +97,8 @@ const toasts = useToastsStore();
 const gitQuick = useGitQuickActions();
 
 const isMarkdown = computed(() => tabs.activeTab?.language === 'markdown');
+const isHtml = computed(() => isHtmlTab(tabs.activeTab));
+const canPreview = computed(() => isMarkdown.value || isHtml.value);
 
 // #622 / #644 — Customizable toolbar items & docking into the Windows titlebar
 // right after the menubar so the entire tab-bar row belongs to open tabs.
@@ -173,8 +176,10 @@ function isInteractiveTitleBarTarget(el: EventTarget | null): boolean {
     // `[role="tab"]`: 5.0 moved the tab strip into this bar, and a tab is a
     // div — so pressing one started a window drag, the OS kept the mouseup,
     // and the click that switches tabs never fired (Windows VM, 2026-10-08).
-    // The strip's empty space still drags the window.
-    'button, input, select, textarea, a, [role="tab"], [contenteditable="true"], .dropdown__menu, [data-no-drag]',
+    // #788 — Include `.seg`, `.toolbar__actions`, `.dropdown` explicitly so
+    // tapping any 1px gap inside controls on an external Magic Trackpad never
+    // starts an OS window drag.
+    'button, input, select, textarea, a, [role="tab"], [contenteditable="true"], .seg, .toolbar__actions, .dropdown, .dropdown__menu, [data-no-drag]',
   );
 }
 // #630 — On Windows (`winTitleBar`), the dedicated 44px `variant="titlebar"`
@@ -382,10 +387,42 @@ const segModes: Array<{ mode: ViewModeId; label: string }> = [
   { mode: 'preview', label: 'header.segPreview' },
 ];
 const segIndex = computed(() => segModes.findIndex((m) => m.mode === settings.viewMode));
+// #788 — External macOS Magic Trackpad tap-to-click can jitter a few pixels on
+// finger lift inside WKWebView, causing WebKit to drop the synthetic `click`
+// event even though `pointerdown` + `pointerup` fired on the same control.
+// Track compact tap gestures and activate on `pointerup` while deduplicating
+// against the native `click` event.
+let tapPress: { key: string; x: number; y: number } | null = null;
+let lastTapHandledKey = '';
+let lastTapHandledAt = 0;
+function onTapControlDown(key: string, e: PointerEvent) {
+  if (e.button !== 0) return;
+  tapPress = { key, x: e.clientX, y: e.clientY };
+}
+function onTapControlUp(key: string, e: PointerEvent, run: () => void) {
+  if (!tapPress || tapPress.key !== key) return;
+  const dist = Math.hypot(e.clientX - tapPress.x, e.clientY - tapPress.y);
+  tapPress = null;
+  if (dist > 12) return;
+  lastTapHandledKey = key;
+  lastTapHandledAt = Date.now();
+  run();
+}
+function consumeTapDedup(key: string): boolean {
+  if (lastTapHandledKey === key && Date.now() - lastTapHandledAt < 350) {
+    lastTapHandledKey = '';
+    return true;
+  }
+  return false;
+}
 function pickViewMode(mode: ViewModeId) {
   closeAllDropdowns();
   settings.setViewMode(mode);
   track('view_mode', { mode });
+}
+function onSegClick(mode: ViewModeId) {
+  if (consumeTapDedup(`seg:${mode}`)) return;
+  pickViewMode(mode);
 }
 
 const formatItems: Array<{ kind: string; label: string; action: string }> = [
@@ -729,6 +766,8 @@ const dropdowns: Record<DropdownName, { open: typeof exportOpen; btn: typeof exp
 };
 /** The trigger of the menu that is open now, so Escape can hand focus back. */
 let lastTrigger: HTMLElement | null = null;
+let dropdownOpenedAt = 0;
+const DROPDOWN_OPEN_GUARD_MS = 140;
 function toggleDropdown(name: DropdownName, e?: MouseEvent) {
   const d = dropdowns[name];
   const wasOpen = d.open.value;
@@ -737,10 +776,21 @@ function toggleDropdown(name: DropdownName, e?: MouseEvent) {
   window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: toolbarInstanceId } }));
   positionMenuFromButton(d.btn.value, d.align);
   d.open.value = true;
+  dropdownOpenedAt = Date.now();
   lastTrigger = d.btn.value;
   // `detail === 0` — the click came from Enter/Space on the focused trigger,
   // not a mouse: move focus into the menu so the arrow keys work.
   if (e && e.detail === 0) void focusMenuItem('first');
+}
+function onDropdownTriggerClick(name: DropdownName, e: MouseEvent) {
+  if (consumeTapDedup(`dd:${name}`)) return;
+  toggleDropdown(name, e);
+}
+function onBackdropDismiss() {
+  // #788 — Ignore trailing tap-to-click pointer/click events fired within
+  // 140ms of opening so the teleported backdrop never slams a fresh menu shut.
+  if (Date.now() - dropdownOpenedAt < DROPDOWN_OPEN_GUARD_MS) return;
+  closeAllDropdowns();
 }
 function openByKey(name: DropdownName) {
   if (!dropdowns[name].open.value) toggleDropdown(name);
@@ -858,6 +908,9 @@ function onOpenPomodoroEvent() {
   openPomodoro();
 }
 function onDocClick(e: MouseEvent) {
+  // #788 — Guard freshly opened dropdowns from trailing synthetic events on
+  // external Magic Trackpad tap-to-click.
+  if (Date.now() - dropdownOpenedAt < DROPDOWN_OPEN_GUARD_MS) return;
   // Menus are teleported to <body>, so `.closest('.dropdown')` from a menu
   // item won't reach the original `.dropdown` wrapper — also check for the
   // menu's own marker class and the Windows `.menubar` triggers.
@@ -876,6 +929,7 @@ function onViewportChange() {
   closeAllDropdowns();
 }
 function onScrollAnywhere(e: Event) {
+  if (Date.now() - dropdownOpenedAt < DROPDOWN_OPEN_GUARD_MS) return;
   // #221(3) — only a scroll that can actually move the anchor buttons (the
   // toolbar's own horizontal overflow scroll (#134), or a document-level
   // scroll) invalidates the teleported menu's position. The capture-phase
@@ -1098,7 +1152,7 @@ onBeforeUnmount(() => {
         data-no-drag
       >
         <div
-          v-if="isMarkdown && hasToolbarItem('viewMode') && !isNarrow"
+          v-if="canPreview && hasToolbarItem('viewMode') && !isNarrow"
           class="seg"
           :class="{ 'seg--none': segIndex < 0 }"
           role="radiogroup"
@@ -1113,13 +1167,16 @@ onBeforeUnmount(() => {
             :class="{ 'is-on': settings.viewMode === m.mode }"
             role="radio"
             :aria-checked="settings.viewMode === m.mode"
-            @click="pickViewMode(m.mode)"
+            @pointerdown="onTapControlDown(`seg:${m.mode}`, $event)"
+            @pointerup="onTapControlUp(`seg:${m.mode}`, $event, () => pickViewMode(m.mode))"
+            @pointercancel="tapPress = null"
+            @click="onSegClick(m.mode)"
           >{{ t(m.label) }}</button>
         </div>
 
         <div class="toolbar__actions">
           <button
-            v-if="isNarrow && isMarkdown"
+            v-if="isNarrow && canPreview"
             class="icon-btn"
             :class="{ active: settings.viewMode === 'preview' }"
             :title="settings.viewMode === 'preview' ? t('header.segLive') : t('header.segPreview')"
@@ -1277,7 +1334,10 @@ onBeforeUnmount(() => {
           aria-haspopup="menu"
           :aria-expanded="exportOpen"
           :class="{ active: exportOpen }"
-          @click="toggleDropdown('export', $event)"
+          @pointerdown="onTapControlDown('dd:export', $event)"
+          @pointerup="onTapControlUp('dd:export', $event, () => toggleDropdown('export'))"
+          @pointercancel="tapPress = null"
+          @click="onDropdownTriggerClick('export', $event)"
           @keydown.down.prevent="openByKey('export')"
           :title="t('toolbar.exportTooltip')"
           :aria-label="t('toolbar.exportTooltip')"
@@ -1291,8 +1351,8 @@ onBeforeUnmount(() => {
             v-if="exportOpen"
             class="dropdown__backdrop"
             aria-hidden="true"
-            @pointerdown.stop.prevent="closeAllDropdowns"
-            @click.stop.prevent="closeAllDropdowns"
+            @pointerdown.stop.prevent="onBackdropDismiss"
+            @click.stop.prevent="onBackdropDismiss"
           ></div>
           <div v-if="exportOpen" class="dropdown__menu" role="menu" data-tb-menu :style="floatStyle" @keydown="onMenuKeydown" @click="onDropdownMenuClick">
             <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => exporter.exportHtml())">
@@ -1393,7 +1453,10 @@ onBeforeUnmount(() => {
           aria-haspopup="menu"
           :aria-expanded="moreOpen"
           :class="{ active: moreOpen }"
-          @click="toggleDropdown('more', $event)"
+          @pointerdown="onTapControlDown('dd:more', $event)"
+          @pointerup="onTapControlUp('dd:more', $event, () => toggleDropdown('more'))"
+          @pointercancel="tapPress = null"
+          @click="onDropdownTriggerClick('more', $event)"
           @keydown.down.prevent="openByKey('more')"
           :title="t('header.more')"
           :aria-label="t('header.more')"
@@ -1407,8 +1470,8 @@ onBeforeUnmount(() => {
             v-if="moreOpen"
             class="dropdown__backdrop"
             aria-hidden="true"
-            @pointerdown.stop.prevent="closeAllDropdowns"
-            @click.stop.prevent="closeAllDropdowns"
+            @pointerdown.stop.prevent="onBackdropDismiss"
+            @click.stop.prevent="onBackdropDismiss"
           ></div>
           <div
             v-if="moreOpen"
@@ -1970,6 +2033,8 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   border: 0;
   background: transparent;
+  user-select: none;
+  -webkit-user-drag: none;
   font: inherit;
   font-size: 12px;
   font-weight: 450;

@@ -1055,6 +1055,25 @@ div.mermaidTooltip {
     height: auto !important;
     overflow: visible !important;
   }
+  /* #790 — WebView2 / Chromium paints the @page margin area from <html>'s
+   * `color-scheme` and canvas background. When the app is in dark mode, :root
+   * sets `color-scheme: dark`, which left dark margins around printed PDF
+   * pages even when light printing was selected. Force light canvas + white
+   * background on both html and body for light print. */
+  html.solomd-printing.solomd-printing--light,
+  html.solomd-printing.solomd-printing--light body.solomd-printing {
+    color-scheme: light !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    color: #000000 !important;
+  }
+  html.solomd-printing.solomd-printing--dark,
+  html.solomd-printing.solomd-printing--dark body.solomd-printing {
+    color-scheme: dark !important;
+    background: #1f1e1b !important;
+    background-color: #1f1e1b !important;
+    color: #e6e1d8 !important;
+  }
   /* A table that runs onto the next page repeats its header row there, and a
    * row is never split between two pages. */
   body.solomd-printing .solomd-print-content thead {

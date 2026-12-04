@@ -45,7 +45,7 @@ import {
 } from '../lib/image-resolve';
 import { buildGithubMarkdownCss } from '../lib/github-markdown-style';
 import { useTabsStore } from '../stores/tabs';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, themeFamily } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { track } from '../lib/telemetry';
 import {
@@ -626,7 +626,7 @@ export function useExport() {
     // #347 — on Windows, move the page margins into the overlay so Chromium's
     // print headers/footers (date, title, URL) have nowhere to draw.
     const { exportMediaAlignCss } = await import('../lib/html-export');
-    const isDarkPrint = printTheme === 'dark' || (printTheme === 'follow' && settings.theme === 'dark');
+    const isDarkPrint = printTheme === 'dark' || (printTheme === 'follow' && themeFamily(settings.theme) === 'dark');
     const printCss = [
       buildPrintStyle(pdfOpts),
       settings.renderStyle === 'github'
@@ -654,7 +654,7 @@ export function useExport() {
       try {
         await renderPrintMermaid(
           printContent,
-          printTheme === 'dark' || (printTheme === 'follow' && settings.theme === 'dark'),
+          printTheme === 'dark' || (printTheme === 'follow' && themeFamily(settings.theme) === 'dark'),
         );
       } catch (e) {
         // Only reachable if the mermaid chunk itself fails to load (per-diagram
@@ -1029,7 +1029,7 @@ export function useExport() {
 
       const printTheme = settings.printTheme || 'light';
       const { exportMediaAlignCss } = await import('../lib/html-export');
-      const isDarkPrint = printTheme === 'dark' || (printTheme === 'follow' && settings.theme === 'dark');
+      const isDarkPrint = printTheme === 'dark' || (printTheme === 'follow' && themeFamily(settings.theme) === 'dark');
       const printCss = [
         buildPrintStyle(pdfOpts),
         settings.renderStyle === 'github'
@@ -1052,7 +1052,7 @@ export function useExport() {
           try {
             await renderPrintMermaid(
               printContent,
-              printTheme === 'dark' || (printTheme === 'follow' && settings.theme === 'dark'),
+              printTheme === 'dark' || (printTheme === 'follow' && themeFamily(settings.theme) === 'dark'),
             );
           } catch (e) {
             console.error('[pdf-print] mermaid render failed', e);

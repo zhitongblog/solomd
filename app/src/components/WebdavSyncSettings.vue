@@ -40,13 +40,18 @@ function openSyncConflicts() {
 }
 
 async function confirmPushConflict(msg: string): Promise<boolean> {
-  if (!msg.includes('检测到多端并发修改') && !/concurrent modification/i.test(msg)) {
+  const isConflict =
+    msg.includes('检测到多端并发修改') ||
+    /concurrent modification/i.test(msg) ||
+    msg.includes('修复性上传已终止') ||
+    msg.includes('检测到云端存在其他设备的较新更新');
+  if (!isConflict) {
     return false;
   }
   const isZh = settings.language === 'zh';
   const promptMsg = isZh
     ? `${msg}\n\n是否立即从云端同步下载并处理冲突？`
-    : `${msg}\n\nPull from cloud now to merge conflicts?`;
+    : `${msg}\n\nPull from cloud now to sync latest changes / merge conflicts?`;
   return confirmDialog(promptMsg, {
     title: isZh ? '同步冲突保护' : 'Sync Conflict Protection',
     kind: 'warning',
@@ -597,7 +602,8 @@ function validateApiPassphrase(): boolean {
   return true;
 }
 
-async function pushCloudApi() {
+async function pushCloudApi(repairMissing = false) {
+  const isRepair = repairMissing === true;
   if (!workspace.currentFolder) {
     toasts.warning(t('menubar.openFolder'));
     return;
@@ -608,9 +614,13 @@ async function pushCloudApi() {
   startChannelProgress(
     'cloud_api',
     'push',
-    settings.language === 'zh'
-      ? `准备上传工作区到网盘 (${settings.cloudApiProvider})…`
-      : `Starting upload to cloud drive (${settings.cloudApiProvider})…`,
+    isRepair
+      ? (settings.language === 'zh'
+          ? `🔧 修复性上传：校验云端更新并扫描网盘 (${settings.cloudApiProvider}) 缺失文件…`
+          : `🔧 Repair upload: checking cloud updates & missing files (${settings.cloudApiProvider})…`)
+      : (settings.language === 'zh'
+          ? `准备上传工作区到网盘 (${settings.cloudApiProvider})…`
+          : `Starting upload to cloud drive (${settings.cloudApiProvider})…`),
   );
   try {
     const res = await invoke<{ uploaded: number; message: string; remote_updates_available?: number }>('cloud_api_push_workspace', {
@@ -624,6 +634,7 @@ async function pushCloudApi() {
       autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
       categorizeFiles: settings.cloudApiCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
+      repairMissing: isRepair,
     });
     apiStatusText.value = res.message;
     apiStatusKind.value = 'ok';
@@ -763,7 +774,8 @@ function validateWebdavPassphrase(): boolean {
   return true;
 }
 
-async function pushWorkspace() {
+async function pushWorkspace(repairMissing = false) {
+  const isRepair = repairMissing === true;
   if (!workspace.currentFolder) {
     toasts.warning(t('menubar.openFolder'));
     return;
@@ -774,9 +786,13 @@ async function pushWorkspace() {
   startChannelProgress(
     'webdav',
     'push',
-    settings.language === 'zh'
-      ? `准备上传工作区到 WebDAV 服务器 (${settings.webdavUrl})…`
-      : `Starting upload to WebDAV server (${settings.webdavUrl})…`,
+    isRepair
+      ? (settings.language === 'zh'
+          ? `🔧 修复性上传：校验 WebDAV (${settings.webdavUrl}) 更新并补齐云端缺失文件…`
+          : `🔧 Repair upload: checking WebDAV (${settings.webdavUrl}) updates & missing files…`)
+      : (settings.language === 'zh'
+          ? `准备上传工作区到 WebDAV 服务器 (${settings.webdavUrl})…`
+          : `Starting upload to WebDAV server (${settings.webdavUrl})…`),
   );
   try {
     const res = await invoke<{ uploaded: number; message: string; remote_updates_available?: number }>('webdav_push_workspace', {
@@ -790,6 +806,7 @@ async function pushWorkspace() {
       autoWorkspaceSubdir: settings.webdavAutoSubdir,
       categorizeFiles: settings.webdavCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
+      repairMissing: isRepair,
     });
     statusText.value = res.message;
     statusKind.value = 'ok';
@@ -910,7 +927,8 @@ function validateVaultPassphrase(): boolean {
   return true;
 }
 
-async function pushCloudVault() {
+async function pushCloudVault(repairMissing = false) {
+  const isRepair = repairMissing === true;
   if (!workspace.currentFolder) {
     toasts.warning(t('menubar.openFolder'));
     return;
@@ -921,9 +939,13 @@ async function pushCloudVault() {
   startChannelProgress(
     'local_vault',
     'push',
-    settings.language === 'zh'
-      ? `准备同步工作区到本地网盘目录 (${settings.cloudVaultDir})…`
-      : `Starting sync to local cloud folder (${settings.cloudVaultDir})…`,
+    isRepair
+      ? (settings.language === 'zh'
+          ? `🔧 修复性上传：校验网盘目录 (${settings.cloudVaultDir}) 并补齐缺失文件…`
+          : `🔧 Repair upload: checking cloud folder (${settings.cloudVaultDir}) for missing files…`)
+      : (settings.language === 'zh'
+          ? `准备同步工作区到本地网盘目录 (${settings.cloudVaultDir})…`
+          : `Starting sync to local cloud folder (${settings.cloudVaultDir})…`),
   );
   try {
     const res = await invoke<{ uploaded: number; message: string; remote_updates_available?: number }>('cloud_vault_push_workspace', {
@@ -934,6 +956,7 @@ async function pushCloudVault() {
       autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
       categorizeFiles: settings.cloudVaultCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
+      repairMissing: isRepair,
     });
     vaultStatusText.value = res.message;
     vaultStatusKind.value = 'ok';
@@ -1425,12 +1448,27 @@ async function pullCloudVault() {
             type="button"
             class="settings__btn-secondary"
             :disabled="pushing || !settings.webdavUrl"
-            @click="pushWorkspace"
+            @click="pushWorkspace(false)"
           >
             {{
               pushing
                 ? (settings.language === 'zh' ? '上传中…' : 'Uploading…')
                 : (settings.language === 'zh' ? '上传到 WebDAV 服务器' : 'Upload to WebDAV Server')
+            }}
+          </button>
+          <button
+            type="button"
+            class="settings__btn-secondary"
+            :disabled="pushing || pulling || !settings.webdavUrl"
+            :title="
+              settings.language === 'zh'
+                ? '先检查云端是否有其他设备较新更新；确认无冲突后比对云端实际文件并补齐被误删的缺失文件'
+                : 'Checks for newer remote updates first, then re-uploads any local files missing on WebDAV'
+            "
+            @click="pushWorkspace(true)"
+          >
+            {{
+              settings.language === 'zh' ? '🔧 修复性上传（补齐云端缺失）' : '🔧 Repair Upload (Fill Missing)'
             }}
           </button>
           <button
@@ -1694,12 +1732,27 @@ async function pullCloudVault() {
           type="button"
           class="settings__btn-secondary"
           :disabled="vaultPushing || !settings.cloudVaultDir"
-          @click="pushCloudVault"
+          @click="pushCloudVault(false)"
         >
           {{
             vaultPushing
               ? (settings.language === 'zh' ? '正在同步到网盘目录…' : 'Syncing…')
               : (settings.language === 'zh' ? '上传到网盘同步目录' : 'Sync to Cloud Folder')
+          }}
+        </button>
+        <button
+          type="button"
+          class="settings__btn-secondary"
+          :disabled="vaultPushing || vaultPulling || !settings.cloudVaultDir"
+          :title="
+            settings.language === 'zh'
+              ? '先检查云端是否有其他设备较新更新；确认无冲突后扫描网盘目录并补齐缺失文件'
+              : 'Checks for newer remote updates first, then re-uploads any local files missing in the cloud folder'
+          "
+          @click="pushCloudVault(true)"
+        >
+          {{
+            settings.language === 'zh' ? '🔧 修复性上传（补齐缺失）' : '🔧 Repair Upload (Fill Missing)'
           }}
         </button>
         <button
@@ -2167,12 +2220,27 @@ async function pullCloudVault() {
           type="button"
           class="settings__btn-secondary"
           :disabled="apiPushing || !getEffectiveApiToken()"
-          @click="pushCloudApi"
+          @click="pushCloudApi(false)"
         >
           {{
             apiPushing
               ? (settings.language === 'zh' ? '正在上传到网盘…' : 'Uploading…')
               : (settings.language === 'zh' ? '上传到网盘服务器' : 'Upload to Cloud Drive')
+          }}
+        </button>
+        <button
+          type="button"
+          class="settings__btn-secondary"
+          :disabled="apiPushing || apiPulling || !getEffectiveApiToken() || settings.cloudApiSyncMode === 'bundle'"
+          :title="
+            settings.language === 'zh'
+              ? '先检查云端同步清单是否存在其他设备的较新更新；确认无更新后扫描网盘实际文件并补齐被直接删除的缺失文件'
+              : 'Checks remote manifest for newer updates first, then scans live cloud files and re-uploads missing ones'
+          "
+          @click="pushCloudApi(true)"
+        >
+          {{
+            settings.language === 'zh' ? '🔧 修复性上传（补齐云端缺失）' : '🔧 Repair Upload (Fill Missing)'
           }}
         </button>
         <button

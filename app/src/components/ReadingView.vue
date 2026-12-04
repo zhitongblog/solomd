@@ -12,7 +12,9 @@
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Preview from './Preview.vue';
+import HtmlPreview from './HtmlPreview.vue';
 import Icon from './Icons.vue';
+import { isHtmlTab } from '../lib/html-preview';
 import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useSettingsStore } from '../stores/settings';
@@ -169,7 +171,14 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div v-if="tab" class="reading-view__doc">
+      <HtmlPreview
+        v-if="isHtmlTab(tab)"
+        :source="tab.content"
+        :file-name="tab.fileName"
+        skin="reading"
+      />
       <Preview
+        v-else
         ref="previewRef"
         :source="tab.content"
         :file-path="tab.filePath"

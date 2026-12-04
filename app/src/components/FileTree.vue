@@ -4,11 +4,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { revealInFileManager } from '../lib/reveal-in-file-manager';
 import { openPath } from '@tauri-apps/plugin-opener';
+import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useFiles } from '../composables/useFiles';
 import { useInbox } from '../composables/useInbox';
 import { useInboxView } from '../composables/useInboxView';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, resolveSyncTargetFolder } from '../stores/settings';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
 import { useToastsStore } from '../stores/toasts';
 import { useGithubSyncStore } from '../stores/githubSync';
@@ -931,6 +932,8 @@ interface InlineEdit {
   parent: string;
   /** For rename only — the original full path. */
   original?: string;
+  /** #786 / #787 — For rename only, whether the target is a directory. */
+  isDir?: boolean;
   /** Editable name (defaults to a sensible placeholder). */
   name: string;
 }
@@ -1141,6 +1144,7 @@ async function startRename(node: Node) {
     kind: 'rename',
     parent,
     original: node.path,
+    isDir: node.is_dir,
     name: node.name,
   };
   await focusInlineEdit('basename');
@@ -1447,13 +1451,18 @@ async function onMovePicked(relDir: string) {
 // invisible until you actually try to drop something. #86 and #131 both
 // learned this the hard way.
 
-const DRAG_THRESHOLD = 4; // px of movement before a press counts as a drag
+// #788 — Use an 8px Euclidean drag threshold (and 80ms press or 14px fast drag)
+// plus active primary-button verification so external macOS Magic Trackpad
+// tap-to-click micro-jitter never turns a tap into an accidental file move.
+const DRAG_THRESHOLD = 8; // px (Euclidean) before a press counts as a drag
+const DRAG_HOLD_MS = 80; // ms before short-distance motion counts as a drag
+const DRAG_FAST_THRESHOLD = 14; // px for immediate fast drag
 const AUTO_EXPAND_MS = 600;
 const SCROLL_EDGE = 28; // px from the tree's edge that starts auto-scrolling
 
 const treeBody = ref<HTMLElement | null>(null);
 
-let pointerStart: { x: number; y: number; node: Node } | null = null;
+let pointerStart: { x: number; y: number; t: number; node: Node } | null = null;
 let dragActive = false;
 let expandTimer: ReturnType<typeof setTimeout> | null = null;
 let expandArmedFor = '';
@@ -1718,7 +1727,7 @@ function onNodePress(e: PointerEvent, node: Node) {
     return;
   }
   if (e.button !== 0 || e.pointerType !== 'mouse' || !canMove.value) return;
-  pointerStart = { x: e.clientX, y: e.clientY, node };
+  pointerStart = { x: e.clientX, y: e.clientY, t: Date.now(), node };
   window.addEventListener('pointermove', onDragMove);
   window.addEventListener('pointerup', onDragUp);
   window.addEventListener('pointercancel', onDragCancel);
@@ -1816,9 +1825,18 @@ function onDragKey(e: KeyboardEvent) {
 
 function onDragMove(e: PointerEvent) {
   if (!pointerStart) return;
+  // #788 — If the primary button is no longer pressed (e.g. external Magic
+  // Trackpad tap-to-click lifted before a trailing pointermove arrived),
+  // abort immediately instead of starting a phantom drag.
+  if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+    teardownDrag();
+    return;
+  }
   if (!dragActive) {
-    const moved = Math.abs(e.clientX - pointerStart.x) + Math.abs(e.clientY - pointerStart.y);
+    const moved = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+    const elapsed = Date.now() - pointerStart.t;
     if (moved < DRAG_THRESHOLD) return;
+    if (elapsed < DRAG_HOLD_MS && moved < DRAG_FAST_THRESHOLD) return;
     dragActive = true;
     const isBatch = multiSelected.value.size > 1 && multiSelected.value.has(pointerStart.node.path);
     const activePaths = isBatch
@@ -1906,6 +1924,120 @@ function onDragUp() {
   else if (from && dest) void moveNode(from, dest, isDir);
 }
 
+interface RemotePathFreshnessResult {
+  has_remote_updates: boolean;
+  remote_removed_or_renamed: boolean;
+  remote_renamed_to?: string | null;
+  updated_files: string[];
+  added_files: string[];
+  message: string;
+}
+
+/**
+ * #786 / #787 — Before renaming a file or directory in a cloud-synced workspace,
+ * check the cloud `manifest.json` to ensure no other device has newer updates or
+ * an already-applied rename on this path. Returns `true` if safe to proceed,
+ * `false` if blocked (keeping original filename/dir name intact and offering Pull).
+ */
+async function checkRemoteBeforeRename(originalPath: string, isDir: boolean): Promise<boolean> {
+  const folder = resolveSyncTargetFolder(
+    originalPath,
+    workspace.currentFolder,
+    settings.syncVaults,
+    settings.syncOnlyRegisteredVaults,
+  );
+  if (!folder || isSafPath(folder) || isSafPath(originalPath)) return true;
+
+  const effectiveApiToken =
+    settings.cloudApiProvider === 'r2'
+      ? settings.cloudR2Endpoint.trim() &&
+        settings.cloudR2Bucket.trim() &&
+        settings.cloudR2AccessKeyId.trim() &&
+        settings.cloudR2SecretAccessKey.trim()
+        ? JSON.stringify({
+            endpoint: settings.cloudR2Endpoint.trim(),
+            bucket: settings.cloudR2Bucket.trim(),
+            access_key_id: settings.cloudR2AccessKeyId.trim(),
+            secret_access_key: settings.cloudR2SecretAccessKey.trim(),
+          })
+        : ''
+      : settings.cloudApiToken.trim();
+
+  const checks: Array<Promise<RemotePathFreshnessResult | null>> = [];
+  if (effectiveApiToken && settings.cloudApiSyncMode !== 'bundle') {
+    checks.push(
+      invoke<RemotePathFreshnessResult>('sync_check_remote_updates_for_path', {
+        workspace: folder,
+        targetPath: originalPath,
+        isDir,
+        backend: 'cloud_api',
+        provider: settings.cloudApiProvider,
+        accessToken: effectiveApiToken,
+        remotePath: settings.cloudApiRemotePath || '/SoloMD',
+        autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
+      }).catch(() => null),
+    );
+  }
+  if (settings.webdavEnabled && settings.webdavUrl.trim()) {
+    checks.push(
+      invoke<RemotePathFreshnessResult>('sync_check_remote_updates_for_path', {
+        workspace: folder,
+        targetPath: originalPath,
+        isDir,
+        backend: 'webdav',
+        url: settings.webdavUrl,
+        username: settings.webdavUsername,
+        password: settings.webdavPassword,
+        remotePath: settings.webdavRemotePath || '/SoloMD',
+        autoWorkspaceSubdir: settings.webdavAutoSubdir,
+      }).catch(() => null),
+    );
+  }
+  if (settings.cloudVaultDir.trim()) {
+    checks.push(
+      invoke<RemotePathFreshnessResult>('sync_check_remote_updates_for_path', {
+        workspace: folder,
+        targetPath: originalPath,
+        isDir,
+        backend: 'cloud_vault',
+        vaultDir: settings.cloudVaultDir,
+        autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
+      }).catch(() => null),
+    );
+  }
+  if (checks.length === 0) return true;
+
+  const results = await Promise.all(checks);
+  const blocked = results.find(
+    (r) => r && (r.has_remote_updates || r.remote_removed_or_renamed),
+  );
+  if (!blocked) return true;
+
+  const isZh = settings.language === 'zh';
+  const detail =
+    blocked.message ||
+    (isDir
+      ? isZh
+        ? '云端本目录下已有其他设备的文件更新，无法直接改名！请先执行同步下载后再重命名。'
+        : 'Another device updated files inside this folder on the cloud. Pull first before renaming.'
+      : isZh
+        ? '云端原文件已有其他设备的更新或已被更名，无法直接改名！请先执行同步下载后再重命名。'
+        : 'Another device updated or renamed this file on the cloud. Pull first before renaming.');
+  const promptMsg = isZh
+    ? `${detail}\n\n是否立即从云端同步下载最新内容？`
+    : `${detail}\n\nPull latest changes from cloud now?`;
+  const shouldPull = await tauriConfirm(promptMsg, {
+    title: isZh ? '多端同步改名保护' : 'Sync Rename Conflict Guard',
+    kind: 'warning',
+    okLabel: isZh ? '立即同步下载' : 'Pull Now',
+    cancelLabel: isZh ? '取消改名' : 'Cancel Rename',
+  }).catch(() => window.confirm(promptMsg));
+  if (shouldPull) {
+    window.dispatchEvent(new CustomEvent('solomd:trigger-sync-pull'));
+  }
+  return false;
+}
+
 let committingEdit = false;
 async function commitEdit() {
   if (committingEdit) return;
@@ -1951,6 +2083,11 @@ async function commitEdit() {
     } else if (e.kind === 'rename' && e.original) {
       const target = joinPath(e.parent, name);
       if (target === e.original) {
+        return;
+      }
+      // #786 / #787 — Verify cloud has no unpulled edits/renames on this file or folder first
+      const safeToRename = await checkRemoteBeforeRename(e.original, Boolean(e.isDir));
+      if (!safeToRename) {
         return;
       }
       await pendingDeletes.flushUnder(target);

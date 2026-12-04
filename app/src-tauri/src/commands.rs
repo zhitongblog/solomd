@@ -3918,6 +3918,95 @@ pub fn extract_portable_zip_to_stage(
     extracted_exe.ok_or_else(|| "portable zip does not contain SoloMD.exe".to_string())
 }
 
+/// #789 — Linux package installation format so auto-updates download the matching
+/// package format (`.deb` / `.rpm` / `.flatpak` / `.AppImage`) instead of always
+/// hardcoding `.AppImage`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+enum LinuxPackageKind {
+    AppImage,
+    Deb,
+    Rpm,
+    Flatpak,
+}
+
+#[allow(dead_code)]
+fn linux_installer_asset_name(clean_ver: &str, is_arm64: bool, kind: LinuxPackageKind) -> String {
+    match (kind, is_arm64) {
+        (LinuxPackageKind::Deb, true) => format!("SoloMD_{clean_ver}_arm64.deb"),
+        (LinuxPackageKind::Deb, false) => format!("SoloMD_{clean_ver}_amd64.deb"),
+        (LinuxPackageKind::Rpm, true) => format!("SoloMD-{clean_ver}-1.aarch64.rpm"),
+        (LinuxPackageKind::Rpm, false) => format!("SoloMD-{clean_ver}-1.x86_64.rpm"),
+        (LinuxPackageKind::Flatpak, true) => format!("SoloMD_{clean_ver}_aarch64.flatpak"),
+        (LinuxPackageKind::Flatpak, false) => format!("SoloMD_{clean_ver}_x86_64.flatpak"),
+        (LinuxPackageKind::AppImage, true) => format!("SoloMD_{clean_ver}_aarch64.AppImage"),
+        (LinuxPackageKind::AppImage, false) => format!("SoloMD_{clean_ver}_amd64.AppImage"),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn detect_linux_package_kind() -> LinuxPackageKind {
+    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+        return LinuxPackageKind::AppImage;
+    }
+    if std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists() {
+        return LinuxPackageKind::Flatpak;
+    }
+    let exe_candidates: Vec<String> = {
+        let mut v = Vec::new();
+        if let Ok(exe) = std::env::current_exe() {
+            v.push(exe.to_string_lossy().into_owned());
+            if let Ok(canon) = fs::canonicalize(&exe) {
+                let c_str = canon.to_string_lossy().into_owned();
+                if !v.contains(&c_str) {
+                    v.push(c_str);
+                }
+            }
+        }
+        v
+    };
+    for exe_path in &exe_candidates {
+        if let Ok(out) = std::process::Command::new("dpkg").args(["-S", exe_path]).output() {
+            if out.status.success() {
+                return LinuxPackageKind::Deb;
+            }
+        }
+    }
+    for exe_path in &exe_candidates {
+        if let Ok(out) = std::process::Command::new("rpm").args(["-qf", exe_path]).output() {
+            if out.status.success() {
+                return LinuxPackageKind::Rpm;
+            }
+        }
+    }
+    // Fallback for system-installed binaries where symlink paths didn't match dpkg/rpm -S/-qf
+    if exe_candidates
+        .iter()
+        .any(|p| p.starts_with("/usr/bin/") || p.starts_with("/usr/local/bin/"))
+    {
+        for pkg in ["solomd", "SoloMD"] {
+            if let Ok(out) = std::process::Command::new("dpkg-query")
+                .args(["-W", "-f=${Status}", pkg])
+                .output()
+            {
+                if out.status.success()
+                    && String::from_utf8_lossy(&out.stdout).contains("install ok installed")
+                {
+                    return LinuxPackageKind::Deb;
+                }
+            }
+        }
+        for pkg in ["solomd", "SoloMD"] {
+            if let Ok(out) = std::process::Command::new("rpm").args(["-q", pkg]).output() {
+                if out.status.success() {
+                    return LinuxPackageKind::Rpm;
+                }
+            }
+        }
+    }
+    LinuxPackageKind::AppImage
+}
+
 fn installer_asset_name(clean_ver: &str, portable_win: bool) -> Option<String> {
     #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
     {
@@ -3938,15 +4027,15 @@ fn installer_asset_name(clean_ver: &str, portable_win: bool) -> Option<String> {
         let _ = portable_win;
         return Some(format!("SoloMD_{clean_ver}_universal.dmg"));
     }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    #[cfg(target_os = "linux")]
     {
         let _ = portable_win;
-        return Some(format!("SoloMD_{clean_ver}_aarch64.AppImage"));
-    }
-    #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
-    {
-        let _ = portable_win;
-        return Some(format!("SoloMD_{clean_ver}_amd64.AppImage"));
+        let kind = detect_linux_package_kind();
+        return Some(linux_installer_asset_name(
+            clean_ver,
+            cfg!(target_arch = "aarch64"),
+            kind,
+        ));
     }
     #[cfg(target_os = "android")]
     {
@@ -4301,7 +4390,7 @@ pub async fn download_and_install_update(
     #[cfg(target_os = "linux")]
     {
         #[cfg(unix)]
-        {
+        if asset_name.ends_with(".AppImage") {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&dest_path, fs::Permissions::from_mode(0o755));
         }
@@ -4874,5 +4963,41 @@ mod v523_regression_tests {
         );
         assert!(lnk_err.is_err(), "must refuse overwriting .lnk shortcut");
         assert_eq!(fs::read(&shortcut).unwrap(), lnk_bytes);
+    }
+
+    #[test]
+    fn issue_789_linux_installer_asset_names_match_release_packaging() {
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", false, LinuxPackageKind::Deb),
+            "SoloMD_5.4.12_amd64.deb"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", true, LinuxPackageKind::Deb),
+            "SoloMD_5.4.12_arm64.deb"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", false, LinuxPackageKind::Rpm),
+            "SoloMD-5.4.12-1.x86_64.rpm"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", true, LinuxPackageKind::Rpm),
+            "SoloMD-5.4.12-1.aarch64.rpm"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", false, LinuxPackageKind::Flatpak),
+            "SoloMD_5.4.12_x86_64.flatpak"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", true, LinuxPackageKind::Flatpak),
+            "SoloMD_5.4.12_aarch64.flatpak"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", false, LinuxPackageKind::AppImage),
+            "SoloMD_5.4.12_amd64.AppImage"
+        );
+        assert_eq!(
+            linux_installer_asset_name("5.4.12", true, LinuxPackageKind::AppImage),
+            "SoloMD_5.4.12_aarch64.AppImage"
+        );
     }
 }

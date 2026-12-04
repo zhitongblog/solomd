@@ -2534,16 +2534,24 @@ function startPaneReorder(e: PointerEvent, id: string) {
     return host?.getAttribute('data-rs-pane') || null;
   };
   const onMove = (m: PointerEvent) => {
+    if (m.pointerType === 'mouse' && (m.buttons & 1) === 0) {
+      cleanup();
+      return;
+    }
     const over = paneUnder(m.clientX, m.clientY);
     dragOverPaneId.value = over && over !== id ? over : null;
   };
-  const onUp = () => {
+  const cleanup = () => {
     document.removeEventListener('pointermove', onMove);
     document.removeEventListener('pointerup', onUp);
-    const src = draggingPaneId.value;
-    const tgt = dragOverPaneId.value;
+    document.removeEventListener('pointercancel', cleanup);
     draggingPaneId.value = null;
     dragOverPaneId.value = null;
+  };
+  const onUp = () => {
+    const src = draggingPaneId.value;
+    const tgt = dragOverPaneId.value;
+    cleanup();
     if (!src || !tgt || src === tgt) return;
     // Index into the full order list (not just the visible subset) so the
     // reorder survives toggling pane visibility off + on.
@@ -2554,6 +2562,7 @@ function startPaneReorder(e: PointerEvent, id: string) {
   };
   document.addEventListener('pointermove', onMove);
   document.addEventListener('pointerup', onUp);
+  document.addEventListener('pointercancel', cleanup);
 }
 
 // Sidebar visibility / pane composition changes the editor's available

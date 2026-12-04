@@ -218,7 +218,7 @@ export function useFiles() {
   const TEXT_LINK_EXTENSIONS = new Set([
     'md', 'markdown', 'mdx', 'txt', 'text', 'log', 'rst', 'tex', 'org',
     'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'json', 'jsonc', 'yaml', 'yml',
-    'toml', 'ini', 'conf', 'cfg', 'env', 'xml', 'css', 'scss', 'sass', 'less',
+    'toml', 'ini', 'conf', 'cfg', 'env', 'xml', 'html', 'htm', 'css', 'scss', 'sass', 'less',
     'vue', 'svelte', 'astro', 'py', 'rb', 'php', 'go', 'rs', 'java', 'kt',
     'swift', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'sh', 'bash', 'zsh', 'fish',
     'pl', 'lua', 'r', 'sql', 'graphql', 'proto', 'gradle', 'properties',
@@ -458,11 +458,10 @@ export function useFiles() {
     }
 
     // If it's a convertible format, convert to Markdown first.
-    // #356 — except an HTML file clicked in the file tree: that is a text
-    // file in the user's own folder (often one we just exported), and a click
-    // there means "open it", not "import it". Converting made a new unsaved
-    // .md tab on every click. File → Import still converts HTML.
-    const openHtmlAsText = opts.fromTree && (ext === 'html' || ext === 'htm');
+    // #356 / #785 — Standalone HTML files open natively as an editor + live
+    // sandboxed rendered preview tab (whether clicked in the file tree, opened
+    // via File → Open, or dropped in). File → Import still converts HTML to MD.
+    const openHtmlAsText = ext === 'html' || ext === 'htm';
     if (!openHtmlAsText && (CONVERT_BUILTIN.has(ext) || CONVERT_CLI.has(ext))) {
       return openAndConvert(path, ext);
     }

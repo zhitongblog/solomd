@@ -90,21 +90,34 @@ export function mountPrintOverlay(
   if (printTheme !== 'follow') overlay.classList.add(`print-theme-${printTheme}`);
   document.body.classList.add('solomd-printing');
   document.body.classList.toggle('solomd-printing--dark', printTheme === 'dark');
+  document.body.classList.toggle('solomd-printing--light', printTheme === 'light');
   // The shell is `height: 100%; overflow: hidden` all the way up (html, body,
   // #app) so the app never scrolls as a page. Paper is the one place that has
   // to: printed under those rules the document is one page tall and
   // everything past it is clipped — "只能打印 1 页" (#337). The @media print
   // rules in main.css release them while this class is on <html>.
+  // #790 — Mirror light/dark print classes on <html> so Chromium/WebView2 paints
+  // the @page margin box canvas with `color-scheme: light` and a white background
+  // even when the app itself is currently in a dark theme.
   document.documentElement.classList.add('solomd-printing');
+  document.documentElement.classList.toggle('solomd-printing--dark', printTheme === 'dark');
+  document.documentElement.classList.toggle('solomd-printing--light', printTheme === 'light');
 
   const activeCustomCss = buildExportCustomCss(
     customCss !== undefined ? customCss : getActiveCustomCss(),
     '#solomd-print-overlay, .solomd-print-content',
   );
+  const pageCanvasCss =
+    printTheme === 'light'
+      ? `@media print { @page { background: #ffffff; } html.solomd-printing, body.solomd-printing { color-scheme: light !important; background: #ffffff !important; background-color: #ffffff !important; } }`
+      : printTheme === 'dark'
+        ? `@media print { @page { background: #1f1e1b; } html.solomd-printing, body.solomd-printing { color-scheme: dark !important; background: #1f1e1b !important; background-color: #1f1e1b !important; } }`
+        : '';
   const combinedCss = [
     opts?.codeBlockLineNumbers || opts?.codeBlockWrap ? PRINT_CODE_NUMBER_CSS : '',
     styleCss,
     activeCustomCss,
+    pageCanvasCss,
   ]
     .filter(Boolean)
     .join('\n');
@@ -122,8 +135,8 @@ export function mountPrintOverlay(
     overlay: mounted,
     content: mounted.querySelector<HTMLElement>('.solomd-print-content')!,
     cleanup() {
-      document.body.classList.remove('solomd-printing', 'solomd-printing--dark');
-      document.documentElement.classList.remove('solomd-printing');
+      document.body.classList.remove('solomd-printing', 'solomd-printing--dark', 'solomd-printing--light');
+      document.documentElement.classList.remove('solomd-printing', 'solomd-printing--dark', 'solomd-printing--light');
       mounted.remove();
       styleEl?.remove();
     },

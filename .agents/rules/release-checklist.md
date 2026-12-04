@@ -13,6 +13,18 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
 
 ## Required End-to-End Steps for Every Release (`vX.Y.Z`)
 
+0. **Pre-Release Quality Gate & Adversarial Bug Audit (Mandatory Before Tagging!)**:
+   - Follow `.agents/rules/pre-release-quality-gate.md` to audit the diff against high-risk regression classes (sync state machine & conflict-copy exclusion, 4s network timeouts, all 5 dark themes via `themeFamily()`, print `@page` canvas, macOS Trackpad pointer guards, exact Release asset filenames).
+   - Run the one-command local verification gate on Mac (verifies macOS Rust compilation, all Rust tests, all frontend tests including `lib.rs`/`runner.rs` command parity & 15-locale i18n parity, and `npm run build`):
+     ```bash
+     ./scripts/pre-release-gate.sh
+     ```
+   - Re-check newly opened GitHub issues before cutting the tag:
+     ```bash
+     gh issue list --repo zhitongblog/solomd --state open --limit 15
+     ```
+   - Only proceed to Step 1 when all tests, typechecks, and `cargo check --bin SoloMD` pass with **0 errors**.
+
 1. **Commit Code Changes Only (DO NOT Update `web/` Yet!)**:
    - Commit all `app/`, `mcp-server/`, and `scripts/` changes so the working tree is clean.
    - **CRITICAL**: Do **NOT** bump `VERSION` in `web/` before Step 6! Pushing `web/` to `main` early will cause Cloudflare Pages (or any early build) to point `solomd.app` download buttons at `vX.Y.Z` before the GitHub Release and Gitee mirror assets exist.

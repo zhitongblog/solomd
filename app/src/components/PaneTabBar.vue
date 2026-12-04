@@ -313,9 +313,13 @@ async function onTabAction(action: 'close' | 'closeLeft' | 'closeRight' | 'close
 // cursor shows 🚫 and tabs won't move. Pointer events bypass that interception
 // and behave identically on macOS, Windows, and Linux.
 const SPLIT_EDGE = 50; // px from a pane edge that arms drag-to-split
-const DRAG_THRESHOLD = 4; // px of movement before a press counts as a drag
+// #788 — Euclidean 8px threshold + hold/fast-drag guard so external Magic Trackpad
+// tap-to-click micro-jitter never misclassifies a tab tap as a tab drag.
+const DRAG_THRESHOLD = 8;
+const DRAG_HOLD_MS = 80;
+const DRAG_FAST_THRESHOLD = 14;
 
-let pointerStart: { x: number; y: number; tabId: string } | null = null;
+let pointerStart: { x: number; y: number; t: number; tabId: string } | null = null;
 let dragging = false;
 // Set briefly after a real drag so the trailing synthetic `click` doesn't
 // re-activate the tab the user just dropped.
@@ -324,7 +328,7 @@ let suppressClick = false;
 function onTabPointerDown(e: PointerEvent, tabId: string) {
   // Left button only — middle closes the tab, right opens the context menu.
   if (e.button !== 0) return;
-  pointerStart = { x: e.clientX, y: e.clientY, tabId };
+  pointerStart = { x: e.clientX, y: e.clientY, t: Date.now(), tabId };
   dragging = false;
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
@@ -354,9 +358,15 @@ function tabIdAt(x: number, y: number): string | null {
 
 function onPointerMove(e: PointerEvent) {
   if (!pointerStart) return;
+  if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+    onPointerCancel();
+    return;
+  }
   if (!dragging) {
-    const moved = Math.abs(e.clientX - pointerStart.x) + Math.abs(e.clientY - pointerStart.y);
+    const moved = Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y);
+    const elapsed = Date.now() - pointerStart.t;
     if (moved < DRAG_THRESHOLD) return;
+    if (elapsed < DRAG_HOLD_MS && moved < DRAG_FAST_THRESHOLD) return;
     dragging = true;
     tiles.beginTabDrag(pointerStart.tabId);
   }

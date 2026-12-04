@@ -232,6 +232,48 @@ pub struct SyncFolderManifest {
     /// directory deletions stay identical across devices.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dirs: Vec<String>,
+    /// #786 / #787 — Recent `old_local_rel -> new_local_rel` rename mappings recorded
+    /// during push so other devices can reliably distinguish renames from deletions
+    /// and pair concurrent edits without creating dual-live duplicates.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub renames: BTreeMap<String, String>,
+}
+
+/// #782 — Result of pre-flight cloud manifest check before running Repair Upload.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteUpdateCheck {
+    pub updated_paths: Vec<String>,
+    pub added_paths: Vec<String>,
+}
+
+impl RemoteUpdateCheck {
+    pub fn is_empty(&self) -> bool {
+        self.updated_paths.is_empty() && self.added_paths.is_empty()
+    }
+    pub fn total(&self) -> usize {
+        self.updated_paths.len() + self.added_paths.len()
+    }
+}
+
+/// #786 / #787 — Structured rename-conflict detail surfaced on push conflicts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameConflictInfo {
+    /// `"file_rename"` | `"dir_rename"` | `"remote_file_updated"` | `"remote_dir_updated"`
+    pub kind: String,
+    pub old_path: String,
+    pub new_path: String,
+    pub affected_file: String,
+}
+
+/// #786 / #787 — Pre-rename cloud freshness check result for a file or directory.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemotePathFreshnessResult {
+    pub has_remote_updates: bool,
+    pub remote_removed_or_renamed: bool,
+    pub remote_renamed_to: Option<String>,
+    pub updated_files: Vec<String>,
+    pub added_files: Vec<String>,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -566,17 +608,183 @@ fn write_local_base_manifest(workspace: &Path, manifest: &SyncFolderManifest) {
 ///   prune empty parent folders inside `workspace`.
 /// - If the local file was modified locally (`local_sha != prev_entry.sha256`),
 ///   keep it on disk so user edits are never lost.
-pub fn cleanup_remotely_deleted_local_files(
+/// #786 / #787 — Given an old local path that disappeared from `remote_manifest`
+/// (relative to `local_base`), try to find the new path it was renamed/moved to on
+/// the cloud using (1) explicit `remote_manifest.renames`, (2) content SHA-256
+/// match against newly added remote entries, or (3) sibling directory-rename mapping.
+pub fn find_remote_rename_target(
+    old_rel: &str,
+    base_entry: &SyncFileManifestEntry,
+    remote_manifest: &SyncFolderManifest,
+    local_base: &SyncFolderManifest,
+) -> Option<String> {
+    // 1. Explicit rename recorded in cloud manifest
+    if let Some(target) = remote_manifest.renames.get(old_rel) {
+        if remote_manifest.files.contains_key(target) {
+            return Some(target.clone());
+        }
+    }
+    // 2. Content SHA-256 match against a remote path absent from `local_base`
+    if !base_entry.sha256.is_empty() {
+        let mut candidates: Vec<&String> = remote_manifest
+            .files
+            .iter()
+            .filter(|(rem_rel, rem_entry)| {
+                *rem_rel != old_rel
+                    && !local_base.files.contains_key(*rem_rel)
+                    && rem_entry.sha256 == base_entry.sha256
+            })
+            .map(|(rem_rel, _)| rem_rel)
+            .collect();
+        if candidates.len() == 1 {
+            return Some(candidates[0].clone());
+        }
+        // Prefer same parent directory or same leaf filename if multiple identical files exist
+        if !candidates.is_empty() {
+            let old_leaf = old_rel.rsplit('/').next().unwrap_or(old_rel);
+            let old_parent = old_rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+            candidates.sort();
+            if let Some(same_parent) = candidates
+                .iter()
+                .find(|c| c.rsplit_once('/').map(|(p, _)| p).unwrap_or("") == old_parent)
+            {
+                return Some((*same_parent).clone());
+            }
+            if let Some(same_leaf) = candidates
+                .iter()
+                .find(|c| c.rsplit('/').next().unwrap_or(c.as_str()) == old_leaf)
+            {
+                return Some((*same_leaf).clone());
+            }
+            return Some(candidates[0].clone());
+        }
+    }
+    // 3. Sibling directory-rename inference (`old_dir/sub` -> `new_dir/sub`)
+    if let Some((old_dir, sub_name)) = old_rel.rsplit_once('/') {
+        let dir_prefix = format!("{old_dir}/");
+        for (other_old, other_base) in &local_base.files {
+            if other_old == old_rel || !other_old.starts_with(&dir_prefix) {
+                continue;
+            }
+            if remote_manifest.files.contains_key(other_old) {
+                continue;
+            }
+            let other_target = remote_manifest
+                .renames
+                .get(other_old)
+                .filter(|t| remote_manifest.files.contains_key(*t))
+                .cloned()
+                .or_else(|| {
+                    remote_manifest
+                        .files
+                        .iter()
+                        .find(|(rem_rel, rem_entry)| {
+                            !local_base.files.contains_key(*rem_rel)
+                                && !other_base.sha256.is_empty()
+                                && rem_entry.sha256 == other_base.sha256
+                        })
+                        .map(|(rem_rel, _)| rem_rel.clone())
+                });
+            if let Some(t) = other_target {
+                let other_tail = &other_old[dir_prefix.len()..];
+                if let Some(new_dir) = t.strip_suffix(&format!("/{other_tail}")) {
+                    let candidate = format!("{new_dir}/{sub_name}");
+                    if remote_manifest.files.contains_key(&candidate) {
+                        return Some(candidate);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// #787 — If `old_rel` and `new_rel` share the same trailing filename (or relative
+/// subpath) under different parent directories, extract `(old_dir, new_dir)`.
+fn infer_dir_rename_pair(old_rel: &str, new_rel: &str) -> Option<(String, String)> {
+    let (old_dir, old_leaf) = old_rel.rsplit_once('/')?;
+    let (new_dir, new_leaf) = new_rel.rsplit_once('/')?;
+    if old_leaf != new_leaf || old_dir == new_dir {
+        return None;
+    }
+    // Walk up common trailing path segments so `a/b/c.md -> x/b/c.md` reports `a -> x`
+    let mut old_segs: Vec<&str> = old_dir.split('/').collect();
+    let mut new_segs: Vec<&str> = new_dir.split('/').collect();
+    while old_segs.len() > 1
+        && new_segs.len() > 1
+        && old_segs.last() == new_segs.last()
+    {
+        old_segs.pop();
+        new_segs.pop();
+    }
+    Some((old_segs.join("/"), new_segs.join("/")))
+}
+
+/// #786 / #787 — Record `old_rel -> new_rel` rename entries on push whenever a file
+/// tracked in `local_base` disappeared locally and a newly-added local file shares
+/// its `sha256` (or moved from a deleted folder into a new folder with matching leaf).
+fn record_push_renames(
+    local_base: Option<&SyncFolderManifest>,
+    new_files_map: &BTreeMap<String, SyncFileManifestEntry>,
+    existing_renames: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = existing_renames
+        .iter()
+        .filter(|(old_k, new_v)| {
+            !new_files_map.contains_key(*old_k) && new_files_map.contains_key(*new_v)
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+
+    if let Some(base) = local_base {
+        let mut added_by_sha: HashMap<&str, Vec<&String>> = HashMap::new();
+        for (rel, entry) in new_files_map {
+            if !base.files.contains_key(rel) && !entry.sha256.is_empty() {
+                added_by_sha.entry(entry.sha256.as_str()).or_default().push(rel);
+            }
+        }
+        for (old_rel, base_entry) in &base.files {
+            if new_files_map.contains_key(old_rel) || base_entry.sha256.is_empty() {
+                continue;
+            }
+            if let Some(cands) = added_by_sha.get(base_entry.sha256.as_str()) {
+                if let Some(target) = cands.first() {
+                    out.insert(old_rel.clone(), (*target).clone());
+                }
+            }
+        }
+    }
+    // Keep manifest compact (cap at 200 most recent rename hints)
+    while out.len() > 200 {
+        if let Some(first_key) = out.keys().next().cloned() {
+            out.remove(&first_key);
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// #786 / #787 — Reconcile local files that disappeared from `remote_manifest` during pull:
+/// - Unmodified locally (`local_sha == prev_entry.sha256`): snapshot + remove + prune empty dirs.
+/// - Modified locally AND renamed on remote (`find_remote_rename_target == Some(new_rel)`):
+///   snapshot + write a conflict copy linked to `new_rel` so `SyncConflictModal` opens for
+///   side-by-side merge, then remove the stale `old_rel` and empty parent dir -> ZERO dual-live
+///   ("多活") files or folders!
+/// - Modified locally AND genuinely deleted on remote (no rename target): preserve local file.
+/// Returns `(removed_count, rename_conflicts_count)`.
+pub fn reconcile_remotely_deleted_local_files(
     workspace: &Path,
     remote_manifest: &SyncFolderManifest,
     local_base: Option<&SyncFolderManifest>,
     max_versions: usize,
     channel: &str,
-) -> usize {
+) -> (usize, usize) {
     let Some(base) = local_base else {
-        return 0;
+        return (0, 0);
     };
     let mut removed = 0usize;
+    let mut rename_conflicts = 0usize;
     let mut candidate_dirs: Vec<PathBuf> = Vec::new();
     for (local_rel, prev_entry) in &base.files {
         if remote_manifest.files.contains_key(local_rel) {
@@ -609,6 +817,49 @@ pub fn cleanup_remotely_deleted_local_files(
                     candidate_dirs.push(parent.to_path_buf());
                 }
             }
+        } else if let Some(new_rel) =
+            find_remote_rename_target(local_rel, prev_entry, remote_manifest, base)
+        {
+            let new_target = workspace.join(&new_rel);
+            if new_target.is_file() {
+                let _ = save_local_version_snapshot(
+                    workspace,
+                    &new_rel,
+                    &existing_bytes,
+                    &format!("多端更名冲突备份 (本地原路径: {local_rel})"),
+                    max_versions,
+                );
+                let old_leaf = Path::new(local_rel)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(local_rel);
+                let _ = write_conflict_copy_file(
+                    workspace,
+                    &new_rel,
+                    &existing_bytes,
+                    &format!("原-{old_leaf}"),
+                );
+                if std::fs::remove_file(&local_path).is_ok() {
+                    removed += 1;
+                    rename_conflicts += 1;
+                    append_sync_log(
+                        channel,
+                        "pull",
+                        &format!(
+                            "🔄 远程已将「{local_rel}」更名为「{new_rel}」，已将本地修改转为「{new_rel}」的冲突副本并清理旧路径（避免多活）"
+                        ),
+                    );
+                    if let Some(parent) = local_path.parent() {
+                        candidate_dirs.push(parent.to_path_buf());
+                    }
+                }
+            } else {
+                append_sync_log(
+                    channel,
+                    "pull",
+                    &format!("远程已更名为 {new_rel} 但目标文件尚未就绪，暂保留本地修改文件: {local_rel}"),
+                );
+            }
         } else {
             append_sync_log(
                 channel,
@@ -636,7 +887,26 @@ pub fn cleanup_remotely_deleted_local_files(
             }
         }
     }
-    removed
+    (removed, rename_conflicts)
+}
+
+/// Backward-compatible wrapper returning only `removed_count`.
+#[allow(dead_code)]
+pub fn cleanup_remotely_deleted_local_files(
+    workspace: &Path,
+    remote_manifest: &SyncFolderManifest,
+    local_base: Option<&SyncFolderManifest>,
+    max_versions: usize,
+    channel: &str,
+) -> usize {
+    reconcile_remotely_deleted_local_files(
+        workspace,
+        remote_manifest,
+        local_base,
+        max_versions,
+        channel,
+    )
+    .0
 }
 
 /// #760 — Collect all ancestor directories of a slash-separated relative path,
@@ -1277,6 +1547,392 @@ fn write_local_base_manifest_after_push(
         .cloned()
         .collect();
     write_local_base_manifest(workspace, &updated);
+}
+
+/// #782 — Pre-flight cloud manifest check before running Repair Upload:
+/// returns any non-metadata files added or modified on the cloud by another device
+/// since `local_base`. If non-empty, repair upload MUST abort and ask the user to
+/// pull first so we never risk mid-upload conflicts or overwriting newer cloud edits.
+pub fn detect_unpulled_remote_updates(
+    remote_manifest: Option<&SyncFolderManifest>,
+    local_base: Option<&SyncFolderManifest>,
+    this_client_id: &str,
+) -> RemoteUpdateCheck {
+    let mut check = RemoteUpdateCheck::default();
+    let Some(remote) = remote_manifest else {
+        return check;
+    };
+    let Some(base) = local_base else {
+        return check;
+    };
+    for (rel, rem_entry) in &remote.files {
+        if is_sync_tree_meta(Path::new(rel)) || is_conflict_copy_rel(rel) {
+            continue;
+        }
+        if rem_entry.client_id.as_deref() == Some(this_client_id) {
+            continue;
+        }
+        match base.files.get(rel) {
+            None => check.added_paths.push(rel.clone()),
+            Some(base_entry) => {
+                let changed = if !rem_entry.sha256.is_empty() && !base_entry.sha256.is_empty() {
+                    rem_entry.sha256 != base_entry.sha256
+                } else {
+                    rem_entry.updated_at > base_entry.updated_at || rem_entry.size != base_entry.size
+                };
+                if changed {
+                    check.updated_paths.push(rel.clone());
+                }
+            }
+        }
+    }
+    check
+}
+
+/// #782 — Format a clear error message when Repair Upload is aborted by newer cloud updates.
+pub fn format_repair_upload_blocked_error(check: &RemoteUpdateCheck) -> String {
+    let mut all: Vec<&str> = Vec::with_capacity(check.total());
+    for p in &check.updated_paths {
+        all.push(p.as_str());
+    }
+    for p in &check.added_paths {
+        all.push(p.as_str());
+    }
+    let preview: Vec<&str> = all.iter().take(5).copied().collect();
+    let suffix = if all.len() > 5 {
+        format!(" 等共 {} 个文件", all.len())
+    } else {
+        String::new()
+    };
+    format!(
+        "检测到云端存在其他设备的较新更新（{}{suffix}），为避免冲突与覆盖风险，修复性上传已终止。请先执行「从网盘下载」同步最新内容后再执行修复性上传。",
+        preview.join("、")
+    )
+}
+
+/// #786 / #787 — Pre-rename cloud freshness check for a single file or directory.
+/// Detects whether another device updated/added files under `rel_path` OR already
+/// renamed/removed `rel_path` on the cloud relative to `local_base`.
+pub fn check_remote_updates_under_path(
+    remote_manifest: &SyncFolderManifest,
+    local_base: &SyncFolderManifest,
+    rel_path: &str,
+    is_dir: bool,
+    this_client_id: &str,
+) -> RemotePathFreshnessResult {
+    let clean = rel_path.replace('\\', "/");
+    let clean = clean.trim_matches('/');
+    let mut res = RemotePathFreshnessResult::default();
+    if clean.is_empty() {
+        return res;
+    }
+
+    if !is_dir {
+        if let Some(rem_entry) = remote_manifest.files.get(clean) {
+            if rem_entry.client_id.as_deref() != Some(this_client_id) {
+                match local_base.files.get(clean) {
+                    Some(base_entry) if rem_entry.sha256 != base_entry.sha256 => {
+                        res.has_remote_updates = true;
+                        res.updated_files.push(clean.to_string());
+                    }
+                    None => {
+                        res.has_remote_updates = true;
+                        res.added_files.push(clean.to_string());
+                    }
+                    _ => {}
+                }
+            }
+        } else if let Some(base_entry) = local_base.files.get(clean) {
+            res.remote_removed_or_renamed = true;
+            res.remote_renamed_to =
+                find_remote_rename_target(clean, base_entry, remote_manifest, local_base);
+        }
+    } else {
+        let prefix = format!("{clean}/");
+        for (rem_rel, rem_entry) in &remote_manifest.files {
+            if !rem_rel.starts_with(&prefix) || is_sync_tree_meta(Path::new(rem_rel)) {
+                continue;
+            }
+            if rem_entry.client_id.as_deref() == Some(this_client_id) {
+                continue;
+            }
+            match local_base.files.get(rem_rel) {
+                None => {
+                    res.has_remote_updates = true;
+                    res.added_files.push(rem_rel.clone());
+                }
+                Some(base_entry) if rem_entry.sha256 != base_entry.sha256 => {
+                    res.has_remote_updates = true;
+                    res.updated_files.push(rem_rel.clone());
+                }
+                _ => {}
+            }
+        }
+        // Check if files under this directory in `local_base` were already moved/renamed on remote
+        for (old_rel, base_entry) in &local_base.files {
+            if !old_rel.starts_with(&prefix) || remote_manifest.files.contains_key(old_rel) {
+                continue;
+            }
+            res.remote_removed_or_renamed = true;
+            if res.remote_renamed_to.is_none() {
+                if let Some(target) =
+                    find_remote_rename_target(old_rel, base_entry, remote_manifest, local_base)
+                {
+                    if let Some((_, new_dir)) = infer_dir_rename_pair(old_rel, &target) {
+                        res.remote_renamed_to = Some(new_dir);
+                    }
+                }
+            }
+        }
+    }
+
+    if res.has_remote_updates {
+        let mut changed: Vec<&str> = res
+            .updated_files
+            .iter()
+            .chain(res.added_files.iter())
+            .map(|s| s.as_str())
+            .collect();
+        changed.sort();
+        let preview: Vec<&str> = changed.iter().take(3).copied().collect();
+        let suffix = if changed.len() > 3 {
+            format!(" 等 {} 个文件", changed.len())
+        } else {
+            String::new()
+        };
+        res.message = if is_dir {
+            format!(
+                "云端本目录「{clean}」下已有其他设备的文件更新（{}{suffix}），无法直接改名！请先执行「同步下载」后再重新改名。",
+                preview.join("、")
+            )
+        } else {
+            format!(
+                "云端文件「{clean}」已有其他设备的较新更新，无法直接改名！请先执行「同步下载」后再重新改名。"
+            )
+        };
+    } else if res.remote_removed_or_renamed {
+        if let Some(ref target) = res.remote_renamed_to {
+            res.message = if is_dir {
+                format!(
+                    "云端目录「{clean}」已被其他设备更名为「{target}」，无法直接改名！请先执行「同步下载」同步最新目录结构。"
+                )
+            } else {
+                format!(
+                    "云端文件「{clean}」已被其他设备更名为「{target}」，无法直接改名！请先执行「同步下载」同步最新文件名。"
+                )
+            };
+        } else {
+            res.message = format!(
+                "云端「{clean}」已被其他设备移除或移动，无法直接改名！请先执行「同步下载」同步最新状态。"
+            );
+        }
+    }
+
+    res
+}
+
+/// #786 / #787 — When a device renamed a file or folder offline (or outside the UI)
+/// and now pushes while `protected_remote_rels` have unpulled remote updates on the
+/// cloud, identify which newly-added local paths correspond to the renamed old paths
+/// so we DO NOT upload them (avoiding dual-live files/folders on the cloud!).
+/// Returns `new_local_rel -> old_protected_remote_rel`.
+pub fn find_local_renamed_paths_for_protected_remote(
+    protected_remote_rels: &[String],
+    local_base: Option<&SyncFolderManifest>,
+    local_new_sha_by_rel: &HashMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut blocked_new_to_old: BTreeMap<String, String> = BTreeMap::new();
+    let Some(base) = local_base else {
+        return blocked_new_to_old;
+    };
+    if protected_remote_rels.is_empty() || local_new_sha_by_rel.is_empty() {
+        return blocked_new_to_old;
+    }
+
+    // 1. Direct content-hash match (`local_sha(new_rel) == base_sha(old_rel)`)
+    let mut protected_dirs: HashSet<&str> = HashSet::new();
+    for old_rel in protected_remote_rels {
+        if let Some((old_dir, _)) = old_rel.rsplit_once('/') {
+            protected_dirs.insert(old_dir);
+        }
+        let Some(base_entry) = base.files.get(old_rel) else {
+            continue;
+        };
+        for (new_rel, new_sha) in local_new_sha_by_rel {
+            if !base_entry.sha256.is_empty() && new_sha == &base_entry.sha256 {
+                blocked_new_to_old
+                    .entry(new_rel.clone())
+                    .or_insert_with(|| old_rel.clone());
+            }
+        }
+    }
+
+    // 2. Directory-level match: if ANY file under a protected dir moved to `new_dir`,
+    // block ALL files in `new_dir` that came from `old_dir` (even if also edited locally!)
+    let mut dir_moves: Vec<(String, String)> = Vec::new();
+    for (new_rel, old_rel) in &blocked_new_to_old {
+        if let Some((old_dir, new_dir)) = infer_dir_rename_pair(old_rel, new_rel) {
+            dir_moves.push((old_dir, new_dir));
+        }
+    }
+    // Also detect dir moves from untouched sibling files inside the same protected directory
+    for (old_rel, base_entry) in &base.files {
+        let Some((old_dir, _)) = old_rel.rsplit_once('/') else {
+            continue;
+        };
+        if !protected_dirs.contains(old_dir) || base_entry.sha256.is_empty() {
+            continue;
+        }
+        for (new_rel, new_sha) in local_new_sha_by_rel {
+            if new_sha == &base_entry.sha256 {
+                if let Some((od, nd)) = infer_dir_rename_pair(old_rel, new_rel) {
+                    dir_moves.push((od, nd));
+                }
+            }
+        }
+    }
+    for (old_dir, new_dir) in dir_moves {
+        let new_prefix = format!("{new_dir}/");
+        for new_rel in local_new_sha_by_rel.keys() {
+            if let Some(tail) = new_rel.strip_prefix(&new_prefix) {
+                let candidate_old = format!("{old_dir}/{tail}");
+                if base.files.contains_key(&candidate_old) {
+                    blocked_new_to_old
+                        .entry(new_rel.clone())
+                        .or_insert(candidate_old);
+                }
+            }
+        }
+    }
+
+    blocked_new_to_old
+}
+
+/// #786 / #787 — Classify push conflicts into rich rename-conflict records (file rename,
+/// directory rename, remote file updated under local rename, remote dir updated under local rename).
+pub fn analyze_push_rename_conflicts(
+    conflict_blocked: &[String],
+    remote_manifest: &SyncFolderManifest,
+    local_base: Option<&SyncFolderManifest>,
+    local_renamed_blocked: &BTreeMap<String, String>,
+) -> Vec<RenameConflictInfo> {
+    let mut infos: Vec<RenameConflictInfo> = Vec::new();
+    let mut seen: HashSet<(String, String, String)> = HashSet::new();
+
+    // Case A: Remote renamed a file or directory while local edited the old path
+    if let Some(base) = local_base {
+        for rel in conflict_blocked {
+            if remote_manifest.files.contains_key(rel) {
+                continue;
+            }
+            let Some(base_entry) = base.files.get(rel) else {
+                continue;
+            };
+            if let Some(new_rel) =
+                find_remote_rename_target(rel, base_entry, remote_manifest, base)
+            {
+                if let Some((old_dir, new_dir)) = infer_dir_rename_pair(rel, &new_rel) {
+                    let key = ("dir_rename".to_string(), old_dir.clone(), new_dir.clone());
+                    if seen.insert(key) {
+                        infos.push(RenameConflictInfo {
+                            kind: "dir_rename".to_string(),
+                            old_path: old_dir,
+                            new_path: new_dir,
+                            affected_file: rel.clone(),
+                        });
+                    }
+                } else {
+                    let key = ("file_rename".to_string(), rel.clone(), new_rel.clone());
+                    if seen.insert(key) {
+                        infos.push(RenameConflictInfo {
+                            kind: "file_rename".to_string(),
+                            old_path: rel.clone(),
+                            new_path: new_rel,
+                            affected_file: rel.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // Case B: Local renamed a file or directory while remote updated the old path
+    for (new_rel, old_rel) in local_renamed_blocked {
+        if let Some((old_dir, new_dir)) = infer_dir_rename_pair(old_rel, new_rel) {
+            let key = (
+                "remote_dir_updated".to_string(),
+                old_dir.clone(),
+                new_dir.clone(),
+            );
+            if seen.insert(key) {
+                infos.push(RenameConflictInfo {
+                    kind: "remote_dir_updated".to_string(),
+                    old_path: old_dir,
+                    new_path: new_dir,
+                    affected_file: old_rel.clone(),
+                });
+            }
+        } else {
+            let key = (
+                "remote_file_updated".to_string(),
+                old_rel.clone(),
+                new_rel.clone(),
+            );
+            if seen.insert(key) {
+                infos.push(RenameConflictInfo {
+                    kind: "remote_file_updated".to_string(),
+                    old_path: old_rel.clone(),
+                    new_path: new_rel.clone(),
+                    affected_file: old_rel.clone(),
+                });
+            }
+        }
+    }
+
+    infos
+}
+
+/// #706 + #786 + #787 — Format a clear error message when concurrent multi-device edits
+/// or file/directory rename conflicts are detected during push.
+fn format_push_conflict_error_detailed(
+    conflict_blocked: &[String],
+    rename_conflicts: &[RenameConflictInfo],
+    uploaded: usize,
+) -> String {
+    let uploaded_note = if uploaded > 0 {
+        format!("（其余 {uploaded} 个无冲突文件已正常上传）")
+    } else {
+        String::new()
+    };
+    if !rename_conflicts.is_empty() {
+        let mut lines: Vec<String> = Vec::new();
+        for rc in rename_conflicts.iter().take(4) {
+            match rc.kind.as_str() {
+                "file_rename" => lines.push(format!(
+                    "• 冲突类型：文件名修改｜原文件名：{} → 云端新文件名：{}",
+                    rc.old_path, rc.new_path
+                )),
+                "dir_rename" => lines.push(format!(
+                    "• 冲突类型：目录更名｜原目录：{} → 云端新目录：{}（涉及本地修改：{}）",
+                    rc.old_path, rc.new_path, rc.affected_file
+                )),
+                "remote_file_updated" => lines.push(format!(
+                    "• 冲突类型：文件改名与云端更新冲突｜云端原文件「{}」已有更新，已阻止上传本地改名后的「{}」",
+                    rc.old_path, rc.new_path
+                )),
+                "remote_dir_updated" => lines.push(format!(
+                    "• 冲突类型：目录改名与云端更新冲突｜云端本目录「{}」下已有文件更新（{}），已阻止上传本地改名后的目录「{}」",
+                    rc.old_path, rc.affected_file, rc.new_path
+                )),
+                _ => {}
+            }
+        }
+        return format!(
+            "检测到多端并发修改，已阻止覆盖或产生双份重复文件：\n{}\n请先执行「从网盘下载」合并冲突后再上传{uploaded_note}",
+            lines.join("\n")
+        );
+    }
+    format_push_conflict_error(conflict_blocked, uploaded)
 }
 
 /// #706 — Format a clear error message when concurrent multi-device edits are
@@ -2669,7 +3325,11 @@ fn should_sync_file(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    if name.starts_with('.') || name == "Thumbs.db" || name == ".DS_Store" {
+    if name.starts_with('.')
+        || name == "Thumbs.db"
+        || name == ".DS_Store"
+        || name.contains(" (冲突副本 ")
+    {
         return false;
     }
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
@@ -3093,6 +3753,70 @@ pub async fn webdav_test_connection(
     Err(format!("WebDAV server returned HTTP {status}"))
 }
 
+/// #782 — List all live file relative paths currently present on WebDAV via Depth:1 PROPFIND BFS.
+async fn webdav_list_live_remote_rels(
+    client: &reqwest::Client,
+    url: &str,
+    target_remote: &str,
+    username: &str,
+    password: &str,
+) -> Result<HashSet<String>, String> {
+    let propfind = Method::from_bytes(b"PROPFIND").map_err(|e| e.to_string())?;
+    let mut queue: Vec<String> = vec![String::new()];
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut live: HashSet<String> = HashSet::new();
+    while let Some(rel_dir) = queue.pop() {
+        if !visited.insert(rel_dir.clone()) {
+            continue;
+        }
+        let dir_url = build_target_url(url, target_remote, &rel_dir);
+        let resp = client
+            .request(propfind.clone(), &dir_url)
+            .header("Depth", "1")
+            .basic_auth(username, Some(password))
+            .send()
+            .await
+            .map_err(|e| format!("WebDAV 修复校验 PROPFIND 失败: {e}"))?;
+        let status = resp.status().as_u16();
+        if status == 404 {
+            continue;
+        }
+        if status == 401 || status == 403 {
+            return Err(format!("WebDAV 认证失败 (HTTP {status})"));
+        }
+        if !(200..300).contains(&status) && status != 207 {
+            return Err(format!("WebDAV 修复校验返回 HTTP {status}"));
+        }
+        let xml = resp.text().await.unwrap_or_default();
+        for (idx, (href, is_collection)) in parse_propfind_xml(&xml).into_iter().enumerate() {
+            if idx == 0 {
+                continue;
+            }
+            let decoded = percent_decode(&href);
+            let trimmed_href = decoded.trim_end_matches('/');
+            let Some(leaf) = trimmed_href.rsplit('/').next() else {
+                continue;
+            };
+            if leaf.is_empty() || leaf == VAULT_MANIFEST_NAME || leaf == SYNC_META_DIR {
+                continue;
+            }
+            let child_rel = if rel_dir.is_empty() {
+                leaf.to_string()
+            } else {
+                format!("{rel_dir}/{leaf}")
+            };
+            if is_collection {
+                if !should_skip_dir(leaf) && visited.len() < 300 {
+                    queue.push(child_rel);
+                }
+            } else {
+                live.insert(child_rel);
+            }
+        }
+    }
+    Ok(live)
+}
+
 #[tauri::command]
 pub async fn webdav_push_workspace(
     app: tauri::AppHandle,
@@ -3106,6 +3830,7 @@ pub async fn webdav_push_workspace(
     auto_workspace_subdir: Option<bool>,
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
+    repair_missing: Option<bool>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
     let ws_path = validate_workspace_dir(&workspace, "Open a workspace folder before syncing")?;
@@ -3120,6 +3845,7 @@ pub async fn webdav_push_workspace(
     let auto_sub = auto_workspace_subdir.unwrap_or(true);
     let cat_files = categorize_files.unwrap_or(false);
     let max_v = max_versions.unwrap_or(DEFAULT_MAX_VERSIONS);
+    let repair_mode = repair_missing.unwrap_or(false);
 
     let target_remote = resolve_remote_workspace_dir("webdav", &remote_path, &ws_path, auto_sub);
 
@@ -3207,23 +3933,97 @@ pub async fn webdav_push_workspace(
                 vault_crypto: None,
                 files: BTreeMap::new(),
                 dirs: Vec::new(),
+                renames: BTreeMap::new(),
             },
         ),
     };
 
     let local_base = read_local_base_manifest(&ws_path);
     let this_client_id = get_or_create_workspace_client_id(&ws_path);
+
+    // #782 — Repair Upload pre-flight check: verify remote manifest has NO unpulled updates
+    // from other devices first, then collect the actual live file inventory on WebDAV.
+    let live_remote_rels: Option<HashSet<String>> = if repair_mode {
+        if remote_had_manifest {
+            let check = detect_unpulled_remote_updates(
+                Some(&folder_manifest),
+                local_base.as_ref(),
+                &this_client_id,
+            );
+            if !check.is_empty() {
+                let err = format_repair_upload_blocked_error(&check);
+                emit_sync_progress("webdav", "push", 100, 100, &err);
+                return Err(err);
+            }
+        }
+        emit_sync_progress(
+            "webdav",
+            "push",
+            5,
+            100,
+            "🔧 修复性上传：正在扫描 WebDAV 云端实际文件清单以识别缺失文件…",
+        );
+        Some(
+            webdav_list_live_remote_rels(
+                &client,
+                &url,
+                &target_remote,
+                username.trim(),
+                password.as_str(),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+
+    // #786 / #787 — Pre-detect offline local renames whose old path has unpulled remote updates
+    let mut local_entries: Vec<(String, PathBuf, Vec<u8>, String)> = Vec::with_capacity(files.len());
+    let mut local_rel_set: HashSet<String> = HashSet::with_capacity(files.len());
+    let mut local_new_sha_by_rel: HashMap<String, String> = HashMap::new();
+    for (rel, full_path) in files {
+        let plain_bytes = std::fs::read(&full_path)
+            .map_err(|e| format!("Failed to read {rel}: {e}"))?;
+        let sha = sha256_hex(&plain_bytes);
+        local_rel_set.insert(rel.clone());
+        if !folder_manifest.files.contains_key(&rel) {
+            local_new_sha_by_rel.insert(rel.clone(), sha.clone());
+        }
+        local_entries.push((rel, full_path, plain_bytes, sha));
+    }
+    let protected_remote_rels: Vec<String> = folder_manifest
+        .files
+        .iter()
+        .filter(|(rem_rel_key, rem_entry)| {
+            !local_rel_set.contains(*rem_rel_key)
+                && !is_sync_tree_meta(Path::new(rem_rel_key))
+                && matches!(
+                    classify_missing_local_on_push(
+                        local_base.as_ref(),
+                        rem_rel_key,
+                        rem_entry,
+                        &this_client_id,
+                    ),
+                    MissingLocalDisposition::PreserveRemoteModified
+                )
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    let local_renamed_blocked = find_local_renamed_paths_for_protected_remote(
+        &protected_remote_rels,
+        local_base.as_ref(),
+        &local_new_sha_by_rel,
+    );
+
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
 
-    for (idx, (rel, full_path)) in files.into_iter().enumerate() {
-        let plain_bytes = std::fs::read(&full_path)
-            .map_err(|e| format!("Failed to read {rel}: {e}"))?;
-        let sha = sha256_hex(&plain_bytes);
+    for (idx, (rel, _full_path, plain_bytes, sha)) in local_entries.into_iter().enumerate() {
         let cat_rel = map_categorized_rel_path(&rel, cat_files);
         let remote_rel = if use_encryption {
             format!("{cat_rel}.enc")
@@ -3231,13 +4031,37 @@ pub async fn webdav_push_workspace(
             cat_rel.clone()
         };
 
+        if let Some(old_rel) = local_renamed_blocked.get(&rel) {
+            skipped += 1;
+            if !conflict_blocked.contains(old_rel) {
+                conflict_blocked.push(old_rel.clone());
+            }
+            append_sync_log(
+                "webdav",
+                "push",
+                &format!("🛡️ 云端原文件「{old_rel}」已有更新，已阻止上传本地改名后的「{rel}」"),
+            );
+            continue;
+        }
+
         let base_sha = local_base
             .as_ref()
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
+        let missing_on_cloud_repair = live_remote_rels
+            .as_ref()
+            .map(|live| !live.contains(&remote_rel))
+            .unwrap_or(false);
 
         let mut stale_remote_rel: Option<String> = None;
-        if let Some(prev) = folder_manifest.files.get(&rel) {
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log(
+                "webdav",
+                "push",
+                &format!("🔧 修复性上传：检测到云端缺失文件，正在补齐上传: {rel}"),
+            );
+        } else if let Some(prev) = folder_manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == use_encryption {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
@@ -3395,12 +4219,25 @@ pub async fn webdav_push_workspace(
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
 
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &folder_manifest,
+        local_base.as_ref(),
+        &local_renamed_blocked,
+    );
+    let next_renames = record_push_renames(
+        local_base.as_ref(),
+        &new_files_map,
+        &folder_manifest.renames,
+    );
+
     folder_manifest.version = 1;
     folder_manifest.workspace_name = workspace_folder_name(&ws_path);
     folder_manifest.updated_at = now_unix_secs();
     folder_manifest.encrypted = use_encryption;
     folder_manifest.files = new_files_map;
     folder_manifest.dirs = merged_dirs;
+    folder_manifest.renames = next_renames;
 
     write_local_base_manifest_after_push(&ws_path, &folder_manifest, local_base.as_ref(), &uploaded_rels);
     if ensure_remote_dir(
@@ -3426,12 +4263,15 @@ pub async fn webdav_push_workspace(
     }
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg =
+            format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("webdav", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
-    let msg = if use_encryption {
+    let msg = if repair_mode {
+        format!("WebDAV 修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个文件，跳过已一致 {skipped} 个（{target_remote}）")
+    } else if use_encryption {
         format!("已端到端加密上传 {uploaded} 个文件到 WebDAV ({target_remote}，跳过未改动 {skipped} 个)")
     } else {
         format!("已增量同步 {uploaded} 个文件到 WebDAV ({target_remote}，跳过未改动 {skipped} 个)")
@@ -3748,13 +4588,14 @@ pub async fn webdav_pull_workspace(
     }
 
     if let Some(ref fm) = folder_manifest {
-        let _ = cleanup_remotely_deleted_local_files(
+        let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
             &ws_path,
             fm,
             local_base.as_ref(),
             max_v,
             "webdav",
         );
+        conflicts += rename_conflicts;
         let _ = sync_local_dirs_from_manifest(&ws_path, fm, local_base.as_ref(), "webdav");
         write_local_base_manifest_after_pull(&ws_path, fm, local_base.as_ref(), &downloaded_or_matched);
     }
@@ -3866,6 +4707,7 @@ pub fn cloud_vault_push_inner(
     )
 }
 
+#[allow(dead_code)]
 pub fn cloud_vault_push_options_inner(
     workspace: &Path,
     vault_dir: &Path,
@@ -3874,6 +4716,28 @@ pub fn cloud_vault_push_options_inner(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+) -> Result<WebdavSyncResult, String> {
+    cloud_vault_push_full_options_inner(
+        workspace,
+        vault_dir,
+        passphrase,
+        encrypted,
+        auto_workspace_subdir,
+        categorize_files,
+        max_versions,
+        false,
+    )
+}
+
+pub fn cloud_vault_push_full_options_inner(
+    workspace: &Path,
+    vault_dir: &Path,
+    passphrase: &str,
+    encrypted: bool,
+    auto_workspace_subdir: bool,
+    categorize_files: bool,
+    max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     if !workspace.is_dir() {
         return Err("请先打开一个笔记文件夹 (Open a workspace folder first)".into());
@@ -3944,8 +4808,25 @@ pub fn cloud_vault_push_options_inner(
             vault_crypto: None,
             files: BTreeMap::new(),
             dirs: Vec::new(),
+            renames: BTreeMap::new(),
         }
     };
+
+    let this_client_id = get_or_create_workspace_client_id(workspace);
+    // #782 — Repair Upload pre-flight check: abort immediately if cloud manifest has
+    // newer updates from another device before repairing missing files.
+    if repair_missing && remote_had_manifest {
+        let check = detect_unpulled_remote_updates(
+            Some(&folder_manifest),
+            local_base.as_ref(),
+            &this_client_id,
+        );
+        if !check.is_empty() {
+            let err = format_repair_upload_blocked_error(&check);
+            emit_sync_progress("local_vault", "push", 100, 100, &err);
+            return Err(err);
+        }
+    }
 
     snapshot_workspace_tree_order_for_push(workspace);
     let mut files = Vec::new();
@@ -3959,8 +4840,8 @@ pub fn cloud_vault_push_options_inner(
         format!("开始同步到网盘目录 ({})，共 {total_files} 个文件…", target_root.display()),
     );
 
-    let this_client_id = get_or_create_workspace_client_id(workspace);
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut downloaded = 0usize;
     let mut conflicts = 0usize;
     let mut remote_updates_available = 0usize;
@@ -3983,8 +4864,16 @@ pub fn cloud_vault_push_options_inner(
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
 
+        let missing_on_cloud_repair = repair_missing && !target_root.join(&remote_rel).is_file();
         let mut stale_remote_rel: Option<String> = None;
-        if let Some(prev) = folder_manifest.files.get(&rel) {
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log(
+                "local_vault",
+                "push",
+                &format!("🔧 修复性上传：检测到网盘目录缺失文件，正在补齐: {rel}"),
+            );
+        } else if let Some(prev) = folder_manifest.files.get(&rel) {
             if prev.remote_rel != remote_rel {
                 stale_remote_rel = Some(prev.remote_rel.clone());
             }
@@ -4192,12 +5081,18 @@ pub fn cloud_vault_push_options_inner(
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
 
+    let next_renames = record_push_renames(
+        local_base.as_ref(),
+        &new_files_map,
+        &folder_manifest.renames,
+    );
     folder_manifest.version = 1;
     folder_manifest.workspace_name = workspace_folder_name(workspace);
     folder_manifest.updated_at = now_unix_secs();
     folder_manifest.encrypted = encrypted;
     folder_manifest.files = new_files_map;
     folder_manifest.dirs = merged_dirs;
+    folder_manifest.renames = next_renames;
 
     if let Some(parent) = sync_manifest_path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -4219,10 +5114,17 @@ pub fn cloud_vault_push_options_inner(
     } else {
         String::new()
     };
-    let final_msg = format!(
-        "已{mode_desc} {uploaded} 个文件到网盘专用目录 ({}){conflict_note}",
-        target_root.display()
-    );
+    let final_msg = if repair_missing {
+        format!(
+            "网盘目录修复性上传完成：补齐缺失文件 {repaired} 个，共同步 {uploaded} 个文件 ({}){conflict_note}",
+            target_root.display()
+        )
+    } else {
+        format!(
+            "已{mode_desc} {uploaded} 个文件到网盘专用目录 ({}){conflict_note}",
+            target_root.display()
+        )
+    };
     emit_sync_progress("local_vault", "push", 100, 100, &final_msg);
     Ok(WebdavSyncResult {
         uploaded,
@@ -4483,6 +5385,14 @@ pub fn cloud_vault_pull_options_inner(
         .map(|m| m.dirs.clone())
         .unwrap_or_default();
     if let Some(ref fm) = folder_manifest {
+        let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
+            workspace,
+            fm,
+            local_base.as_ref(),
+            max_versions,
+            "local_vault",
+        );
+        conflicts += rename_conflicts;
         let _ = sync_local_dirs_from_manifest(workspace, fm, local_base.as_ref(), "local_vault");
     }
 
@@ -4494,6 +5404,7 @@ pub fn cloud_vault_pull_options_inner(
         vault_crypto: folder_manifest.and_then(|m| m.vault_crypto),
         files: pulled_files_map,
         dirs: pulled_dirs,
+        renames: BTreeMap::new(),
     };
     write_local_base_manifest(workspace, &updated_base);
 
@@ -4534,11 +5445,12 @@ pub async fn cloud_vault_push_workspace(
     auto_workspace_subdir: Option<bool>,
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
+    repair_missing: Option<bool>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
-        cloud_vault_push_options_inner(
+        cloud_vault_push_full_options_inner(
             &ws,
             Path::new(vault_dir.trim()),
             &passphrase,
@@ -4546,6 +5458,7 @@ pub async fn cloud_vault_push_workspace(
             auto_workspace_subdir.unwrap_or(true),
             categorize_files.unwrap_or(false),
             max_versions.unwrap_or(DEFAULT_MAX_VERSIONS),
+            repair_missing.unwrap_or(false),
         )
     })
     .await
@@ -6243,6 +7156,146 @@ fn format_baidu_manifest_timing_log(step_prefix: &str, report: &BaiduManifestFet
     }
 }
 
+/// #782 — List all live remote relative file paths currently present under
+/// `ws_remote_root` on Baidu Netdisk using `multimedia/listall` (with `method=list`
+/// BFS fallback), used by Repair Upload to detect files deleted directly on the cloud.
+async fn baidu_list_live_remote_rels(
+    client: &reqwest::Client,
+    token: &str,
+    ws_remote_root: &str,
+) -> Result<HashSet<String>, String> {
+    let mut live: HashSet<String> = HashSet::new();
+    let mut start: u64 = 0;
+    let mut listall_ok = true;
+    for _page in 0..50 {
+        let listall_url = format!(
+            "https://pan.baidu.com/rest/2.0/xpan/multimedia?method=listall&path={}&recursion=1&limit=1000&start={}&access_token={}",
+            percent_encode_segment(ws_remote_root),
+            start,
+            percent_encode_segment(token)
+        );
+        let resp = match client
+            .get(&listall_url)
+            .header("User-Agent", "pan.baidu.com")
+            .send()
+            .await
+        {
+            Ok(r) => {
+                update_network_clock_from_response(&r);
+                r
+            }
+            Err(_) => {
+                listall_ok = false;
+                break;
+            }
+        };
+        let json: serde_json::Value = match resp.json().await {
+            Ok(v) => v,
+            Err(_) => {
+                listall_ok = false;
+                break;
+            }
+        };
+        let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
+        if errno == -9 {
+            return Ok(live);
+        }
+        if errno != 0 {
+            listall_ok = false;
+            break;
+        }
+        if let Some(items) = json.get("list").and_then(|v| v.as_array()) {
+            for item in items {
+                if item.get("isdir").and_then(|v| v.as_u64()).unwrap_or(0) == 1 {
+                    continue;
+                }
+                let Some(server_path) = item.get("path").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let rel = server_path
+                    .strip_prefix(ws_remote_root)
+                    .unwrap_or(server_path)
+                    .trim_start_matches('/');
+                if !rel.is_empty() && !rel.starts_with(SYNC_META_DIR) {
+                    live.insert(rel.to_string());
+                }
+            }
+        }
+        let has_more = json.get("has_more").and_then(|v| v.as_u64()).unwrap_or(0) == 1;
+        if !has_more {
+            break;
+        }
+        let cursor = json.get("cursor").and_then(|v| v.as_u64()).unwrap_or(0);
+        if cursor <= start {
+            break;
+        }
+        start = cursor;
+    }
+    if listall_ok {
+        return Ok(live);
+    }
+
+    live.clear();
+    let mut queue = vec![ws_remote_root.to_string()];
+    let mut visited: HashSet<String> = HashSet::new();
+    while let Some(cur_dir) = queue.pop() {
+        if !visited.insert(cur_dir.clone()) {
+            continue;
+        }
+        let list_url = format!(
+            "https://pan.baidu.com/rest/2.0/xpan/file?method=list&dir={}&access_token={}",
+            percent_encode_segment(&cur_dir),
+            percent_encode_segment(token)
+        );
+        let resp = client
+            .get(&list_url)
+            .header("User-Agent", "pan.baidu.com")
+            .send()
+            .await
+            .map_err(|e| format!("百度网盘修复校验列举目录失败: {e}"))?;
+        let json: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("解析百度网盘目录列表失败: {e}"))?;
+        let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
+        if errno == -9 {
+            continue;
+        }
+        if errno != 0 {
+            return Err(format!("百度网盘修复校验列举目录失败 (errno={errno})"));
+        }
+        let Some(items) = json.get("list").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for item in items {
+            let is_dir = item.get("isdir").and_then(|v| v.as_u64()).unwrap_or(0) == 1;
+            let Some(server_path) = item.get("path").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(name) = item.get("server_filename").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if name == SYNC_META_DIR || name == BUNDLE_FILENAME || name == VAULT_MANIFEST_NAME {
+                continue;
+            }
+            if is_dir {
+                if !should_skip_dir(name) && visited.len() < 300 {
+                    queue.push(server_path.to_string());
+                }
+            } else {
+                let rel = server_path
+                    .strip_prefix(ws_remote_root)
+                    .unwrap_or(server_path)
+                    .trim_start_matches('/');
+                if !rel.is_empty() {
+                    live.insert(rel.to_string());
+                }
+            }
+        }
+    }
+    Ok(live)
+}
+
 /// Push workspace to Baidu Netdisk as a dedicated folder (`/apps/SoloMD/<工作区名>/`)
 /// with categorized subdirectories, stat-cached incremental SHA-256 skipping (#758/#761),
 /// batched version archiving & remote deletes, bounded concurrent uploads, full directory
@@ -6257,6 +7310,7 @@ async fn baidu_push_folder(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     let push_started = std::time::Instant::now();
     let ws_remote_root =
@@ -6296,10 +7350,44 @@ async fn baidu_push_folder(
         vault_crypto: None,
         files: BTreeMap::new(),
         dirs: Vec::new(),
+        renames: BTreeMap::new(),
     });
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+
+    // #782 — Repair Upload pre-flight check: verify remote manifest has NO unpulled updates
+    // from other devices first, then collect the actual live file inventory on Baidu Netdisk.
+    let live_remote_rels: Option<HashSet<String>> = if repair_missing {
+        if remote_had_manifest {
+            let check = detect_unpulled_remote_updates(
+                Some(&manifest),
+                local_base.as_ref(),
+                &this_client_id,
+            );
+            if !check.is_empty() {
+                let err = format_repair_upload_blocked_error(&check);
+                emit_sync_progress("cloud_api", "push", 100, 100, &err);
+                return Err(err);
+            }
+        }
+        emit_sync_progress(
+            "cloud_api",
+            "push",
+            5,
+            100,
+            "🔧 修复性上传：正在扫描百度网盘实际文件列表以识别缺失文件…",
+        );
+        let live = baidu_list_live_remote_rels(client, token, &ws_remote_root).await?;
+        append_sync_log(
+            "cloud_api",
+            "push",
+            &format!("🔧 修复性上传：百度网盘当前实际存在 {} 个文件，开始比对补齐…", live.len()),
+        );
+        Some(live)
+    } else {
+        None
+    };
 
     // [2/5] Unlock encryption key + scan local workspace + stat-cached incremental diff
     let t_key = std::time::Instant::now();
@@ -6352,6 +7440,7 @@ async fn baidu_push_folder(
     let mut archive_specs: Vec<(String, String, String)> = Vec::new();
     let mut stale_remote_paths: Vec<String> = Vec::new();
     let mut skipped = 0usize;
+    let mut repaired = 0usize;
     let mut remote_updates_available = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut new_files_map = BTreeMap::new();
@@ -6375,6 +7464,30 @@ async fn baidu_push_folder(
             .as_ref()
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
+
+        let missing_on_cloud_repair = live_remote_rels
+            .as_ref()
+            .map(|live| !live.contains(&remote_rel))
+            .unwrap_or(false);
+
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log(
+                "cloud_api",
+                "push",
+                &format!("🔧 修复性上传：检测到百度网盘缺失文件，已加入补齐队列: {rel}"),
+            );
+            pending_uploads.push(PendingBaiduUpload {
+                rel,
+                full_path,
+                remote_rel,
+                sha,
+                size,
+                loaded_bytes,
+                is_first_sync: false,
+            });
+            continue;
+        }
 
         if let Some(prev) = manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == encrypted {
@@ -6465,6 +7578,7 @@ async fn baidu_push_folder(
     for item in &pending_uploads {
         pending_upload_rels.insert(item.rel.clone());
     }
+    let mut protected_remote_rels: Vec<String> = Vec::new();
     for (rem_rel_key, rem_entry) in &manifest.files {
         if !new_files_map.contains_key(rem_rel_key) && !pending_upload_rels.contains(rem_rel_key) {
             match classify_missing_local_on_push(
@@ -6493,8 +7607,11 @@ async fn baidu_push_folder(
                     new_files_map.insert(rem_rel_key.clone(), rem_entry.clone());
                     if is_sync_tree_meta(Path::new(rem_rel_key)) {
                         remote_updates_available += 1;
-                    } else if !conflict_blocked.contains(rem_rel_key) {
-                        conflict_blocked.push(rem_rel_key.clone());
+                    } else {
+                        protected_remote_rels.push(rem_rel_key.clone());
+                        if !conflict_blocked.contains(rem_rel_key) {
+                            conflict_blocked.push(rem_rel_key.clone());
+                        }
                     }
                     append_sync_log(
                         "cloud_api",
@@ -6506,6 +7623,36 @@ async fn baidu_push_folder(
                 }
             }
         }
+    }
+    // #786 / #787 — If local renamed a file/folder offline whose old path has newer edits on
+    // the cloud, do NOT upload the renamed local path (preventing dual-live copies on Baidu!).
+    let local_new_sha_by_rel: HashMap<String, String> = pending_uploads
+        .iter()
+        .filter(|item| !manifest.files.contains_key(&item.rel))
+        .map(|item| (item.rel.clone(), item.sha.clone()))
+        .collect();
+    let local_renamed_blocked = find_local_renamed_paths_for_protected_remote(
+        &protected_remote_rels,
+        local_base.as_ref(),
+        &local_new_sha_by_rel,
+    );
+    if !local_renamed_blocked.is_empty() {
+        pending_uploads.retain(|item| {
+            if let Some(old_rel) = local_renamed_blocked.get(&item.rel) {
+                skipped += 1;
+                append_sync_log(
+                    "cloud_api",
+                    "push",
+                    &format!(
+                        "🛡️ 云端原文件「{old_rel}」已有更新，已阻止上传本地改名后的「{}」",
+                        item.rel
+                    ),
+                );
+                false
+            } else {
+                true
+            }
+        });
     }
     let diff_ms = t_diff.elapsed().as_millis();
     let to_upload_total = pending_uploads.len();
@@ -6677,6 +7824,19 @@ async fn baidu_push_folder(
         append_sync_log("cloud_api", "push", "[4/5] 无需清理远程旧文件或空目录");
     }
 
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &manifest,
+        local_base.as_ref(),
+        &local_renamed_blocked,
+    );
+    let next_renames = record_push_renames(
+        local_base.as_ref(),
+        &new_files_map,
+        &manifest.renames,
+    );
+    let renames_changed = manifest.renames != next_renames;
+
     // [5/5] Upload compact manifest.json only when changed, and update caches
     let dirs_changed = old_manifest_dirs != merged_dirs;
     manifest.version = 1;
@@ -6685,11 +7845,13 @@ async fn baidu_push_folder(
     manifest.encrypted = encrypted;
     manifest.files = new_files_map;
     manifest.dirs = merged_dirs;
+    manifest.renames = next_renames;
 
     let manifest_changed = !remote_had_manifest
         || uploaded > 0
         || remote_deleted_count > 0
         || dirs_changed
+        || renames_changed
         || old_manifest_encrypted != encrypted;
 
     if manifest_changed {
@@ -6748,18 +7910,26 @@ async fn baidu_push_folder(
     );
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg =
+            format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("cloud_api", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
     let mode_label = if encrypted { "加密分类目录" } else { "分类目录" };
+    let msg = if repair_missing {
+        format!(
+            "百度网盘修复性上传完成：补齐云端缺失文件 {repaired} 个，本次共上传 {uploaded} 个文件，跳过已一致 {skipped} 个（网盘路径：{ws_remote_root}）"
+        )
+    } else {
+        format!(
+            "百度网盘{mode_label}同步完成：新增/更新 {uploaded} 个文件，跳过未改动 {skipped} 个文件（网盘路径：{ws_remote_root}）"
+        )
+    };
     Ok(WebdavSyncResult {
         uploaded,
         downloaded: 0,
-        message: format!(
-            "百度网盘{mode_label}同步完成：新增/更新 {uploaded} 个文件，跳过未改动 {skipped} 个文件（网盘路径：{ws_remote_root}）"
-        ),
+        message: msg,
         remote_updates_available,
     })
 }
@@ -7221,13 +8391,15 @@ async fn baidu_pull_folder(
     let mut created_dirs = 0usize;
     let mut removed_dirs = 0usize;
     if let Some(ref m) = manifest_opt {
-        removed_stale = cleanup_remotely_deleted_local_files(
+        let (rem_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
             workspace,
             m,
             local_base.as_ref(),
             max_versions,
             "cloud_api",
         );
+        removed_stale = rem_stale;
+        conflicts += rename_conflicts;
         let (c_dirs, r_dirs) = sync_local_dirs_from_manifest(
             workspace,
             m,
@@ -7279,6 +8451,7 @@ async fn onedrive_push_folder(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     let ws_remote_root =
         resolve_remote_workspace_dir("onedrive", remote_dir, workspace, auto_workspace_subdir);
@@ -7301,6 +8474,7 @@ async fn onedrive_push_folder(
             vault_crypto: None,
             files: BTreeMap::new(),
             dirs: Vec::new(),
+            renames: BTreeMap::new(),
         },
     };
 
@@ -7318,14 +8492,23 @@ async fn onedrive_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    if repair_missing && remote_had_manifest {
+        let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
+        if !check.is_empty() {
+            let err = format_repair_upload_blocked_error(&check);
+            emit_sync_progress("cloud_api", "push", 100, 100, &err);
+            return Err(err);
+        }
+    }
     snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -7341,8 +8524,25 @@ async fn onedrive_push_folder(
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
 
+        let missing_on_cloud_repair = if repair_missing {
+            let full_remote = format!("{}/{}", ws_remote_root.trim_start_matches('/'), remote_rel);
+            let check_url = format!(
+                "https://graph.microsoft.com/v1.0/me/drive/root:/{}:?$select=id",
+                encode_rel_segments(&full_remote)
+            );
+            match client.get(&check_url).bearer_auth(token).send().await {
+                Ok(r) => !r.status().is_success(),
+                Err(_) => false,
+            }
+        } else {
+            false
+        };
+
         let mut stale_remote_rel: Option<String> = None;
-        if let Some(prev) = manifest.files.get(&rel) {
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log("cloud_api", "push", &format!("🔧 修复性上传：检测到 OneDrive 缺失文件，正在补齐: {rel}"));
+        } else if let Some(prev) = manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == encrypted {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
@@ -7458,10 +8658,18 @@ async fn onedrive_push_folder(
         &manifest.dirs,
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &manifest,
+        local_base.as_ref(),
+        &BTreeMap::new(),
+    );
+    let next_renames = record_push_renames(local_base.as_ref(), &new_files_map, &manifest.renames);
     manifest.updated_at = now_unix_secs();
     manifest.encrypted = encrypted;
     manifest.files = new_files_map;
     manifest.dirs = merged_dirs;
+    manifest.renames = next_renames;
     if let Ok(m_bytes) = serde_json::to_vec_pretty(&manifest) {
         let _ = client
             .put(&manifest_url)
@@ -7474,15 +8682,20 @@ async fn onedrive_push_folder(
     write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg = format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("cloud_api", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
+    let msg = if repair_missing {
+        format!("OneDrive 修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个，跳过 {skipped} 个 ({ws_remote_root})")
+    } else {
+        format!("OneDrive 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})")
+    };
     Ok(WebdavSyncResult {
         uploaded,
         downloaded: 0,
-        message: format!("OneDrive 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        message: msg,
         remote_updates_available,
     })
 }
@@ -7625,13 +8838,14 @@ async fn onedrive_pull_folder(
         );
     }
 
-    let _ = cleanup_remotely_deleted_local_files(
+    let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
         workspace,
         &manifest,
         local_base.as_ref(),
         max_versions,
         "cloud_api",
     );
+    conflicts += rename_conflicts;
     let _ = sync_local_dirs_from_manifest(workspace, &manifest, local_base.as_ref(), "cloud_api");
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
@@ -7659,6 +8873,7 @@ async fn dropbox_push_folder(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     let ws_remote_root =
         resolve_remote_workspace_dir("dropbox", remote_dir, workspace, auto_workspace_subdir);
@@ -7685,6 +8900,7 @@ async fn dropbox_push_folder(
                 vault_crypto: None,
                 files: BTreeMap::new(),
                 dirs: Vec::new(),
+                renames: BTreeMap::new(),
             },
         }
     };
@@ -7703,14 +8919,23 @@ async fn dropbox_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    if repair_missing && remote_had_manifest {
+        let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
+        if !check.is_empty() {
+            let err = format_repair_upload_blocked_error(&check);
+            emit_sync_progress("cloud_api", "push", 100, 100, &err);
+            return Err(err);
+        }
+    }
     snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -7726,8 +8951,27 @@ async fn dropbox_push_folder(
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
 
+        let missing_on_cloud_repair = if repair_missing {
+            let full_path_dbx = format!("{ws_remote_root}/{remote_rel}");
+            match client
+                .post("https://api.dropboxapi.com/2/files/get_metadata")
+                .bearer_auth(token)
+                .json(&serde_json::json!({ "path": full_path_dbx }))
+                .send()
+                .await
+            {
+                Ok(r) => !r.status().is_success(),
+                Err(_) => false,
+            }
+        } else {
+            false
+        };
+
         let mut stale_remote_rel: Option<String> = None;
-        if let Some(prev) = manifest.files.get(&rel) {
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log("cloud_api", "push", &format!("🔧 修复性上传：检测到 Dropbox 缺失文件，正在补齐: {rel}"));
+        } else if let Some(prev) = manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == encrypted {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
@@ -7847,10 +9091,18 @@ async fn dropbox_push_folder(
         &manifest.dirs,
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &manifest,
+        local_base.as_ref(),
+        &BTreeMap::new(),
+    );
+    let next_renames = record_push_renames(local_base.as_ref(), &new_files_map, &manifest.renames);
     manifest.updated_at = now_unix_secs();
     manifest.encrypted = encrypted;
     manifest.files = new_files_map;
     manifest.dirs = merged_dirs;
+    manifest.renames = next_renames;
     if let Ok(m_bytes) = serde_json::to_vec_pretty(&manifest) {
         let arg = serde_json::json!({
             "path": manifest_path,
@@ -7870,15 +9122,20 @@ async fn dropbox_push_folder(
     write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg = format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("cloud_api", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
+    let msg = if repair_missing {
+        format!("Dropbox 修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个，跳过 {skipped} 个 ({ws_remote_root})")
+    } else {
+        format!("Dropbox 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})")
+    };
     Ok(WebdavSyncResult {
         uploaded,
         downloaded: 0,
-        message: format!("Dropbox 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        message: msg,
         remote_updates_available,
     })
 }
@@ -8016,13 +9273,14 @@ async fn dropbox_pull_folder(
         );
     }
 
-    let _ = cleanup_remotely_deleted_local_files(
+    let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
         workspace,
         &manifest,
         local_base.as_ref(),
         max_versions,
         "cloud_api",
     );
+    conflicts += rename_conflicts;
     let _ = sync_local_dirs_from_manifest(workspace, &manifest, local_base.as_ref(), "cloud_api");
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
@@ -8176,6 +9434,7 @@ async fn alipan_push_folder(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     let ws_remote_root =
         resolve_remote_workspace_dir("alipan", remote_dir, workspace, auto_workspace_subdir);
@@ -8201,6 +9460,7 @@ async fn alipan_push_folder(
             vault_crypto: None,
             files: BTreeMap::new(),
             dirs: Vec::new(),
+            renames: BTreeMap::new(),
         },
     };
 
@@ -8218,14 +9478,23 @@ async fn alipan_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    if repair_missing && remote_had_manifest {
+        let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
+        if !check.is_empty() {
+            let err = format_repair_upload_blocked_error(&check);
+            emit_sync_progress("cloud_api", "push", 100, 100, &err);
+            return Err(err);
+        }
+    }
     snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -8242,7 +9511,38 @@ async fn alipan_push_folder(
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
 
-        if let Some(prev) = manifest.files.get(&rel) {
+        let missing_on_cloud_repair = if repair_missing {
+            let (parent_sub, leaf) = match remote_rel.rsplit_once('/') {
+                Some((p, n)) => (format!("{ws_remote_root}/{p}"), n),
+                None => (ws_remote_root.clone(), remote_rel.as_str()),
+            };
+            let parent_id = if let Some(cached) = folder_cache.get(&parent_sub) {
+                Some(cached.clone())
+            } else {
+                match alipan_ensure_folder(client, token, &drive_id, &parent_sub).await {
+                    Ok(fid) => {
+                        folder_cache.insert(parent_sub.clone(), fid.clone());
+                        Some(fid)
+                    }
+                    Err(_) => None,
+                }
+            };
+            match parent_id {
+                Some(pid) => alipan_find_file_id(client, token, &drive_id, &pid, leaf)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_none(),
+                None => true,
+            }
+        } else {
+            false
+        };
+
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log("cloud_api", "push", &format!("🔧 修复性上传：检测到阿里云盘缺失文件，正在补齐: {rel}"));
+        } else if let Some(prev) = manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == encrypted {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
@@ -8345,10 +9645,18 @@ async fn alipan_push_folder(
         &manifest.dirs,
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &manifest,
+        local_base.as_ref(),
+        &BTreeMap::new(),
+    );
+    let next_renames = record_push_renames(local_base.as_ref(), &new_files_map, &manifest.renames);
     manifest.updated_at = now_unix_secs();
     manifest.encrypted = encrypted;
     manifest.files = new_files_map;
     manifest.dirs = merged_dirs;
+    manifest.renames = next_renames;
     if let Ok(m_bytes) = serde_json::to_vec_pretty(&manifest) {
         let _ = alipan_upload_bytes_to_folder(
             client,
@@ -8363,15 +9671,20 @@ async fn alipan_push_folder(
     write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg = format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("cloud_api", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
+    let msg = if repair_missing {
+        format!("阿里云盘修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个，跳过 {skipped} 个 ({ws_remote_root})")
+    } else {
+        format!("阿里云盘分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})")
+    };
     Ok(WebdavSyncResult {
         uploaded,
         downloaded: 0,
-        message: format!("阿里云盘分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        message: msg,
         remote_updates_available,
     })
 }
@@ -8515,13 +9828,14 @@ async fn alipan_pull_folder(
         );
     }
 
-    let _ = cleanup_remotely_deleted_local_files(
+    let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
         workspace,
         &manifest,
         local_base.as_ref(),
         max_versions,
         "cloud_api",
     );
+    conflicts += rename_conflicts;
     let _ = sync_local_dirs_from_manifest(workspace, &manifest, local_base.as_ref(), "cloud_api");
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
@@ -8742,6 +10056,7 @@ async fn gdrive_push_folder(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     let ws_remote_root =
         resolve_remote_workspace_dir("gdrive", remote_dir, workspace, auto_workspace_subdir);
@@ -8765,6 +10080,7 @@ async fn gdrive_push_folder(
             vault_crypto: None,
             files: BTreeMap::new(),
             dirs: Vec::new(),
+            renames: BTreeMap::new(),
         },
     };
 
@@ -8782,14 +10098,23 @@ async fn gdrive_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    if repair_missing && remote_had_manifest {
+        let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
+        if !check.is_empty() {
+            let err = format_repair_upload_blocked_error(&check);
+            emit_sync_progress("cloud_api", "push", 100, 100, &err);
+            return Err(err);
+        }
+    }
     snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -8806,7 +10131,38 @@ async fn gdrive_push_folder(
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
 
-        if let Some(prev) = manifest.files.get(&rel) {
+        let missing_on_cloud_repair = if repair_missing {
+            let (parent_sub, leaf) = match remote_rel.rsplit_once('/') {
+                Some((p, n)) => (format!("{ws_remote_root}/{p}"), n),
+                None => (ws_remote_root.clone(), remote_rel.as_str()),
+            };
+            let parent_id = if let Some(cached) = folder_cache.get(&parent_sub) {
+                Some(cached.clone())
+            } else {
+                match gdrive_ensure_folder_path(client, token, &parent_sub).await {
+                    Ok(fid) => {
+                        folder_cache.insert(parent_sub.clone(), fid.clone());
+                        Some(fid)
+                    }
+                    Err(_) => None,
+                }
+            };
+            match parent_id {
+                Some(pid) => gdrive_find_child_id(client, token, &pid, leaf, false)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_none(),
+                None => true,
+            }
+        } else {
+            false
+        };
+
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log("cloud_api", "push", &format!("🔧 修复性上传：检测到 Google Drive 缺失文件，正在补齐: {rel}"));
+        } else if let Some(prev) = manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == encrypted {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
@@ -8909,10 +10265,18 @@ async fn gdrive_push_folder(
         &manifest.dirs,
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &manifest,
+        local_base.as_ref(),
+        &BTreeMap::new(),
+    );
+    let next_renames = record_push_renames(local_base.as_ref(), &new_files_map, &manifest.renames);
     manifest.updated_at = now_unix_secs();
     manifest.encrypted = encrypted;
     manifest.files = new_files_map;
     manifest.dirs = merged_dirs;
+    manifest.renames = next_renames;
     if let Ok(m_bytes) = serde_json::to_vec_pretty(&manifest) {
         let _ = gdrive_upload_bytes_in_folder(
             client,
@@ -8926,15 +10290,20 @@ async fn gdrive_push_folder(
     write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg = format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("cloud_api", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
+    let msg = if repair_missing {
+        format!("Google Drive 修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个，跳过 {skipped} 个 ({ws_remote_root})")
+    } else {
+        format!("Google Drive 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})")
+    };
     Ok(WebdavSyncResult {
         uploaded,
         downloaded: 0,
-        message: format!("Google Drive 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({ws_remote_root})"),
+        message: msg,
         remote_updates_available,
     })
 }
@@ -9076,13 +10445,14 @@ async fn gdrive_pull_folder(
         );
     }
 
-    let _ = cleanup_remotely_deleted_local_files(
+    let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
         workspace,
         &manifest,
         local_base.as_ref(),
         max_versions,
         "cloud_api",
     );
+    conflicts += rename_conflicts;
     let _ = sync_local_dirs_from_manifest(workspace, &manifest, local_base.as_ref(), "cloud_api");
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
@@ -9323,6 +10693,32 @@ async fn r2_get_object(
     Ok(Some(b.to_vec()))
 }
 
+async fn r2_object_exists(
+    client: &reqwest::Client,
+    creds: &R2Credentials,
+    object_key: &str,
+) -> bool {
+    let clean_key = object_key.trim_start_matches('/');
+    let canonical_uri = format!(
+        "/{}/{}",
+        percent_encode_segment(&creds.bucket),
+        encode_rel_segments(clean_key)
+    );
+    let url = format!("{}{}", creds.endpoint, canonical_uri);
+    let (auth, amz_date, payload_hash) = build_s3_sigv4_headers(creds, "HEAD", &canonical_uri, b"");
+    match client
+        .head(&url)
+        .header("Authorization", auth)
+        .header("x-amz-date", amz_date)
+        .header("x-amz-content-sha256", payload_hash)
+        .send()
+        .await
+    {
+        Ok(r) => r.status().is_success(),
+        Err(_) => true,
+    }
+}
+
 async fn r2_upload_bundle(
     client: &reqwest::Client,
     raw_creds: &str,
@@ -9356,6 +10752,7 @@ async fn r2_push_folder(
     auto_workspace_subdir: bool,
     categorize_files: bool,
     max_versions: usize,
+    repair_missing: bool,
 ) -> Result<WebdavSyncResult, String> {
     let creds = R2Credentials::parse(raw_creds)?;
     let ws_remote_root =
@@ -9373,6 +10770,7 @@ async fn r2_push_folder(
             vault_crypto: None,
             files: BTreeMap::new(),
             dirs: Vec::new(),
+            renames: BTreeMap::new(),
         },
     };
 
@@ -9390,14 +10788,23 @@ async fn r2_push_folder(
 
     let local_base = read_local_base_manifest(workspace);
     let this_client_id = get_or_create_workspace_client_id(workspace);
+    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    if repair_missing && remote_had_manifest {
+        let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
+        if !check.is_empty() {
+            let err = format_repair_upload_blocked_error(&check);
+            emit_sync_progress("cloud_api", "push", 100, 100, &err);
+            return Err(err);
+        }
+    }
     snapshot_workspace_tree_order_for_push(workspace);
     let mut local_files = Vec::new();
     collect_local_files(workspace, workspace, &mut local_files);
     let total_files = local_files.len();
     let mut uploaded = 0usize;
+    let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
@@ -9413,7 +10820,17 @@ async fn r2_push_folder(
             .and_then(|m| m.files.get(&rel))
             .map(|e| e.sha256.as_str());
 
-        if let Some(prev) = manifest.files.get(&rel) {
+        let missing_on_cloud_repair = if repair_missing {
+            let object_key = format!("{prefix}/{remote_rel}");
+            !r2_object_exists(client, &creds, &object_key).await
+        } else {
+            false
+        };
+
+        if missing_on_cloud_repair {
+            repaired += 1;
+            append_sync_log("cloud_api", "push", &format!("🔧 修复性上传：检测到 Cloudflare R2 缺失文件，正在补齐: {rel}"));
+        } else if let Some(prev) = manifest.files.get(&rel) {
             if prev.sha256 == sha && prev.remote_rel == remote_rel && prev.encrypted == encrypted {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
@@ -9511,28 +10928,44 @@ async fn r2_push_folder(
         &manifest.dirs,
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
+    let rename_conflicts = analyze_push_rename_conflicts(
+        &conflict_blocked,
+        &manifest,
+        local_base.as_ref(),
+        &BTreeMap::new(),
+    );
+    let next_renames = record_push_renames(local_base.as_ref(), &new_files_map, &manifest.renames);
     manifest.updated_at = now_unix_secs();
     manifest.encrypted = encrypted;
     manifest.files = new_files_map;
     manifest.dirs = merged_dirs;
+    manifest.renames = next_renames;
     if let Ok(m_bytes) = serde_json::to_vec_pretty(&manifest) {
         let _ = r2_put_object(client, &creds, &manifest_key, m_bytes).await;
     }
     write_local_base_manifest_after_push(workspace, &manifest, local_base.as_ref(), &uploaded_rels);
 
     if !conflict_blocked.is_empty() {
-        let err_msg = format_push_conflict_error(&conflict_blocked, uploaded);
+        let err_msg = format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
         emit_sync_progress("cloud_api", "push", 100, 100, &err_msg);
         return Err(err_msg);
     }
 
+    let msg = if repair_missing {
+        format!(
+            "Cloudflare R2 修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个，跳过 {skipped} 个 ({}/{prefix})",
+            creds.bucket
+        )
+    } else {
+        format!(
+            "Cloudflare R2 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({}/{prefix})",
+            creds.bucket
+        )
+    };
     Ok(WebdavSyncResult {
         uploaded,
         downloaded: 0,
-        message: format!(
-            "Cloudflare R2 分类目录同步完成：上传 {uploaded} 个文件，跳过 {skipped} 个未改动文件 ({}/{prefix})",
-            creds.bucket
-        ),
+        message: msg,
         remote_updates_available,
     })
 }
@@ -9655,13 +11088,14 @@ async fn r2_pull_folder(
         );
     }
 
-    let _ = cleanup_remotely_deleted_local_files(
+    let (_removed_stale, rename_conflicts) = reconcile_remotely_deleted_local_files(
         workspace,
         &manifest,
         local_base.as_ref(),
         max_versions,
         "cloud_api",
     );
+    conflicts += rename_conflicts;
     let _ = sync_local_dirs_from_manifest(workspace, &manifest, local_base.as_ref(), "cloud_api");
     write_local_base_manifest_after_pull(workspace, &manifest, local_base.as_ref(), &downloaded_or_matched);
     let conflict_note = if conflicts > 0 {
@@ -9693,6 +11127,7 @@ pub async fn cloud_api_push_workspace(
     auto_workspace_subdir: Option<bool>,
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
+    repair_missing: Option<bool>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
     let prov = provider.trim().to_ascii_lowercase();
@@ -9720,6 +11155,7 @@ pub async fn cloud_api_push_workspace(
     let auto_sub = auto_workspace_subdir.unwrap_or(true);
     let cat_files = categorize_files.unwrap_or(true);
     let max_v = max_versions.unwrap_or(DEFAULT_MAX_VERSIONS);
+    let repair_mode = repair_missing.unwrap_or(false);
 
     if mode != "bundle" {
         let res = match prov.as_str() {
@@ -9734,6 +11170,7 @@ pub async fn cloud_api_push_workspace(
                     auto_sub,
                     cat_files,
                     max_v,
+                    repair_mode,
                 )
                 .await
             }
@@ -9748,6 +11185,7 @@ pub async fn cloud_api_push_workspace(
                     auto_sub,
                     cat_files,
                     max_v,
+                    repair_mode,
                 )
                 .await
             }
@@ -9762,6 +11200,7 @@ pub async fn cloud_api_push_workspace(
                     auto_sub,
                     cat_files,
                     max_v,
+                    repair_mode,
                 )
                 .await
             }
@@ -9776,6 +11215,7 @@ pub async fn cloud_api_push_workspace(
                     auto_sub,
                     cat_files,
                     max_v,
+                    repair_mode,
                 )
                 .await
             }
@@ -9790,6 +11230,7 @@ pub async fn cloud_api_push_workspace(
                     auto_sub,
                     cat_files,
                     max_v,
+                    repair_mode,
                 )
                 .await
             }
@@ -9804,6 +11245,7 @@ pub async fn cloud_api_push_workspace(
                     auto_sub,
                     cat_files,
                     max_v,
+                    repair_mode,
                 )
                 .await
             }
@@ -10031,6 +11473,264 @@ pub async fn cloud_api_pull_workspace(
         message: final_msg,
         remote_updates_available: 0,
     })
+}
+
+/// #786 / #787 — Lightweight pre-rename cloud freshness check called by FileTree
+/// before committing a file or directory rename. Fetches only the active backend's
+/// `manifest.json` and checks whether another device has modified/added/renamed any
+/// file at or under `target_path`.
+#[tauri::command]
+pub async fn sync_check_remote_updates_for_path(
+    workspace: String,
+    target_path: String,
+    is_dir: bool,
+    backend: String,
+    provider: Option<String>,
+    access_token: Option<String>,
+    remote_path: Option<String>,
+    auto_workspace_subdir: Option<bool>,
+    url: Option<String>,
+    username: Option<String>,
+    password: Option<String>,
+    vault_dir: Option<String>,
+) -> Result<RemotePathFreshnessResult, String> {
+    let ws = validate_workspace_dir(&workspace, "Workspace not found")?;
+    let Some(local_base) = read_local_base_manifest(&ws) else {
+        return Ok(RemotePathFreshnessResult::default());
+    };
+    let target_p = Path::new(target_path.trim());
+    let rel_path = match target_p.strip_prefix(&ws) {
+        Ok(r) => r
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/"),
+        Err(_) => {
+            let ws_norm = workspace.replace('\\', "/").trim_end_matches('/').to_string();
+            let t_norm = target_path.replace('\\', "/");
+            if let Some(stripped) = t_norm
+                .to_lowercase()
+                .strip_prefix(&(ws_norm.to_lowercase() + "/"))
+            {
+                t_norm[t_norm.len() - stripped.len()..].to_string()
+            } else {
+                return Ok(RemotePathFreshnessResult::default());
+            }
+        }
+    };
+    if rel_path.is_empty() {
+        return Ok(RemotePathFreshnessResult::default());
+    }
+
+    let this_client_id = get_or_create_workspace_client_id(&ws);
+    let auto_sub = auto_workspace_subdir.unwrap_or(true);
+    let remote_dir = remote_path.unwrap_or_else(|| "/SoloMD".to_string());
+    let b = backend.trim().to_ascii_lowercase();
+
+    // Cap total pre-rename network check to 4 seconds so a slow/offline network
+    // or expired token never stalls local file/folder renaming (push-time conflict
+    // protection still acts as the hard backstop).
+    let remote_manifest: Option<SyncFolderManifest> = tokio::time::timeout(
+        std::time::Duration::from_secs(4),
+        async {
+            match b.as_str() {
+                "cloud_vault" => {
+            let vd_str = vault_dir.unwrap_or_default();
+            let vd = Path::new(vd_str.trim());
+            if vd.as_os_str().is_empty() {
+                None
+            } else {
+                let target_root = if auto_sub {
+                    let ws_name = workspace_folder_name(&ws);
+                    if vd.file_name().and_then(|n| n.to_str()) == Some(ws_name.as_str()) {
+                        vd.to_path_buf()
+                    } else {
+                        vd.join(ws_name)
+                    }
+                } else {
+                    vd.to_path_buf()
+                };
+                std::fs::read_to_string(target_root.join(SYNC_MANIFEST_REL))
+                    .ok()
+                    .and_then(|s| serde_json::from_str(&s).ok())
+            }
+        }
+        "webdav" => {
+            let u = url.unwrap_or_default();
+            if u.trim().is_empty() {
+                None
+            } else {
+                let client = build_client().ok()?;
+                let target_remote = resolve_remote_workspace_dir("webdav", &remote_dir, &ws, auto_sub);
+                let sync_manifest_url = build_target_url(&u, &target_remote, SYNC_MANIFEST_REL);
+                let user = username.unwrap_or_default();
+                let pass = password.unwrap_or_default();
+                match client
+                    .get(&sync_manifest_url)
+                    .basic_auth(user.trim(), Some(pass.as_str()))
+                    .timeout(std::time::Duration::from_secs(6))
+                    .send()
+                    .await
+                {
+                    Ok(r) if r.status().is_success() => {
+                        let bytes = r.bytes().await.unwrap_or_default();
+                        serde_json::from_slice(&bytes).ok()
+                    }
+                    _ => None,
+                }
+            }
+        }
+        "cloud_api" => {
+            let prov = provider.unwrap_or_default().trim().to_ascii_lowercase();
+            let raw_tok = access_token.unwrap_or_default();
+            let token = if prov == "r2" {
+                raw_tok.trim().to_string()
+            } else {
+                extract_access_token(&raw_tok)
+            };
+            if token.is_empty() {
+                None
+            } else {
+                let client = build_client().ok()?;
+                match prov.as_str() {
+                    "baidu" => {
+                        let ws_remote_root =
+                            resolve_remote_workspace_dir("baidu", &remote_dir, &ws, auto_sub);
+                        let meta_remote_dir = format!("{ws_remote_root}/{SYNC_META_DIR}");
+                        baidu_fetch_manifest_smart(&client, &token, &ws, &meta_remote_dir, None)
+                            .await
+                            .manifest
+                    }
+                    "onedrive" => {
+                        let ws_remote_root =
+                            resolve_remote_workspace_dir("onedrive", &remote_dir, &ws, auto_sub);
+                        let m_rel = format!(
+                            "{}/{}",
+                            ws_remote_root.trim_start_matches('/'),
+                            SYNC_MANIFEST_REL
+                        );
+                        let m_url = format!(
+                            "https://graph.microsoft.com/v1.0/me/drive/root:/{}:/content",
+                            encode_rel_segments(&m_rel)
+                        );
+                        match client
+                            .get(&m_url)
+                            .bearer_auth(&token)
+                            .timeout(std::time::Duration::from_secs(6))
+                            .send()
+                            .await
+                        {
+                            Ok(r) if r.status().is_success() => {
+                                let bytes = r.bytes().await.unwrap_or_default();
+                                serde_json::from_slice(&bytes).ok()
+                            }
+                            _ => None,
+                        }
+                    }
+                    "dropbox" => {
+                        let ws_remote_root =
+                            resolve_remote_workspace_dir("dropbox", &remote_dir, &ws, auto_sub);
+                        let m_path = format!("{ws_remote_root}/{SYNC_MANIFEST_REL}");
+                        let arg = serde_json::json!({ "path": m_path }).to_string();
+                        match client
+                            .post("https://content.dropboxapi.com/2/files/download")
+                            .bearer_auth(&token)
+                            .header("Dropbox-API-Arg", arg)
+                            .timeout(std::time::Duration::from_secs(6))
+                            .send()
+                            .await
+                        {
+                            Ok(r) if r.status().is_success() => {
+                                let bytes = r.bytes().await.unwrap_or_default();
+                                serde_json::from_slice(&bytes).ok()
+                            }
+                            _ => None,
+                        }
+                    }
+                    "alipan" => {
+                        let ws_remote_root =
+                            resolve_remote_workspace_dir("alipan", &remote_dir, &ws, auto_sub);
+                        if let Ok(drive_id) = alipan_get_drive_id(&client, &token).await {
+                            let meta_path = format!("{ws_remote_root}/{SYNC_META_DIR}");
+                            if let Ok(meta_id) =
+                                alipan_ensure_folder(&client, &token, &drive_id, &meta_path).await
+                            {
+                                alipan_download_bytes_from_folder(
+                                    &client,
+                                    &token,
+                                    &drive_id,
+                                    &meta_id,
+                                    "manifest.json",
+                                )
+                                .await
+                                .ok()
+                                .flatten()
+                                .and_then(|b| serde_json::from_slice(&b).ok())
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    "gdrive" => {
+                        let ws_remote_root =
+                            resolve_remote_workspace_dir("gdrive", &remote_dir, &ws, auto_sub);
+                        let meta_path = format!("{ws_remote_root}/{SYNC_META_DIR}");
+                        if let Ok(meta_id) =
+                            gdrive_ensure_folder_path(&client, &token, &meta_path).await
+                        {
+                            gdrive_download_bytes_in_folder(
+                                &client,
+                                &token,
+                                &meta_id,
+                                "manifest.json",
+                            )
+                            .await
+                            .ok()
+                            .flatten()
+                            .and_then(|b| serde_json::from_slice(&b).ok())
+                        } else {
+                            None
+                        }
+                    }
+                    "r2" => {
+                        if let Ok(creds) = R2Credentials::parse(&token) {
+                            let ws_remote_root =
+                                resolve_remote_workspace_dir("r2", &remote_dir, &ws, auto_sub);
+                            let prefix = ws_remote_root.trim_matches('/');
+                            let m_key = format!("{prefix}/{SYNC_MANIFEST_REL}");
+                            r2_get_object(&client, &creds, &m_key)
+                                .await
+                                .ok()
+                                .flatten()
+                                .and_then(|b| serde_json::from_slice(&b).ok())
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            }
+        }
+                _ => None,
+            }
+        },
+    )
+    .await
+    .ok()
+    .flatten();
+
+    let Some(remote) = remote_manifest else {
+        return Ok(RemotePathFreshnessResult::default());
+    };
+    Ok(check_remote_updates_under_path(
+        &remote,
+        &local_base,
+        &rel_path,
+        is_dir,
+        &this_client_id,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -11069,6 +12769,7 @@ mod tests {
             vault_crypto: None,
             files: BTreeMap::new(),
             dirs: merged_dirs.clone(),
+            renames: BTreeMap::new(),
         };
         let (created, removed) = sync_local_dirs_from_manifest(pc_b, &remote_m1, None, "cloud_api");
         assert!(created >= 2);
@@ -11225,6 +12926,7 @@ mod tests {
             vault_crypto: None,
             files: base_files,
             dirs: vec!["同步目录2".into()],
+            renames: BTreeMap::new(),
         };
 
         // Cloud manifest after PC B modified `同步目录2/note.md` and added `同步目录2/new_from_b.md`
@@ -11434,5 +13136,257 @@ mod tests {
         assert!(conflict_blocked.is_empty());
         assert!(new_files_map.contains_key("from_pc_b_1.md"));
         assert!(new_files_map.contains_key("from_pc_b_2.md"));
+    }
+
+    #[test]
+    fn issue_782_repair_upload_restores_cloud_deleted_files_and_blocks_on_remote_updates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("MyNotes");
+        let vault = tmp.path().join("CloudDrive");
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&vault).unwrap();
+        std::fs::write(ws.join("keep.md"), "# Keep").unwrap();
+        std::fs::write(ws.join("deleted_on_cloud.md"), "# Important Note").unwrap();
+
+        // 1. Initial sync to cloud vault
+        let res1 = cloud_vault_push_full_options_inner(&ws, &vault, "", false, true, false, 5, false)
+            .expect("initial push");
+        assert_eq!(res1.uploaded, 2);
+        let cloud_deleted = vault.join("MyNotes").join("deleted_on_cloud.md");
+        assert!(cloud_deleted.is_file());
+
+        // 2. Simulate user manually deleting a file directly on the cloud drive (manifest still lists it)
+        std::fs::remove_file(&cloud_deleted).unwrap();
+        assert!(!cloud_deleted.exists());
+
+        // 3. Repair Upload checks manifest (no remote updates) and restores missing file!
+        let res2 = cloud_vault_push_full_options_inner(&ws, &vault, "", false, true, false, 5, true)
+            .expect("repair push");
+        assert!(res2.message.contains("修复性上传完成"));
+        assert!(cloud_deleted.is_file(), "missing cloud file must be restored");
+        assert_eq!(
+            std::fs::read_to_string(&cloud_deleted).unwrap(),
+            "# Important Note"
+        );
+
+        // 4. Simulate another device updating `keep.md` in remote manifest -> repair upload MUST abort!
+        let manifest_path = vault.join("MyNotes").join(SYNC_MANIFEST_REL);
+        let mut remote_m: SyncFolderManifest =
+            serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        if let Some(entry) = remote_m.files.get_mut("keep.md") {
+            entry.sha256 = "other_device_newer_sha".into();
+            entry.client_id = Some("other-device-B".into());
+        }
+        std::fs::write(&manifest_path, serde_json::to_string_pretty(&remote_m).unwrap()).unwrap();
+
+        let err = cloud_vault_push_full_options_inner(&ws, &vault, "", false, true, false, 5, true)
+            .expect_err("repair upload must abort when remote has newer updates");
+        assert!(err.contains("修复性上传已终止"));
+        assert!(err.contains("keep.md"));
+    }
+
+    #[test]
+    fn issue_786_file_rename_conflict_detection_and_zero_dual_live_reconciliation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_b = tmp.path().join("PC_B");
+        std::fs::create_dir_all(&ws_b).unwrap();
+
+        let base_bytes = b"# Original v1";
+        let base_sha = sha256_hex(base_bytes);
+        let make = |rel: &str, sha: &str, client: &str| SyncFileManifestEntry {
+            local_rel: rel.to_string(),
+            remote_rel: rel.to_string(),
+            sha256: sha.to_string(),
+            size: 64,
+            updated_at: 2000,
+            encrypted: false,
+            client_id: Some(client.to_string()),
+        };
+
+        // Scenario 1: PC A renamed `文件12.md -> 文件11.md`, PC B edited `文件12.md`
+        let mut base_files = BTreeMap::new();
+        base_files.insert("文件12.md".into(), make("文件12.md", &base_sha, "ws_A"));
+        let local_base = SyncFolderManifest {
+            version: 1,
+            workspace_name: "Vault".into(),
+            updated_at: 1000,
+            encrypted: false,
+            vault_crypto: None,
+            files: base_files,
+            dirs: Vec::new(),
+            renames: BTreeMap::new(),
+        };
+
+        let mut remote_files = BTreeMap::new();
+        remote_files.insert("文件11.md".into(), make("文件11.md", &base_sha, "ws_A"));
+        let mut renames = BTreeMap::new();
+        renames.insert("文件12.md".into(), "文件11.md".into());
+        let remote_manifest = SyncFolderManifest {
+            files: remote_files,
+            renames,
+            ..local_base.clone()
+        };
+
+        // Push conflict message must report file_rename with old & new names
+        let infos = analyze_push_rename_conflicts(
+            &["文件12.md".into()],
+            &remote_manifest,
+            Some(&local_base),
+            &BTreeMap::new(),
+        );
+        assert_eq!(infos.len(), 1);
+        assert_eq!(infos[0].kind, "file_rename");
+        assert_eq!(infos[0].old_path, "文件12.md");
+        assert_eq!(infos[0].new_path, "文件11.md");
+        let err_msg = format_push_conflict_error_detailed(&["文件12.md".into()], &infos, 0);
+        assert!(err_msg.contains("冲突类型：文件名修改"));
+        assert!(err_msg.contains("文件12.md"));
+        assert!(err_msg.contains("文件11.md"));
+
+        // Pull reconciliation: `文件11.md` downloaded, PC B has modified `文件12.md` ->
+        // conflict copy created for `文件11.md`, old `文件12.md` removed (ZERO dual-live!)
+        std::fs::write(ws_b.join("文件11.md"), base_bytes).unwrap();
+        std::fs::write(ws_b.join("文件12.md"), b"# PC B local edits").unwrap();
+        let (removed, rename_conflicts) = reconcile_remotely_deleted_local_files(
+            &ws_b,
+            &remote_manifest,
+            Some(&local_base),
+            5,
+            "cloud_api",
+        );
+        assert_eq!(removed, 1);
+        assert_eq!(rename_conflicts, 1);
+        assert!(!ws_b.join("文件12.md").exists(), "old renamed file must NOT stay as dual-live");
+        assert!(ws_b.join("文件11.md").is_file());
+        let has_conflict_copy = std::fs::read_dir(&ws_b)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("文件11 (冲突副本"));
+        assert!(has_conflict_copy, "PC B edits must be preserved as a conflict copy of 文件11.md");
+        // Conflict copies are local reconciliation artifacts and must NEVER be synced to cloud drives
+        assert!(
+            !should_sync_file(Path::new("文件11 (冲突副本 原-文件12.md 20261204_abcdef).md")),
+            "conflict copies must never be uploaded to cloud"
+        );
+
+        // Scenario 2: PC B updated `文件11.md` -> PC A pre-rename check MUST block renaming `文件11.md`
+        let mut base_s2 = local_base.clone();
+        base_s2.files.clear();
+        base_s2.files.insert("文件11.md".into(), make("文件11.md", &base_sha, "ws_A"));
+        let mut remote_s2 = base_s2.clone();
+        remote_s2.files.insert("文件11.md".into(), make("文件11.md", "sha_from_b_v2", "ws_B"));
+        let freshness = check_remote_updates_under_path(&remote_s2, &base_s2, "文件11.md", false, "ws_A");
+        assert!(freshness.has_remote_updates);
+        assert!(freshness.message.contains("无法直接改名"));
+
+        // Offline rename fallback: PC A renamed `文件11.md -> 文件13.md` offline -> push blocks uploading `文件13.md`
+        let mut new_shas = HashMap::new();
+        new_shas.insert("文件13.md".into(), base_sha.clone());
+        let blocked_new = find_local_renamed_paths_for_protected_remote(
+            &["文件11.md".into()],
+            Some(&base_s2),
+            &new_shas,
+        );
+        assert_eq!(blocked_new.get("文件13.md").map(|s| s.as_str()), Some("文件11.md"));
+    }
+
+    #[test]
+    fn issue_787_folder_rename_conflict_detection_and_zero_dual_live_reconciliation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_b = tmp.path().join("PC_B");
+        std::fs::create_dir_all(ws_b.join("目录2")).unwrap();
+        std::fs::create_dir_all(ws_b.join("目录-2")).unwrap();
+
+        let base_bytes = b"# File 1 in Dir 2";
+        let base_sha = sha256_hex(base_bytes);
+        let make = |rel: &str, sha: &str, client: &str| SyncFileManifestEntry {
+            local_rel: rel.to_string(),
+            remote_rel: rel.to_string(),
+            sha256: sha.to_string(),
+            size: 64,
+            updated_at: 2000,
+            encrypted: false,
+            client_id: Some(client.to_string()),
+        };
+
+        // Scenario 1: PC A renamed `目录2 -> 目录-2`, PC B edited `目录2/文件1.md`
+        let mut base_files = BTreeMap::new();
+        base_files.insert("目录2/文件1.md".into(), make("目录2/文件1.md", &base_sha, "ws_A"));
+        let local_base = SyncFolderManifest {
+            version: 1,
+            workspace_name: "Vault".into(),
+            updated_at: 1000,
+            encrypted: false,
+            vault_crypto: None,
+            files: base_files,
+            dirs: vec!["目录2".into()],
+            renames: BTreeMap::new(),
+        };
+
+        let mut remote_files = BTreeMap::new();
+        remote_files.insert("目录-2/文件1.md".into(), make("目录-2/文件1.md", &base_sha, "ws_A"));
+        let remote_manifest = SyncFolderManifest {
+            files: remote_files,
+            dirs: vec!["目录-2".into()],
+            ..local_base.clone()
+        };
+
+        let infos = analyze_push_rename_conflicts(
+            &["目录2/文件1.md".into()],
+            &remote_manifest,
+            Some(&local_base),
+            &BTreeMap::new(),
+        );
+        assert_eq!(infos.len(), 1);
+        assert_eq!(infos[0].kind, "dir_rename");
+        assert_eq!(infos[0].old_path, "目录2");
+        assert_eq!(infos[0].new_path, "目录-2");
+        let err_msg = format_push_conflict_error_detailed(&["目录2/文件1.md".into()], &infos, 0);
+        assert!(err_msg.contains("冲突类型：目录更名"));
+        assert!(err_msg.contains("目录2"));
+        assert!(err_msg.contains("目录-2"));
+
+        // Pull reconciliation moves PC B's edits into `目录-2/文件1 (冲突副本 ...).md` and prunes empty `目录2/`
+        std::fs::write(ws_b.join("目录-2/文件1.md"), base_bytes).unwrap();
+        std::fs::write(ws_b.join("目录2/文件1.md"), b"# PC B edited inside old dir").unwrap();
+        let (removed, rename_conflicts) = reconcile_remotely_deleted_local_files(
+            &ws_b,
+            &remote_manifest,
+            Some(&local_base),
+            5,
+            "cloud_api",
+        );
+        assert_eq!(removed, 1);
+        assert_eq!(rename_conflicts, 1);
+        assert!(!ws_b.join("目录2").exists(), "old empty directory 目录2 must be pruned to avoid dual-live folders");
+        assert!(ws_b.join("目录-2/文件1.md").is_file());
+        let has_conflict_copy = std::fs::read_dir(ws_b.join("目录-2"))
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("文件1 (冲突副本"));
+        assert!(has_conflict_copy);
+
+        // Scenario 2: PC B updated `目录2/文件1.md` -> PC A pre-rename check on folder `目录2` MUST block!
+        let mut remote_s2 = local_base.clone();
+        remote_s2
+            .files
+            .insert("目录2/文件1.md".into(), make("目录2/文件1.md", "sha_b_edited", "ws_B"));
+        let freshness = check_remote_updates_under_path(&remote_s2, &local_base, "目录2", true, "ws_A");
+        assert!(freshness.has_remote_updates);
+        assert!(freshness.message.contains("目录「目录2」"));
+        assert!(freshness.message.contains("无法直接改名"));
+
+        // Offline folder rename fallback: blocks uploading `目录-2/文件1.md`
+        let mut new_shas = HashMap::new();
+        new_shas.insert("目录-2/文件1.md".into(), base_sha);
+        let blocked_new = find_local_renamed_paths_for_protected_remote(
+            &["目录2/文件1.md".into()],
+            Some(&local_base),
+            &new_shas,
+        );
+        assert_eq!(
+            blocked_new.get("目录-2/文件1.md").map(|s| s.as_str()),
+            Some("目录2/文件1.md")
+        );
     }
 }

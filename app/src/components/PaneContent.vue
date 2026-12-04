@@ -2,6 +2,8 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import Editor from './Editor.vue';
 import Preview from './Preview.vue';
+import HtmlPreview from './HtmlPreview.vue';
+import { isHtmlTab, shouldShowHtmlEditor, shouldShowHtmlPreview } from '../lib/html-preview';
 import { useSettingsStore, clampSplitRatio, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX } from '../stores/settings';
 import { useI18n } from '../i18n';
 import { useTilesStore } from '../stores/tiles';
@@ -36,17 +38,24 @@ const { t } = useI18n();
 const editorRef = ref<InstanceType<typeof Editor> | null>(null);
 const previewRef = ref<InstanceType<typeof Preview> | null>(null);
 
-const showEditor = computed(
-  () => props.tab?.language !== 'markdown' || settings.viewMode !== 'preview'
-);
-// `liveEdit` mode is editor-only: the inline-rendered markdown IS the
-// preview, so we don't show the separate Preview pane next to it.
-const showPreview = computed(
-  () =>
+const isHtml = computed(() => isHtmlTab(props.tab));
+
+const showEditor = computed(() => {
+  if (isHtml.value) return shouldShowHtmlEditor(settings.viewMode);
+  return props.tab?.language !== 'markdown' || settings.viewMode !== 'preview';
+});
+// `liveEdit` mode is editor-only for Markdown: the inline-rendered markdown IS
+// the preview, so we don't show the separate Preview pane next to it.
+// #785 — Standalone `.html`/`.htm` files show a live sandboxed rendered preview
+// in `liveEdit`, `split`, `preview`, and `reading` modes (source-only in `edit`).
+const showPreview = computed(() => {
+  if (isHtml.value) return shouldShowHtmlPreview(settings.viewMode);
+  return (
     props.tab?.language === 'markdown' &&
     settings.viewMode !== 'edit' &&
     settings.viewMode !== 'liveEdit'
-);
+  );
+});
 
 // Split view with live sync off: the preview renders what's on disk, so it
 // only moves when the file is saved (manually or by autosave). A tab that
@@ -145,7 +154,7 @@ function clearSplitHover() {
 }
 
 function onEditorPointerMove(e: PointerEvent) {
-  if (!isSplit.value) return;
+  if (!isSplit.value || isHtml.value) return;
   const ed = editorRef.value as unknown as {
     lineAtCoords?: (x: number, y: number) => number | null;
     lineBandRect?: (fromLine: number, toLine?: number) => { top: number; height: number } | null;
@@ -171,7 +180,7 @@ function onEditorPointerMove(e: PointerEvent) {
 }
 
 function onPreviewPointerMove(e: PointerEvent) {
-  if (!isSplit.value) return;
+  if (!isSplit.value || isHtml.value) return;
   const target = (e.target as HTMLElement | null)?.closest?.('[data-source-line]') as HTMLElement | null;
   if (!target) {
     clearSplitHover();
@@ -935,7 +944,13 @@ function onPreviewSearchEvent(e: Event) {
       @pointermove="onPreviewPointerMove"
       @pointerleave="clearSplitHover"
     >
+      <HtmlPreview
+        v-if="isHtml"
+        :source="previewSource"
+        :file-name="tab.fileName"
+      />
       <Preview
+        v-else
         ref="previewRef"
         :source="previewSource"
         :file-path="tab.filePath"

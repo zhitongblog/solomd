@@ -860,6 +860,7 @@ pub fn run_with(initial_file: Option<String>) {
             webdav_sync::cloud_api_poll_device_auth,
             webdav_sync::cloud_api_push_workspace,
             webdav_sync::cloud_api_pull_workspace,
+            webdav_sync::sync_check_remote_updates_for_path,
             webdav_sync::sync_save_file_snapshot,
             webdav_sync::sync_list_file_versions,
             webdav_sync::sync_get_file_version_diff,

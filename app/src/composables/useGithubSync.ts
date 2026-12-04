@@ -481,12 +481,17 @@ export function useGithubSync() {
     }
   }
 
+  function onTriggerSyncPull(): void {
+    void pullAllEnabledSyncs();
+  }
+
   function start(): void {
     if (listening) return;
     listening = true;
     lastHeartbeatAt = Date.now();
     window.addEventListener('solomd:saved', onSaved as EventListener);
     window.addEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
+    window.addEventListener('solomd:trigger-sync-pull', onTriggerSyncPull);
     window.addEventListener('online', onNetworkOnline);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
@@ -537,6 +542,7 @@ export function useGithubSync() {
     listening = false;
     window.removeEventListener('solomd:saved', onSaved as EventListener);
     window.removeEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
+    window.removeEventListener('solomd:trigger-sync-pull', onTriggerSyncPull);
     window.removeEventListener('online', onNetworkOnline);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
