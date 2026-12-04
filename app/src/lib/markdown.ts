@@ -144,11 +144,36 @@ md.validateLink = (url: string): boolean => {
   return stockValidateLink(url);
 };
 
-// #464 — Allow GFM tables to interrupt blockquotes and lists without requiring
-// a blank line, matching CodeMirror's GFM parser in Live mode (`> quote\n| a | b |`).
+// #464 / #793 — Allow GFM tables to interrupt blockquotes and lists without
+// requiring a blank line, matching CodeMirror's GFM parser in Live mode
+// (`> quote\n| a | b |`, `- item\n| a | b |`, `10. item\n| a | b |`).
+// Stock markdown-it's `table` rule rejects `state.sCount[nextLine] < state.blkIndent`
+// even during `silent` terminator checks, so a column-0 table directly below a
+// list item (where `blkIndent >= 2`) never interrupted the list item's lazy
+// paragraph and collapsed into literal `| ... |` text in Split/Preview.
 const tableBlockRule = (md.block.ruler as any).__rules__?.find((r: any) => r.name === 'table');
 if (tableBlockRule) {
-  tableBlockRule.alt = ['paragraph', 'reference', 'blockquote', 'list'];
+  const origTableRule = tableBlockRule.fn;
+  md.block.ruler.at(
+    'table',
+    (state, startLine, endLine, silent) => {
+      if (
+        silent &&
+        (state.parentType as string) !== 'table' &&
+        state.sCount[startLine] < state.blkIndent
+      ) {
+        const savedBlkIndent = state.blkIndent;
+        state.blkIndent = Math.max(0, state.sCount[startLine]);
+        try {
+          return origTableRule(state, startLine, endLine, silent);
+        } finally {
+          state.blkIndent = savedBlkIndent;
+        }
+      }
+      return origTableRule(state, startLine, endLine, silent);
+    },
+    { alt: ['paragraph', 'reference', 'blockquote', 'list'] },
+  );
 }
 
 // #546 — Preserve full-width ideographic spaces (`\u3000`, `　`) at the start
@@ -1543,10 +1568,12 @@ function normalizeListIndent(source: string): string {
   let fenceChar = '';
   let curDelta = 0;
   let curOrig = -1;
+  let sawBlankLine = false;
   const markRe = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/;
   const noSpaceOrderedRe = /^([ \t]*)(\d{1,3}[.)])([^\s\d.)].*)$/;
   const cjkLeadRe = /^[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef“”‘’（【《「『]/;
   const fenceRe = /^([ \t]*)(```+|~~~+)/;
+  const blockBreakRe = /^(?:#{1,6}(?:[ \t]|$)|>|(?:[-*_][ \t]*){3,}$)/;
   const hasAdjacentListLine = (idx: number): boolean => {
     for (let j = idx + 1; j < lines.length; j++) {
       const next = lines[j];
@@ -1610,23 +1637,47 @@ function normalizeListIndent(source: string): string {
       }
       curDelta = norm - orig;
       curOrig = orig;
+      sawBlankLine = false;
       out.push(' '.repeat(norm) + m[2] + m[3] + m[4]);
     } else if (line.replace(/^[ \t]+|[ \t]+$/g, '') === '') {
+      sawBlankLine = true;
       out.push(line);
     } else {
       const leadWs = (line.match(/^[ \t]*/) as RegExpMatchArray)[0];
       const lead = expand(leadWs);
+      const trimmed = line.slice(leadWs.length);
+      const isBlockBreak = blockBreakRe.test(trimmed);
+      const next = lines[i + 1];
+      const isTableStart =
+        line.includes('|') &&
+        !isTableDelimiterRow(line) &&
+        next !== undefined &&
+        next.includes('|') &&
+        isTableDelimiterRow(next);
+      // #793 — A blank line followed by a line at or left of a list marker's
+      // column (e.g. a top-level heading, paragraph, or column-0 table after a
+      // `10. ...` ordered list) terminates that list level; otherwise
+      // `top.norm + top.markerWidth` (4+ spaces for `10. `) would re-indent a
+      // top-level table into an indented code block in Split/Preview mode.
+      // Same for block-level breakers (headings, HRs, blockquotes) or a
+      // column-0 table sitting at `lead <= curOrig`.
+      if (sawBlankLine || isBlockBreak || isTableStart) {
+        while (stack.length && lead <= stack[stack.length - 1].orig) {
+          stack.pop();
+        }
+        if (stack.length) {
+          const top = stack[stack.length - 1];
+          curOrig = top.orig;
+          curDelta = top.norm - top.orig;
+        } else {
+          curOrig = -1;
+          curDelta = 0;
+        }
+      }
+      sawBlankLine = false;
       if (stack.length && curOrig >= 0 && lead >= curOrig) {
         const top = stack[stack.length - 1];
-        const next = lines[i + 1];
-        if (
-          top &&
-          line.includes('|') &&
-          !isTableDelimiterRow(line) &&
-          next !== undefined &&
-          next.includes('|') &&
-          isTableDelimiterRow(next)
-        ) {
+        if (top && isTableStart && lead > curOrig) {
           const tableIndent = ' '.repeat(top.norm + top.markerWidth);
           while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
             out.push(tableIndent + lines[i].trimStart());
@@ -1635,20 +1686,12 @@ function normalizeListIndent(source: string): string {
           i--;
           continue;
         }
-        out.push(' '.repeat(Math.max(0, lead + curDelta)) + line.slice(leadWs.length));
+        out.push(' '.repeat(Math.max(0, lead + curDelta)) + trimmed);
       } else {
         stack.length = 0;
         curDelta = 0;
         curOrig = -1;
-        const next = lines[i + 1];
-        if (
-          lead >= 4 &&
-          line.includes('|') &&
-          !isTableDelimiterRow(line) &&
-          next !== undefined &&
-          next.includes('|') &&
-          isTableDelimiterRow(next)
-        ) {
+        if (lead >= 4 && isTableStart) {
           while (i < lines.length && lines[i].includes('|') && lines[i].trim() !== '') {
             out.push(lines[i].trimStart());
             i++;

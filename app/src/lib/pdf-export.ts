@@ -274,6 +274,7 @@ const PDF_CSS = `
     border: 1px solid var(--border, #e4e6e9);
     padding: 7px 13px;
     text-align: left;
+    vertical-align: middle;
     /* #370 — a long unbreakable run (number, identifier, URL) widened the
        table past the page and html2canvas cut the right side off. Let it
        break inside the cell instead (see main.css @media print). */
@@ -281,11 +282,7 @@ const PDF_CSS = `
     word-break: break-word;
   }
   :where(.pdf-page) th::after, :where(.pdf-page) td::after {
-    content: '\\00a0';
-    display: inline-block;
-    width: 0;
-    overflow: hidden;
-    visibility: hidden;
+    content: '\\200b';
   }
   /* #271 — short cells stay on one line (see markdown.ts table_short_cells). */
   :where(.pdf-page) .cell-nowrap { white-space: nowrap; }

@@ -5089,15 +5089,18 @@ const fontSizeTheme = (
     '.cm-scroller': { fontFamily: buildEditorFontStack(family), lineHeight: String(lh) },
     '&.cm-live-edit .cm-content > .cm-line:not(.cm-md-fenced-line):not(.cm-md-list-line):not(.cm-md-quote-line):not([class*="cm-md-heading-line-"]):not(:has(> br:only-child)):not(:has(+ .cm-line > br:only-child))': {
       paddingBottom: `${paraPadEm}em`,
+      '--cm-line-para-pad': `${paraPadEm}em`,
     },
     // #709 — Give the trailing line of a list or blockquote block the same
     // bottom paragraph spacing when immediately followed by a non-list/non-quote
     // line, so the gap before and after a list matches symmetrically.
     '&.cm-live-edit .cm-content > .cm-line.cm-md-list-line:has(+ .cm-line:not(.cm-md-list-line):not(:has(> br:only-child)))': {
       paddingBottom: `${paraPadEm}em`,
+      '--cm-line-para-pad': `${paraPadEm}em`,
     },
     '&.cm-live-edit .cm-content > .cm-line.cm-md-quote-line:has(+ .cm-line:not(.cm-md-quote-line):not(:has(> br:only-child)))': {
       paddingBottom: `${paraPadEm}em`,
+      '--cm-line-para-pad': `${paraPadEm}em`,
     },
     '.cm-content': { padding: '20px 32px 30vh', caretColor: 'var(--accent)' },
     // #780 — When line wrapping is enabled, cap `.cm-content` to the scroller
@@ -8979,14 +8982,14 @@ const cls = computed(() => ({
   border: 1px solid var(--border);
   padding: 6px 12px;
   min-width: 48px;
+  vertical-align: middle;
 }
+/* #533 / #791 — Preserve 1-line height for empty cells using an inline zero-width
+   space (NOT `display: inline-block; overflow: hidden`, whose bottom-edge baseline
+   shifts single-line cell text downward off vertical center). */
 .plain-block__render :deep(th::after),
 .plain-block__render :deep(td::after) {
-  content: '\00a0';
-  display: inline-block;
-  width: 0;
-  overflow: hidden;
-  visibility: hidden;
+  content: '\200b';
 }
 .plain-block__render :deep(thead th) {
   background: var(--bg-elev);
@@ -9139,5 +9142,6 @@ const cls = computed(() => ({
 }
 .cm-collapse-blank-lines :deep(.cm-live-edit .cm-content > .cm-line:not(.cm-md-fenced-line):not(:has(> br:only-child)):has(+ .cm-line:not(.cm-activeLine):not(.cm-md-fenced-line):has(> br:only-child))) {
   padding-bottom: calc(var(--paragraph-spacing, 0.9em) * 0.45);
+  --cm-line-para-pad: calc(var(--paragraph-spacing, 0.9em) * 0.45);
 }
 </style>

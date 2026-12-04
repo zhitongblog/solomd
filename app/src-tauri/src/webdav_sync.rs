@@ -1211,22 +1211,18 @@ fn get_or_create_workspace_client_id(workspace: &Path) -> String {
     id
 }
 
-/// #706 + #752 — Decide whether pushing a locally edited file would overwrite a
-/// genuine concurrent modification from another device.
+/// #706 + #752 + #792 — Decide whether pushing a locally created or edited file
+/// would overwrite a genuine concurrent creation/modification from another device.
+/// Completely independent of local wall-clock time (safe under clock skew).
 fn is_concurrent_remote_conflict(
     prev: &SyncFileManifestEntry,
     remote_rel: &str,
     encrypted: bool,
     base_sha: Option<&str>,
+    has_local_base: bool,
     this_client_id: &str,
 ) -> bool {
     if prev.remote_rel != remote_rel || prev.encrypted != encrypted {
-        return false;
-    }
-    let Some(base) = base_sha else {
-        return false;
-    };
-    if base == prev.sha256.as_str() {
         return false;
     }
     // Same workspace replica authored `prev` (e.g. rapid consecutive edits or
@@ -1235,7 +1231,19 @@ fn is_concurrent_remote_conflict(
     if prev.client_id.as_deref() == Some(this_client_id) {
         return false;
     }
-    true
+    match base_sha {
+        Some(base) => base != prev.sha256.as_str(),
+        None => {
+            // #792 — Add/Add conflict: both devices independently created the same
+            // path with different content (`prev.sha256 != local_sha` is guaranteed
+            // by the caller). Block overwrite whenever this workspace already had a
+            // sync baseline lacking this file OR the remote manifest explicitly tags
+            // another device (`prev.client_id.is_some()`). Only permit an unguarded
+            // first push on legacy single-device upgrades (`!has_local_base &&
+            // prev.client_id.is_none()`).
+            has_local_base || prev.client_id.is_some()
+        }
+    }
 }
 
 /// #769 — Decide what to do on push when a file exists in the remote manifest
@@ -4088,7 +4096,7 @@ pub async fn webdav_push_workspace(
                 );
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, use_encryption, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, use_encryption, base_sha, local_base.is_some(), &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 if is_sync_tree_meta(Path::new(&rel)) {
@@ -7506,7 +7514,7 @@ async fn baidu_push_folder(
                 remote_updates_available += 1;
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, local_base.is_some(), &this_client_id) {
                 // #706 + #752 + #776 — True concurrent modification by ANOTHER workspace replica.
                 // Never block push on `.solomd/order.json` / `sort.json`; merge cleanly on follow-up pull.
                 new_files_map.insert(rel.clone(), prev.clone());
@@ -8557,7 +8565,7 @@ async fn onedrive_push_folder(
                 remote_updates_available += 1;
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, local_base.is_some(), &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 if is_sync_tree_meta(Path::new(&rel)) {
@@ -8986,7 +8994,7 @@ async fn dropbox_push_folder(
                 remote_updates_available += 1;
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, local_base.is_some(), &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 if is_sync_tree_meta(Path::new(&rel)) {
@@ -9557,7 +9565,7 @@ async fn alipan_push_folder(
                 remote_updates_available += 1;
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, local_base.is_some(), &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 if is_sync_tree_meta(Path::new(&rel)) {
@@ -10177,7 +10185,7 @@ async fn gdrive_push_folder(
                 remote_updates_available += 1;
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, local_base.is_some(), &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 if is_sync_tree_meta(Path::new(&rel)) {
@@ -10845,7 +10853,7 @@ async fn r2_push_folder(
                 remote_updates_available += 1;
                 continue;
             }
-            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, &this_client_id) {
+            if is_concurrent_remote_conflict(prev, &remote_rel, encrypted, base_sha, local_base.is_some(), &this_client_id) {
                 new_files_map.insert(rel.clone(), prev.clone());
                 skipped += 1;
                 if is_sync_tree_meta(Path::new(&rel)) {
@@ -12648,12 +12656,96 @@ mod tests {
         // 2. Even if `local_base` were somehow still V7 (e.g. stale CDN manifest),
         //    same replica (`cid_a`) must NOT self-conflict, whereas another replica (`ws_other`) MUST conflict!
         assert!(
-            !is_concurrent_remote_conflict(&remote_v8_entry, "note.md.enc", true, Some(&sha_v7), &cid_a),
+            !is_concurrent_remote_conflict(&remote_v8_entry, "note.md.enc", true, Some(&sha_v7), true, &cid_a),
             "same workspace replica must never self-conflict"
         );
         assert!(
-            is_concurrent_remote_conflict(&remote_v8_entry, "note.md.enc", true, Some(&sha_v7), "ws_other_pc"),
+            is_concurrent_remote_conflict(&remote_v8_entry, "note.md.enc", true, Some(&sha_v7), true, "ws_other_pc"),
             "different workspace replica must still trigger overwrite protection"
+        );
+    }
+
+    #[test]
+    fn issue_792_dual_create_same_name_conflict_protection() {
+        let remote_by_a = SyncFileManifestEntry {
+            local_rel: "02 同步目录2/同步测试文件_2-5.md".into(),
+            remote_rel: "02 同步目录2/同步测试文件_2-5.md".into(),
+            sha256: sha256_hex(b"created on PC A"),
+            size: 15,
+            updated_at: 1_796_374_546,
+            encrypted: false,
+            client_id: Some("ws_computer_a".into()),
+        };
+
+        // 1. PC B already has a local baseline (lacking this new file -> base_sha = None)
+        //    and independently created the same path (even with skewed local clock): MUST conflict!
+        assert!(
+            is_concurrent_remote_conflict(
+                &remote_by_a,
+                "02 同步目录2/同步测试文件_2-5.md",
+                false,
+                None,
+                true,
+                "ws_computer_b",
+            ),
+            "add/add conflict on established replica must block push (#792)"
+        );
+
+        // 2. Brand-new PC B (no local baseline yet, has_local_base = false) colliding with
+        //    PC A's tagged remote file: MUST also conflict!
+        assert!(
+            is_concurrent_remote_conflict(
+                &remote_by_a,
+                "02 同步目录2/同步测试文件_2-5.md",
+                false,
+                None,
+                false,
+                "ws_computer_b",
+            ),
+            "add/add conflict on new replica against another client's remote file must block push (#792)"
+        );
+
+        // 3. Same PC A re-pushing after losing local_base: must NOT self-conflict.
+        assert!(
+            !is_concurrent_remote_conflict(
+                &remote_by_a,
+                "02 同步目录2/同步测试文件_2-5.md",
+                false,
+                None,
+                true,
+                "ws_computer_a",
+            ),
+            "same workspace replica must never self-conflict on add/add check"
+        );
+
+        // 4. Legacy single-device upgrade (no local baseline AND no remote client_id): must NOT false-block.
+        let legacy_remote = SyncFileManifestEntry {
+            client_id: None,
+            ..remote_by_a.clone()
+        };
+        assert!(
+            !is_concurrent_remote_conflict(
+                &legacy_remote,
+                "02 同步目录2/同步测试文件_2-5.md",
+                false,
+                None,
+                false,
+                "ws_computer_a",
+            ),
+            "legacy single-device manifest without client_id or baseline should still allow migration push"
+        );
+        // However, if this PC ALREADY has a local baseline lacking the file, even an untagged
+        // remote file was created by another device and MUST conflict!
+        assert!(
+            is_concurrent_remote_conflict(
+                &legacy_remote,
+                "02 同步目录2/同步测试文件_2-5.md",
+                false,
+                None,
+                true,
+                "ws_computer_b",
+            ),
+            "established baseline lacking file must block overwrite even against untagged remote entry"
         );
     }
 

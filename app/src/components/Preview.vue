@@ -1367,14 +1367,11 @@ defineExpose({ scrollToLine, openSearch });
   border: 1px solid var(--border);
   padding: 6px 12px;
   overflow-wrap: break-word;
+  vertical-align: middle;
 }
 :where(.preview-content) th::after,
 :where(.preview-content) td::after {
-  content: '\00a0';
-  display: inline-block;
-  width: 0;
-  overflow: hidden;
-  visibility: hidden;
+  content: '\200b';
 }
 :where(.preview-content) hr {
   border: none;

@@ -4137,6 +4137,7 @@ export const liveBlocksTheme = EditorView.theme({
   '.cm-live-block--html th, .cm-live-block--html td': {
     border: '1px solid var(--border)',
     padding: '6px 12px',
+    verticalAlign: 'middle',
   },
   '.cm-live-block--broken': {
     color: 'var(--text-faint)',
@@ -4227,13 +4228,12 @@ export const liveBlocksTheme = EditorView.theme({
     padding: '6px 12px',
     textAlign: 'left',
     minWidth: '48px',
+    verticalAlign: 'middle',
   },
+  // #533 / #791 — Keep empty table rows at 1-line height without `inline-block` +
+  // `overflow: hidden` baseline shift that pushed single-line cell text downward.
   '.cm-live-block--html th::after, .cm-live-block--html td::after, .cm-live-block--table th::after, .cm-live-block--table td::after': {
-    content: '"\\00a0"',
-    display: 'inline-block',
-    width: '0',
-    overflow: 'hidden',
-    visibility: 'hidden',
+    content: '"\\200b"',
   },
   '.cm-live-block--table thead th': {
     background: 'var(--bg-elev)',

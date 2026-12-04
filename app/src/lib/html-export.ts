@@ -1131,17 +1131,14 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     border: 1px solid var(--rule);
     padding: 8px 14px;
     text-align: left;
+    vertical-align: middle;
     /* #370 — a long unbreakable run breaks inside its cell instead of pushing
        the table past the page (and off the paper when printed). */
     overflow-wrap: anywhere;
     word-break: break-word;
   }
   th::after, td::after {
-    content: '\\00a0';
-    display: inline-block;
-    width: 0;
-    overflow: hidden;
-    visibility: hidden;
+    content: '\\200b';
   }
   /* #271 — short cells stay on one line (see markdown.ts table_short_cells). */
   .cell-nowrap { white-space: nowrap; }
