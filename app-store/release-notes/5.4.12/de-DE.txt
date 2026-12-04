@@ -1,0 +1,4 @@
+Neu in v5.4.12:
+- Cloud-Sync-Schutz: Neuer Repair-Upload-Modus zum Wiederherstellen fehlender Cloud-Dateien (#782) sowie Umbenennungs-Konfliktschutz für Dateien und Ordner ohne Konfliktkopie-Upload (#786 / #787).
+- Sandboxed HTML-Live-Vorschau für .html/.htm-Tabs im Split-, Vorschau- und Lesemodus (#785).
+- Plattform- & Druckfixes: macOS-Trackpad-Klickschutz (#788), weißer PDF-Druckrand in allen 5 dunklen Themes (#790) und Windows-150%-DPI-Fix (#783).

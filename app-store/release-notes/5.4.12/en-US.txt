@@ -1,0 +1,4 @@
+What's New in v5.4.12:
+- Cloud Sync Reliability & Conflict Protection: added Repair Upload mode to restore missing cloud files (#782); added file & folder rename conflict protection across all sync backends with a 4s-timeout pre-rename check, offline-rename upload guard, zero dual-live pull pairing, and automatic exclusion of conflict copies (#786 / #787).
+- Sandboxed Live HTML Preview: .html / .htm tabs now support Split, Preview, and Reading modes inside a secure sandboxed iframe without allow-same-origin (#785).
+- Cross-Platform & Print Fixes: hardened macOS external Magic Trackpad tap-to-click (#788); fixed light PDF print margins across all 5 dark themes (#790); bumped tao 0.37.3 to fix Windows 150% DPI window height growth (#783); detected Linux package type before downloading updates (#789).

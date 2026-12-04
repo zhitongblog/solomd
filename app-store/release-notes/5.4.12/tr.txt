@@ -1,0 +1,4 @@
+v5.4.12 Yenilikleri:
+- Bulut Eşitleme Güvenliği: Eksik bulut dosyalarını onaran Onarım Yükleme modu (#782) ve dosya/klasör yeniden adlandırma çakışma koruması (#786 / #787).
+- .html/.htm sekmeleri için güvenli sandbox canlı HTML önizleme (#785).
+- Platform ve yazdırma düzeltmeleri: macOS izleme dörtgeni (#788), 5 koyu temada açık PDF yazdırma kenar boşlukları (#790) ve Windows %150 DPI düzeltmesi (#783).

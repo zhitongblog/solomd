@@ -1,0 +1,4 @@
+Nowości w v5.4.12:
+- Niezawodność Cloud Sync: tryb Naprawczego wysyłania brakujących plików (#782) oraz ochrona przed konfliktami zmiany nazw plików i folderów (#786 / #787).
+- Bezpieczny podgląd HTML w piaskownicy dla kart .html/.htm (#785).
+- Poprawki wieloplatformowe i drukowania: gładzik macOS (#788), jasne marginesy PDF w 5 ciemnych motywach (#790) i poprawka Windows 150% DPI (#783).

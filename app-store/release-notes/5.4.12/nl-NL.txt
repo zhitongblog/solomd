@@ -1,0 +1,4 @@
+Nieuw in v5.4.12:
+- Cloudsync-betrouwbaarheid: Herstelupload-modus voor ontbrekende cloudbestanden (#782) en hernoem-conflictbescherming voor bestanden en mappen (#786 / #787).
+- Veilige sandboxed live HTML-voorvertoning voor .html/.htm-tabbladen (#785).
+- Platform- en afdrukfixes: macOS-trackpad (#788), lichte PDF-afdrukranden in alle 5 donkere thema's (#790) en Windows 150% DPI-fix (#783).

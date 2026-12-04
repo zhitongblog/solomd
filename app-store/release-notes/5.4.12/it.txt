@@ -1,0 +1,4 @@
+Novità nella v5.4.12:
+- Protezione Cloud Sync: nuova modalità Caricamento di riparazione (#782) e protezione conflitti di rinomina per file e cartelle (#786 / #787).
+- Anteprima HTML live in sandbox sicura per schede .html/.htm (#785).
+- Fix multipiattaforma e stampa: trackpad macOS (#788), margini PDF chiari nei 5 temi scuri (#790) e fix altezza finestra Windows 150% DPI (#783).

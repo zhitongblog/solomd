@@ -1,0 +1,4 @@
+Novidades na v5.4.12:
+- Confiabilidade na sincronização: modo Upload de reparo para restaurar arquivos ausentes na nuvem (#782) e proteção contra conflitos de renomeação de arquivos/pastas (#786 / #787).
+- Pré-visualização HTML ao vivo em sandbox segura para abas .html/.htm (#785).
+- Correções de plataforma e impressão: trackpad no macOS (#788), margens claras de PDF nos 5 temas escuros (#790) e altura de janela Windows 150% DPI (#783).

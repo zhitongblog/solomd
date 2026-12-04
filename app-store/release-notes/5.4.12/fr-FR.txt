@@ -1,0 +1,4 @@
+Nouveautés de la v5.4.12 :
+- Fiabilité Cloud Sync : mode Envoi de réparation pour restaurer les fichiers manquants (#782) et protection contre les conflits de renommage de fichiers/dossiers (#786 / #787).
+- Aperçu HTML en direct dans un bac à sable sécurisé pour les onglets .html/.htm (#785).
+- Correctifs multiplateformes et impression : trackpad macOS (#788), marges PDF claires dans les 5 thèmes sombres (#790) et hauteur de fenêtre Windows 150 % DPI (#783).

@@ -1,0 +1,4 @@
+Novedades en v5.4.12:
+- Sincronización más fiable: modo Subida de reparación para restaurar archivos faltantes en la nube (#782) y protección contra conflictos al renombrar archivos/carpetas (#786 / #787).
+- Vista previa HTML en vivo aislada en sandbox para pestañas .html/.htm (#785).
+- Correcciones multiplataforma y de impresión: trackpad en macOS (#788), márgenes blancos de PDF en los 5 temas oscuros (#790) y corrección de altura a 150 % DPI en Windows (#783).

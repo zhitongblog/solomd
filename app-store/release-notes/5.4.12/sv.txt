@@ -1,0 +1,4 @@
+Nyheter i v5.4.12:
+- Molnsynk-skydd: Reparationsuppladdning för saknade molnfiler (#782) och konfliktskydd vid namnbyte av filer och mappar (#786 / #787).
+- Säker sandlådad HTML-förhandsvisning för .html/.htm-flikar (#785).
+- Plattforms- och utskriftsfixar: macOS-styrplatta (#788), vita PDF-marginaler i alla 5 mörka teman (#790) och Windows 150% DPI-fix (#783).
