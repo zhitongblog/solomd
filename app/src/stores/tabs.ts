@@ -49,7 +49,7 @@ const newId = () => `tab-${Date.now()}-${nextId++}`;
 
 function inferLanguage(name: string): Language {
   const lower = name.toLowerCase();
-  if (/\.(md|markdown|mdown|mkd|textpack|textbundle)$/.test(lower)) return 'markdown';
+  if (/\.(md|markdown|mdown|mkd|textpack|textbundle|mdz)$/.test(lower)) return 'markdown';
   return 'plaintext';
 }
 
@@ -294,6 +294,7 @@ export const useTabsStore = defineStore('tabs', {
       fileName?: string;
       textpackPath?: string;
       textpackWorkDir?: string;
+      mdzEntryPoint?: string;
     }) {
       // One file, one tab — however the path is spelled (lib/path-key.ts):
       // `c:\notes\a.md` and `C:\Notes\a.md` are the same document on Windows,
@@ -308,6 +309,7 @@ export const useTabsStore = defineStore('tabs', {
         recordMruVisit(existing.id);
         if (payload.textpackPath) existing.textpackPath = payload.textpackPath;
         if (payload.textpackWorkDir) existing.textpackWorkDir = payload.textpackWorkDir;
+        if (payload.mdzEntryPoint) existing.mdzEntryPoint = payload.mdzEntryPoint;
         if (payload.fileName) existing.fileName = payload.fileName;
         // #317 — and adopt what the caller just read off disk. Opening a file
         // that is already open used to only focus the tab and throw the fresh
@@ -350,6 +352,7 @@ export const useTabsStore = defineStore('tabs', {
         showOutline: payload.language === 'markdown' && settings.showOutline,
         ...(payload.textpackPath ? { textpackPath: payload.textpackPath } : {}),
         ...(payload.textpackWorkDir ? { textpackWorkDir: payload.textpackWorkDir } : {}),
+        ...(payload.mdzEntryPoint ? { mdzEntryPoint: payload.mdzEntryPoint } : {}),
       };
       // #649 — When opening a real file from disk, replace/dismiss a clean empty
       // default `Untitled.md` tab (only when it is the sole tab or the active tab,
@@ -451,7 +454,7 @@ export const useTabsStore = defineStore('tabs', {
     renamePath(id: string, filePath: string) {
       const t = this.tabs.find((x) => x.id === id);
       if (!t) return;
-      if (t.textpackPath && /\.textpack$/i.test(filePath)) {
+      if (t.textpackPath && /\.(textpack|mdz)$/i.test(filePath)) {
         t.textpackPath = filePath;
         t.fileName = filePath.split(/[\\/]/).pop() ?? t.fileName;
         return;

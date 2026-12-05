@@ -291,3 +291,74 @@ describe('Discussion #627 — Live table inline math ($C(\\nu)\\nu$) cold-open &
     assert.match(editorVue, /renderEl\.dataset\.tableEventsBound !== '1'/);
   });
 });
+
+describe('#798 — MDZip (.mdz) single-file container support', () => {
+  it('registers extract_mdz, update_mdz_archive, and export_mdz_archive in both lib.rs and runner.rs', () => {
+    const libRs = readFileSync(resolve(appSrc, '../src-tauri/src/lib.rs'), 'utf8');
+    const runnerRs = readFileSync(resolve(appSrc, '../src-tauri/src/runner.rs'), 'utf8');
+    const mdzipRs = readFileSync(resolve(appSrc, '../src-tauri/src/mdzip.rs'), 'utf8');
+
+    for (const cmd of ['mdzip::extract_mdz', 'mdzip::update_mdz_archive', 'mdzip::export_mdz_archive']) {
+      assert.ok(libRs.includes(cmd), `lib.rs missing ${cmd}`);
+      assert.ok(runnerRs.includes(cmd), `runner.rs missing ${cmd}`);
+    }
+    assert.match(mdzipRs, /ERR_ENTRYPOINT_MISSING/);
+    assert.match(mdzipRs, /ERR_HIGH_COMPRESSION_RATIO/);
+    assert.match(mdzipRs, /ERR_UNSUPPORTED_COMPRESSION/);
+    assert.match(mdzipRs, /is_symlink/);
+  });
+
+  it('wires .mdz open, edit (assets/ paste routing), preserving save, export, watcher overwrite, and OS file associations', () => {
+    const useFilesTs = readFileSync(resolve(appSrc, 'composables/useFiles.ts'), 'utf8');
+    const useExportTs = readFileSync(resolve(appSrc, 'composables/useExport.ts'), 'utf8');
+    const useWatcherTs = readFileSync(resolve(appSrc, 'composables/useFileWatcher.ts'), 'utf8');
+    const customExportVue = readFileSync(resolve(appSrc, 'components/CustomExportDialog.vue'), 'utf8');
+    const editorVue = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    const tabsTs = readFileSync(resolve(appSrc, 'stores/tabs.ts'), 'utf8');
+    const tauriConf = readFileSync(resolve(appSrc, '../src-tauri/tauri.conf.json'), 'utf8');
+    const desktopHbs = readFileSync(resolve(appSrc, '../src-tauri/linux/SoloMD.desktop.hbs'), 'utf8');
+
+    // Open / Save / Save As in useFiles.ts
+    assert.match(useFilesTs, /else if \(ext === 'mdz'\)/);
+    assert.match(useFilesTs, /invoke<\{ md_path: string; entry_point: string; title\?: string \| null \}>\('extract_mdz'/);
+    assert.match(useFilesTs, /invoke\('update_mdz_archive'/);
+    assert.match(useFilesTs, /invoke\('export_mdz_archive'/);
+    assert.match(useFilesTs, /extensions: \['mdz'\]/);
+
+    // Editor routes pasted/dropped images inside open .mdz / .textpack containers into assets/
+    assert.match(editorVue, /getAttachmentMode: \(\) => \(props\.tab\.textpackPath \? 'shared' : settings\.attachmentMode\)/);
+    assert.match(editorVue, /getAssetsDirName: \(\) => \(props\.tab\.textpackPath \? 'assets' : settings\.assetsDirName\)/);
+
+    // Tabs recognize .mdz as markdown and handle .mdz rename cleanly
+    assert.match(tabsTs, /textbundle\|mdz/);
+    assert.match(tabsTs, /\\.\(textpack\|mdz\)\$/);
+
+    // Export Center & useExport support .mdz
+    assert.match(useExportTs, /if \(format === 'mdz'\)/);
+    assert.match(useExportTs, /invoke\('export_mdz_archive'/);
+    assert.match(customExportVue, /<option value="mdz">/);
+
+    // FileWatcher overwrite preserves .mdz format instead of calling repack_textpack
+    assert.match(useWatcherTs, /if \(\/\\\.mdz\$\/i\.test\(tab\.textpackPath\)\)/);
+    assert.match(useWatcherTs, /invoke\('update_mdz_archive'/);
+
+    // OS file associations & Linux .desktop MIME type
+    assert.match(tauriConf, /"mdz"/);
+    assert.match(tauriConf, /application\/vnd\.mdzip\+zip/);
+    assert.match(desktopHbs, /application\/vnd\.mdzip\+zip;/);
+  });
+});
+
+describe('#799 — Window size persistence & DPI-aware first-launch default sizing', () => {
+  it('saves window state explicitly before closing and restores post-show on Linux with scaled initial defaults', () => {
+    const runnerRs = readFileSync(resolve(appSrc, '../src-tauri/src/runner.rs'), 'utf8');
+    const labelsRs = readFileSync(resolve(appSrc, '../src-tauri/src/window_labels.rs'), 'utf8');
+
+    assert.match(runnerRs, /fn force_close_window[\s\S]*?save_window_state\(window_state_flags\(\)\)/);
+    assert.match(runnerRs, /fn apply_initial_window_size/);
+    assert.match(runnerRs, /#\[cfg\(target_os = "linux"\)\][\s\S]*?win\.show\(\);[\s\S]*?win\.restore_state\(window_state_flags\(\)\)/);
+    assert.match(runnerRs, /if outer\.width == 0 \|\| outer\.height == 0/);
+    assert.match(labelsRs, /pub fn compute_initial_window_logical_size/);
+    assert.match(labelsRs, /pub fn has_saved_main_window_state_in_json/);
+  });
+});

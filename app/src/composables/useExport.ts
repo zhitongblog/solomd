@@ -1131,7 +1131,7 @@ export function useExport() {
     baseName: string;
     filePath?: string;
     outputPath: string;
-    format: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack';
+    format: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
     includeBookmarks?: boolean;
     includeTocPage?: boolean;
     htmlPaginated?: boolean;
@@ -1206,7 +1206,7 @@ export function useExport() {
       });
       return;
     }
-    if (format === 'textpack') {
+    if (format === 'textpack' || format === 'mdz') {
       const { rewriteMarkdownForTextBundle, createTextPackArchive } = await import('../lib/textbundle');
       const { rewrittenMarkdown, assets } = rewriteMarkdownForTextBundle(content);
       const assetPairs: Array<[string, string]> = [];
@@ -1226,6 +1226,16 @@ export function useExport() {
           }
         }
         assetPairs.push([ref.bundleFileName, chosen]);
+      }
+      // #798 — Export a fresh conforming `.mdz` archive (manifest.json + index.md + assets/).
+      if (format === 'mdz') {
+        await invoke('export_mdz_archive', {
+          outputPath,
+          markdown: rewrittenMarkdown,
+          assets: assetPairs,
+          title: baseName || null,
+        });
+        return;
       }
       // #735 — Stream `.textpack` creation natively in Rust for filesystem targets so
       // 170MB+ bundles never materialize hundreds of MB of assets in WebView2 JS memory.
@@ -1336,7 +1346,7 @@ export function useExport() {
 
   function openCustomExportDialog(preset?: {
     scope?: 'current' | 'folder';
-    format?: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack';
+    format?: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
   }) {
     window.dispatchEvent(new CustomEvent('solomd:open-custom-export', { detail: preset }));
   }

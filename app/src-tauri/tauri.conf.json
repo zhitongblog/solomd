@@ -72,6 +72,15 @@
         "description": "Plain text document",
         "role": "Editor",
         "mimeType": "text/plain"
+      },
+      {
+        "ext": [
+          "mdz"
+        ],
+        "name": "MDZip Document",
+        "description": "MDZip single-file Markdown container",
+        "role": "Editor",
+        "mimeType": "application/vnd.mdzip+zip"
       }
     ],
     "linux": {

@@ -18,7 +18,7 @@ import {
 } from '../lib/export-overwrite';
 
 type ExportScope = 'current' | 'folder';
-type ExportFormat = 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack';
+type ExportFormat = 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
 
 const props = defineProps<{
   open: boolean;
@@ -676,8 +676,9 @@ async function runCustomExport() {
             <option value="rtf">{{ isZh ? 'RTF 富文本 (.rtf，需 Pandoc)' : 'Rich Text Format (.rtf, requires Pandoc)' }}</option>
             <option value="png">{{ isZh ? 'PNG 长图 (.png)' : 'PNG Image (.png)' }}</option>
             <option value="textpack">{{ isZh ? 'TextPack 自包含单文件容器 (.textpack)' : 'TextPack Self-Contained Bundle (.textpack)' }}</option>
+            <option value="mdz">{{ isZh ? 'MDZip 单文件容器 (.mdz)' : 'MDZip Single-File Container (.mdz)' }}</option>
           </select>
-          <template v-if="format !== 'png' && format !== 'textpack'">
+          <template v-if="format !== 'png' && format !== 'textpack' && format !== 'mdz'">
             <label class="custom-export__checkbox" style="margin-top: 4px;">
               <input
                 type="checkbox"

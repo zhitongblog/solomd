@@ -4,6 +4,7 @@ pub mod store_review;
 pub mod iap;
 pub mod ios_folder;
 pub mod commands;
+pub mod mdzip;
 pub mod set_default;
 pub mod convert;
 // Image-bed (图床) upload: PicGo / shell command / sm.ms / S3-compatible / GitHub.
@@ -229,6 +230,9 @@ pub fn run() {
             commands::cleanup_temp_dir,
             commands::extract_textpack,
             commands::repack_textpack,
+            mdzip::extract_mdz,
+            mdzip::update_mdz_archive,
+            mdzip::export_mdz_archive,
             commands::print_webview,
             commands::print_webview_to_pdf,
             commands::copy_file,

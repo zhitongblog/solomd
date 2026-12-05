@@ -273,8 +273,10 @@ function imagePasteOpts(): ImagePasteOptions {
   return {
     getFilePath: () => props.tab.filePath,
     getDocContent: () => props.tab.content,
-    getAttachmentMode: () => settings.attachmentMode,
-    getAssetsDirName: () => settings.assetsDirName,
+    // #798 — Inside an opened `.mdz` / `.textpack` container, always route pasted
+    // and dropped images into `assets/` with relative links so they stay bundled.
+    getAttachmentMode: () => (props.tab.textpackPath ? 'shared' : settings.attachmentMode),
+    getAssetsDirName: () => (props.tab.textpackPath ? 'assets' : settings.assetsDirName),
     getCustomPath: () => settings.attachmentCustomPath,
     getPastedImageFormat: () => settings.pastedImageFormat,
     getListMultiLinePasteMode: () => settings.listMultiLinePasteMode,

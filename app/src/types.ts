@@ -46,10 +46,12 @@ export interface Tab {
   cursor?: { line: number; col: number };
   /** #672 — Optional tab group ID this tab belongs to. */
   groupId?: string;
-  /** #710 — Original `.textpack` archive path when editing an unpacked TextPack bundle. */
+  /** #710 / #798 — Original `.textpack` or `.mdz` archive path when editing an unpacked container. */
   textpackPath?: string;
-  /** #724 — Temporary unpacked working directory for `.textpack`, cleaned up on tab close. */
+  /** #724 / #798 — Temporary unpacked working directory for `.textpack` / `.mdz`, cleaned up on tab close. */
   textpackWorkDir?: string;
+  /** #798 — Archive-relative entry-point path inside an opened `.mdz` container (e.g. `index.md` or `chapters/main.md`). */
+  mdzEntryPoint?: string;
 }
 
 /** #672 — Browser-style collapsible color-coded tab group. */

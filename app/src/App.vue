@@ -222,7 +222,7 @@ function onOpenInsertTableDialog() {
 const customExportDialogOpen = ref(false);
 const customExportPreset = ref<{
   scope?: 'current' | 'folder';
-  format?: 'pdf' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack';
+  format?: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
 } | null>(null);
 function onOpenCustomExportDialog(e?: Event) {
   const detail = (e as CustomEvent | undefined)?.detail;

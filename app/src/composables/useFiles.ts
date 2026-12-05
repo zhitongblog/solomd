@@ -15,7 +15,7 @@ import { useToastsStore } from '../stores/toasts';
 import { useRecentEditsStore } from '../stores/recentEdits';
 import { useWindowsStore } from '../stores/windows';
 import { openImageOverlay, type OverlayStrings } from '../lib/image-overlay';
-import { loadSafImageDataUrl } from '../lib/image-resolve';
+import { loadSafImageDataUrl, resolveImageFallbackPaths, resolveImagePath } from '../lib/image-resolve';
 import { openPath as openWithSystemDefault } from '@tauri-apps/plugin-opener';
 import { useI18n } from '../i18n';
 import type { FileReadResult, Tab } from '../types';
@@ -47,6 +47,7 @@ export function deriveNameFromHeading(tab: Pick<Tab, 'filePath' | 'fileName' | '
 
 const SAVE_FILTERS = [
   { name: 'Markdown', extensions: ['md', 'markdown', 'mdown', 'mkd'] },
+  { name: 'MDZip Archive', extensions: ['mdz'] },
   { name: 'TextPack Bundle', extensions: ['textpack'] },
   { name: 'Plain Text', extensions: ['txt'] },
 ];
@@ -111,6 +112,112 @@ async function repackTabTextpack(
     outputPath,
     markdown: rewrittenMarkdown,
     assets: assetPairs,
+  });
+}
+
+/**
+ * #798 — Conforming in-place save for an opened `.mdz` archive (MDZip spec §14.1).
+ * Preserves every untouched archive entry and every unrecognized `manifest.json`
+ * field while updating the entry-point Markdown and any added/changed files
+ * inside `assets/`.
+ */
+async function saveTabMdz(
+  outputPath: string,
+  sourceArchivePath: string | undefined,
+  entryPoint: string,
+  payload: string,
+  sourceFilePath: string,
+  workDir?: string,
+  titleHint?: string,
+): Promise<void> {
+  const extraFiles: Array<[string, string]> = [];
+  const seenRel = new Set<string>();
+  const noteDir = sourceFilePath.slice(
+    0,
+    Math.max(sourceFilePath.lastIndexOf('/'), sourceFilePath.lastIndexOf('\\')),
+  );
+  const normRoot = (workDir || noteDir).replace(/\\/g, '/').replace(/\/+$/, '');
+
+  async function collectAssetsUnder(dirPath: string): Promise<void> {
+    if (!dirPath) return;
+    try {
+      const entries = await invoke<Array<{ path: string; name: string; is_dir: boolean }>>('list_dir', {
+        path: dirPath,
+        showHidden: false,
+        withTimes: false,
+      });
+      for (const entry of entries) {
+        if (!entry.path || !entry.name || entry.name === '__solomd_truncated__') continue;
+        if (entry.is_dir) {
+          await collectAssetsUnder(entry.path);
+          continue;
+        }
+        const normEntry = entry.path.replace(/\\/g, '/');
+        let rel = `assets/${entry.name}`;
+        if (normRoot && normEntry.toLowerCase().startsWith(`${normRoot.toLowerCase()}/`)) {
+          rel = normEntry.slice(normRoot.length + 1);
+        }
+        if (rel && !seenRel.has(rel.toLowerCase())) {
+          seenRel.add(rel.toLowerCase());
+          extraFiles.push([rel, entry.path]);
+        }
+      }
+    } catch {
+      /* assets/ folder may not exist yet for text-only archives */
+    }
+  }
+
+  const sep = (workDir || sourceFilePath).includes('\\') ? '\\' : '/';
+  const dirsToScan = new Set<string>();
+  if (noteDir) dirsToScan.add(`${noteDir}${sep}assets`);
+  if (workDir) dirsToScan.add(`${workDir.replace(/[/\\]+$/, '')}${sep}assets`);
+  for (const d of dirsToScan) {
+    await collectAssetsUnder(d);
+  }
+
+  await invoke('update_mdz_archive', {
+    outputPath,
+    sourceArchivePath: sourceArchivePath ?? null,
+    entryPoint,
+    markdown: payload,
+    extraFiles,
+    titleHint: titleHint ?? null,
+  });
+}
+
+/**
+ * #798 — Export a regular Markdown note and its referenced local assets as a
+ * fresh conforming `.mdz` archive (entryPoint `index.md`, assets under `assets/`).
+ */
+async function exportTabAsNewMdz(
+  outputPath: string,
+  payload: string,
+  sourceFilePath?: string,
+  titleHint?: string,
+): Promise<void> {
+  const { rewriteMarkdownForTextBundle } = await import('../lib/textbundle');
+  const { rewrittenMarkdown, assets } = rewriteMarkdownForTextBundle(payload);
+  const assetPairs: Array<[string, string]> = [];
+  for (const ref of assets) {
+    const primary = resolveImagePath(ref.rawPath, null, sourceFilePath);
+    const candidates = [primary, ...resolveImageFallbackPaths(ref.rawPath, null, sourceFilePath)];
+    let chosen = primary;
+    if (candidates.length > 1) {
+      try {
+        const existsList = await invoke<boolean[]>('fs_files_exist', { paths: candidates });
+        const hitIdx = existsList.findIndex(Boolean);
+        if (hitIdx >= 0) chosen = candidates[hitIdx];
+      } catch {
+        // Fall back to primary if IPC check is unavailable
+      }
+    }
+    assetPairs.push([ref.bundleFileName, chosen]);
+  }
+  await invoke('export_mdz_archive', {
+    outputPath,
+    markdown: rewrittenMarkdown,
+    assets: assetPairs,
+    title: titleHint ?? null,
   });
 }
 
@@ -418,9 +525,11 @@ export function useFiles() {
     let textpackSourcePath: string | undefined;
     let textpackDisplayName: string | undefined;
     let textpackWorkDir: string | undefined;
+    let mdzEntryPoint: string | undefined;
 
-    // #505 / #710 / #724 / #735 / #768 — Open `.textpack` (ZIP bundle) or `.textbundle` (directory bundle).
-    // If this `.textpack` is already open in a tab, focus it instead of extracting a duplicate temp copy.
+    // #505 / #710 / #724 / #735 / #768 / #798 — Open `.textpack` (ZIP bundle), `.mdz` (MDZip container),
+    // or `.textbundle` (directory bundle).
+    // If this archive is already open in a tab, focus it instead of extracting a duplicate temp copy.
     if (ext === 'textpack') {
       const existingTp = tabs.tabs.find((t) => t.textpackPath && samePath(t.textpackPath, path));
       if (existingTp) {
@@ -451,6 +560,41 @@ export function useFiles() {
           textpackDisplayName = fileName;
           textpackWorkDir = workDir;
           path = mdPath;
+        }
+      } catch (e) {
+        toasts.error(t('toast.openFailed', { error: String(e) }));
+        return;
+      }
+    } else if (ext === 'mdz') {
+      const existingMdz = tabs.tabs.find((t) => t.textpackPath && samePath(t.textpackPath, path));
+      if (existingMdz) {
+        tabs.activate(existingMdz.id);
+        return;
+      }
+      try {
+        const sep = path.includes('\\') ? '\\' : '/';
+        const lastSep = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        const parentDir = lastSep > 0 ? path.slice(0, lastSep) : '';
+        const fileName = lastSep >= 0 ? path.slice(lastSep + 1) : path;
+        const stem = fileName.replace(/\.mdz$/i, '') || 'Document';
+        const sysTmp = await invoke<string>('get_temp_dir').catch(() => '');
+        const cleanTmp = sysTmp ? sysTmp.replace(/[/\\]+$/, '') : '';
+        const tmpSep = cleanTmp.includes('\\') ? '\\' : sep;
+        const workDir = cleanTmp
+          ? `${cleanTmp}${tmpSep}solomd-textpack${tmpSep}mdz-${stem}-${Date.now()}`
+          : parentDir
+            ? `${parentDir}${sep}.solomd-textpack${sep}mdz-${stem}`
+            : '';
+        if (workDir) {
+          const extracted = await invoke<{ md_path: string; entry_point: string; title?: string | null }>('extract_mdz', {
+            archivePath: path,
+            outputDir: workDir,
+          });
+          textpackSourcePath = path;
+          textpackDisplayName = fileName;
+          textpackWorkDir = workDir;
+          mdzEntryPoint = extracted.entry_point;
+          path = extracted.md_path;
         }
       } catch (e) {
         toasts.error(t('toast.openFailed', { error: String(e) }));
@@ -525,6 +669,7 @@ export function useFiles() {
         ...(textpackDisplayName ? { fileName: textpackDisplayName } : {}),
         ...(textpackSourcePath ? { textpackPath: textpackSourcePath } : {}),
         ...(textpackWorkDir ? { textpackWorkDir } : {}),
+        ...(mdzEntryPoint ? { mdzEntryPoint } : {}),
       });
 
       // #672 — Auto-group by parent folder and/or auto-open sibling files in the same folder.
@@ -637,7 +782,7 @@ export function useFiles() {
     opts: { bypassNewWindow?: boolean } = {},
   ) {
     const ext = (path.split('.').pop() || '').toLowerCase();
-    if (ext === 'textpack' || ext === 'textbundle') {
+    if (ext === 'textpack' || ext === 'textbundle' || ext === 'mdz') {
       return openPath(path, opts);
     }
     const isImage = IMAGE_EXTENSIONS.has(ext);
@@ -1186,11 +1331,24 @@ export function useFiles() {
           content: payload,
           encoding: tab.encoding || 'UTF-8',
         });
-        // #710 / #724 / #768 — When editing an opened `.textpack` archive, repack
-        // natively in Rust (streaming assets from disk) so 30–200+ pasted images
-        // never freeze the UI and existing bundled attachments are preserved.
+        // #710 / #724 / #768 / #798 — When editing an opened `.mdz` or `.textpack`
+        // archive, update/repack natively in Rust so untouched entries & assets are
+        // preserved and large bundles never freeze the UI.
         if (tab.textpackPath) {
-          await repackTabTextpack(tab.textpackPath, payload, path, tab.textpackWorkDir);
+          if (/\.mdz$/i.test(tab.textpackPath)) {
+            const stem = tab.fileName.replace(/\.mdz$/i, '') || undefined;
+            await saveTabMdz(
+              tab.textpackPath,
+              tab.textpackPath,
+              tab.mdzEntryPoint || 'index.md',
+              payload,
+              path,
+              tab.textpackWorkDir,
+              stem,
+            );
+          } else {
+            await repackTabTextpack(tab.textpackPath, payload, path, tab.textpackWorkDir);
+          }
         }
       }
       tabs.markSaved(tab.id, path);
@@ -1221,11 +1379,12 @@ export function useFiles() {
       const errStr = String(e);
       if (!opts.silent) {
         if (tab.textpackPath) {
-          // #724 — Never silently fall back to `-copy.md` when repacking a `.textpack` fails.
+          // #724 / #798 — Never silently fall back to `-copy.md` when saving an archive fails.
+          const archiveLabel = /\.mdz$/i.test(tab.textpackPath) ? '.mdz' : '.textpack';
           toasts.error(
             settings.language === 'zh'
-              ? `保存 .textpack 失败：${errStr}`
-              : `Failed to save .textpack: ${errStr}`,
+              ? `保存 ${archiveLabel} 失败：${errStr}`
+              : `Failed to save ${archiveLabel}: ${errStr}`,
             6500,
           );
           return false;
@@ -1257,7 +1416,7 @@ export function useFiles() {
     notePath: string,
     opts: { previousNotePath?: string; promptUser: boolean },
   ): Promise<number> {
-    if (!notePath || isSafPath(notePath) || notePath.startsWith('content://') || /\.textpack$/i.test(notePath)) {
+    if (!notePath || isSafPath(notePath) || notePath.startsWith('content://') || /\.(textpack|mdz)$/i.test(notePath)) {
       return 0;
     }
     if (opts.promptUser && settings.attachmentMode === 'base64') {
@@ -1363,7 +1522,7 @@ export function useFiles() {
       toasts.warning('No active document');
       return;
     }
-    if (!tab.filePath || isSafPath(tab.filePath) || /\.textpack$/i.test(tab.textpackPath || '')) {
+    if (!tab.filePath || isSafPath(tab.filePath) || /\.(textpack|mdz)$/i.test(tab.textpackPath || '')) {
       toasts.warning(t('imageConsolidate.saveNoteFirst'));
       return;
     }
@@ -1397,7 +1556,9 @@ export function useFiles() {
           ? basePath.replace(/(\.[^./\\]+)?$/, '-copy$1')
           : basePath;
       const filters = tab.textpackPath
-        ? [SAVE_FILTERS[1], SAVE_FILTERS[0], SAVE_FILTERS[2]]
+        ? (/\.mdz$/i.test(tab.textpackPath)
+            ? [SAVE_FILTERS[1], SAVE_FILTERS[0], SAVE_FILTERS[2], SAVE_FILTERS[3]]
+            : [SAVE_FILTERS[2], SAVE_FILTERS[0], SAVE_FILTERS[1], SAVE_FILTERS[3]])
         : SAVE_FILTERS;
       path = await saveDialog({
         defaultPath: suggestedExistingPath ?? (dir ? joinInFolder(dir, defaultName) : defaultName),
@@ -1429,7 +1590,53 @@ export function useFiles() {
       if (/\.textpack$/i.test(path)) {
         await repackTabTextpack(path, payload, tab.filePath || path, tab.textpackWorkDir);
         tab.textpackPath = path;
+        tab.mdzEntryPoint = undefined;
         tabs.markSaved(tab.id, tab.filePath || path);
+      } else if (/\.mdz$/i.test(path)) {
+        const stem = (path.split(/[\\/]/).pop() ?? '').replace(/\.mdz$/i, '') || 'Document';
+        if (tab.textpackPath && /\.mdz$/i.test(tab.textpackPath)) {
+          await saveTabMdz(
+            path,
+            tab.textpackPath,
+            tab.mdzEntryPoint || 'index.md',
+            payload,
+            tab.filePath || path,
+            tab.textpackWorkDir,
+            stem,
+          );
+          tab.textpackPath = path;
+          tab.mdzEntryPoint = tab.mdzEntryPoint || 'index.md';
+          tabs.markSaved(tab.id, tab.filePath || path);
+        } else {
+          await exportTabAsNewMdz(path, payload, tab.filePath, stem);
+          // Re-extract into an isolated temp workDir so subsequent saves & image pastes
+          // update the new `.mdz` archive cleanly without overwriting the original `.md`.
+          const sep = path.includes('\\') ? '\\' : '/';
+          const sysTmp = await invoke<string>('get_temp_dir').catch(() => '');
+          const cleanTmp = sysTmp ? sysTmp.replace(/[/\\]+$/, '') : '';
+          const tmpSep = cleanTmp.includes('\\') ? '\\' : sep;
+          const workDir = cleanTmp
+            ? `${cleanTmp}${tmpSep}solomd-textpack${tmpSep}mdz-${stem}-${Date.now()}`
+            : '';
+          let nextFilePath = tab.filePath || path;
+          let nextEntryPoint = 'index.md';
+          if (workDir) {
+            try {
+              const extracted = await invoke<{ md_path: string; entry_point: string }>('extract_mdz', {
+                archivePath: path,
+                outputDir: workDir,
+              });
+              nextFilePath = extracted.md_path;
+              nextEntryPoint = extracted.entry_point;
+              tab.textpackWorkDir = workDir;
+            } catch {
+              /* fall back to existing path if temp extraction fails */
+            }
+          }
+          tab.textpackPath = path;
+          tab.mdzEntryPoint = nextEntryPoint;
+          tabs.markSaved(tab.id, nextFilePath);
+        }
       } else {
         noteOwnWrite(path, payload);
         await invoke('write_file', {
@@ -1437,9 +1644,10 @@ export function useFiles() {
           content: payload,
           encoding: tab.encoding || 'UTF-8',
         });
-        // Saving as a standalone .md/.txt file detaches from any previous .textpack archive.
+        // Saving as a standalone .md/.txt file detaches from any previous .textpack/.mdz archive.
         tab.textpackPath = undefined;
         tab.textpackWorkDir = undefined;
+        tab.mdzEntryPoint = undefined;
         tabs.markSaved(tab.id, path);
       }
       workspace.pushRecent(path);
@@ -1453,7 +1661,7 @@ export function useFiles() {
       // #794 — When an unsaved tab is saved for the first time (or saved to a new
       // location), ask whether to consolidate temp/external images into the note's
       // configured attachments folder (no-op with zero dialog if no images need moving).
-      if (!/\.textpack$/i.test(path)) {
+      if (!/\.(textpack|mdz)$/i.test(path)) {
         const prevDir = prevPath ? prevPath.replace(/[\\/][^\\/]+$/, '') : '';
         const nextDir = path.replace(/[\\/][^\\/]+$/, '');
         if (!prevPath || !samePath(prevDir, nextDir)) {
