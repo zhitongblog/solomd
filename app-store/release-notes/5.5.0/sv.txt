@@ -1,5 +1,5 @@
 Nyheter i v5.5.0:
-- Sharded Collaborative Sync v2: alla 8 synk-backends använder nu enhetsspecifika manifest_<client_id>.json-shards med konfliktskydd vid samtidig skapande, tombstones och shard-rensning (#757 / #792 / #797).
+- Sharded Collaborative Sync v2: alla 8 synk-backends använder nu enhetsspecifika manifest_{client_id}.json-shards med konfliktskydd vid samtidig skapande, tombstones och shard-rensning (#757 / #792 / #797).
 - Stöd för MDZip (.mdz): öppning, redigering, strukturbevarande sparning, export och filkopplingar för .mdz-arkiv (#798).
 - Rensning av oanvända bilagor, bildsamling och kodkörning: rensning av oanvända _assets/-filer (#759), automatisk/manuell bildsamling (#794) och valfri lokal kodblockskörare (av som standard) (#751).
 - Editor- och plattformsfixar: aktiv radmarkering, tabelljustering, tabeller i förhandsgranskning och matte i tabeller (#791 / #793 / #627), snabbknappar i snabbmenyn (#796) och fönsterstorlek i Linux (#799).

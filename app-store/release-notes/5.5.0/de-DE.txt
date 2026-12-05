@@ -1,5 +1,5 @@
 Neu in v5.5.0:
-- Sharded Collaborative Sync v2: alle 8 Sync-Backends nutzen nun gerätespezifische manifest_<client_id>.json-Shards inkl. Konfliktschutz bei gleichzeitigem Erstellen, Tombstones und Shard-GC (#757 / #792 / #797).
+- Sharded Collaborative Sync v2: alle 8 Sync-Backends nutzen nun gerätespezifische manifest_{client_id}.json-Shards inkl. Konfliktschutz bei gleichzeitigem Erstellen, Tombstones und Shard-GC (#757 / #792 / #797).
 - MDZip (.mdz) Container-Unterstützung: vollständiges Öffnen, Bearbeiten, verlustfreies Speichern, Exportieren und Dateizuordnung für .mdz-Archive (#798).
 - Asset-Bereinigung, Bild-Konsolidierung & Code-Runner: Bereinigung ungenutzter _assets/-Anhänge (#759), automatische/manuelle Bild-Konsolidierung (#794) und optionaler lokaler Codeblock-Runner (standardmäßig aus) (#751).
 - Editor- & Plattform-Fixes: Korrekturen für aktive Zeile, Tabellenausrichtung, Split/Vorschau-Tabellen und Inline-Mathe in Tabellen (#791 / #793 / #627), Kontextmenü-Tastenkürzel (#796) sowie Linux-Fenstergrößen-Speicherung (#799).

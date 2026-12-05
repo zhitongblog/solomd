@@ -1,5 +1,5 @@
 Novedades en v5.5.0:
-- Motor de sincronización fragmentada v2: los 8 proveedores usan ahora fragmentos manifest_<client_id>.json por dispositivo con protección ante conflictos de creación simultánea, lápidas y limpieza de fragmentos (#757 / #792 / #797).
+- Motor de sincronización fragmentada v2: los 8 proveedores usan ahora fragmentos manifest_{client_id}.json por dispositivo con protección ante conflictos de creación simultánea, lápidas y limpieza de fragmentos (#757 / #792 / #797).
 - Soporte de contenedores MDZip (.mdz): apertura, edición, guardado preservando la estructura, exportación y asociaciones de archivos .mdz (#798).
 - Limpieza de adjuntos, consolidación de imágenes y ejecutor de código: escáner de archivos no usados en _assets/ (#759), consolidación automática/manual de imágenes (#794) y ejecutor local opcional de bloques de código (desactivado por defecto) (#751).
 - Correcciones del editor y multiplataforma: mejoras en línea activa, alineación de tablas, tablas en vista dividida/previa y fórmulas en tablas (#791 / #793 / #627), teclas rápidas en menú contextual (#796) y tamaño de ventana en Linux (#799).

@@ -1,5 +1,5 @@
 Nieuw in v5.5.0:
-- Sharded Collaborative Sync v2: alle 8 sync-backends gebruiken nu apparaatspecifieke manifest_<client_id>.json-shards met conflictbescherming bij gelijktijdig aanmaken, tombstones en shard-opschoning (#757 / #792 / #797).
+- Sharded Collaborative Sync v2: alle 8 sync-backends gebruiken nu apparaatspecifieke manifest_{client_id}.json-shards met conflictbescherming bij gelijktijdig aanmaken, tombstones en shard-opschoning (#757 / #792 / #797).
 - MDZip (.mdz) ondersteuning: volledig openen, bewerken, structuurbehoudend opslaan, exporteren en bestandskoppelingen voor .mdz-archieven (#798).
 - Ongebruikte bijlagen opschonen, afbeeldingen bundelen & Code Runner: opschonen van ongebruikte _assets/-bestanden (#759), automatisch/handmatig bundelen van afbeeldingen (#794) en opt-in lokale codeblok-uitvoerder (standaard uit) (#751).
 - Editor- & platformfixes: oplossingen voor actieve regel, tabeluitlijning, gesplitste/voorbeeld-tabellen en inline-wiskunde in tabellen (#791 / #793 / #627), sneltoetsen in contextmenu (#796) en Linux-venstergrootte (#799).

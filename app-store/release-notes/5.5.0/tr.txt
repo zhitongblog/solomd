@@ -1,5 +1,5 @@
 v5.5.0 Yenilikleri:
-- Parçalı Eşzamanlama Motoru v2: 8 eşzamanlama arka ucunun tamamı cihaz başına manifest_<client_id>.json parçalarına yükseltildi; eşzamanlı oluşturma çakışma koruması, silme işaretleri ve eski parça temizliği eklendi (#757 / #792 / #797).
+- Parçalı Eşzamanlama Motoru v2: 8 eşzamanlama arka ucunun tamamı cihaz başına manifest_{client_id}.json parçalarına yükseltildi; eşzamanlı oluşturma çakışma koruması, silme işaretleri ve eski parça temizliği eklendi (#757 / #792 / #797).
 - MDZip (.mdz) Tek Dosya Desteği: .mdz arşivleri için açma, düzenleme, yapıyı koruyarak kaydetme, dışa aktarma ve işletim sistemi dosya ilişkilendirmeleri (#798).
 - Kullanılmayan Ek Temizliği, Görsel Birleştirme ve Kod Çalıştırıcı: _assets/ temizleme penceresi (#759), otomatik/manuel görsel birleştirme (#794) ve isteğe bağlı yerel kod bloğu çalıştırıcı (varsayılan kapalı) (#751).
 - Düzenleyici ve Platform Düzeltmeleri: etkin satır vurgusu, tablo hizalama, bölünmüş/önizleme tabloları ve tablo içi matematik düzeltmeleri (#791 / #793 / #627), bağlam menüsü erişim tuşları (#796) ve Linux pencere boyutu kaydı (#799).
