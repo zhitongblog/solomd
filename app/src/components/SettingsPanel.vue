@@ -20,6 +20,11 @@ function openToolbarCustomize() {
   emit('close');
   window.dispatchEvent(new CustomEvent('solomd:open-toolbar-customize'));
 }
+
+function openUnusedAssetsModal() {
+  emit('close');
+  window.dispatchEvent(new CustomEvent('solomd:open-unused-assets'));
+}
 import {
   activeKeyActions,
   combosFor,
@@ -1958,6 +1963,61 @@ function onSelectPdfFont(v: string) {
             {{ t('settings.codeBlockWrap') }}
           </label>
           <p class="setting-hint">{{ t('settings.codeBlockWrapHint') }}</p>
+        </section>
+
+        <!-- #751 — Opt-in local fenced code block execution (default OFF) -->
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
+              :checked="settings.codeBlockRunEnabled"
+              @change="settings.toggleCodeBlockRunEnabled()"
+            />
+            {{ t('settings.codeBlockRunEnabled') }}
+          </label>
+          <p class="setting-hint">{{ t('settings.codeBlockRunEnabledHint') }}</p>
+          <div v-if="settings.codeBlockRunEnabled" class="setting-subrow" style="display:flex;gap:16px;margin-top:8px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;">
+              <span>{{ t('settings.codeBlockRunTimeout') }}</span>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                style="width:68px;"
+                :value="settings.codeBlockRunTimeoutSec"
+                @change="settings.setCodeBlockRunTimeoutSec(Number(($event.target as HTMLInputElement).value))"
+              />
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;">
+              <span>{{ t('settings.codeBlockRunMaxLines') }}</span>
+              <input
+                type="number"
+                min="10"
+                max="2000"
+                step="10"
+                style="width:76px;"
+                :value="settings.codeBlockRunMaxLines"
+                @change="settings.setCodeBlockRunMaxLines(Number(($event.target as HTMLInputElement).value))"
+              />
+            </label>
+          </div>
+        </section>
+
+        <!-- #759 — Clean up unreferenced images & attachments under _assets/ -->
+        <section data-cat="basics" data-basics="editor">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <strong>{{ t('unusedAssets.title') }}</strong>
+              <p class="setting-hint" style="margin:2px 0 0;">{{ t('unusedAssets.subtitle') }}</p>
+            </div>
+            <button
+              type="button"
+              class="btn"
+              @click="openUnusedAssetsModal"
+            >
+              {{ t('unusedAssets.openBtn') }}
+            </button>
+          </div>
         </section>
 
         <section data-cat="basics" data-basics="navigation">

@@ -23,6 +23,12 @@ import { isSafPath, toSafPath, fromSafPath, safList, safCreate, safRead, safWrit
 import { baseNameOf, fileNameOf, claimImportName, joinInFolder } from '../lib/import-plan';
 import { newFileDirFor, treeSelection } from '../lib/new-file-target';
 import { noteOwnWrite } from '../lib/external-change';
+import {
+  findConsolidatableImages,
+  resolveNoteAttachmentTarget,
+  rewriteConsolidatedImageLinks,
+  type ConsolidateResultItem,
+} from '../lib/image-consolidate';
 
 // Save dialogs only — opening uses no filter so any file is selectable.
 // (rfd treats `'*'` literally as the extension `*`, not as wildcard, so we
@@ -1239,7 +1245,133 @@ export function useFiles() {
     }
   }
 
+  /**
+   * #794 — Consolidate local/temp images in `tab` into the note's configured
+   * attachments folder (`shared` / `per-file` / `custom` / front-matter `imageRoot`)
+   * and rewrite the Markdown/HTML image links.
+   * When `promptUser` is true (automatic first-save / Save-As-to-new-dir hook),
+   * does nothing silently if no images need moving.
+   */
+  async function consolidateTabImages(
+    tab: Tab,
+    notePath: string,
+    opts: { previousNotePath?: string; promptUser: boolean },
+  ): Promise<number> {
+    if (!notePath || isSafPath(notePath) || notePath.startsWith('content://') || /\.textpack$/i.test(notePath)) {
+      return 0;
+    }
+    if (opts.promptUser && settings.attachmentMode === 'base64') {
+      return 0;
+    }
+    const effectiveMode =
+      settings.attachmentMode === 'base64' ? 'shared' : settings.attachmentMode;
+    const target = resolveNoteAttachmentTarget(notePath, tab.content, {
+      attachmentMode: effectiveMode,
+      assetsDirName: settings.assetsDirName || '_assets',
+      attachmentCustomPath: settings.attachmentCustomPath || './images/${filename}/',
+    });
+    const candidates = findConsolidatableImages(
+      tab.content,
+      notePath,
+      target.targetDir,
+      target.urlPrefix,
+      opts.previousNotePath,
+    );
+    if (candidates.length === 0) {
+      if (!opts.promptUser) {
+        toasts.info(t('imageConsolidate.noneNeeded'));
+      }
+      return 0;
+    }
+
+    // Deduplicate file operations by resolved source path
+    const uniqueOps = new Map<
+      string,
+      { source_path: string; target_dir: string; preferred_name: string; move_source: boolean }
+    >();
+    for (const c of candidates) {
+      if (!uniqueOps.has(c.resolvedSourcePath)) {
+        uniqueOps.set(c.resolvedSourcePath, {
+          source_path: c.resolvedSourcePath,
+          target_dir: target.targetDir,
+          preferred_name: c.filename,
+          move_source: c.isTempPath,
+        });
+      }
+    }
+
+    if (opts.promptUser) {
+      const promptMsg = t('imageConsolidate.promptBody', {
+        count: uniqueOps.size,
+        target: target.displayTarget,
+      });
+      const ok = await confirmDialog(promptMsg, {
+        title: t('imageConsolidate.promptTitle'),
+        kind: 'info',
+        okLabel: t('imageConsolidate.confirmOk'),
+        cancelLabel: t('imageConsolidate.confirmCancel'),
+      }).catch(() => window.confirm(promptMsg));
+      if (!ok) return 0;
+    }
+
+    try {
+      const results = await invoke<ConsolidateResultItem[]>('consolidate_note_images', {
+        items: Array.from(uniqueOps.values()),
+      });
+      const { content: nextContent, rewrittenCount } = rewriteConsolidatedImageLinks(
+        tab.content,
+        candidates,
+        results,
+        target.urlPrefix,
+      );
+      if (rewrittenCount === 0) {
+        if (!opts.promptUser) {
+          toasts.info(t('imageConsolidate.noneNeeded'));
+        }
+        return 0;
+      }
+      tabs.setContent(tab.id, nextContent);
+      const nextPayload =
+        tab.lineEnding === 'crlf' ? nextContent.replace(/\n/g, '\r\n') : nextContent;
+      noteOwnWrite(notePath, nextPayload);
+      await invoke('write_file', {
+        path: notePath,
+        content: nextPayload,
+        encoding: tab.encoding || 'UTF-8',
+      });
+      tabs.markSaved(tab.id, notePath);
+      window.dispatchEvent(new CustomEvent('solomd:tree-reload'));
+      window.dispatchEvent(new CustomEvent('solomd:workspace-mutated'));
+      toasts.success(
+        t('imageConsolidate.doneToast', {
+          count: rewrittenCount,
+          target: target.displayTarget,
+        }),
+      );
+      return rewrittenCount;
+    } catch (e) {
+      console.error('[consolidateTabImages] failed', e);
+      toasts.error(t('imageConsolidate.failedToast', { error: String(e) }));
+      return 0;
+    }
+  }
+
+  async function consolidateActiveNoteImages(): Promise<void> {
+    window.dispatchEvent(new Event('solomd:flush-content-sync'));
+    const tab = tabs.activeTab;
+    if (!tab) {
+      toasts.warning('No active document');
+      return;
+    }
+    if (!tab.filePath || isSafPath(tab.filePath) || /\.textpack$/i.test(tab.textpackPath || '')) {
+      toasts.warning(t('imageConsolidate.saveNoteFirst'));
+      return;
+    }
+    await consolidateTabImages(tab, tab.filePath, { promptUser: false });
+  }
+
   async function saveTabAs(tab: Tab, opts: { suggestCopyName?: boolean } = {}): Promise<boolean> {
+    const prevPath = tab.filePath;
     const defaultName =
       deriveNameFromHeading(tab) ||
       tab.fileName ||
@@ -1318,6 +1450,19 @@ export function useFiles() {
       );
       const fileName = path.split(/[\\/]/).pop() ?? path;
       toasts.success(isIOS() ? t('toast.savedToIos', { name: fileName }) : t('toast.savedAs', { name: fileName }));
+      // #794 — When an unsaved tab is saved for the first time (or saved to a new
+      // location), ask whether to consolidate temp/external images into the note's
+      // configured attachments folder (no-op with zero dialog if no images need moving).
+      if (!/\.textpack$/i.test(path)) {
+        const prevDir = prevPath ? prevPath.replace(/[\\/][^\\/]+$/, '') : '';
+        const nextDir = path.replace(/[\\/][^\\/]+$/, '');
+        if (!prevPath || !samePath(prevDir, nextDir)) {
+          await consolidateTabImages(tab, path, {
+            previousNotePath: prevPath,
+            promptUser: true,
+          });
+        }
+      }
       return true;
     } catch (e) {
       console.error('save-as failed', e);
@@ -1441,6 +1586,7 @@ export function useFiles() {
     saveActive,
     saveActiveAs,
     saveAll,
+    consolidateActiveNoteImages,
     // Exposed for the task panel: ticking a checkbox in a file that happens to
     // be open has to go through the tab, not straight to disk, or the tab's
     // in-memory copy would silently overwrite it on the next save.

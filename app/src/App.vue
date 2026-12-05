@@ -36,6 +36,7 @@ const AgentPanel = defineAsyncComponent(() => import('./components/AgentPanel.vu
 import RsSplitter from './components/RsSplitter.vue';
 import RsIcon from './components/Icons.vue';
 const SyncConflictModal = defineAsyncComponent(() => import('./components/SyncConflictModal.vue'));
+const UnusedAssetsModal = defineAsyncComponent(() => import('./components/UnusedAssetsModal.vue'));
 import { useAutoCommit } from './composables/useAutoCommit';
 import { useGithubSync } from './composables/useGithubSync';
 import { useSessionRestore } from './composables/useSessionRestore';
@@ -2067,6 +2068,7 @@ window.addEventListener(VIEW_CLOSE_EVENT, onCloseView as EventListener);
 window.addEventListener('solomd:leave-center-overlay', onLeaveCenterOverlay);
 window.addEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
 window.addEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
+window.addEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
 
 function onPageHide() {
   flushPendingEdits();
@@ -2100,6 +2102,7 @@ onBeforeUnmount(() => {
   window.removeEventListener(VIEW_CLOSE_EVENT, onCloseView as EventListener);
   window.removeEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
   window.removeEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
+  window.removeEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
   window.removeEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.removeEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
   window.removeEventListener('solomd:open-insert-table-dialog', onOpenInsertTableDialog);
@@ -2465,6 +2468,13 @@ const syncConflictOpen = ref(false);
 function onOpenSyncConflictsEvent() {
   settingsOpen.value = false;
   syncConflictOpen.value = true;
+}
+
+// #759 — Unused Assets (`_assets/`) Cleanup modal state.
+const unusedAssetsOpen = ref(false);
+function onOpenUnusedAssetsEvent() {
+  settingsOpen.value = false;
+  unusedAssetsOpen.value = true;
 }
 
 // #647 — Right sidebar vertical multi-tab layout support.
@@ -3082,6 +3092,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <component :is="AboutDialogC" v-if="AboutDialogC" :open="aboutLazyOpen" @close="aboutOpen = false" />
     <component :is="AgentSetupWizardC" v-if="!IS_APP_STORE_BUILD && AgentSetupWizardC" :open="wizardLazyOpen" @close="wizardOpen = false" />
     <SyncConflictModal v-if="syncConflictOpen" v-model="syncConflictOpen" />
+    <UnusedAssetsModal v-if="unusedAssetsOpen" v-model="unusedAssetsOpen" />
     <UnsavedDialog
       :open="unsavedOpen"
       :mode="unsavedMode"

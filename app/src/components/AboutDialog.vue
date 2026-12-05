@@ -53,6 +53,11 @@ const promoters = ref<string[]>([
   'MCP Market',
   'AlternativeTo',
   'tyysoft(太阳雨)',
+  '效率火箭 (xlrocket)',
+  'MEFCL',
+  'Argusic',
+  'TolsAI',
+  'Alan Hsu',
 ]);
 const testers = ref<string[]>(['张工', '冰瞬若风', 'tyysoft(太阳雨)', 'lcfactorization', 'ScienceZone', 'Limoncello-Zoey', 'davi-jorge-art', 'zhuhaisto', 'licryle', 'ed-edwin', 'xjfnet', 'Snowboy801']);
 let sponsorsLoaded = false;

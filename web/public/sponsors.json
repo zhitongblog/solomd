@@ -141,6 +141,14 @@
       "since": "2026-11",
       "platform": "TolsAI",
       "url": "https://www.tolsai.com/tools/zhitongblog-solomd"
+    },
+    {
+      "name": "Alan Hsu",
+      "since": "2026-12",
+      "platform": "公众号",
+      "url": "https://mp.weixin.qq.com/s/nX9jvJZctFEteLMgWb_9uQ",
+      "github": "xsoway",
+      "quote": "[分享] 折腾了那么多 Markdown 笔记工具，我选 SoloMD: 该有的都有了,目前最完美"
     }
   ],
   "testers": [

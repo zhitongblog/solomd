@@ -1030,6 +1030,9 @@ function openCtxAt(x: number, y: number, node: Node | null) {
     const nx = Math.max(8, Math.min(ctx.value.x, window.innerWidth - r.width - 8));
     const ny = Math.max(8, Math.min(ctx.value.y, window.innerHeight - r.height - 8));
     if (nx !== ctx.value.x || ny !== ctx.value.y) ctx.value = { ...ctx.value, x: nx, y: ny };
+    // #796 — Move focus to the menu container on desktop so access-key presses
+    // (e.g. `E` for Expand All Subfolders) never leak into the editor or Chinese IME.
+    if (!isMobile()) el.focus({ preventScroll: true });
   });
 }
 const ctxEl = ref<HTMLElement | null>(null);
@@ -2609,6 +2612,40 @@ function onGlobalCloseMenus(e: Event) {
     sortOpen.value = false;
   }
 }
+/**
+ * #796 — Resolve a single-letter mnemonic key while the FileTree context menu is open.
+ * Uses `e.key` when ASCII and falls back to `e.code` (`KeyE` -> `E`) so Windows Chinese IME
+ * active state never blocks pressing `E` / `C` / `N` / `R` / `D` in the open context menu.
+ */
+function resolveCtxAccessKey(e: KeyboardEvent): string | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === ' ') return 'SPACE';
+  if (e.key === 'F2') return 'R';
+  if (e.key === 'Delete') return 'D';
+  if (/^[a-zA-Z]$/.test(e.key)) return e.key.toUpperCase();
+  if (/^Key([A-Z])$/.test(e.code)) return e.code.slice(3);
+  return null;
+}
+
+function onWindowKeyCapture(e: KeyboardEvent) {
+  if (!ctx.value || isMobile()) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeCtx();
+    return;
+  }
+  const key = resolveCtxAccessKey(e);
+  if (!key) return;
+  const btn = ctxEl.value?.querySelector<HTMLButtonElement>(
+    `button.ftree__ctx-item[data-accesskey="${key}"]`,
+  );
+  if (!btn || btn.disabled) return;
+  e.preventDefault();
+  e.stopPropagation();
+  btn.click();
+}
+
 function onWindowKey(e: KeyboardEvent) {
   if (
     !e.defaultPrevented &&
@@ -2640,6 +2677,7 @@ onMounted(() => {
   window.addEventListener('mousedown', onWindowPointerDown, true);
   window.addEventListener('contextmenu', onWindowPointerDown, true);
   window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
+  window.addEventListener('keydown', onWindowKeyCapture, true);
   window.addEventListener('keydown', onWindowKey);
   window.addEventListener('solomd:android-storage-resume', onAndroidStorageResume);
   document.addEventListener('visibilitychange', onAndroidStorageResume);
@@ -2657,6 +2695,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('mousedown', onWindowPointerDown, true);
   window.removeEventListener('contextmenu', onWindowPointerDown, true);
   window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
+  window.removeEventListener('keydown', onWindowKeyCapture, true);
   window.removeEventListener('keydown', onWindowKey);
   window.removeEventListener('solomd:android-storage-resume', onAndroidStorageResume);
   document.removeEventListener('visibilitychange', onAndroidStorageResume);
@@ -3013,27 +3052,28 @@ onBeforeUnmount(() => {
       ref="ctxEl"
       class="ftree__menu ftree__ctx"
       role="menu"
+      tabindex="-1"
       :style="{ left: ctx.x + 'px', top: ctx.y + 'px' }"
       @click.stop
     >
       <template v-if="!ctx.node || ctx.node.is_dir">
-        <button class="ftree__ctx-item" @click="startNewFile(ctx.node ? ctx.node.path : newEntryParent())">
-          {{ t('explorer.newFile') || 'New File' }}
+        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : newEntryParent())">
+          <span>{{ t('explorer.newFile') || 'New File' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>N</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" @click="openBatchCreate(ctx.node ? ctx.node.path : newEntryParent())">
-          {{ t('explorer.batchNewFiles') || 'Batch New Files...' }}
+        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : newEntryParent())">
+          <span>{{ t('explorer.batchNewFiles') || 'Batch New Files...' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>B</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" @click="startNewFolder(ctx.node ? ctx.node.path : newEntryParent())">
-          {{ t('explorer.newFolder') || 'New Folder' }}
+        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : newEntryParent())">
+          <span>{{ t('explorer.newFolder') || 'New Folder' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>F</u>)</span></span>
         </button>
       </template>
       <template v-if="(!ctx.node && root) || (ctx.node && ctx.node.is_dir)">
         <div class="ftree__ctx-sep"></div>
-        <button class="ftree__ctx-item" @click="expandSubtree(ctx.node)">
-          {{ t('explorer.expandSubtree') || '展开全部子目录' }}
+        <button class="ftree__ctx-item" data-accesskey="E" @click="expandSubtree(ctx.node)">
+          <span>{{ t('explorer.expandSubtree') || '展开全部子目录' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>E</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" @click="collapseSubtree(ctx.node)">
-          {{ t('explorer.collapseSubtree') || '折叠全部子目录' }}
+        <button class="ftree__ctx-item" data-accesskey="C" @click="collapseSubtree(ctx.node)">
+          <span>{{ t('explorer.collapseSubtree') || '折叠全部子目录' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>C</u>)</span></span>
         </button>
       </template>
       <!-- Only between the "new file / folder" section (folders) and the rest:
@@ -3042,6 +3082,7 @@ onBeforeUnmount(() => {
       <button
         v-if="ctx.node && !ctx.node.is_dir"
         class="ftree__ctx-item ftree__ctx-item--kbd"
+        data-accesskey="SPACE"
         aria-keyshortcuts="Space"
         @click="openQuickPreview(ctx.node)"
       >
@@ -3058,51 +3099,54 @@ onBeforeUnmount(() => {
       <button
         v-if="ctx.node"
         class="ftree__ctx-item ftree__ctx-item--kbd"
+        data-accesskey="R"
         aria-keyshortcuts="F2"
         @click="startRename(ctx.node)"
       >
-        <span>{{ t('explorer.rename') || 'Rename' }}</span>
+        <span>{{ t('explorer.rename') || 'Rename' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>R</u>)</span></span>
         <kbd v-if="!isMobile()" class="ftree__ctx-kbd">{{ renameKbd }}</kbd>
       </button>
       <button
         v-if="ctx.node && canMove && ctx.node.path !== root?.path"
         class="ftree__ctx-item"
+        data-accesskey="M"
         @click="startMoveTo(ctx.node)"
       >
-        {{ t('explorer.moveTo') || 'Move to…' }}
+        <span>{{ t('explorer.moveTo') || 'Move to…' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>M</u>)</span></span>
       </button>
       <button
         v-if="ctx.node"
         class="ftree__ctx-item ftree__ctx-item--kbd ftree__ctx-item--danger"
+        data-accesskey="D"
         :aria-keyshortcuts="macKeys ? 'Meta+Backspace' : 'Delete'"
         @click="deleteNode(ctx.node)"
       >
-        <span>{{ t('explorer.delete') || 'Delete' }}</span>
+        <span>{{ t('explorer.delete') || 'Delete' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>D</u>)</span></span>
         <kbd v-if="!isMobile()" class="ftree__ctx-kbd">{{ deleteKbd }}</kbd>
       </button>
       <div v-if="ctx.node" class="ftree__ctx-sep"></div>
-      <button v-if="ctx.node" class="ftree__ctx-item" @click="copyNodePath(ctx.node)">
-        {{ t('explorer.copyPath') || 'Copy Path' }}
+      <button v-if="ctx.node" class="ftree__ctx-item" data-accesskey="P" @click="copyNodePath(ctx.node)">
+        <span>{{ t('explorer.copyPath') || 'Copy Path' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>P</u>)</span></span>
       </button>
-      <button v-if="ctx.node" class="ftree__ctx-item" @click="copyNodeRelativePath(ctx.node)">
-        {{ t('explorer.copyRelPath') || 'Copy Relative Path' }}
+      <button v-if="ctx.node" class="ftree__ctx-item" data-accesskey="L" @click="copyNodeRelativePath(ctx.node)">
+        <span>{{ t('explorer.copyRelPath') || 'Copy Relative Path' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>L</u>)</span></span>
       </button>
-      <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" @click="copyGitUrl(ctx.node)">
-        {{ t('explorer.copyGitUrl') || 'Copy Git URL' }}
+      <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" data-accesskey="G" @click="copyGitUrl(ctx.node)">
+        <span>{{ t('explorer.copyGitUrl') || 'Copy Git URL' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>G</u>)</span></span>
       </button>
       <!-- #148 follow-up — hidden on mobile: revealItemInDir silently no-ops
            there (no user-reachable file manager can browse the app sandbox
            on Android, and iOS has no Finder), so the item just looked broken. -->
       <template v-if="!isMobile()">
         <div class="ftree__ctx-sep"></div>
-        <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" @click="openNodeInNewWindow(ctx.node)">
-          {{ t('tabMenu.openInNewWindow') }}
+        <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" data-accesskey="W" @click="openNodeInNewWindow(ctx.node)">
+          <span>{{ t('tabMenu.openInNewWindow') }}<span class="ftree__ctx-acc">(<u>W</u>)</span></span>
         </button>
-        <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" @click="openNodeWithDefaultApp(ctx.node)">
-          {{ settings.language === 'zh' ? '使用默认应用打开' : 'Open with Default App' }}
+        <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" data-accesskey="A" @click="openNodeWithDefaultApp(ctx.node)">
+          <span>{{ settings.language === 'zh' ? '使用默认应用打开' : 'Open with Default App' }}<span class="ftree__ctx-acc">(<u>A</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" @click="revealNode(ctx.node ?? root!)">
-          {{ t(revealLabelKey('explorer.reveal')) }}
+        <button class="ftree__ctx-item" data-accesskey="O" @click="revealNode(ctx.node ?? root!)">
+          <span>{{ t(revealLabelKey('explorer.reveal')) }}<span class="ftree__ctx-acc">(<u>O</u>)</span></span>
         </button>
       </template>
     </div>
@@ -3790,7 +3834,20 @@ export const FileTreeNode = defineComponent({
 /* Context menu: same style, its own item class kept for the tests and
    the keyboard-chord layout. */
 .ftree__ctx {
-  min-width: 200px;
+  min-width: 210px;
+}
+.ftree__ctx:focus {
+  outline: none;
+}
+.ftree__ctx-acc {
+  margin-left: 5px;
+  font-size: 11.5px;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.ftree__ctx-acc u {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 .ftree__ctx-item {
   display: flex;

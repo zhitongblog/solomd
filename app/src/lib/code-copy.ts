@@ -28,6 +28,7 @@
  *                        legitimately indented (YAML fragments etc.).
  */
 
+import { invoke } from '@tauri-apps/api/core';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { isWindowsDesktop } from './platform';
 
@@ -112,60 +113,262 @@ export function dedentIndented(text: string): string {
     .join('\n');
 }
 
+export const RUNNABLE_CODE_LANGUAGES = new Set([
+  'python',
+  'py',
+  'python3',
+  'javascript',
+  'js',
+  'mjs',
+  'node',
+  'typescript',
+  'ts',
+  'bash',
+  'sh',
+  'shell',
+  'zsh',
+  'powershell',
+  'ps1',
+  'pwsh',
+  'cmd',
+  'bat',
+  'ruby',
+  'rb',
+  'go',
+  'golang',
+  'php',
+  'lua',
+]);
+
+export function detectCodeBlockLanguage(codeEl: HTMLElement): string | null {
+  for (const cls of Array.from(codeEl.classList)) {
+    const m = /^language-([a-z0-9_-]+)$/i.exec(cls);
+    if (m) {
+      const lang = m[1].toLowerCase();
+      if (RUNNABLE_CODE_LANGUAGES.has(lang)) return lang;
+    }
+  }
+  return null;
+}
+
+export interface CodeRunOptions {
+  enabled: boolean;
+  label: string;
+  runningLabel?: string;
+  copyOutputLabel?: string;
+  clearLabel?: string;
+  workspace?: string | null;
+  timeoutSec?: number;
+  maxLines?: number;
+}
+
 export interface CodeCopyOptions {
   /** Button label, e.g. `t('toolbar.copy')`. */
   label: string;
   /** Reported when the clipboard write throws. */
   onError?: (err: unknown) => void;
+  /** #751 — Optional opt-in local code block runner configuration. */
+  run?: CodeRunOptions;
+}
+
+interface CodeRunResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+  runtime: string;
+}
+
+function renderRunOutput(
+  shell: HTMLElement,
+  res: CodeRunResult | { error: string },
+  opts: CodeRunOptions,
+): void {
+  let panel = shell.querySelector<HTMLElement>(':scope > .code-run-output');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.className = 'code-run-output';
+    panel.addEventListener('mousedown', (ev) => ev.stopPropagation());
+    panel.addEventListener('click', (ev) => ev.stopPropagation());
+    shell.appendChild(panel);
+  }
+  panel.innerHTML = '';
+
+  const header = document.createElement('div');
+  header.className = 'code-run-output__header';
+
+  const statusSpan = document.createElement('span');
+  statusSpan.className = 'code-run-output__status';
+
+  const body = document.createElement('div');
+  body.className = 'code-run-output__body';
+
+  let copyPayload = '';
+  if ('error' in res) {
+    statusSpan.textContent = 'Error';
+    statusSpan.classList.add('is-error');
+    const errPre = document.createElement('pre');
+    errPre.className = 'code-run-output__stderr';
+    errPre.textContent = res.error;
+    body.appendChild(errPre);
+    copyPayload = res.error;
+  } else {
+    const ok = !res.timedOut && res.exitCode === 0;
+    const tag = res.timedOut
+      ? 'Timeout'
+      : `exit ${res.exitCode ?? '?'}`;
+    statusSpan.textContent = `${res.runtime} · ${tag} · ${res.durationMs}ms${res.truncated ? ' (truncated)' : ''}`;
+    statusSpan.classList.add(ok ? 'is-ok' : 'is-error');
+    if (res.stdout) {
+      const outPre = document.createElement('pre');
+      outPre.className = 'code-run-output__stdout';
+      outPre.textContent = res.stdout;
+      body.appendChild(outPre);
+    }
+    if (res.stderr) {
+      const errPre = document.createElement('pre');
+      errPre.className = 'code-run-output__stderr';
+      errPre.textContent = res.stderr;
+      body.appendChild(errPre);
+    }
+    if (!res.stdout && !res.stderr) {
+      const empty = document.createElement('div');
+      empty.className = 'code-run-output__empty';
+      empty.textContent = '(no output)';
+      body.appendChild(empty);
+    }
+    copyPayload = [res.stdout, res.stderr].filter(Boolean).join('\n');
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'code-run-output__actions';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'code-run-output__btn';
+  copyBtn.textContent = opts.copyOutputLabel || 'Copy';
+  copyBtn.addEventListener('click', async () => {
+    try {
+      await copyPlainText(copyPayload);
+      copyBtn.textContent = '✓';
+      window.setTimeout(() => {
+        if (copyBtn.isConnected) copyBtn.textContent = opts.copyOutputLabel || 'Copy';
+      }, 1200);
+    } catch {}
+  });
+
+  const toggleBtn = document.createElement('button');
+  toggleBtn.type = 'button';
+  toggleBtn.className = 'code-run-output__btn';
+  toggleBtn.textContent = '▾';
+  toggleBtn.addEventListener('click', () => {
+    const collapsed = body.classList.toggle('is-collapsed');
+    toggleBtn.textContent = collapsed ? '▸' : '▾';
+  });
+
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.className = 'code-run-output__btn';
+  clearBtn.textContent = opts.clearLabel || '×';
+  clearBtn.addEventListener('click', () => {
+    panel?.remove();
+  });
+
+  actions.append(copyBtn, toggleBtn, clearBtn);
+  header.append(statusSpan, actions);
+  panel.append(header, body);
 }
 
 /**
- * Give every `<pre><code>` inside `host` a copy button. Idempotent: blocks
- * already wrapped in a `.code-block-shell` are skipped, so it's safe to
- * call after every re-render.
- *
- * The button lives *outside* `<pre>` so it stays pinned while long code
- * scrolls horizontally, and it copies `textContent` so syntax-highlight
- * spans and the optional line-number gutter (a `::before` counter) never
- * reach the clipboard.
+ * Give every `<pre><code>` inside `host` a copy button (and an optional ▶ Run
+ * button when `#751` code execution is explicitly enabled in Settings).
+ * Idempotent: safe to call after every re-render or setting toggle.
  */
 export function attachCodeCopyButtons(
   host: HTMLElement,
-  { label, onError }: CodeCopyOptions,
+  { label, onError, run }: CodeCopyOptions,
 ): void {
   const blocks = host.querySelectorAll<HTMLElement>('pre > code');
   for (const code of Array.from(blocks)) {
     const pre = code.parentElement as HTMLElement | null;
-    if (!pre || pre.parentElement?.classList.contains('code-block-shell')) continue;
+    if (!pre) continue;
 
-    const shell = document.createElement('div');
-    shell.className = 'code-block-shell';
-    pre.replaceWith(shell);
-    shell.appendChild(pre);
+    let shell: HTMLElement;
+    if (pre.parentElement?.classList.contains('code-block-shell')) {
+      shell = pre.parentElement;
+    } else {
+      shell = document.createElement('div');
+      shell.className = 'code-block-shell';
+      pre.replaceWith(shell);
+      shell.appendChild(pre);
 
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'code-copy-button';
-    button.textContent = label;
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    // The plain-block live editor turns a block into a textarea on click —
-    // stop the event here so copying doesn't also drop the user into edit
-    // mode. Harmless in the preview pane, which has no such handler.
-    button.addEventListener('mousedown', (ev) => ev.stopPropagation());
-    button.addEventListener('click', async (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      try {
-        await copyPlainText(code.textContent || '');
-        button.textContent = '✓';
-        window.setTimeout(() => {
-          if (button.isConnected) button.textContent = label;
-        }, 1200);
-      } catch (err) {
-        onError?.(err);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'code-copy-button';
+      button.textContent = label;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.addEventListener('mousedown', (ev) => ev.stopPropagation());
+      button.addEventListener('click', async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          await copyPlainText(code.textContent || '');
+          button.textContent = '✓';
+          window.setTimeout(() => {
+            if (button.isConnected) button.textContent = label;
+          }, 1200);
+        } catch (err) {
+          onError?.(err);
+        }
+      });
+      shell.appendChild(button);
+    }
+
+    // #751 — Sync opt-in ▶ Run button based on current setting & detected language
+    const lang = run?.enabled ? detectCodeBlockLanguage(code) : null;
+    const existingRunBtn = shell.querySelector<HTMLButtonElement>(':scope > .code-run-button');
+    if (lang && run?.enabled) {
+      if (!existingRunBtn) {
+        const runBtn = document.createElement('button');
+        runBtn.type = 'button';
+        runBtn.className = 'code-run-button';
+        runBtn.textContent = `▶ ${run.label}`;
+        runBtn.title = `${run.label} (${lang})`;
+        runBtn.setAttribute('aria-label', run.label);
+        runBtn.addEventListener('mousedown', (ev) => ev.stopPropagation());
+        runBtn.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (runBtn.disabled) return;
+          runBtn.disabled = true;
+          runBtn.textContent = run.runningLabel || '…';
+          try {
+            const res = await invoke<CodeRunResult>('run_code_block', {
+              language: lang,
+              code: code.textContent || '',
+              workspace: run.workspace || null,
+              timeoutSec: run.timeoutSec ?? 10,
+              maxLines: run.maxLines ?? 200,
+            });
+            renderRunOutput(shell, res, run);
+          } catch (err) {
+            renderRunOutput(shell, { error: String(err) }, run);
+          } finally {
+            if (runBtn.isConnected) {
+              runBtn.disabled = false;
+              runBtn.textContent = `▶ ${run.label}`;
+            }
+          }
+        });
+        shell.appendChild(runBtn);
       }
-    });
-    shell.appendChild(button);
+      shell.classList.add('code-block-shell--runnable');
+    } else {
+      existingRunBtn?.remove();
+      shell.classList.remove('code-block-shell--runnable');
+    }
   }
 }

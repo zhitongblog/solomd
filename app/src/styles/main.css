@@ -1339,6 +1339,110 @@ body.solomd-printing--dark {
   border-color: var(--accent);
   outline: none;
 }
+/* #751 — Opt-in fenced code block Run button & collapsible output panel */
+.code-block-shell--runnable > pre {
+  padding-right: 148px;
+}
+.code-run-button {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 68px;
+  min-width: 56px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text-muted);
+  font: 12px/1 var(--font-ui);
+  cursor: pointer;
+  opacity: 0.82;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+.code-run-button:hover:not(:disabled),
+.code-run-button:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+  border-color: var(--accent);
+  outline: none;
+}
+.code-run-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.code-run-output {
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev);
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.code-run-output__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--fill-1);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+}
+.code-run-output__status.is-ok {
+  color: var(--ok, #16a34a);
+  font-weight: 600;
+}
+.code-run-output__status.is-error {
+  color: var(--danger, #dc2626);
+  font-weight: 600;
+}
+.code-run-output__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.code-run-output__btn {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text-2);
+  font: 11px/1.3 var(--font-ui);
+  cursor: pointer;
+}
+.code-run-output__btn:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.code-run-output__body {
+  max-height: 280px;
+  overflow: auto;
+  padding: 8px 10px;
+}
+.code-run-output__body.is-collapsed {
+  display: none;
+}
+.code-run-output__stdout,
+.code-run-output__stderr {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+  line-height: 1.5;
+}
+.code-run-output__stderr {
+  color: var(--danger, #dc2626);
+  margin-top: 4px;
+}
+.code-run-output__empty {
+  color: var(--text-3);
+  font-style: italic;
+}
 
 /* #271 — short table cells (tagged by markdown.ts `table_short_cells`) stay on
    one line. Global, not preview-scoped: live edit renders the same table HTML

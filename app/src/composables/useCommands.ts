@@ -683,6 +683,15 @@ export function useCommands(): Command[] {
     },
 
     {
+      id: 'image.consolidateLocalImages',
+      title: 'Consolidate Note Images to Attachments Folder…',
+      hint: 'Move temp images and copy external local images into this note’s configured attachments folder',
+      run: () => {
+        void files.consolidateActiveNoteImages();
+      },
+    },
+
+    {
       id: 'format.markdown',
       title: 'Format Markdown (Prettier)',
       shortcut: kb('format.markdown'),
@@ -752,6 +761,12 @@ export function useCommands(): Command[] {
     { id: 'export.copyPlain', title: 'Copy as Plain Text', run: () => exporter.copyAsPlainText() },
     { id: 'export.copyMd', title: 'Copy as Markdown', shortcut: kb('export.copyMd'), run: () => exporter.copyAsMarkdown() },
     { id: 'export.copyImage', title: 'Copy as Image (PNG)', run: () => exporter.copyAsImage() },
+    {
+      id: 'workspace.cleanUnusedAssets',
+      title: 'Clean Up Unused Images & Attachments…',
+      hint: 'Scan _assets/ for unreferenced files and move selected items to Recycle Bin',
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-unused-assets')),
+    },
 
     {
       id: 'daily.openToday',

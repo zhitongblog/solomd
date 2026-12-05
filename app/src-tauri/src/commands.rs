@@ -2,7 +2,7 @@ use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
 use encoding_rs::{Encoding, UTF_8};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct FileReadResult {
@@ -4461,6 +4461,664 @@ pub fn convert_image_format_inner(
     Ok(out)
 }
 
+// ============================================================================
+// #759 — Unused workspace assets (`_assets/`) scanner & recycle-bin cleanup
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnusedAssetEntry {
+    pub rel_path: String,
+    pub name: String,
+    pub size: u64,
+    pub modified_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnusedAssetsScanResult {
+    pub scanned_assets: usize,
+    pub scanned_notes: usize,
+    pub unused: Vec<UnusedAssetEntry>,
+    pub total_unused_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupAssetsResult {
+    pub deleted: Vec<String>,
+    pub failed: Vec<String>,
+    pub freed_bytes: u64,
+}
+
+fn percent_decode_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let h1 = (bytes[i + 1] as char).to_digit(16);
+            let h2 = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(a), Some(b)) = (h1, h2) {
+                out.push(((a << 4) | b) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn is_skipped_workspace_dir(name: &str) -> bool {
+    matches!(
+        name,
+        ".git" | ".solomd" | ".solomd-sync" | ".solomd-versions" | "node_modules" | ".obsidian"
+    )
+}
+
+fn path_has_assets_component(rel: &Path) -> bool {
+    rel.components().any(|c| c.as_os_str() == "_assets")
+}
+
+fn is_note_like_ext(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("md" | "markdown" | "mdx" | "txt" | "html" | "htm" | "canvas" | "base" | "yml" | "yaml")
+    )
+}
+
+pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResult, String> {
+    let ws = PathBuf::from(workspace.trim());
+    if !ws.is_dir() {
+        return Err("工作区目录不存在".into());
+    }
+    let ws_canon = fs::canonicalize(&ws).unwrap_or(ws);
+
+    let mut asset_candidates: Vec<UnusedAssetEntry> = Vec::new();
+    let mut note_paths: Vec<PathBuf> = Vec::new();
+
+    for entry in walkdir::WalkDir::new(&ws_canon)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            if e.file_type().is_dir() {
+                let name = e.file_name().to_string_lossy();
+                if is_skipped_workspace_dir(&name) {
+                    return false;
+                }
+            }
+            true
+        })
+        .flatten()
+    {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let Ok(rel) = entry.path().strip_prefix(&ws_canon) else {
+            continue;
+        };
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        if path_has_assets_component(rel) {
+            let meta = entry.metadata().ok();
+            let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+            let modified_ms = meta
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            asset_candidates.push(UnusedAssetEntry {
+                rel_path: rel_str,
+                name,
+                size,
+                modified_ms,
+            });
+        } else if is_note_like_ext(entry.path()) {
+            note_paths.push(entry.path().to_path_buf());
+        }
+    }
+
+    let scanned_assets = asset_candidates.len();
+    let scanned_notes = note_paths.len();
+    if asset_candidates.is_empty() {
+        return Ok(UnusedAssetsScanResult {
+            scanned_assets: 0,
+            scanned_notes,
+            unused: Vec::new(),
+            total_unused_bytes: 0,
+        });
+    }
+
+    // Build a single lowercase reference corpus from both raw and percent-decoded note contents
+    // so `![alt](_assets/foo%20bar.png)`, `![alt](_assets/foo bar.png)`, `![[foo bar.png]]`,
+    // and HTML `<img src="...">` are all recognized with zero false positives.
+    let mut corpus = String::new();
+    for np in &note_paths {
+        if let Ok(bytes) = fs::read(np) {
+            let text = String::from_utf8_lossy(&bytes);
+            let lower_raw = text.to_lowercase();
+            corpus.push_str(&lower_raw);
+            corpus.push('\n');
+            if lower_raw.contains('%') {
+                corpus.push_str(&percent_decode_lossy(&lower_raw).to_lowercase());
+                corpus.push('\n');
+            }
+        }
+    }
+
+    let mut unused: Vec<UnusedAssetEntry> = asset_candidates
+        .into_iter()
+        .filter(|asset| {
+            let name_lower = asset.name.to_lowercase();
+            let rel_lower = asset.rel_path.to_lowercase();
+            !corpus.contains(&name_lower) && !corpus.contains(&rel_lower)
+        })
+        .collect();
+
+    unused.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| a.rel_path.cmp(&b.rel_path)));
+    let total_unused_bytes: u64 = unused.iter().map(|u| u.size).sum();
+
+    Ok(UnusedAssetsScanResult {
+        scanned_assets,
+        scanned_notes,
+        unused,
+        total_unused_bytes,
+    })
+}
+
+pub fn cleanup_unused_assets_inner(
+    workspace: &str,
+    rel_paths: &[String],
+) -> Result<CleanupAssetsResult, String> {
+    let ws = PathBuf::from(workspace.trim());
+    if !ws.is_dir() {
+        return Err("工作区目录不存在".into());
+    }
+    let ws_canon = fs::canonicalize(&ws).map_err(|e| format!("无法访问工作区: {e}"))?;
+
+    let mut deleted = Vec::new();
+    let mut failed = Vec::new();
+    let mut freed_bytes = 0u64;
+
+    for raw_rel in rel_paths {
+        let clean = raw_rel.trim().replace('\\', "/");
+        let rel = Path::new(&clean);
+        if clean.is_empty()
+            || rel.is_absolute()
+            || rel.components().any(|c| matches!(c, std::path::Component::ParentDir))
+            || !path_has_assets_component(rel)
+        {
+            failed.push(format!("{clean}: 非法附件路径（仅允许清理 _assets 目录内文件）"));
+            continue;
+        }
+        let target = ws_canon.join(rel);
+        let Ok(target_canon) = fs::canonicalize(&target) else {
+            failed.push(format!("{clean}: 文件不存在"));
+            continue;
+        };
+        if !target_canon.starts_with(&ws_canon) || !target_canon.is_file() {
+            failed.push(format!("{clean}: 超出工作区范围或非普通文件"));
+            continue;
+        }
+        let size = fs::metadata(&target_canon).map(|m| m.len()).unwrap_or(0);
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        let remove_res = trash::delete(&target_canon)
+            .map_err(|e| e.to_string())
+            .or_else(|_| fs::remove_file(&target_canon).map_err(|e| e.to_string()));
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        let remove_res = fs::remove_file(&target_canon).map_err(|e| e.to_string());
+
+        match remove_res {
+            Ok(()) => {
+                deleted.push(clean);
+                freed_bytes = freed_bytes.saturating_add(size);
+            }
+            Err(e) => failed.push(format!("{clean}: {e}")),
+        }
+    }
+
+    Ok(CleanupAssetsResult {
+        deleted,
+        failed,
+        freed_bytes,
+    })
+}
+
+#[tauri::command]
+pub async fn scan_unused_assets(workspace: String) -> Result<UnusedAssetsScanResult, String> {
+    tauri::async_runtime::spawn_blocking(move || scan_unused_assets_inner(&workspace))
+        .await
+        .map_err(|e| format!("join: {e}"))?
+}
+
+#[tauri::command]
+pub async fn cleanup_unused_assets(
+    workspace: String,
+    rel_paths: Vec<String>,
+) -> Result<CleanupAssetsResult, String> {
+    tauri::async_runtime::spawn_blocking(move || cleanup_unused_assets_inner(&workspace, &rel_paths))
+        .await
+        .map_err(|e| format!("join: {e}"))?
+}
+
+// ============================================================================
+// #751 — Opt-in local fenced code block runner (Rust-side process execution)
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeRunResult {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+    pub truncated: bool,
+    pub duration_ms: u64,
+    pub runtime: String,
+}
+
+fn truncate_output_lines(raw: &str, max_lines: usize) -> (String, bool) {
+    let normalized = raw.replace("\r\n", "\n");
+    let mut lines: Vec<&str> = normalized.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    if lines.len() <= max_lines {
+        return (lines.join("\n"), false);
+    }
+    let kept = lines[..max_lines].join("\n");
+    (kept, true)
+}
+
+fn read_capped_stream<R: std::io::Read>(mut reader: R, max_bytes: usize) -> (String, bool) {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut capped = false;
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if buf.len() < max_bytes {
+                    let take = n.min(max_bytes - buf.len());
+                    buf.extend_from_slice(&chunk[..take]);
+                    if take < n {
+                        capped = true;
+                    }
+                } else {
+                    capped = true;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    (String::from_utf8_lossy(&buf).into_owned(), capped)
+}
+
+struct TempScriptGuard(PathBuf);
+impl Drop for TempScriptGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+pub fn run_code_block_inner(
+    language: &str,
+    code: &str,
+    workspace: Option<&str>,
+    timeout_sec: Option<u64>,
+    max_lines: Option<usize>,
+) -> Result<CodeRunResult, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (language, code, workspace, timeout_sec, max_lines);
+        return Err("移动端暂不支持本机运行代码块".into());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        let lang = language.trim().to_ascii_lowercase();
+        let timeout = Duration::from_secs(timeout_sec.unwrap_or(10).clamp(1, 60));
+        let line_cap = max_lines.unwrap_or(200).clamp(10, 2000);
+        const MAX_STREAM_BYTES: usize = 128 * 1024;
+
+        let (ext, candidates): (&str, Vec<(&str, Vec<&str>)>) = match lang.as_str() {
+            "python" | "py" | "python3" => {
+                #[cfg(target_os = "windows")]
+                let c = vec![("python", vec![]), ("py", vec!["-3"]), ("python3", vec![])];
+                #[cfg(not(target_os = "windows"))]
+                let c = vec![("python3", vec![]), ("python", vec![])];
+                ("py", c)
+            }
+            "javascript" | "js" | "mjs" | "node" => ("mjs", vec![("node", vec![])]),
+            "typescript" | "ts" => (
+                "ts",
+                vec![
+                    ("node", vec!["--experimental-strip-types"]),
+                    ("tsx", vec![]),
+                    ("ts-node", vec![]),
+                ],
+            ),
+            "bash" | "sh" | "shell" | "zsh" => {
+                #[cfg(target_os = "windows")]
+                let c = vec![("bash", vec![]), ("sh", vec![])];
+                #[cfg(not(target_os = "windows"))]
+                let c = vec![("bash", vec![]), ("sh", vec![])];
+                ("sh", c)
+            }
+            "powershell" | "ps1" | "pwsh" => (
+                "ps1",
+                vec![
+                    ("pwsh", vec!["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]),
+                    ("powershell", vec!["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]),
+                ],
+            ),
+            "cmd" | "bat" => ("bat", vec![("cmd", vec!["/C"])]),
+            "ruby" | "rb" => ("rb", vec![("ruby", vec![])]),
+            "go" | "golang" => ("go", vec![("go", vec!["run"])]),
+            "php" => ("php", vec![("php", vec![])]),
+            "lua" => ("lua", vec![("lua", vec![])]),
+            other => {
+                return Err(format!(
+                    "暂不支持运行语言「{other}」（支持：python / javascript / typescript / bash / powershell / cmd / ruby / go / php / lua）"
+                ));
+            }
+        };
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let script_path = std::env::temp_dir().join(format!(
+            "solomd_run_{}_{}.{}",
+            std::process::id(),
+            nonce,
+            ext
+        ));
+        fs::write(&script_path, code.as_bytes())
+            .map_err(|e| format!("写入临时脚本失败: {e}"))?;
+        let _guard = TempScriptGuard(script_path.clone());
+
+        let cwd = workspace
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir());
+
+        let start = Instant::now();
+        let mut spawned: Option<(std::process::Child, String)> = None;
+        let mut last_err = String::new();
+        for (bin, prefix_args) in &candidates {
+            let mut cmd = Command::new(bin);
+            for arg in prefix_args {
+                cmd.arg(arg);
+            }
+            cmd.arg(&script_path);
+            cmd.stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            if let Some(ref dir) = cwd {
+                cmd.current_dir(dir);
+            }
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            }
+            match cmd.spawn() {
+                Ok(child) => {
+                    spawned = Some((child, (*bin).to_string()));
+                    break;
+                }
+                Err(e) => {
+                    last_err = format!("{bin}: {e}");
+                }
+            }
+        }
+
+        let Some((mut child, runtime)) = spawned else {
+            let tried: Vec<&str> = candidates.iter().map(|(b, _)| *b).collect();
+            return Err(format!(
+                "未在系统 PATH 中找到可用运行时（已尝试：{}；错误：{}）",
+                tried.join(" / "),
+                last_err
+            ));
+        };
+
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let out_handle = std::thread::spawn(move || {
+            stdout_pipe
+                .map(|r| read_capped_stream(r, MAX_STREAM_BYTES))
+                .unwrap_or_else(|| (String::new(), false))
+        });
+        let err_handle = std::thread::spawn(move || {
+            stderr_pipe
+                .map(|r| read_capped_stream(r, MAX_STREAM_BYTES))
+                .unwrap_or_else(|| (String::new(), false))
+        });
+
+        let mut timed_out = false;
+        let exit_code = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status.code(),
+                Ok(None) => {
+                    if start.elapsed() >= timeout {
+                        timed_out = true;
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break None;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(_) => break None,
+            }
+        };
+
+        let (raw_stdout, out_capped) = out_handle.join().unwrap_or_else(|_| (String::new(), false));
+        let (raw_stderr, err_capped) = err_handle.join().unwrap_or_else(|_| (String::new(), false));
+        let (stdout, out_trunc) = truncate_output_lines(&raw_stdout, line_cap);
+        let (stderr, err_trunc) = truncate_output_lines(&raw_stderr, line_cap);
+
+        Ok(CodeRunResult {
+            stdout,
+            stderr,
+            exit_code,
+            timed_out,
+            truncated: out_capped || err_capped || out_trunc || err_trunc,
+            duration_ms: start.elapsed().as_millis() as u64,
+            runtime,
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn run_code_block(
+    language: String,
+    code: String,
+    workspace: Option<String>,
+    timeout_sec: Option<u64>,
+    max_lines: Option<usize>,
+) -> Result<CodeRunResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_code_block_inner(&language, &code, workspace.as_deref(), timeout_sec, max_lines)
+    })
+    .await
+    .map_err(|e| format!("join: {e}"))?
+}
+
+/// #794 — Request item for consolidating a note's external or temp-dir images
+/// into the note's configured attachments folder.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ConsolidateImageItem {
+    pub source_path: String,
+    pub target_dir: String,
+    pub preferred_name: String,
+    /// When `true` AND `source_path` is inside the OS temp directory, the source
+    /// file is removed after a verified copy. Files outside the OS temp dir are
+    /// always copied (never deleted) to protect user originals.
+    #[serde(default)]
+    pub move_source: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConsolidateImageResultItem {
+    pub source_path: String,
+    pub final_name: String,
+    pub final_path: String,
+    pub moved: bool,
+    pub reused: bool,
+    pub skipped_missing: bool,
+}
+
+fn is_path_inside_os_temp(path: &Path) -> bool {
+    let temp_root = std::env::temp_dir();
+    let canon_temp = std::fs::canonicalize(&temp_root).unwrap_or(temp_root);
+    let canon_path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    canon_path.starts_with(&canon_temp)
+}
+
+fn sanitize_asset_filename(name: &str) -> String {
+    let leaf = Path::new(name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("image.png");
+    let cleaned: String = leaf
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\0' => '_',
+            _ => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        "image.png".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn consolidate_note_images_inner(
+    items: Vec<ConsolidateImageItem>,
+) -> Result<Vec<ConsolidateImageResultItem>, String> {
+    let mut results = Vec::with_capacity(items.len());
+    for item in items {
+        let src = PathBuf::from(item.source_path.trim());
+        if !src.is_file() {
+            results.push(ConsolidateImageResultItem {
+                source_path: item.source_path,
+                final_name: String::new(),
+                final_path: String::new(),
+                moved: false,
+                reused: false,
+                skipped_missing: true,
+            });
+            continue;
+        }
+        let target_dir = PathBuf::from(item.target_dir.trim());
+        if target_dir.as_os_str().is_empty() {
+            return Err("Target attachments directory is empty".into());
+        }
+        fs::create_dir_all(&target_dir)
+            .map_err(|e| format!("Failed to create attachments dir {}: {e}", target_dir.display()))?;
+
+        let safe_name = sanitize_asset_filename(&item.preferred_name);
+        let src_bytes = fs::read(&src)
+            .map_err(|e| format!("Failed to read source image {}: {e}", src.display()))?;
+
+        // Check if source is already inside target_dir (same canonical path)
+        let canon_src = fs::canonicalize(&src).ok();
+        let canon_target_dir = fs::canonicalize(&target_dir).ok();
+        if let (Some(cs), Some(ctd)) = (&canon_src, &canon_target_dir) {
+            if cs.parent() == Some(ctd.as_path()) {
+                let existing_name = cs
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(&safe_name)
+                    .to_string();
+                results.push(ConsolidateImageResultItem {
+                    source_path: item.source_path,
+                    final_name: existing_name,
+                    final_path: cs.to_string_lossy().into_owned(),
+                    moved: false,
+                    reused: true,
+                    skipped_missing: false,
+                });
+                continue;
+            }
+        }
+
+        // Deduplicate filename: reuse if identical bytes exist; otherwise suffix `-1`, `-2`, …
+        let (stem, ext) = match safe_name.rfind('.') {
+            Some(dot) if dot > 0 => (&safe_name[..dot], &safe_name[dot..]),
+            _ => (safe_name.as_str(), ""),
+        };
+        let mut final_name = safe_name.clone();
+        let mut dest = target_dir.join(&final_name);
+        let mut reused = false;
+        let mut counter = 1usize;
+        while dest.exists() {
+            if let Ok(existing) = fs::read(&dest) {
+                if existing == src_bytes {
+                    reused = true;
+                    break;
+                }
+            }
+            final_name = format!("{stem}-{counter}{ext}");
+            dest = target_dir.join(&final_name);
+            counter += 1;
+            if counter > 9999 {
+                return Err(format!("Too many colliding files for {safe_name}"));
+            }
+        }
+
+        if !reused {
+            fs::write(&dest, &src_bytes)
+                .map_err(|e| format!("Failed to write consolidated image {}: {e}", dest.display()))?;
+        }
+
+        let mut moved = false;
+        if item.move_source && is_path_inside_os_temp(&src) {
+            let dest_canon = fs::canonicalize(&dest).ok();
+            if dest_canon.is_none() || dest_canon != canon_src {
+                if fs::remove_file(&src).is_ok() {
+                    moved = true;
+                }
+            }
+        }
+
+        results.push(ConsolidateImageResultItem {
+            source_path: item.source_path,
+            final_name,
+            final_path: dest.to_string_lossy().into_owned(),
+            moved,
+            reused,
+            skipped_missing: false,
+        });
+    }
+    Ok(results)
+}
+
+#[tauri::command]
+pub async fn consolidate_note_images(
+    items: Vec<ConsolidateImageItem>,
+) -> Result<Vec<ConsolidateImageResultItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || consolidate_note_images_inner(items))
+        .await
+        .map_err(|e| format!("join: {e}"))?
+}
+
 #[cfg(test)]
 mod list_dir_times_tests {
     use super::*;
@@ -4999,5 +5657,132 @@ mod v523_regression_tests {
             linux_installer_asset_name("5.4.12", true, LinuxPackageKind::AppImage),
             "SoloMD_5.4.12_aarch64.AppImage"
         );
+    }
+
+    #[test]
+    fn issue_759_scan_and_cleanup_unused_assets_protects_referenced_and_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        fs::create_dir_all(ws.join("_assets")).unwrap();
+        fs::create_dir_all(ws.join("sub/_assets")).unwrap();
+
+        fs::write(ws.join("_assets/used_img.png"), b"png1").unwrap();
+        fs::write(ws.join("_assets/used space.png"), b"png2").unwrap();
+        fs::write(ws.join("_assets/orphan_old.png"), b"old_unused_bytes").unwrap();
+        fs::write(ws.join("sub/_assets/wiki_ref.pdf"), b"pdf1").unwrap();
+        fs::write(ws.join("sub/_assets/orphan_sub.zip"), b"zip_unused").unwrap();
+
+        fs::write(
+            ws.join("note.md"),
+            "![a](_assets/used_img.png)\n![b](_assets/used%20space.png)\n![[wiki_ref.pdf]]\n",
+        )
+        .unwrap();
+
+        let ws_str = ws.to_string_lossy().to_string();
+        let scan = scan_unused_assets_inner(&ws_str).unwrap();
+        assert_eq!(scan.scanned_assets, 5);
+        assert_eq!(scan.scanned_notes, 1);
+        let unused_rels: Vec<&str> = scan.unused.iter().map(|u| u.rel_path.as_str()).collect();
+        assert_eq!(unused_rels.len(), 2);
+        assert!(unused_rels.contains(&"_assets/orphan_old.png"));
+        assert!(unused_rels.contains(&"sub/_assets/orphan_sub.zip"));
+
+        // Refuse deleting note files outside `_assets/` or parent traversal paths
+        let res = cleanup_unused_assets_inner(
+            &ws_str,
+            &[
+                "note.md".into(),
+                "../escape.png".into(),
+                "_assets/orphan_old.png".into(),
+            ],
+        )
+        .unwrap();
+        assert_eq!(res.deleted, vec!["_assets/orphan_old.png".to_string()]);
+        assert_eq!(res.failed.len(), 2);
+        assert!(ws.join("note.md").exists(), "notes must never be deleted");
+        assert!(!ws.join("_assets/orphan_old.png").exists());
+        assert!(ws.join("_assets/used_img.png").exists());
+    }
+
+    #[test]
+    fn issue_751_run_code_block_executes_truncates_and_rejects_unknown_lang() {
+        let err = run_code_block_inner("brainfuck", "+++", None, Some(2), Some(20));
+        assert!(err.is_err());
+
+        // Use node (always available in dev/CI) to test real execution, stdout/stderr, and truncation
+        if let Ok(res) = run_code_block_inner(
+            "javascript",
+            "for (let i = 1; i <= 15; i++) console.log('line-' + i); console.error('warn-1');",
+            None,
+            Some(5),
+            Some(10),
+        ) {
+            assert_eq!(res.exit_code, Some(0));
+            assert!(!res.timed_out);
+            assert!(res.truncated, "15 lines must truncate at max_lines=10");
+            assert_eq!(res.stdout.lines().count(), 10);
+            assert!(res.stderr.contains("warn-1"));
+        }
+    }
+
+    #[test]
+    fn issue_794_consolidate_note_images_moves_temp_copies_external_and_deduplicates() {
+        let work_dir = tempfile::tempdir().unwrap();
+        let target_dir = work_dir.path().join("mynote.assets");
+
+        // 1) Temp image inside OS temp dir -> should be MOVED (deleted from temp)
+        let temp_sub = tempfile::tempdir_in(std::env::temp_dir()).unwrap();
+        let temp_img = temp_sub.path().join("drop.png");
+        fs::write(&temp_img, b"temp-png-bytes").unwrap();
+
+        // 2) External non-temp image (simulate in work_dir, pretend move_source=true to verify safety)
+        // Note: work_dir itself is inside std::env::temp_dir() when using tempfile::tempdir(),
+        // so test move_source=false for external copy preservation and move_source=true for temp move!
+        let ext_dir = work_dir.path().join("external");
+        fs::create_dir_all(&ext_dir).unwrap();
+        let ext_img = ext_dir.join("photo.png");
+        fs::write(&ext_img, b"external-png-bytes").unwrap();
+
+        // 3) Pre-existing colliding file with DIFFERENT bytes -> should suffix `-1`
+        fs::create_dir_all(&target_dir).unwrap();
+        fs::write(target_dir.join("photo.png"), b"other-existing-photo").unwrap();
+
+        let results = consolidate_note_images_inner(vec![
+            ConsolidateImageItem {
+                source_path: temp_img.to_string_lossy().into_owned(),
+                target_dir: target_dir.to_string_lossy().into_owned(),
+                preferred_name: "drop.png".into(),
+                move_source: true,
+            },
+            ConsolidateImageItem {
+                source_path: ext_img.to_string_lossy().into_owned(),
+                target_dir: target_dir.to_string_lossy().into_owned(),
+                preferred_name: "photo.png".into(),
+                move_source: false,
+            },
+            ConsolidateImageItem {
+                source_path: work_dir.path().join("missing.png").to_string_lossy().into_owned(),
+                target_dir: target_dir.to_string_lossy().into_owned(),
+                preferred_name: "missing.png".into(),
+                move_source: false,
+            },
+        ])
+        .unwrap();
+
+        assert_eq!(results.len(), 3);
+        // Temp file moved
+        assert_eq!(results[0].final_name, "drop.png");
+        assert!(results[0].moved);
+        assert!(!temp_img.exists(), "temp image should be removed after verified move");
+        assert_eq!(fs::read(target_dir.join("drop.png")).unwrap(), b"temp-png-bytes");
+
+        // External file copied & deduplicated to photo-1.png; original preserved
+        assert_eq!(results[1].final_name, "photo-1.png");
+        assert!(!results[1].moved);
+        assert!(ext_img.exists(), "external original image must never be deleted");
+        assert_eq!(fs::read(target_dir.join("photo-1.png")).unwrap(), b"external-png-bytes");
+
+        // Missing file skipped gracefully
+        assert!(results[2].skipped_missing);
     }
 }

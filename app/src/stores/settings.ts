@@ -595,6 +595,10 @@ interface Settings {
   // preview (and Pandoc/PDF/PNG exports — they all share the preview HTML).
   // Default off so existing exports don't surprise anyone. Issue #65.
   codeBlockLineNumbers: boolean;
+  // #751 — Opt-in local fenced code block execution (default OFF for security).
+  codeBlockRunEnabled: boolean;
+  codeBlockRunTimeoutSec: number;
+  codeBlockRunMaxLines: number;
   // Quick capture: a system-wide hotkey that opens a small box, takes a line
   // of text and files it in the Inbox without bringing the app forward. The
   // chord is an OS-level accelerator (Tauri's spelling, e.g.
@@ -1141,6 +1145,9 @@ function defaults(): Settings {
     printTheme: 'light',
     foldingEnabled: true,
     codeBlockLineNumbers: false,
+    codeBlockRunEnabled: false,
+    codeBlockRunTimeoutSec: 10,
+    codeBlockRunMaxLines: 200,
     codeBlockWrap: false,
     explorerFullNames: false,
     explorerDoubleClickFolders: false,
@@ -2513,6 +2520,20 @@ export const useSettingsStore = defineStore('settings', {
 
     toggleCodeBlockLineNumbers() {
       this.codeBlockLineNumbers = !this.codeBlockLineNumbers;
+      this.persist();
+    },
+    toggleCodeBlockRunEnabled() {
+      this.codeBlockRunEnabled = !this.codeBlockRunEnabled;
+      this.persist();
+    },
+    setCodeBlockRunTimeoutSec(sec: number) {
+      const n = Math.max(1, Math.min(60, Math.round(Number(sec) || 10)));
+      this.codeBlockRunTimeoutSec = n;
+      this.persist();
+    },
+    setCodeBlockRunMaxLines(lines: number) {
+      const n = Math.max(10, Math.min(2000, Math.round(Number(lines) || 200)));
+      this.codeBlockRunMaxLines = n;
       this.persist();
     },
     toggleCodeBlockWrap() {

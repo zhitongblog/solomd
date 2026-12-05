@@ -18,6 +18,7 @@ import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import { useSettingsStore } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
+import { useWorkspaceStore } from '../stores/workspace';
 import PreviewSearch from './PreviewSearch.vue';
 import { applySearchMarksIn, clearSearchMarksIn } from '../lib/preview-search-hits';
 import { attachCodeCopyButtons as attachSharedCodeCopyButtons } from '../lib/code-copy';
@@ -52,6 +53,7 @@ const props = withDefaults(
 const emit = defineEmits<{ (e: 'topline', line: number): void }>();
 const settings = useSettingsStore();
 const tabs = useTabsStore();
+const workspace = useWorkspaceStore();
 const { t } = useI18n();
 const host = ref<HTMLDivElement | null>(null);
 const scrollHostRef = ref<HTMLDivElement | null>(null);
@@ -563,8 +565,23 @@ function attachCodeCopyButtons() {
   attachSharedCodeCopyButtons(host.value, {
     label: t('toolbar.copy'),
     onError: (err) => useToastsStore().error(`Copy failed: ${err}`),
+    run: {
+      enabled: settings.codeBlockRunEnabled,
+      label: t('codeRun.run'),
+      runningLabel: t('codeRun.running'),
+      copyOutputLabel: t('toolbar.copy'),
+      clearLabel: t('codeRun.clear'),
+      workspace: workspace.currentFolder,
+      timeoutSec: settings.codeBlockRunTimeoutSec,
+      maxLines: settings.codeBlockRunMaxLines,
+    },
   });
 }
+
+watch(
+  () => [settings.codeBlockRunEnabled, settings.codeBlockRunTimeoutSec, settings.codeBlockRunMaxLines],
+  () => attachCodeCopyButtons(),
+);
 
 // ── #162: single-diagram PNG export / copy ──────────────────────────
 

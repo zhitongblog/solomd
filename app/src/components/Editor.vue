@@ -78,6 +78,7 @@ import { useFormatHints } from '../composables/useFormatHints';
 import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore, buildEditorFontStack } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
+import { useWorkspaceStore } from '../stores/workspace';
 import type { Tab } from '../types';
 import { livePreviewExtension, richHighlightOnly } from '../lib/cm-live-preview';
 import { liveEditExtension, setLiveEditCopyLabel } from '../lib/cm-live-render';
@@ -260,6 +261,7 @@ const emit = defineEmits<{
 
 const tabs = useTabsStore();
 const settings = useSettingsStore();
+const workspace = useWorkspaceStore();
 const workspaceIndex = useWorkspaceIndexStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
@@ -1187,8 +1189,14 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
     const block = plainBlocks.value[blockIdx];
     if (!block || !block.isTable) continue;
     const textEnd = block.start + block.text.length;
-    const bindKey = `${block.start}:${textEnd}:${block.text}`;
+    // Discussion #627 — Include `renderDepsVersion.value` in `bindKey` so when
+    // KaTeX finishes async loading and Vue replaces the table's innerHTML, the
+    // new `<table>` DOM is immediately re-bound (and the previous handle's
+    // listeners are torn down via `destroy()` instead of stacking!).
+    const bindKey = `${block.start}:${textEnd}:d${renderDepsVersion.value}:${block.text}`;
     if (renderEl.dataset.tableBoundKey === bindKey) continue;
+    plainTableHandles.get(renderEl)?.destroy();
+    plainTableHandles.delete(renderEl);
     renderEl.dataset.tableBoundKey = bindKey;
     const handle = bindDomTableCellEditor(renderEl, {
       source: block.text,
@@ -1230,26 +1238,31 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
     });
     if (handle) {
       plainTableHandles.set(renderEl, handle);
-      renderEl.addEventListener('pointerdown', (ev: PointerEvent) => {
-        const target = ev.target as Element | null;
-        if (target?.closest?.('.cm-live-table__cell--editing')) {
-          ev.stopPropagation();
-        }
-      });
-      renderEl.addEventListener('mousedown', (ev: MouseEvent) => {
-        if (ev.button !== 0) return;
-        const target = ev.target as Element | null;
-        if (target?.closest?.('a')) return;
-        const cell = target?.closest?.('th, td') as HTMLTableCellElement | null;
-        const beginState = cell ? handle.begin(ev, cell) : false;
-        if (beginState) {
-          plainActiveBlock.value = blockIdx;
-          if (beginState === 'started') {
-            ev.preventDefault();
+      if (renderEl.dataset.tableEventsBound !== '1') {
+        renderEl.dataset.tableEventsBound = '1';
+        renderEl.addEventListener('pointerdown', (ev: PointerEvent) => {
+          const target = ev.target as Element | null;
+          if (target?.closest?.('.cm-live-table__cell--editing')) {
+            ev.stopPropagation();
           }
-          ev.stopPropagation();
-        }
-      });
+        });
+        renderEl.addEventListener('mousedown', (ev: MouseEvent) => {
+          if (ev.button !== 0) return;
+          const target = ev.target as Element | null;
+          if (target?.closest?.('a')) return;
+          const cell = target?.closest?.('th, td') as HTMLTableCellElement | null;
+          const currentHandle = plainTableHandles.get(renderEl);
+          const beginState = cell ? currentHandle?.begin(ev, cell) : false;
+          if (beginState) {
+            const curBlockIdx = Number(renderEl.dataset.tableBlockIndex ?? -1);
+            if (curBlockIdx >= 0) plainActiveBlock.value = curBlockIdx;
+            if (beginState === 'started') {
+              ev.preventDefault();
+            }
+            ev.stopPropagation();
+          }
+        });
+      }
     }
   }
 
@@ -1414,6 +1427,16 @@ function attachPlainCodeCopyButtons(hostEl: HTMLElement) {
   attachCodeCopyButtons(hostEl, {
     label: t('toolbar.copy'),
     onError: (err) => toasts.error(`Copy failed: ${err}`),
+    run: {
+      enabled: settings.codeBlockRunEnabled,
+      label: t('codeRun.run'),
+      runningLabel: t('codeRun.running'),
+      copyOutputLabel: t('toolbar.copy'),
+      clearLabel: t('codeRun.clear'),
+      workspace: workspace.currentFolder,
+      timeoutSec: settings.codeBlockRunTimeoutSec,
+      maxLines: settings.codeBlockRunMaxLines,
+    },
   });
 }
 

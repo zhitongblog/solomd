@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { preprocessMarkdown, renderMarkdown } from './markdown.ts';
+import { loadRenderDeps } from './render-deps.ts';
+import {
+  resolveNoteAttachmentTarget,
+  findConsolidatableImages,
+  rewriteConsolidatedImageLinks,
+} from './image-consolidate.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appSrc = resolve(__dirname, '..');
@@ -79,5 +85,209 @@ describe('#791 — Active-line highlight height consistency & table cell vertica
         `${rel} should set vertical-align: middle on table cells`,
       );
     }
+  });
+});
+
+describe('#759 — Unused workspace assets cleanup modal, command & i18n wiring', () => {
+  it('wires UnusedAssetsModal in App.vue, SettingsPanel.vue, useCommands.ts, and dispatches workspace-mutated for sync', () => {
+    const appVue = readFileSync(resolve(appSrc, 'App.vue'), 'utf8');
+    const modalVue = readFileSync(resolve(appSrc, 'components/UnusedAssetsModal.vue'), 'utf8');
+    const cmdsTs = readFileSync(resolve(appSrc, 'composables/useCommands.ts'), 'utf8');
+    const settingsVue = readFileSync(resolve(appSrc, 'components/SettingsPanel.vue'), 'utf8');
+    assert.match(appVue, /UnusedAssetsModal/);
+    assert.match(appVue, /solomd:open-unused-assets/);
+    assert.match(cmdsTs, /workspace\.cleanUnusedAssets/);
+    assert.match(settingsVue, /openUnusedAssetsModal/);
+    assert.match(modalVue, /invoke<UnusedAssetsScanResult>\('scan_unused_assets'/);
+    assert.match(modalVue, /invoke<CleanupAssetsResult>\('cleanup_unused_assets'/);
+    assert.match(modalVue, /solomd:workspace-mutated/);
+  });
+});
+
+describe('#751 — Opt-in local fenced code block runner (default OFF)', () => {
+  it('defaults codeBlockRunEnabled to false and wires run_code_block across code-copy, Preview, Editor & Settings', () => {
+    const settingsTs = readFileSync(resolve(appSrc, 'stores/settings.ts'), 'utf8');
+    const codeCopyTs = readFileSync(resolve(appSrc, 'lib/code-copy.ts'), 'utf8');
+    const previewVue = readFileSync(resolve(appSrc, 'components/Preview.vue'), 'utf8');
+    const editorVue = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    const settingsVue = readFileSync(resolve(appSrc, 'components/SettingsPanel.vue'), 'utf8');
+
+    assert.match(settingsTs, /codeBlockRunEnabled:\s*false/);
+    assert.match(codeCopyTs, /invoke<CodeRunResult>\('run_code_block'/);
+    assert.match(codeCopyTs, /RUNNABLE_CODE_LANGUAGES/);
+    assert.match(previewVue, /settings\.codeBlockRunEnabled/);
+    assert.match(editorVue, /settings\.codeBlockRunEnabled/);
+    assert.match(settingsVue, /settings\.toggleCodeBlockRunEnabled\(\)/);
+  });
+});
+
+describe('#757 (v5.5) — Sharded collaborative sync engine & shard observability UI', () => {
+  it('wires sync_get_workspace_shard_info in WebdavSyncSettings.vue and registers it in both lib.rs and runner.rs', () => {
+    const syncVue = readFileSync(resolve(appSrc, 'components/WebdavSyncSettings.vue'), 'utf8');
+    const libRs = readFileSync(resolve(appSrc, '../src-tauri/src/lib.rs'), 'utf8');
+    const runnerRs = readFileSync(resolve(appSrc, '../src-tauri/src/runner.rs'), 'utf8');
+
+    assert.match(syncVue, /invoke<WorkspaceShardInfo>\('sync_get_workspace_shard_info'/);
+    assert.match(syncVue, /syncShard\.badge/);
+    assert.match(syncVue, /shardInfo\.shard_filename/);
+    assert.match(libRs, /webdav_sync::sync_get_workspace_shard_info/);
+    assert.match(runnerRs, /webdav_sync::sync_get_workspace_shard_info/);
+  });
+
+  it('provides syncShard i18n keys across all 15 locale files', () => {
+    const locales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh'];
+    for (const loc of locales) {
+      const src = readFileSync(resolve(appSrc, `i18n/${loc}.ts`), 'utf8');
+      assert.match(src, /syncShard:\s*\{[\s\S]*badge:[\s\S]*shardLabel:[\s\S]*tooltip:[\s\S]*trackedFiles:/, `missing syncShard in ${loc}.ts`);
+    }
+  });
+});
+
+describe('#796 — FileTree context menu single-letter access keys', () => {
+  it('assigns unique data-accesskey attributes including E (Expand) and C (Collapse) and handles Windows IME via e.code', () => {
+    const ftreeVue = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+    const keys = [...ftreeVue.matchAll(/data-accesskey="([A-Z]+)"/g)].map((m) => m[1]);
+    assert.ok(keys.includes('E'), 'Expand All Subfolders must bind access key E');
+    assert.ok(keys.includes('C'), 'Collapse All Subfolders must bind access key C');
+    assert.ok(keys.includes('N'), 'New File must bind access key N');
+    assert.ok(keys.includes('F'), 'New Folder must bind access key F');
+    assert.ok(keys.includes('R'), 'Rename must bind access key R');
+    assert.ok(keys.includes('D'), 'Delete must bind access key D');
+    assert.ok(keys.includes('O'), 'Reveal must bind access key O');
+    assert.equal(new Set(keys).size, keys.length, `duplicate data-accesskey detected: ${keys.join(', ')}`);
+    assert.match(ftreeVue, /window\.addEventListener\('keydown',\s*onWindowKeyCapture,\s*true\)/);
+    assert.match(ftreeVue, /\^Key\(\[A-Z\]\)\$/);
+  });
+});
+
+describe('#794 — Consolidate note images into configured attachments folder', () => {
+  it('resolves per-file, shared, custom, and front-matter imageRoot attachment targets', () => {
+    const perFile = resolveNoteAttachmentTarget('/Users/alice/docs/mynote.md', '# Hi', {
+      attachmentMode: 'per-file',
+      assetsDirName: '_assets',
+      attachmentCustomPath: './images/${filename}/',
+    });
+    assert.equal(perFile.targetDir, '/Users/alice/docs/mynote.assets');
+    assert.equal(perFile.urlPrefix, 'mynote.assets');
+
+    const shared = resolveNoteAttachmentTarget('/Users/alice/docs/mynote.md', '# Hi', {
+      attachmentMode: 'shared',
+      assetsDirName: '_assets',
+      attachmentCustomPath: './images/${filename}/',
+    });
+    assert.equal(shared.targetDir, '/Users/alice/docs/_assets');
+    assert.equal(shared.urlPrefix, '_assets');
+
+    const custom = resolveNoteAttachmentTarget('/Users/alice/docs/mynote.md', '# Hi', {
+      attachmentMode: 'custom',
+      assetsDirName: '_assets',
+      attachmentCustomPath: './images/${filename}/',
+    });
+    assert.equal(custom.targetDir, '/Users/alice/docs/images/mynote');
+    assert.equal(custom.urlPrefix, './images/mynote');
+  });
+
+  it('finds temp and external local images while skipping remote URLs, code fences, and already-consolidated images, and rewrites links', () => {
+    const notePath = '/Users/alice/docs/mynote.md';
+    const targetDir = '/Users/alice/docs/mynote.assets';
+    const md = [
+      '# Draft',
+      '![temp](/var/folders/ab/cd/T/solomd/image-1.png "shot")',
+      '![already](mynote.assets/ok.png)',
+      '![remote](https://example.com/pic.png)',
+      '<img src="/Users/alice/Desktop/my diagram.png" width="400">',
+      '```md',
+      '![code-example](/var/folders/ab/cd/T/solomd/ignored.png)',
+      '```',
+    ].join('\n');
+
+    const candidates = findConsolidatableImages(md, notePath, targetDir, 'mynote.assets');
+    assert.equal(candidates.length, 2);
+    assert.equal(candidates[0].resolvedSourcePath, '/var/folders/ab/cd/T/solomd/image-1.png');
+    assert.equal(candidates[0].isTempPath, true);
+    assert.equal(candidates[1].resolvedSourcePath, '/Users/alice/Desktop/my diagram.png');
+    assert.equal(candidates[1].isTempPath, false);
+
+    const rewritten = rewriteConsolidatedImageLinks(
+      md,
+      candidates,
+      [
+        {
+          source_path: '/var/folders/ab/cd/T/solomd/image-1.png',
+          final_name: 'image-1.png',
+          final_path: '/Users/alice/docs/mynote.assets/image-1.png',
+          moved: true,
+          reused: false,
+          skipped_missing: false,
+        },
+        {
+          source_path: '/Users/alice/Desktop/my diagram.png',
+          final_name: 'my diagram.png',
+          final_path: '/Users/alice/docs/mynote.assets/my diagram.png',
+          moved: false,
+          reused: false,
+          skipped_missing: false,
+        },
+      ],
+      'mynote.assets',
+    );
+    assert.equal(rewritten.rewrittenCount, 2);
+    assert.match(rewritten.content, /!\[temp\]\(mynote\.assets\/image-1\.png "shot"\)/);
+    assert.match(rewritten.content, /<img src="mynote\.assets\/my diagram\.png" width="400">/);
+    assert.match(rewritten.content, /!\[code-example\]\(\/var\/folders\/ab\/cd\/T\/solomd\/ignored\.png\)/);
+  });
+
+  it('wires consolidate_note_images in useFiles, useCommands, app-menu, lib.rs, runner.rs, and all 15 locales', () => {
+    const useFilesTs = readFileSync(resolve(appSrc, 'composables/useFiles.ts'), 'utf8');
+    const useCommandsTs = readFileSync(resolve(appSrc, 'composables/useCommands.ts'), 'utf8');
+    const appMenuTs = readFileSync(resolve(appSrc, 'lib/app-menu.ts'), 'utf8');
+    const libRs = readFileSync(resolve(appSrc, '../src-tauri/src/lib.rs'), 'utf8');
+    const runnerRs = readFileSync(resolve(appSrc, '../src-tauri/src/runner.rs'), 'utf8');
+
+    assert.match(useFilesTs, /invoke<ConsolidateResultItem\[\]>\('consolidate_note_images'/);
+    assert.match(useFilesTs, /consolidateActiveNoteImages/);
+    assert.match(useCommandsTs, /id:\s*'image\.consolidateLocalImages'/);
+    assert.match(appMenuTs, /image\.consolidateLocalImages/);
+    assert.match(libRs, /commands::consolidate_note_images/);
+    assert.match(runnerRs, /commands::consolidate_note_images/);
+
+    const locales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh'];
+    for (const loc of locales) {
+      const src = readFileSync(resolve(appSrc, `i18n/${loc}.ts`), 'utf8');
+      assert.match(src, /imageConsolidate:\s*\{[\s\S]*cmdTitle:[\s\S]*promptBody:[\s\S]*doneToast:/, `missing imageConsolidate in ${loc}.ts`);
+    }
+  });
+});
+
+describe('Discussion #627 — Live table inline math ($C(\\nu)\\nu$) cold-open & cell-switch stability', () => {
+  it('renders complex LaTeX cells like $C(\\nu)\\nu$ cleanly via KaTeX once render deps finish loading', async () => {
+    await loadRenderDeps();
+    const md = [
+      '| 项 | 名字 | 对应高中物理 |',
+      '|---|---|---|',
+      '| $M\\dot\\nu$ | 惯性项 | $ma$ |',
+      '| $C(\\nu)\\nu$ | 科氏/向心项 | 向心力 |',
+      '| $D(\\nu)\\nu$ | 阻尼项 | 摩擦 |',
+    ].join('\n');
+    const html = renderMarkdown(md);
+    assert.match(html, /class="katex"/);
+    assert.doesNotMatch(html, /class="math-pending"/);
+    assert.doesNotMatch(html, /<td>\$C\(\\nu\)\\nu\$<\/td>/);
+  });
+
+  it('prevents stacked table cell editors on rebind, upgrades math-pending cells on leave, and handles cold-open KaTeX races', () => {
+    const cmLiveBlocks = readFileSync(resolve(appSrc, 'lib/cm-live-blocks.ts'), 'utf8');
+    const editorVue = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+
+    // DomTableEditorHandle exposes destroy() and cleans up listeners
+    assert.match(cmLiveBlocks, /destroy:\s*\(\)\s*=>\s*void/);
+    assert.match(cmLiveBlocks, /if \(a\.html\.includes\('math-pending'\) && getKatex\(\)\)/);
+    assert.match(cmLiveBlocks, /if \(renderDepsVersion\(\) !== lastBuiltDeps\)/);
+    assert.match(cmLiveBlocks, /if \(!markdown \|\| markdown === adapter\.source\) return false;/);
+
+    // Editor.vue includes renderDepsVersion in bindKey, calls destroy() before rebind, and attaches pointer/mousedown once
+    assert.match(editorVue, /bindKey = `\$\{block\.start\}:\$\{textEnd\}:d\$\{renderDepsVersion\.value\}:\$\{block\.text\}`/);
+    assert.match(editorVue, /plainTableHandles\.get\(renderEl\)\?\.destroy\(\)/);
+    assert.match(editorVue, /renderEl\.dataset\.tableEventsBound !== '1'/);
   });
 });

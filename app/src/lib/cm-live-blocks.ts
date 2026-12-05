@@ -1001,6 +1001,7 @@ export type DomTableBeginState = 'editing' | 'started' | false;
 export interface DomTableEditorHandle {
   begin: (ev: MouseEvent, cell: HTMLTableCellElement) => DomTableBeginState;
   focusCell: (row: number, col: number, caret?: 'start' | 'end') => boolean;
+  destroy: () => void;
 }
 
 function isCaretAtCellBoundary(cell: HTMLElement, boundary: 'start' | 'end'): boolean {
@@ -1067,6 +1068,15 @@ export function bindDomTableCellEditor(
   let active: { cell: HTMLTableCellElement; row: number; col: number; html: string } | null = null;
   let written = false;
   let suppressCommit = false;
+  const listenerCleanups: Array<() => void> = [];
+  const onWrap = <K extends keyof HTMLElementEventMap>(
+    type: K,
+    listener: (ev: HTMLElementEventMap[K]) => void,
+    capture?: boolean,
+  ) => {
+    wrap.addEventListener(type, listener as EventListener, capture);
+    listenerCleanups.push(() => wrap.removeEventListener(type, listener as EventListener, capture));
+  };
 
   const model = () => parseTable(adapter.source) ?? null;
 
@@ -1132,6 +1142,14 @@ export function bindDomTableCellEditor(
     sel?.addRange(range);
   };
 
+  const renderCellInlineHtml = (rawText: string): string => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return '';
+    const html = renderMarkdown(trimmed).trim();
+    const singlePara = html.match(/^<p>([\s\S]*)<\/p>$/);
+    return singlePara ? singlePara[1] : html;
+  };
+
   const leave = (): { row: number; col: number; text: string } | null => {
     const a = active;
     if (!a) return null;
@@ -1142,7 +1160,14 @@ export function bindDomTableCellEditor(
     a.cell.removeAttribute('spellcheck');
     a.cell.removeAttribute('tabindex');
     if (!written) {
-      a.cell.innerHTML = a.html;
+      // Discussion #627 — If this cell's snapshot was captured before KaTeX
+      // finished async loading (`math-pending`), re-render it now that KaTeX
+      // is ready instead of restoring stale unrendered `$...$` source.
+      if (a.html.includes('math-pending') && getKatex()) {
+        a.cell.innerHTML = renderCellInlineHtml(text);
+      } else {
+        a.cell.innerHTML = a.html;
+      }
     }
     syncSession();
     return { row: a.row, col: a.col, text };
@@ -1169,7 +1194,7 @@ export function bindDomTableCellEditor(
       return true;
     }
     const markdown = applyCellEdit(adapter.source, done.row, done.col, done.text);
-    if (!markdown) return false;
+    if (!markdown || markdown === adapter.source) return false;
     written = true;
     if (focus) {
       pendingCellFocus = { from: adapter.from, row: focus.row, col: focus.col, at: Date.now() };
@@ -1180,6 +1205,9 @@ export function bindDomTableCellEditor(
 
   const start = (cell: HTMLTableCellElement): boolean => {
     if (adapter.isReadOnly()) return false;
+    // Discussion #627 — Never re-enter an already-editing cell (prevents
+    // capturing raw editing text as `active.html` if a duplicate event fires).
+    if (cell.classList?.contains?.('cm-live-table__cell--editing')) return false;
     const m = model();
     if (!m) return false;
     const row = Number(cell.dataset.row ?? HEADER_ROW);
@@ -1377,7 +1405,7 @@ export function bindDomTableCellEditor(
     return 'started';
   };
 
-  wrap.addEventListener(
+  onWrap(
     'keydown',
     (ev: KeyboardEvent) => {
       // Multi-cell / row selection keyboard shortcuts (Copy / Clear / Select All / Escape)
@@ -1590,7 +1618,7 @@ export function bindDomTableCellEditor(
   // window handlers (without this, typing English characters in a table cell
   // bubbles `beforeinput`/`input` to `.cm-content` and replaces the cell on
   // every keystroke so only 1 character appears).
-  wrap.addEventListener('keydown', (ev: KeyboardEvent) => {
+  onWrap('keydown', (ev: KeyboardEvent) => {
     if (active) ev.stopPropagation();
   });
   for (const evName of [
@@ -1604,12 +1632,12 @@ export function bindDomTableCellEditor(
     'paste',
     'cut',
   ] as const) {
-    wrap.addEventListener(evName, (ev: Event) => {
+    onWrap(evName, (ev: Event) => {
       if (active) ev.stopPropagation();
     });
   }
 
-  wrap.addEventListener('focusout', (ev: FocusEvent) => {
+  onWrap('focusout', (ev: FocusEvent) => {
     const next = ev.relatedTarget as Node | null;
     if (next && wrap.contains(next)) return;
     if (cellRange) clearCellRange();
@@ -1639,7 +1667,18 @@ export function bindDomTableCellEditor(
     }
   }
 
-  return { begin, focusCell };
+  const destroy = () => {
+    suppressCommit = true;
+    cleanupFirstPressDrag?.();
+    cleanupFirstPressDrag = null;
+    clearCellRange();
+    leave();
+    for (const off of listenerCleanups.splice(0)) {
+      off();
+    }
+  };
+
+  return { begin, focusCell, destroy };
 }
 
 function syncTableWidgetSearchMarks(wrap: HTMLElement, state: EditorState): HTMLElement | null {
@@ -3783,21 +3822,26 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
  * async-Mermaid `solomd:cm-relayout` window event into a field recompute.
  */
 export function liveBlocksExtension(opts: BlockOptions = {}) {
+  let lastBuiltDeps = renderDepsVersion();
+  const buildWithDeps = (state: EditorState) => {
+    lastBuiltDeps = renderDepsVersion();
+    return buildBlockDecorations(state, opts);
+  };
   const field = StateField.define<DecorationSet>({
-    create: (state) => buildBlockDecorations(state, opts),
+    create: (state) => buildWithDeps(state),
     update(deco, tr) {
       // Rebuild on edits, on a relayout signal (Mermaid SVG ready), and on
       // the drag-end flush. Selection moves rebuild too (cursor entering a
       // block reveals its source), but not mid-drag — see cm-drag-aware.ts.
       const frozen = frozenFieldDuringComposition(tr, deco);
       if (frozen) return frozen;
-      if (isImeSafeFlushTransaction(tr)) return buildBlockDecorations(tr.state, opts);
-      if (tr.docChanged) return buildBlockDecorations(tr.state, opts);
+      if (isImeSafeFlushTransaction(tr)) return buildWithDeps(tr.state);
+      if (tr.docChanged) return buildWithDeps(tr.state);
       if (isDragEndTransaction(tr)) {
         if (opts.keepSource?.() === true || opts.pureWysiwyg?.() === true) {
           return deco.map(tr.changes);
         }
-        return buildBlockDecorations(tr.state, opts);
+        return buildWithDeps(tr.state);
       }
       // Freeze block widget replacements completely during pointer drag so
       // incremental Lezer parsing (~700 lines into a large file) or async
@@ -3816,7 +3860,7 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
             e.is(resetBlockFoldOverridesEffect),
         )
       ) {
-        return buildBlockDecorations(tr.state, opts);
+        return buildWithDeps(tr.state);
       }
       if (tr.selection) {
         // `buildBlockDecorations` only depends on the 1-indexed start/end line
@@ -3890,17 +3934,44 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
     class {
       private readonly onRelayout: () => void;
       private readonly onMeasure: () => void;
+      private destroyed = false;
+      private relayoutPending = false;
       constructor(view: EditorView) {
         this.onRelayout = () => {
-          view.dispatch({ effects: relayoutEffect.of(null) });
+          // Discussion #627 — Defer `view.dispatch` to a microtask so an async
+          // KaTeX / Mermaid load completing mid-CM6-update never throws a
+          // re-entrant dispatch error and leaves `math-pending` stuck on screen.
+          if (this.destroyed || this.relayoutPending) return;
+          this.relayoutPending = true;
+          queueMicrotask(() => {
+            this.relayoutPending = false;
+            if (this.destroyed) return;
+            try {
+              view.dispatch({ effects: relayoutEffect.of(null) });
+            } catch {
+              requestAnimationFrame(() => {
+                if (this.destroyed) return;
+                try {
+                  view.dispatch({ effects: relayoutEffect.of(null) });
+                } catch {}
+              });
+            }
+          });
         };
         this.onMeasure = () => {
           view.requestMeasure();
         };
         window.addEventListener('solomd:cm-relayout', this.onRelayout);
         window.addEventListener('solomd:cm-measure', this.onMeasure);
+        // Discussion #627 — Cold-open race: if KaTeX/hljs finished loading
+        // between `StateField.create` and `ViewPlugin` mount, trigger an
+        // immediate relayout so formulas in tables/lines render right away.
+        if (renderDepsVersion() !== lastBuiltDeps) {
+          this.onRelayout();
+        }
       }
       destroy() {
+        this.destroyed = true;
         window.removeEventListener('solomd:cm-relayout', this.onRelayout);
         window.removeEventListener('solomd:cm-measure', this.onMeasure);
       }

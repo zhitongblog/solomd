@@ -342,21 +342,46 @@ fn ai_client_config_path(client_id: &str, app: &AppHandle) -> Option<PathBuf> {
                 None
             }
         }
-        // #651 — Codex CLI (`~/.codex/config.toml`), OpenCode (`~/.config/opencode/opencode.json`),
+        // #651 + Discussion #762 — Codex CLI (`~/.codex/config.toml`),
+        // OpenCode (`~/.config/opencode/opencode.json` across macOS/Linux/Windows),
         // and DSH CLI (`~/.dsh/mcp.json`).
         "codex" => home.map(|h| h.join(".codex/config.toml")),
         "opencode" => {
+            let xdg = home.map(|h| h.join(".config/opencode/opencode.json"));
             if cfg!(target_os = "windows") {
-                std::env::var_os("APPDATA")
-                    .map(|a| PathBuf::from(a).join("opencode/opencode.json"))
-                    .or_else(|| home.map(|h| h.join(".config/opencode/opencode.json")))
+                let appdata = std::env::var_os("APPDATA")
+                    .map(|a| PathBuf::from(a).join("opencode/opencode.json"));
+                resolve_opencode_windows_config_path(xdg, appdata)
             } else {
-                home.map(|h| h.join(".config/opencode/opencode.json"))
+                xdg
             }
         }
         "dsh" => home.map(|h| h.join(".dsh/mcp.json")),
         _ => None,
     }
+}
+
+/// Discussion #762 — OpenCode on Windows stores `opencode.json` under
+/// `%USERPROFILE%\.config\opencode\opencode.json` (XDG-style), NOT
+/// `%APPDATA%\opencode\opencode.json`. Prefer `.config/opencode` and fall back
+/// to `%APPDATA%\opencode` only if `.config/opencode` does not exist while
+/// `%APPDATA%\opencode` already exists.
+fn resolve_opencode_windows_config_path(
+    xdg: Option<PathBuf>,
+    appdata: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let exists_or_parent = |p: &std::path::Path| p.exists() || p.parent().is_some_and(|dir| dir.exists());
+    if let Some(ref p) = xdg {
+        if exists_or_parent(p) {
+            return Some(p.clone());
+        }
+    }
+    if let Some(ref p) = appdata {
+        if exists_or_parent(p) {
+            return Some(p.clone());
+        }
+    }
+    xdg.or(appdata)
 }
 
 /// "Is this client installed on this machine?" probe. Usually the config
@@ -790,5 +815,32 @@ mod tests {
     fn detect_falls_back_to_substring_on_unparseable_config() {
         assert!(config_has_solomd("claude-code", "{ not json — solomd"));
         assert!(!config_has_solomd("claude-code", "{ not json"));
+    }
+
+    #[test]
+    fn discussion_762_opencode_windows_prefers_dot_config_over_appdata() {
+        let tmp = tempfile::tempdir().unwrap();
+        let xdg = tmp.path().join(".config/opencode/opencode.json");
+        let appdata = tmp.path().join("AppData/Roaming/opencode/opencode.json");
+
+        // Neither exists yet -> default to `~/.config/opencode/opencode.json`
+        assert_eq!(
+            resolve_opencode_windows_config_path(Some(xdg.clone()), Some(appdata.clone())),
+            Some(xdg.clone())
+        );
+
+        // Only legacy AppData exists -> respect existing AppData directory
+        std::fs::create_dir_all(appdata.parent().unwrap()).unwrap();
+        assert_eq!(
+            resolve_opencode_windows_config_path(Some(xdg.clone()), Some(appdata.clone())),
+            Some(appdata.clone())
+        );
+
+        // Both exist -> prefer `~/.config/opencode/opencode.json`
+        std::fs::create_dir_all(xdg.parent().unwrap()).unwrap();
+        assert_eq!(
+            resolve_opencode_windows_config_path(Some(xdg.clone()), Some(appdata.clone())),
+            Some(xdg)
+        );
     }
 }

@@ -35,6 +35,41 @@ const { t } = useI18n();
 
 const vaultSyncBusyId = ref('');
 
+interface WorkspaceShardInfo {
+  client_id: string;
+  shard_filename: string;
+  local_base_files: number;
+  has_local_base: boolean;
+  protocol_version: number;
+}
+
+const shardInfo = ref<WorkspaceShardInfo | null>(null);
+
+async function refreshShardInfo() {
+  if (!workspace.currentFolder) {
+    shardInfo.value = null;
+    return;
+  }
+  try {
+    shardInfo.value = await invoke<WorkspaceShardInfo>('sync_get_workspace_shard_info', {
+      workspace: workspace.currentFolder,
+    });
+  } catch {
+    shardInfo.value = null;
+  }
+}
+
+watch(
+  () => workspace.currentFolder,
+  () => {
+    void refreshShardInfo();
+  },
+);
+
+function handleSnapshotSavedForShard() {
+  void refreshShardInfo();
+}
+
 function openSyncConflicts() {
   window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
 }
@@ -317,6 +352,8 @@ onMounted(async () => {
   vaultPassConfirm.value = settings.cloudVaultPassphrase;
   apiPassInput.value = settings.cloudApiPassphrase;
   apiPassConfirm.value = settings.cloudApiPassphrase;
+  void refreshShardInfo();
+  window.addEventListener('solomd:snapshot-saved', handleSnapshotSavedForShard);
   try {
     unlistenSyncProgress = await listen<SyncProgressPayload>('solomd://sync-progress', (event) => {
       const p = event.payload;
@@ -361,6 +398,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('solomd:snapshot-saved', handleSnapshotSavedForShard);
   if (unlistenSyncProgress) {
     unlistenSyncProgress();
     unlistenSyncProgress = null;
@@ -1032,12 +1070,26 @@ async function pullCloudVault() {
   <section class="settings__section webdav-sync">
     <div
       v-if="workspace.currentFolder"
-      style="display: flex; justify-content: flex-end; margin-bottom: 8px;"
+      class="webdav-sync__topbar"
     >
+      <div
+        v-if="shardInfo"
+        class="webdav-sync__shard-pill"
+        :title="t('syncShard.tooltip', { shard: shardInfo.shard_filename })"
+      >
+        <span class="webdav-sync__shard-badge">⚡ {{ t('syncShard.badge') }}</span>
+        <span class="webdav-sync__shard-sep">·</span>
+        <span class="webdav-sync__shard-label">{{ t('syncShard.shardLabel') }}:</span>
+        <code class="webdav-sync__shard-code">{{ shardInfo.shard_filename }}</code>
+        <span v-if="shardInfo.has_local_base" class="webdav-sync__shard-count">
+          ({{ t('syncShard.trackedFiles', { count: shardInfo.local_base_files }) }})
+        </span>
+      </div>
+      <div v-else />
       <button
         type="button"
         class="settings__btn-secondary"
-        style="font-size: 12px; padding: 4px 10px;"
+        style="font-size: 12px; padding: 4px 10px; flex-shrink: 0;"
         @click="openSyncConflicts"
       >
         {{ settings.language === 'zh' ? '冲突与快照管理…' : 'Conflict & Snapshot Manager…' }}
@@ -2616,5 +2668,44 @@ async function pullCloudVault() {
 }
 .webdav-sync__log-line {
   word-break: break-all;
+}
+.webdav-sync__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.webdav-sync__shard-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-secondary, rgba(127, 127, 127, 0.08));
+  font-size: 11px;
+  color: var(--text-muted);
+  max-width: 100%;
+}
+.webdav-sync__shard-badge {
+  font-weight: 600;
+  color: var(--accent, #3b82f6);
+}
+.webdav-sync__shard-sep {
+  opacity: 0.5;
+}
+.webdav-sync__shard-code {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  color: var(--text);
+  background: rgba(127, 127, 127, 0.12);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.webdav-sync__shard-count {
+  opacity: 0.85;
 }
 </style>
