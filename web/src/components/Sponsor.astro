@@ -301,18 +301,18 @@ const inApp = IN_APP_COPY[lang] || IN_APP_COPY.en;
     <div class="beta-promo" id="sister-beta">
       <div class="beta-promo__head">
         <span class="inapp-supporter__pill">
-          {lang === 'zh' ? '🧪 免费帮忙 · 姐妹应用内测招募' : '🧪 Free Way to Help · Android Beta'}
+          {lang === 'zh' ? '🧪 免费帮忙 · Google Play 内测招募' : '🧪 Free Way to Help · Android Beta'}
         </span>
         <h3>
           {lang === 'zh'
-            ? '顺手帮作者内测 3 款同源本地 Android 应用（SoloPDF · 承历 · 轻鼾记）'
-            : 'Help test 3 more local-first Android apps on Google Play (SoloPDF · Chengli · SnorePuff)'}
+            ? '顺手帮作者内测 4 款同源 Android 应用（SoloPDF · 承历 · 轻鼾记 · MUTAFLOW）'
+            : 'Help test 4 more indie Android apps on Google Play (SoloPDF · Chengli · SnorePuff · MUTAFLOW)'}
         </h3>
       </div>
       <p class="beta-promo__desc">
         {lang === 'zh'
-          ? 'Google Play 个人开发者新应用上架需要至少 12 位测试者连续体验 14 天。只需两步即可免费帮大忙：① 先加入共用测试群组，② 接受任意一款或三款应用的 Play 内测邀请并安装留存。完整说明与更多独立作品见 doaipm.com：'
-          : 'Google Play requires 12+ opt-in testers for 14 days before new indie apps can launch. Two quick steps help tremendously: ① join the shared Google Tester Group, ② opt in to any (or all 3) apps below. Full details and more indie tools on doaipm.com:'}
+          ? '帮我们完成 Google Play 上架前的「12 人 × 14 天」封闭测试要求，四款共用同一个测试群组：先点 ① 加入群组，再点 ② 接受任意一款或多款应用的内测邀请即可安装体验（含 MUTAFLOW 肉鸽游戏免费内测码群内直领，全程无广告）：'
+          : 'Google Play requires 12+ opt-in testers for 14 days before new indie apps can launch. All 4 share one Google Tester Group: ① join the group, then ② opt in to any (or all 4) apps below — including free beta codes for MUTAFLOW in the group, with zero ads:'}
       </p>
       <div class="beta-promo__actions">
         <a
@@ -321,7 +321,7 @@ const inApp = IN_APP_COPY[lang] || IN_APP_COPY.en;
           target="_blank"
           rel="noopener"
         >
-          {lang === 'zh' ? '① 加入 Google 测试群组 ↗' : '① Join Tester Group ↗'}
+          {lang === 'zh' ? '① 先加入 Google 测试群组（四款共用）↗' : '① Join Tester Group (All 4) ↗'}
         </a>
         <a
           class="btn btn--secondary beta-promo__btn"
@@ -329,7 +329,7 @@ const inApp = IN_APP_COPY[lang] || IN_APP_COPY.en;
           target="_blank"
           rel="noopener"
         >
-          {lang === 'zh' ? '② SoloPDF（本地 PDF 批注）↗' : '② Opt-in: SoloPDF ↗'}
+          {lang === 'zh' ? '② SoloPDF（本地 PDF 阅读与批注）↗' : '② Opt-in: SoloPDF ↗'}
         </a>
         <a
           class="btn btn--secondary beta-promo__btn"
@@ -337,7 +337,7 @@ const inApp = IN_APP_COPY[lang] || IN_APP_COPY.en;
           target="_blank"
           rel="noopener"
         >
-          {lang === 'zh' ? '② 承历（传统历法日程）↗' : '② Opt-in: Chengli ↗'}
+          {lang === 'zh' ? '② 承历（传统历法与日程）↗' : '② Opt-in: Chengli ↗'}
         </a>
         <a
           class="btn btn--secondary beta-promo__btn"
@@ -345,11 +345,27 @@ const inApp = IN_APP_COPY[lang] || IN_APP_COPY.en;
           target="_blank"
           rel="noopener"
         >
-          {lang === 'zh' ? '② 轻鼾记（离线鼾声日记）↗' : '② Opt-in: SnorePuff ↗'}
+          {lang === 'zh' ? '② 轻鼾记（离线睡眠鼾声日记）↗' : '② Opt-in: SnorePuff ↗'}
+        </a>
+        <a
+          class="btn btn--secondary beta-promo__btn"
+          href="https://play.google.com/apps/testing/com.mutaflow.game"
+          target="_blank"
+          rel="noopener"
+        >
+          {lang === 'zh' ? '② MUTAFLOW（36只怪兽进化肉鸽 · 免费内测）↗' : '② Opt-in: MUTAFLOW (Roguelike Beta) ↗'}
         </a>
         <a
           class="beta-promo__more"
-          href={lang === 'zh' ? 'https://doaipm.com/?utm_source=solomd' : 'https://doaipm.com/en/?utm_source=solomd'}
+          href="https://mutaflow.com"
+          target="_blank"
+          rel="noopener"
+        >
+          {lang === 'zh' ? 'MUTAFLOW 试玩官网 →' : 'MUTAFLOW Web Demo →'}
+        </a>
+        <a
+          class="beta-promo__more"
+          href={lang === 'zh' ? 'https://doaipm.com/zh/?utm_source=solomd' : 'https://doaipm.com/en/?utm_source=solomd'}
           target="_blank"
           rel="noopener"
         >

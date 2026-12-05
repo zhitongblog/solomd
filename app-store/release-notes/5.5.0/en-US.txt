@@ -1,0 +1,5 @@
+What's New in v5.5.0:
+- Sharded Collaborative Sync Engine v2: upgraded all 8 sync backends to per-device manifest_<client_id>.json shards (with compatible manifest.json dual-write), clock-skew-proof logical revisions, concurrent & same-name creation conflict protection, file/directory tombstones, and stale shard GC (#757 / #792 / #797).
+- MDZip (.mdz) Single-File Container: full support for opening, editing, assets/ image paste routing, in-place preserving save, Save As, Export Center export, and OS file associations for .mdz archives (#798).
+- Unused Assets Cleanup, Image Consolidation & Code Runner: added manual _assets/ unused image/attachment cleanup modal (#759), auto/manual image consolidation into your attachments folder (#794), and an opt-in local fenced code block runner (default OFF) (#751).
+- Editor & Cross-Platform Fixes: fixed active-line highlight, table alignment, split/preview table rendering, and live-table inline math cold-open race (#791 / #793 / #627); added FileTree context-menu access keys (#796) and fixed Linux window geometry persistence (#799).

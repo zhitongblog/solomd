@@ -1,0 +1,5 @@
+Nouveautés de la v5.5.0 :
+- Moteur de synchronisation fragmentée v2 : les 8 backends utilisent désormais des fragments manifest_<client_id>.json par appareil avec protection contre les conflits de création simultanée, tombstones et nettoyage (#757 / #792 / #797).
+- Prise en charge MDZip (.mdz) : ouverture, édition, sauvegarde préservant l'archive, exportation et associations système pour les fichiers .mdz (#798).
+- Nettoyage des médias, consolidation d'images et exécuteur de code : nettoyage manuel des fichiers _assets/ inutilisés (#759), consolidation automatique/manuelle des images (#794) et exécuteur local optionnel de blocs de code (désactivé par défaut) (#751).
+- Correctifs éditeur & plateformes : correction de la ligne active, alignement des tableaux, rendu des tableaux en aperçu et maths dans les tableaux (#791 / #793 / #627), raccourcis du menu contextuel (#796) et mémorisation de la fenêtre sous Linux (#799).

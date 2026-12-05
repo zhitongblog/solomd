@@ -1,0 +1,5 @@
+Novità in v5.5.0:
+- Motore di sincronizzazione frammentata v2: tutti gli 8 backend ora usano shard manifest_<client_id>.json per dispositivo con protezione dai conflitti di creazione simultanea, tombstone e pulizia shard (#757 / #792 / #797).
+- Supporto MDZip (.mdz): apertura, modifica, salvataggio preservando l'archivio, esportazione e associazioni file per .mdz (#798).
+- Pulizia allegati inutilizzati, consolidamento immagini e Code Runner: pulizia dei file _assets/ non referenziati (#759), consolidamento automatico/manuale delle immagini (#794) ed esecutore locale opzionale di blocchi di codice (disattivato di default) (#751).
+- Correzioni editor e multipiattaforma: risolti evidenziazione riga attiva, allineamento tabelle, tabelle in anteprima e formule nelle tabelle (#791 / #793 / #627), scorciatoie menu contestuale (#796) e dimensioni finestra Linux (#799).

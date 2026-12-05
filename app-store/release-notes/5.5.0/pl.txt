@@ -1,0 +1,5 @@
+Nowości w v5.5.0:
+- Rozproszony silnik synchronizacji v2: wszystkie 8 backendów korzysta z partycji manifest_<client_id>.json na urządzenie z ochroną konfliktów jednoczesnego tworzenia, nagrobkami i czyszczeniem (#757 / #792 / #797).
+- Obsługa kontenerów MDZip (.mdz): otwieranie, edycja, zapis zachowujący strukturę, eksport i skojarzenia plików .mdz (#798).
+- Czyszczenie nieużywanych zasobów, konsolidacja obrazów i uruchamianie kodu: skaner nieużywanych plików w _assets/ (#759), automatyczna/ręczna konsolidacja obrazów (#794) oraz opcjonalne lokalne uruchamianie bloków kodu (domyślnie wyłączone) (#751).
+- Poprawki edytora i platform: podświetlanie aktywnej linii, wyrównanie tabel, tabele w podglądzie i wzory w tabelach (#791 / #793 / #627), klawisze dostępu w menu kontekstowym (#796) oraz zapamiętywanie rozmiaru okna w Linuksie (#799).
