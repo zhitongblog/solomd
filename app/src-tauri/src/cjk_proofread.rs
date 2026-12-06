@@ -98,18 +98,365 @@ pub fn proofread(text: &str) -> Vec<Issue> {
 
     let mut out: Vec<Issue> = Vec::new();
     let line_idx = LineIndex::new(text);
+    // #805 — Never proofread inside fenced code blocks (``` / ~~~), inline code
+    // spans (`...`), YAML frontmatter, $$ math blocks, or HTML tags (<...>).
+    let ignored = build_ignored_mask(text);
+    let masked = mask_ignored_bytes(text, &ignored);
 
-    detect_halfwidth_punct(text, &line_idx, &mut out);
-    detect_latin_quotes(text, &line_idx, &mut out);
-    detect_de_misuse(text, &line_idx, &mut out);
-    detect_repeat_chars(text, &line_idx, &mut out);
-    detect_cjk_latin_space(text, &line_idx, &mut out);
-    detect_digit_unit_space(text, &line_idx, &mut out);
+    detect_halfwidth_punct(&masked, &line_idx, &mut out);
+    detect_latin_quotes(text, &ignored, &line_idx, &mut out);
+    detect_de_misuse(&masked, &line_idx, &mut out);
+    detect_repeat_chars(&masked, &line_idx, &mut out);
+    detect_cjk_latin_space(&masked, &line_idx, &mut out);
+    detect_digit_unit_space(&masked, &line_idx, &mut out);
+
+    // Belt-and-suspenders guard: drop any issue whose start/end falls in an ignored range.
+    out.retain(|i| {
+        let s = i.col_start as usize;
+        let e = (i.col_end as usize).saturating_sub(1);
+        !ignored.get(s).copied().unwrap_or(false) && !ignored.get(e).copied().unwrap_or(false)
+    });
 
     // Stable sort by start position so the frontend gets issues
     // in document order regardless of detector order.
     out.sort_by_key(|i| (i.col_start, i.col_end));
     out
+}
+
+/// Check whether a document starting with `---` (optional UTF-8 BOM) actually has
+/// a closing YAML frontmatter delimiter (`---` or `...`) within the first 120 lines.
+/// Prevents a lone horizontal rule `---` on line 0 from silencing proofreading for the whole doc.
+fn has_closed_frontmatter(text: &str) -> bool {
+    let mut lines = text.lines();
+    let Some(first) = lines.next() else {
+        return false;
+    };
+    let first_trimmed = first.trim_start_matches('\u{FEFF}').trim();
+    if first_trimmed != "---" {
+        return false;
+    }
+    for line in lines.take(120) {
+        let t = line.trim();
+        if t == "---" || t == "..." {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_escaped_at(bytes: &[u8], idx: usize) -> bool {
+    let mut slashes = 0usize;
+    let mut p = idx;
+    while p > 0 && bytes[p - 1] == b'\\' {
+        slashes += 1;
+        p -= 1;
+    }
+    slashes % 2 == 1
+}
+
+/// Build a per-byte boolean mask of non-prose Markdown regions that CJK proofreading
+/// must leave untouched: YAML frontmatter, fenced code blocks (``` / ~~~), math blocks
+/// and inline math (`$$...$$` / `$...$`), inline code spans (`` `...` ``), HTML tags
+/// and comments (single or multi-line), and Markdown link destinations/titles.
+fn build_ignored_mask(text: &str) -> Vec<bool> {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut ignored = vec![false; len];
+
+    // 1. Line-level blocks: YAML frontmatter, fenced code blocks, multi-line $$ math blocks,
+    //    and reference link definitions (`[id]: url "title"`).
+    let frontmatter_closed = has_closed_frontmatter(text);
+    let mut line_start = 0usize;
+    let mut line_no = 0usize;
+    let mut in_frontmatter = false;
+    let mut fence: Option<(u8, usize)> = None; // (b'`' or b'~', count)
+    let mut in_math_block = false;
+
+    while line_start < len {
+        let mut line_end = line_start;
+        while line_end < len && bytes[line_end] != b'\n' {
+            line_end += 1;
+        }
+        let next_line_start = if line_end < len { line_end + 1 } else { len };
+        let raw_line = text[line_start..line_end].trim_end_matches('\r');
+        let line_str = if line_no == 0 {
+            raw_line.trim_start_matches('\u{FEFF}')
+        } else {
+            raw_line
+        };
+
+        // Strip optional blockquote prefixes and indentation for fence detection
+        let mut trimmed = line_str.trim_start_matches([' ', '\t']);
+        while let Some(rest) = trimmed.strip_prefix('>') {
+            trimmed = rest.trim_start_matches([' ', '\t']);
+        }
+
+        if line_no == 0 && frontmatter_closed && trimmed == "---" {
+            in_frontmatter = true;
+            for b in &mut ignored[line_start..next_line_start] {
+                *b = true;
+            }
+        } else if in_frontmatter {
+            for b in &mut ignored[line_start..next_line_start] {
+                *b = true;
+            }
+            if trimmed == "---" || trimmed == "..." {
+                in_frontmatter = false;
+            }
+        } else if let Some((f_char, f_len)) = fence {
+            for b in &mut ignored[line_start..next_line_start] {
+                *b = true;
+            }
+            let run = trimmed.bytes().take_while(|&b| b == f_char).count();
+            if run >= f_len && trimmed[run..].trim().is_empty() {
+                fence = None;
+            }
+        } else if in_math_block {
+            for b in &mut ignored[line_start..next_line_start] {
+                *b = true;
+            }
+            if trimmed.starts_with("$$") {
+                in_math_block = false;
+            }
+        } else {
+            // Check opening fenced code block (``` or ~~~)
+            let bt_run = trimmed.bytes().take_while(|&b| b == b'`').count();
+            let tilde_run = trimmed.bytes().take_while(|&b| b == b'~').count();
+            if bt_run >= 3 && !trimmed[bt_run..].contains('`') {
+                fence = Some((b'`', bt_run));
+                for b in &mut ignored[line_start..next_line_start] {
+                    *b = true;
+                }
+            } else if tilde_run >= 3 {
+                fence = Some((b'~', tilde_run));
+                for b in &mut ignored[line_start..next_line_start] {
+                    *b = true;
+                }
+            } else if trimmed.starts_with("$$") {
+                // Only treat as a multi-line math block opener if there is NO closing `$$`
+                // on the same line. Single-line `$$...$$` (potentially followed by prose)
+                // is masked precisely in pass 2.
+                if !trimmed[2..].contains("$$") {
+                    in_math_block = true;
+                    for b in &mut ignored[line_start..next_line_start] {
+                        *b = true;
+                    }
+                }
+            } else if let Some(after_open) = trimmed.strip_prefix('[') {
+                // Reference link definition: `[id]: https://... "title"`
+                if let Some(close_idx) = after_open.find("]:") {
+                    let after_colon = &after_open[close_idx + 2..];
+                    if after_colon.starts_with(' ') || after_colon.starts_with('\t') {
+                        for b in &mut ignored[line_start..next_line_start] {
+                            *b = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        line_start = next_line_start;
+        line_no += 1;
+    }
+
+    // 2. Inline code spans (`...`, ``...``), inline/same-line math (`$$...$$`, `$...$`),
+    //    HTML comments/tags (single or multi-line), and Markdown link destinations `](...)`.
+    let mut i = 0usize;
+    while i < len {
+        if ignored[i] {
+            i += 1;
+            continue;
+        }
+        // Inline code spans (respecting escaped backticks)
+        if bytes[i] == b'`' && !is_escaped_at(bytes, i) {
+            let start = i;
+            let mut ticks = 0usize;
+            while i < len && bytes[i] == b'`' && !ignored[i] {
+                ticks += 1;
+                i += 1;
+            }
+            // Search for matching exact-length closing backtick run (don't cross blank lines)
+            let mut j = i;
+            let mut found_end = None;
+            while j < len && !ignored[j] {
+                if bytes[j] == b'\n' && j + 1 < len && (bytes[j + 1] == b'\n' || bytes[j + 1] == b'\r') {
+                    break;
+                }
+                if bytes[j] == b'`' {
+                    let close_start = j;
+                    let mut close_ticks = 0usize;
+                    while j < len && bytes[j] == b'`' && !ignored[j] {
+                        close_ticks += 1;
+                        j += 1;
+                    }
+                    if close_ticks == ticks {
+                        found_end = Some(close_start + close_ticks);
+                        break;
+                    }
+                    continue;
+                }
+                j += 1;
+            }
+            if let Some(end) = found_end {
+                for b in &mut ignored[start..end] {
+                    *b = true;
+                }
+                i = end;
+            }
+            continue;
+        }
+        // Same-line `$$...$$` or inline `$...$` LaTeX math
+        if bytes[i] == b'$' && !is_escaped_at(bytes, i) {
+            if i + 1 < len && bytes[i + 1] == b'$' && !ignored[i + 1] {
+                let mut j = i + 2;
+                let mut found_end = None;
+                while j + 1 < len && !ignored[j] && bytes[j] != b'\n' {
+                    if bytes[j] == b'$' && bytes[j + 1] == b'$' && !is_escaped_at(bytes, j) {
+                        found_end = Some(j + 2);
+                        break;
+                    }
+                    j += 1;
+                }
+                if let Some(end) = found_end {
+                    for b in &mut ignored[i..end] {
+                        *b = true;
+                    }
+                    i = end;
+                    continue;
+                }
+            } else if i + 1 < len
+                && !matches!(bytes[i + 1], b' ' | b'\t' | b'\n' | b'\r' | b'$')
+            {
+                let mut j = i + 1;
+                let mut found_end = None;
+                while j < len && !ignored[j] && bytes[j] != b'\n' {
+                    if bytes[j] == b'$'
+                        && !is_escaped_at(bytes, j)
+                        && !matches!(bytes[j - 1], b' ' | b'\t')
+                        && !(j + 1 < len && bytes[j + 1].is_ascii_digit())
+                    {
+                        found_end = Some(j + 1);
+                        break;
+                    }
+                    j += 1;
+                }
+                if let Some(end) = found_end {
+                    for b in &mut ignored[i..end] {
+                        *b = true;
+                    }
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        // HTML comments (`<!-- ... -->`, may span multiple lines)
+        if i + 3 < len && &bytes[i..i + 4] == b"<!--" {
+            let limit = (i + 4096).min(len);
+            let mut j = i + 4;
+            let mut found_end = None;
+            while j + 2 < limit && !ignored[j] {
+                if &bytes[j..j + 3] == b"-->" {
+                    found_end = Some(j + 3);
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(end) = found_end {
+                for b in &mut ignored[i..end] {
+                    *b = true;
+                }
+                i = end;
+                continue;
+            }
+        }
+        // HTML tag: `<tag ...>`, `</tag>`, `<!...>` (may span multiple lines until blank line)
+        if bytes[i] == b'<'
+            && i + 1 < len
+            && (bytes[i + 1].is_ascii_alphabetic() || matches!(bytes[i + 1], b'/' | b'!' | b'?'))
+        {
+            let start = i;
+            let mut j = i + 1;
+            let mut in_q: Option<u8> = None;
+            let limit = (start + 1024).min(len);
+            let mut found_gt = None;
+            while j < limit && !ignored[j] {
+                let b = bytes[j];
+                if b == b'\n' && j + 1 < len && (bytes[j + 1] == b'\n' || bytes[j + 1] == b'\r') {
+                    break;
+                }
+                if let Some(q) = in_q {
+                    if b == q {
+                        in_q = None;
+                    }
+                } else if b == b'"' || b == b'\'' {
+                    in_q = Some(b);
+                } else if b == b'>' {
+                    found_gt = Some(j + 1);
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(end) = found_gt {
+                for b in &mut ignored[start..end] {
+                    *b = true;
+                }
+                i = end;
+                continue;
+            }
+        }
+        // Markdown link/image destination & title: `](url "title")`
+        if bytes[i] == b']' && i + 1 < len && bytes[i + 1] == b'(' && !is_escaped_at(bytes, i) {
+            let paren_start = i + 1;
+            let mut j = paren_start + 1;
+            let mut depth = 1usize;
+            let mut in_q: Option<u8> = None;
+            let mut found_end = None;
+            while j < len && !ignored[j] && bytes[j] != b'\n' {
+                let b = bytes[j];
+                if let Some(q) = in_q {
+                    if b == q && !is_escaped_at(bytes, j) {
+                        in_q = None;
+                    }
+                } else if (b == b'"' || b == b'\'') && !is_escaped_at(bytes, j) {
+                    in_q = Some(b);
+                } else if b == b'(' && !is_escaped_at(bytes, j) {
+                    depth += 1;
+                } else if b == b')' && !is_escaped_at(bytes, j) {
+                    depth -= 1;
+                    if depth == 0 {
+                        found_end = Some(j + 1);
+                        break;
+                    }
+                }
+                j += 1;
+            }
+            if let Some(end) = found_end {
+                for b in &mut ignored[paren_start..end] {
+                    *b = true;
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    ignored
+}
+
+/// Produce a byte-length-preserving shadow copy of `text` where every non-newline byte
+/// inside `ignored` is replaced with ASCII space `0x20`. Line numbers and byte offsets
+/// remain 1:1 identical to `text`.
+fn mask_ignored_bytes(text: &str, ignored: &[bool]) -> String {
+    let mut out = text.as_bytes().to_vec();
+    for (idx, &is_ign) in ignored.iter().enumerate() {
+        if is_ign && out[idx] != b'\n' && out[idx] != b'\r' {
+            out[idx] = b' ';
+        }
+    }
+    // Safe: ignored ranges always begin and end on UTF-8 char boundaries, and every
+    // replaced byte is ASCII 0x20.
+    String::from_utf8(out).unwrap_or_else(|_| text.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -227,13 +574,14 @@ fn detect_halfwidth_punct(text: &str, idx: &LineIndex, out: &mut Vec<Issue>) {
 /// **Latin quotes around Han.** `"汉字"` → `"汉字"`; `'汉字'` → `'汉字'`.
 /// Match a straight `"` or `'`, look forward for at least one Han
 /// char, then a matching close quote. Severity: high.
-fn detect_latin_quotes(text: &str, idx: &LineIndex, out: &mut Vec<Issue>) {
-    detect_quote_pair(text, idx, '"', '“', '”', out);
-    detect_quote_pair(text, idx, '\'', '‘', '’', out);
+fn detect_latin_quotes(text: &str, ignored: &[bool], idx: &LineIndex, out: &mut Vec<Issue>) {
+    detect_quote_pair(text, ignored, idx, '"', '“', '”', out);
+    detect_quote_pair(text, ignored, idx, '\'', '‘', '’', out);
 }
 
 fn detect_quote_pair(
     text: &str,
+    ignored: &[bool],
     idx: &LineIndex,
     quote: char,
     open: char,
@@ -244,34 +592,34 @@ fn detect_quote_pair(
     let q_byte = quote as u8;
     let mut i = 0usize;
     while i < bytes.len() {
-        if bytes[i] != q_byte {
+        if ignored[i] || bytes[i] != q_byte {
             i += 1;
             continue;
         }
-        // Find the matching close quote on the same line.
+        // Find the matching close quote on the same line (ignoring quotes inside inline code/HTML).
         let mut j = i + 1;
         let mut saw_han = false;
         while j < bytes.len() {
             if bytes[j] == b'\n' {
                 break;
             }
-            if bytes[j] == q_byte {
+            if !ignored[j] && bytes[j] == q_byte {
                 break;
             }
             j += 1;
         }
-        if j >= bytes.len() || bytes[j] != q_byte {
+        if j >= bytes.len() || ignored[j] || bytes[j] != q_byte {
             i += 1;
             continue;
         }
-        // Now `text[i..=j]` is `"…"`. Scan inner content for any Han.
+        // Now `text[i..=j]` is `"…"`. Scan non-ignored inner content for any Han.
         let inner = &text[i + 1..j];
         if inner.is_empty() {
             i = j + 1;
             continue;
         }
-        for c in inner.chars() {
-            if is_han(c) {
+        for (rel_off, c) in inner.char_indices() {
+            if !ignored[i + 1 + rel_off] && is_han(c) {
                 saw_han = true;
                 break;
             }
@@ -562,5 +910,69 @@ mod tests {
         assert!(is_han('學')); // traditional
         assert!(!is_han('a'));
         assert!(!is_han('，'));
+    }
+
+    #[test]
+    fn issue_805_ignores_quotes_and_punct_inside_code_blocks_inline_code_frontmatter_and_html() {
+        let doc = concat!(
+            "---\n",
+            "title: \"标题\"\n",
+            "---\n\n",
+            "正文里的\"中文引号\"应该被校对.\n\n",
+            "```python\n",
+            "msg = \"你好世界\"\n",
+            "s = '测试,代码.'\n",
+            "```\n\n",
+            "~~~\n",
+            "echo \"波浪线代码块\"\n",
+            "~~~\n\n",
+            "行内代码 `print(\"行内中文\")` 不应被改动，还有 <img src=\"a.png\" alt=\"图片说明\">。\n",
+        );
+        let issues = proofread(doc);
+        let quotes: Vec<_> = issues.iter().filter(|i| i.category == "latin_quotes").collect();
+        assert_eq!(quotes.len(), 1, "only prose quote should be flagged, got: {quotes:?}");
+        assert_eq!(quotes[0].original, "\"中文引号\"");
+        assert_eq!(quotes[0].suggestion, "“中文引号”");
+
+        // No halfwidth punctuation flagged inside code blocks or frontmatter
+        let punct: Vec<_> = issues.iter().filter(|i| i.category == "punct_halfwidth").collect();
+        assert_eq!(punct.len(), 1, "only prose period should be flagged, got: {punct:?}");
+        assert_eq!(punct[0].line, 5);
+    }
+
+    #[test]
+    fn issue_805_edge_cases_bom_unclosed_hr_multiline_html_link_title_and_inline_math() {
+        // 1. Unclosed leading horizontal rule must NOT silence the document
+        let hr_doc = "---\n正文里的\"引文\"需要校对.\n";
+        let hr_issues = proofread(hr_doc);
+        assert!(hr_issues.iter().any(|i| i.category == "latin_quotes" && i.original == "\"引文\""));
+
+        // 2. UTF-8 BOM frontmatter, multi-line HTML/comment, link title, inline math & same-line $$
+        let doc = concat!(
+            "\u{FEFF}---\n",
+            "title: \"BOM标题\"\n",
+            "---\n",
+            "<!--\n",
+            "多行注释里的\"直引号\",不应该改动.\n",
+            "-->\n",
+            "<img\n",
+            "  src=\"a.png\"\n",
+            "  alt=\"多行属性\"\n",
+            "/>\n",
+            "请点击[这里\"标签\"](https://example.com \"链接标题\")查看详情。\n",
+            "行内公式 $\\text{速度}, v$ 和 $$a+b$$ 之后的\"正文\"要校对。\n",
+            "价格是 $50 和 $100，这里的\"币种\"也要校对。\n",
+        );
+        let issues = proofread(doc);
+        let quotes: Vec<_> = issues
+            .iter()
+            .filter(|i| i.category == "latin_quotes")
+            .map(|i| i.original.as_str())
+            .collect();
+        assert_eq!(quotes, vec!["\"标签\"", "\"正文\"", "\"币种\""], "got: {issues:?}");
+        assert!(
+            !issues.iter().any(|i| i.category == "punct_halfwidth"),
+            "comma inside inline math and comment should be ignored: {issues:?}"
+        );
     }
 }

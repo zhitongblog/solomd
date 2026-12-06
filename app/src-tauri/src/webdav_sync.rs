@@ -1938,6 +1938,16 @@ fn write_local_base_manifest_after_push(
         }
         let local_path = workspace.join(local_rel);
         if !local_path.is_file() {
+            // #807 — CRITICAL: If the user deleted `local_rel` on disk WHILE this push was
+            // still in flight, `local_rel` is still present in `remote_manifest.files` AND
+            // was already tracked in `local_base`. Dropping it from `local_base` here would
+            // trick the very next push into thinking `local_rel` is a brand-new file created
+            // on another device (`KeepRemoteNew`), skipping remote deletion and resurrecting
+            // the deleted file on post-push auto-pull! Keep `prev` so the next push classifies
+            // it as `SafeDelete` and propagates the deletion cleanly.
+            if let Some(prev) = local_base.and_then(|b| b.files.get(local_rel)) {
+                files.insert(local_rel.clone(), prev.clone());
+            }
             continue;
         }
         let local_matches_remote = match compute_file_sha256_cached(local_rel, &local_path, &mut hash_cache) {
@@ -1955,18 +1965,44 @@ fn write_local_base_manifest_after_push(
             files.insert(local_rel.clone(), prev.clone());
         }
     }
+    // #808 — CRITICAL: If a file was tracked in `local_base`, is absent from `remote_manifest`
+    // (because another device renamed or deleted it on the cloud), AND still exists on local
+    // disk (it was skipped as `SkipRemotelyRemoved` or blocked as `ConflictRemotelyRemoved`,
+    // NOT deleted locally and propagated as `SafeDelete`), preserve its `local_base` entry
+    // until a subsequent Pull reconciles it! Dropping it here wiped the base record before
+    // Pull ran, causing Pull to miss the rename conflict (leaving dual-live copies with no
+    // SyncConflictModal) and causing the next Push to re-upload the old filename.
+    if let Some(base) = local_base {
+        for (old_rel, prev_entry) in &base.files {
+            if !files.contains_key(old_rel) && workspace.join(old_rel).is_file() {
+                files.insert(old_rel.clone(), prev_entry.clone());
+            }
+        }
+    }
     if cache_dirty {
         write_local_hash_cache(workspace, &hash_cache);
     }
     updated.files = files;
-    // #760 — Keep only directories that actually exist locally so unpulled empty dirs
-    // created on another device aren't mistakenly treated as locally deleted on next push.
-    updated.dirs = remote_manifest
+    // #760 + #807 + #808 — Keep directories that exist locally OR were already tracked in
+    // `local_base` (deleted locally while this push was in flight), AND preserve remotely
+    // removed/renamed directories still on local disk so subsequent Pull can prune them.
+    let mut next_dirs: Vec<String> = remote_manifest
         .dirs
         .iter()
-        .filter(|d| workspace.join(d).is_dir())
+        .filter(|d| {
+            workspace.join(d).is_dir()
+                || local_base.is_some_and(|b| b.dirs.iter().any(|bd| bd == *d))
+        })
         .cloned()
         .collect();
+    if let Some(base) = local_base {
+        for old_dir in &base.dirs {
+            if !next_dirs.iter().any(|d| d == old_dir) && workspace.join(old_dir).is_dir() {
+                next_dirs.push(old_dir.clone());
+            }
+        }
+    }
+    updated.dirs = next_dirs;
     write_local_base_manifest(workspace, &updated);
 }
 
@@ -5716,6 +5752,12 @@ pub fn cloud_vault_push_full_options_inner(
                     );
                 }
                 MissingLocalDisposition::SafeDelete => {
+                    // #807 — Physically remove the deleted file from the local cloud vault dir
+                    // so subsequent pulls never resurrect it from stale files on disk.
+                    let stale = target_root.join(&rem_entry.remote_rel);
+                    if stale.is_file() {
+                        let _ = std::fs::remove_file(&stale);
+                    }
                     folder_manifest.tombstones.insert(
                         rem_rel_key.clone(),
                         ManifestTombstone {
@@ -5738,6 +5780,15 @@ pub fn cloud_vault_push_full_options_inner(
         &folder_manifest.dirs,
         local_base.as_ref().map(|b| b.dirs.as_slice()),
     );
+    // Remove deleted empty folders from the local cloud vault dir (deepest first).
+    let mut dirs_to_rm = deleted_dirs.clone();
+    dirs_to_rm.sort_by(|a, b| b.len().cmp(&a.len()));
+    for d in &dirs_to_rm {
+        let p = target_root.join(d);
+        if p.is_dir() {
+            let _ = std::fs::remove_dir(&p);
+        }
+    }
     record_deleted_dir_tombstones(&mut folder_manifest.dir_tombstones, &deleted_dirs);
 
     let next_renames = record_push_renames(
@@ -7804,6 +7855,7 @@ async fn baidu_fetch_manifest_smart(
         .map(|(_, sm)| sm)
         .collect();
 
+    let mut retried_with_fresh_shards = false;
     if let Some(ref main_m) = meta {
         let t_cache = std::time::Instant::now();
         if let Some(cached_manifest) = read_baidu_manifest_cache(workspace, main_m) {
@@ -7821,19 +7873,70 @@ async fn baidu_fetch_manifest_smart(
                 write_baidu_manifest_cache(workspace, main_m.clone(), &m);
                 loaded_manifests.push(m);
             }
+        } else {
+            // #807 — Stale `fs_id` race or transient download failure: another device may
+            // have overwritten `manifest.json` between listing and downloading. Re-query the
+            // meta dir once for the fresh `fs_id` & shards instead of falling back to a slow
+            // full directory scan!
+            retried_with_fresh_shards = true;
+            let t_retry_list = std::time::Instant::now();
+            let (fresh_meta, fresh_shards) =
+                baidu_list_all_manifest_metas(client, token, meta_remote_dir).await;
+            list_ms += t_retry_list.elapsed().as_millis();
+            if let Some(ref fm) = fresh_meta {
+                if let Some(cached_manifest) = read_baidu_manifest_cache(workspace, fm) {
+                    total_bytes += fm.size as usize;
+                    loaded_manifests.push(cached_manifest);
+                } else if let Ok((bytes, fm_ms, dl_ms)) =
+                    baidu_download_by_fsid_timed(client, token, fm.fs_id).await
+                {
+                    any_downloaded = true;
+                    total_filemetas_ms += fm_ms;
+                    total_download_ms += dl_ms;
+                    total_bytes += bytes.len();
+                    let t_parse = std::time::Instant::now();
+                    if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&bytes) {
+                        total_parse_ms += t_parse.elapsed().as_millis();
+                        write_baidu_manifest_cache(workspace, fm.clone(), &m);
+                        loaded_manifests.push(m);
+                    }
+                }
+            }
+            let fresh_main_mtime = fresh_meta.as_ref().map(|m| m.server_mtime).unwrap_or(0);
+            for (fname, sm) in &fresh_shards {
+                if fresh_meta.is_none()
+                    || (fname != &own_shard_name && sm.server_mtime + 300 >= fresh_main_mtime)
+                {
+                    if let Ok((bytes, fm_ms, dl_ms)) =
+                        baidu_download_by_fsid_timed(client, token, sm.fs_id).await
+                    {
+                        any_downloaded = true;
+                        total_filemetas_ms += fm_ms;
+                        total_download_ms += dl_ms;
+                        total_bytes += bytes.len();
+                        let t_parse = std::time::Instant::now();
+                        if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&bytes) {
+                            total_parse_ms += t_parse.elapsed().as_millis();
+                            loaded_manifests.push(m);
+                        }
+                    }
+                }
+            }
         }
     }
 
-    for sm in shards_to_merge {
-        if let Ok((bytes, fm_ms, dl_ms)) = baidu_download_by_fsid_timed(client, token, sm.fs_id).await {
-            any_downloaded = true;
-            total_filemetas_ms += fm_ms;
-            total_download_ms += dl_ms;
-            total_bytes += bytes.len();
-            let t_parse = std::time::Instant::now();
-            if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&bytes) {
-                total_parse_ms += t_parse.elapsed().as_millis();
-                loaded_manifests.push(m);
+    if !retried_with_fresh_shards {
+        for sm in shards_to_merge {
+            if let Ok((bytes, fm_ms, dl_ms)) = baidu_download_by_fsid_timed(client, token, sm.fs_id).await {
+                any_downloaded = true;
+                total_filemetas_ms += fm_ms;
+                total_download_ms += dl_ms;
+                total_bytes += bytes.len();
+                let t_parse = std::time::Instant::now();
+                if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&bytes) {
+                    total_parse_ms += t_parse.elapsed().as_millis();
+                    loaded_manifests.push(m);
+                }
             }
         }
     }
@@ -15204,5 +15307,136 @@ mod tests {
         assert!(msg.contains("检测到多端并发修改"), "must trigger blocking conflict confirm dialog");
         assert!(msg.contains("同名文件冲突"));
         assert!(msg.contains("文件5.md"));
+    }
+
+    #[test]
+    fn issue_807_deleting_files_while_push_is_in_flight_never_resurrects_on_next_push() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc_a = tmp.path().join("pc_a");
+        let pc_b = tmp.path().join("pc_b");
+        let vault_dir = tmp.path().join("vault");
+        std::fs::create_dir_all(pc_a.join("notes")).unwrap();
+        std::fs::create_dir_all(&pc_b).unwrap();
+        std::fs::create_dir_all(&vault_dir).unwrap();
+
+        // Seed 6 synced files + 1 synced empty folder on both PC A and PC B
+        for i in 1..=6 {
+            std::fs::write(pc_a.join(format!("notes/doc_{i}.md")), format!("# Doc {i}\n")).unwrap();
+        }
+        std::fs::create_dir_all(pc_a.join("empty_dir")).unwrap();
+        cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+        cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+        for i in 1..=6 {
+            assert!(pc_b.join(format!("notes/doc_{i}.md")).is_file());
+        }
+
+        // Simulate Push #1 finishing AFTER the user already deleted doc_4, doc_5, doc_6 & empty_dir
+        // while Push #1 was uploading manifest (Push #1's remote_manifest still contains doc_4..doc_6).
+        let remote_after_push1 = read_merged_local_vault_manifest(&vault_dir).unwrap();
+        let prev_base = read_local_base_manifest(&pc_a).unwrap();
+        std::fs::remove_file(pc_a.join("notes/doc_4.md")).unwrap();
+        std::fs::remove_file(pc_a.join("notes/doc_5.md")).unwrap();
+        std::fs::remove_file(pc_a.join("notes/doc_6.md")).unwrap();
+        std::fs::remove_dir(pc_a.join("empty_dir")).unwrap();
+
+        write_local_base_manifest_after_push(
+            &pc_a,
+            &remote_after_push1,
+            Some(&prev_base),
+            &HashSet::new(),
+        );
+
+        let base_after_push1 = read_local_base_manifest(&pc_a).unwrap();
+        assert!(base_after_push1.files.contains_key("notes/doc_4.md"), "in-flight deleted doc_4 must stay in local_base");
+        assert!(base_after_push1.files.contains_key("notes/doc_5.md"), "in-flight deleted doc_5 must stay in local_base");
+        assert!(base_after_push1.files.contains_key("notes/doc_6.md"), "in-flight deleted doc_6 must stay in local_base");
+        assert!(base_after_push1.dirs.iter().any(|d| d == "empty_dir"), "in-flight deleted dir must stay in local_base");
+
+        // Now Push #2 runs on PC A: MUST classify doc_4..doc_6 as SafeDelete (NOT KeepRemoteNew!),
+        // delete them from cloud vault, and report remote_updates_available == 0 (no resurrection pull!)
+        let push2 = cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+        assert_eq!(push2.remote_updates_available, 0, "deleted files must never look like KeepRemoteNew");
+
+        // Post-push pull on PC A must NOT resurrect doc_4..doc_6
+        cloud_vault_pull_options_inner(&pc_a, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(pc_a.join("notes/doc_1.md").is_file());
+        assert!(!pc_a.join("notes/doc_4.md").exists(), "doc_4 must stay deleted on PC A");
+        assert!(!pc_a.join("notes/doc_5.md").exists(), "doc_5 must stay deleted on PC A");
+        assert!(!pc_a.join("notes/doc_6.md").exists(), "doc_6 must stay deleted on PC A");
+        assert!(!pc_a.join("empty_dir").exists(), "empty_dir must stay deleted on PC A");
+
+        // Pull on PC B cleanly removes doc_4..doc_6 & empty_dir so both devices converge identically
+        cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(pc_b.join("notes/doc_1.md").is_file());
+        assert!(!pc_b.join("notes/doc_4.md").exists(), "doc_4 must be deleted on PC B");
+        assert!(!pc_b.join("notes/doc_5.md").exists(), "doc_5 must be deleted on PC B");
+        assert!(!pc_b.join("notes/doc_6.md").exists(), "doc_6 must be deleted on PC B");
+        assert!(!pc_b.join("empty_dir").exists(), "empty_dir must be deleted on PC B");
+    }
+
+    #[test]
+    fn issue_808_rename_on_a_edit_on_b_blocked_push_then_manual_pull_creates_conflict_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc_a = tmp.path().join("pc_a");
+        let pc_b = tmp.path().join("pc_b");
+        let vault_dir = tmp.path().join("vault");
+        std::fs::create_dir_all(&pc_a).unwrap();
+        std::fs::create_dir_all(&pc_b).unwrap();
+        std::fs::create_dir_all(&vault_dir).unwrap();
+
+        // 1. Both PC A and PC B are synced with `同步测试文件_2-2.md`
+        std::fs::write(pc_a.join("同步测试文件_2-2.md"), "# 初始正文\n").unwrap();
+        cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+        cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(pc_b.join("同步测试文件_2-2.md").is_file());
+
+        // 2. PC A renames `同步测试文件_2-2.md` -> `同步测试文件_2_2.md` and syncs to cloud
+        std::fs::rename(pc_a.join("同步测试文件_2-2.md"), pc_a.join("同步测试文件_2_2.md")).unwrap();
+        cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+
+        // 3. PC B modifies old `同步测试文件_2-2.md` and saves -> push detects conflict & does NOT upload old path
+        std::fs::write(pc_b.join("同步测试文件_2-2.md"), "# 初始正文\n电脑B离线编辑内容\n").unwrap();
+        let push_res = cloud_vault_push_full_options_inner(&pc_b, &vault_dir, "", false, false, false, 5, false).unwrap();
+        assert_eq!(push_res.uploaded, 0, "PC B push must NOT re-upload old renamed file");
+        assert!(
+            push_res.message.contains("多端并发修改"),
+            "PC B push must report concurrent modification, got: {}",
+            push_res.message
+        );
+
+        // Critical invariant (#808): PC B's local_base MUST still remember `同步测试文件_2-2.md`
+        // after the blocked push so "稍后处理" + manual Pull still reconciles the rename conflict!
+        let base_after_blocked_push = read_local_base_manifest(&pc_b).unwrap();
+        assert!(
+            base_after_blocked_push.files.contains_key("同步测试文件_2-2.md"),
+            "blocked push must NOT wipe locally-existing remotely-renamed file from local_base"
+        );
+
+        // 4. User chooses "稍后处理", then later runs manual Pull on PC B
+        let pull_res = cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(
+            pull_res.message.contains("冲突"),
+            "manual pull MUST report conflict so frontend opens SyncConflictModal, got: {}",
+            pull_res.message
+        );
+        assert!(pc_b.join("同步测试文件_2_2.md").is_file(), "renamed file must be downloaded");
+        assert!(
+            !pc_b.join("同步测试文件_2-2.md").exists(),
+            "old filename MUST be removed after converting to conflict copy (ZERO dual-live!)"
+        );
+
+        // 5. Verify conflict copy exists on disk with PC B's edits and is paired to `同步测试文件_2_2.md`
+        let conflict_files: Vec<PathBuf> = std::fs::read_dir(&pc_b)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.contains("同步测试文件_2_2") && n.contains("冲突副本"))
+            })
+            .collect();
+        assert_eq!(conflict_files.len(), 1, "expected exactly 1 conflict copy, got: {conflict_files:?}");
+        let conflict_content = std::fs::read_to_string(&conflict_files[0]).unwrap();
+        assert!(conflict_content.contains("电脑B离线编辑内容"));
     }
 }

@@ -556,7 +556,17 @@ async function toggle(node: Node, how: 'click' | 'dblclick' | 'caret' = 'click',
       next.add(node.path);
     }
     multiSelected.value = next;
-    selected.value = { path: node.path, isDir: !!node.is_dir };
+    if (next.has(node.path)) {
+      selected.value = { path: node.path, isDir: !!node.is_dir };
+    } else if (next.size > 0) {
+      const remainingPath = Array.from(next)[next.size - 1];
+      const remainingNode = findNode(remainingPath);
+      if (remainingNode) {
+        selected.value = { path: remainingNode.path, isDir: !!remainingNode.is_dir };
+      }
+    } else {
+      selected.value = { path: node.path, isDir: !!node.is_dir };
+    }
     return;
   }
   if (how === 'click' && ev && ev.shiftKey && selected.value?.path) {
@@ -2364,6 +2374,16 @@ function onTreeKey(e: KeyboardEvent) {
   const isRename = e.key === 'F2' && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey;
   const isDelete = !isRename && isDeleteChord(e);
   if (!isRename && !isDelete) return;
+  if (isDelete && multiSelected.value.size > 0) {
+    const resolved = resolvePrunedMultiSelected();
+    if (resolved.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeCtx();
+      deleteTargets.value = resolved;
+      return;
+    }
+  }
   const sel = selected.value;
   const node = sel ? findNode(sel.path) : null;
   if (!node) return;
@@ -2465,63 +2485,163 @@ function onRenameKey(e: KeyboardEvent) {
 // and the backdrop), with the file/folder wording and the trash-vs-permanent
 // note coming from the locale files.
 // ---------------------------------------------------------------------------
-const deleteTarget = ref<Node | null>(null);
+// #806 — Support deleting either a single node or all multi-selected files/folders at once.
+const deleteTargets = ref<Node[]>([]);
+const deleteTarget = computed<Node | null>(() => (deleteTargets.value.length === 1 ? deleteTargets.value[0] : null));
+const deleteModalOpen = computed(() => deleteTargets.value.length > 0);
+const deleteBatchSummary = computed(() => {
+  const list = deleteTargets.value;
+  const files = list.filter((n) => !n.is_dir).length;
+  const dirs = list.filter((n) => n.is_dir).length;
+  return { total: list.length, files, dirs, preview: list.slice(0, 6) };
+});
+
+function resolvePrunedMultiSelected(): Node[] {
+  if (multiSelected.value.size === 0) return [];
+  const pruned = pruneNestedPaths(Array.from(multiSelected.value));
+  return pruned
+    .filter((p) => !root.value || !samePath(p, root.value.path))
+    .map((p) => findNode(p))
+    .filter((n): n is Node => !!n);
+}
+
+const multiSelectedDeleteCount = computed(() => resolvePrunedMultiSelected().length);
 
 function deleteNode(node: Node) {
   closeCtx();
-  deleteTarget.value = node;
+  if (multiSelected.value.size > 1 && multiSelected.value.has(node.path)) {
+    const resolved = resolvePrunedMultiSelected();
+    if (resolved.length > 0) {
+      deleteTargets.value = resolved;
+      return;
+    }
+  }
+  if (root.value && samePath(node.path, root.value.path)) return;
+  deleteTargets.value = [node];
 }
 
 async function confirmDelete() {
-  const node = deleteTarget.value;
-  deleteTarget.value = null;
-  if (!node) return;
+  const targets = deleteTargets.value;
+  deleteTargets.value = [];
+  if (targets.length === 0) return;
 
-  // The delete is held for a few seconds so the toast can offer Undo. The
-  // file is untouched until then; the tree hides it in the meantime.
-  const path = node.path;
-  const name = node.name;
-  const isDir = !!node.is_dir;
-  if (editing.value && (samePath(editing.value.parent, path) || (isDir && segmentsBelow(path, editing.value.parent) !== null))) {
-    editing.value = null;
-  }
-  await pendingDeletes.schedule({
-    path,
-    name,
-    isDir,
-    delayMs: UNDO_WINDOW_MS,
-    commit: async () => {
-      try {
-        if (isSafPath(path) && workspace.safTreeUri) {
-          const { safDelete } = await import('../lib/saf-fs');
-          await safDelete(workspace.safTreeUri, fromSafPath(path));
-        } else {
-          await invoke('fs_delete', { path });
-        }
-        // Close open tabs whose backing file was deleted so auto-save / blur
-        // can never silently recreate a deleted daily note or blank document.
-        const toClose = tabs.tabs.filter((tb) => {
-          const backing = tb.textpackPath || tb.filePath;
-          return (
-            backing &&
-            (samePath(backing, path) || (isDir && segmentsBelow(path, backing) !== null))
-          );
-        });
-        for (const tb of toClose) {
-          tabs.closeTab(tb.id);
-        }
-        window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path } }));
-      } catch (e) {
-        toasts.error(t('toast.deleteFailed', { error: String(e) }));
+  multiSelected.value = new Set();
+
+  const deleteSinglePath = async (node: Node): Promise<boolean> => {
+    const path = node.path;
+    const isDir = !!node.is_dir;
+    try {
+      if (isSafPath(path) && workspace.safTreeUri) {
+        const { safDelete } = await import('../lib/saf-fs');
+        await safDelete(workspace.safTreeUri, fromSafPath(path));
+      } else {
+        await invoke('fs_delete', { path });
       }
-      scheduleRefresh();
-    },
-  });
-  scheduleRefresh();
-  toasts.push(t('explorer.deleted', { name }), 'success', UNDO_WINDOW_MS, () => {
-    if (!pendingDeletes.undo(path)) return;
+      // Close open tabs whose backing file was deleted so auto-save / blur
+      // can never silently recreate a deleted daily note or blank document.
+      const toClose = tabs.tabs.filter((tb) => {
+        const backing = tb.textpackPath || tb.filePath;
+        return (
+          backing &&
+          (samePath(backing, path) || (isDir && segmentsBelow(path, backing) !== null))
+        );
+      });
+      for (const tb of toClose) {
+        tabs.closeTab(tb.id);
+      }
+      return true;
+    } catch (e) {
+      toasts.error(t('toast.deleteFailed', { error: String(e) }));
+      return false;
+    }
+  };
+
+  for (const node of targets) {
+    if (
+      editing.value &&
+      (samePath(editing.value.parent, node.path) ||
+        (node.is_dir && segmentsBelow(node.path, editing.value.parent) !== null))
+    ) {
+      editing.value = null;
+    }
+  }
+
+  if (targets.length === 1) {
+    const node = targets[0];
+    const path = node.path;
+    const name = node.name;
+    const isDir = !!node.is_dir;
+    await pendingDeletes.schedule({
+      path,
+      name,
+      isDir,
+      delayMs: UNDO_WINDOW_MS,
+      commit: async () => {
+        const ok = await deleteSinglePath(node);
+        if (ok) {
+          window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path } }));
+        }
+        scheduleRefresh();
+      },
+    });
     scheduleRefresh();
-    toasts.info(t('explorer.deleteUndone', { name }));
+    toasts.push(t('explorer.deleted', { name }), 'success', UNDO_WINDOW_MS, () => {
+      if (!pendingDeletes.undo(path)) return;
+      scheduleRefresh();
+      toasts.info(t('explorer.deleteUndone', { name }));
+    }, { actionLabel: t('explorer.undo') });
+    return;
+  }
+
+  // #806 — Batch delete: schedule every selected item under a unified undo window
+  // and emit a single `solomd:workspace-mutated` once the batch commits (or on partial undo).
+  let remaining = targets.length;
+  const committedPaths: string[] = [];
+  let mutatedDispatched = false;
+  const emitBatchMutatedOnce = () => {
+    if (mutatedDispatched || committedPaths.length === 0) return;
+    mutatedDispatched = true;
+    window.dispatchEvent(
+      new CustomEvent('solomd:workspace-mutated', { detail: { path: committedPaths[0] } }),
+    );
+  };
+  for (const node of targets) {
+    await pendingDeletes.schedule({
+      path: node.path,
+      name: node.name,
+      isDir: !!node.is_dir,
+      delayMs: UNDO_WINDOW_MS,
+      commit: async () => {
+        const ok = await deleteSinglePath(node);
+        if (ok) committedPaths.push(node.path);
+        remaining -= 1;
+        if (remaining <= 0) {
+          emitBatchMutatedOnce();
+          scheduleRefresh();
+        }
+      },
+    });
+  }
+  scheduleRefresh();
+  const count = targets.length;
+  const deletedMsg =
+    settings.language === 'zh' ? `已删除 ${count} 个项目` : `Deleted ${count} items`;
+  toasts.push(deletedMsg, 'success', UNDO_WINDOW_MS, () => {
+    let restored = 0;
+    for (const node of targets) {
+      if (pendingDeletes.undo(node.path)) {
+        restored += 1;
+        remaining -= 1;
+      }
+    }
+    if (committedPaths.length > 0) {
+      emitBatchMutatedOnce();
+    }
+    if (restored === 0) return;
+    scheduleRefresh();
+    const undoneMsg =
+      settings.language === 'zh' ? `已撤销删除 ${restored} 个项目` : `Restored ${restored} items`;
+    toasts.info(undoneMsg);
   }, { actionLabel: t('explorer.undo') });
 }
 
@@ -3121,7 +3241,9 @@ onBeforeUnmount(() => {
         :aria-keyshortcuts="macKeys ? 'Meta+Backspace' : 'Delete'"
         @click="deleteNode(ctx.node)"
       >
-        <span>{{ t('explorer.delete') || 'Delete' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>D</u>)</span></span>
+        <span>
+          {{ t('explorer.delete') || 'Delete' }}<template v-if="multiSelectedDeleteCount > 1 && multiSelected.has(ctx.node.path)"> ({{ multiSelectedDeleteCount }})</template><span v-if="!isMobile()" class="ftree__ctx-acc">(<u>D</u>)</span>
+        </span>
         <kbd v-if="!isMobile()" class="ftree__ctx-kbd">{{ deleteKbd }}</kbd>
       </button>
       <div v-if="ctx.node" class="ftree__ctx-sep"></div>
@@ -3166,18 +3288,51 @@ onBeforeUnmount(() => {
          some platforms, and a mis-aimed right-click → Delete should not be one
          keystroke away from losing a folder. -->
     <DsModal
-      :model-value="!!deleteTarget"
+      :model-value="deleteModalOpen"
       :title="t('explorer.deleteTitle')"
       width="420px"
-      @update:model-value="deleteTarget = null"
+      @update:model-value="deleteTargets = []"
     >
-      <p class="ftree__confirm-msg">
+      <p v-if="deleteTarget" class="ftree__confirm-msg">
         {{
-          deleteTarget?.is_dir
-            ? t('explorer.deleteFolderMsg', { name: deleteTarget?.name ?? '' })
-            : t('explorer.deleteFileMsg', { name: deleteTarget?.name ?? '' })
+          deleteTarget.is_dir
+            ? t('explorer.deleteFolderMsg', { name: deleteTarget.name })
+            : t('explorer.deleteFileMsg', { name: deleteTarget.name })
         }}
       </p>
+      <div v-else class="ftree__confirm-batch">
+        <p class="ftree__confirm-msg">
+          {{
+            settings.language === 'zh'
+              ? `确定要删除选中的 ${deleteBatchSummary.total} 个项目吗？（${
+                  deleteBatchSummary.files > 0 && deleteBatchSummary.dirs > 0
+                    ? `${deleteBatchSummary.files} 个文件、${deleteBatchSummary.dirs} 个文件夹`
+                    : deleteBatchSummary.dirs > 0
+                      ? `${deleteBatchSummary.dirs} 个文件夹`
+                      : `${deleteBatchSummary.files} 个文件`
+                }）`
+              : `Delete ${deleteBatchSummary.total} selected items? (${
+                  deleteBatchSummary.files > 0 && deleteBatchSummary.dirs > 0
+                    ? `${deleteBatchSummary.files} files, ${deleteBatchSummary.dirs} folders`
+                    : deleteBatchSummary.dirs > 0
+                      ? `${deleteBatchSummary.dirs} folders`
+                      : `${deleteBatchSummary.files} files`
+                })`
+          }}
+        </p>
+        <ul class="ftree__confirm-list">
+          <li v-for="item in deleteBatchSummary.preview" :key="item.path">
+            {{ item.is_dir ? '📁 ' : '📄 ' }}{{ item.name }}
+          </li>
+          <li v-if="deleteBatchSummary.total > deleteBatchSummary.preview.length" class="ftree__confirm-more">
+            {{
+              settings.language === 'zh'
+                ? `… 另有 ${deleteBatchSummary.total - deleteBatchSummary.preview.length} 项`
+                : `… and ${deleteBatchSummary.total - deleteBatchSummary.preview.length} more`
+            }}
+          </li>
+        </ul>
+      </div>
       <!-- #112 — desktop deletes go to the OS trash and are recoverable; a
            phone has no user-visible trash, so the wording stays honest per
            platform. Server-side, the delete is also held briefly so the toast
@@ -3186,7 +3341,7 @@ onBeforeUnmount(() => {
         {{ isMobile() ? t('explorer.deletePermanent') : t('explorer.deleteTrash') }}
       </p>
       <template #footer>
-        <DsButton variant="ghost" @click="deleteTarget = null">{{ t('explorer.cancel') }}</DsButton>
+        <DsButton variant="ghost" @click="deleteTargets = []">{{ t('explorer.cancel') }}</DsButton>
         <DsButton variant="danger" @click="confirmDelete">{{ t('explorer.delete') }}</DsButton>
       </template>
     </DsModal>
@@ -4287,6 +4442,23 @@ export const FileTreeNode = defineComponent({
   color: var(--text);
   line-height: 1.5;
   word-break: break-word;
+}
+.ftree__confirm-list {
+  margin: var(--sp-2) 0 0;
+  padding: 6px 10px;
+  list-style: none;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+.ftree__confirm-more {
+  color: var(--text-3);
+  font-style: italic;
 }
 .ftree__confirm-note {
   margin: var(--sp-2) 0 0;

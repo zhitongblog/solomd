@@ -171,7 +171,7 @@ export interface CodeCopyOptions {
   run?: CodeRunOptions;
 }
 
-interface CodeRunResult {
+export interface CodeRunResult {
   stdout: string;
   stderr: string;
   exitCode: number | null;
@@ -181,10 +181,39 @@ interface CodeRunResult {
   runtime: string;
 }
 
-function renderRunOutput(
+/** #751 — Parse a Markdown opening fence line (e.g. `` ```python ``, `~~~bash`,
+ *  indented `  ```js`) and return the lowercase runnable language if supported. */
+export function extractRunnableFenceLanguage(openLine: string): string | null {
+  const m = /^\s*(?:>\s*)*(?:`{3,}|~{3,})\s*([^\s{]+)/.exec(openLine);
+  if (!m) return null;
+  const lang = m[1].toLowerCase().replace(/^language-/, '');
+  return RUNNABLE_CODE_LANGUAGES.has(lang) ? lang : null;
+}
+
+/** #751 — Execute a fenced code block via the Rust `run_code_block` command. */
+export async function runCodeBlock(
+  lang: string,
+  code: string,
+  opts: CodeRunOptions,
+): Promise<CodeRunResult | { error: string }> {
+  try {
+    return await invoke<CodeRunResult>('run_code_block', {
+      language: lang,
+      code,
+      workspace: opts.workspace || null,
+      timeoutSec: opts.timeoutSec ?? 10,
+      maxLines: opts.maxLines ?? 200,
+    });
+  } catch (err) {
+    return { error: String(err) };
+  }
+}
+
+export function renderRunOutput(
   shell: HTMLElement,
   res: CodeRunResult | { error: string },
   opts: CodeRunOptions,
+  onClear?: () => void,
 ): void {
   let panel = shell.querySelector<HTMLElement>(':scope > .code-run-output');
   if (!panel) {
@@ -274,6 +303,7 @@ function renderRunOutput(
   clearBtn.textContent = opts.clearLabel || '×';
   clearBtn.addEventListener('click', () => {
     panel?.remove();
+    onClear?.();
   });
 
   actions.append(copyBtn, toggleBtn, clearBtn);

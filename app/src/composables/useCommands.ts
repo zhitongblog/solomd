@@ -937,7 +937,7 @@ export function useCommands(): Command[] {
         }
         try {
           const { invoke } = await import('@tauri-apps/api/core');
-          const res = await invoke<{ downloaded: number }>('webdav_pull_workspace', {
+          const res = await invoke<{ downloaded: number; message?: string }>('webdav_pull_workspace', {
             workspace: ws.currentFolder,
             url: settings.webdavUrl,
             username: settings.webdavUsername,
@@ -945,13 +945,21 @@ export function useCommands(): Command[] {
             remotePath: settings.webdavRemotePath,
             encrypted: settings.webdavEncrypted,
             passphrase: settings.webdavPassphrase,
+            autoWorkspaceSubdir: settings.webdavAutoSubdir,
+            categorizeFiles: settings.webdavCategorizeFiles,
+            maxVersions: settings.syncMaxVersions,
           });
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+          window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(
-            settings.language === 'zh'
-              ? `WebDAV 下载完成（共更新 ${res.downloaded} 个文件）`
-              : `WebDAV download complete (${res.downloaded} files updated)`,
+            res.message ||
+              (settings.language === 'zh'
+                ? `WebDAV 下载完成（共更新 ${res.downloaded} 个文件）`
+                : `WebDAV download complete (${res.downloaded} files updated)`),
           );
+          if (/(?:冲突|conflict)/i.test(res.message || '')) {
+            window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
+          }
         } catch (e) {
           toasts.warning(`WebDAV: ${e}`);
         }
@@ -1065,6 +1073,9 @@ export function useCommands(): Command[] {
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
+          if (/(?:冲突|conflict)/i.test(res.message || '')) {
+            window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
+          }
         } catch (e) {
           toasts.warning(`Cloud API: ${e}`);
         }
@@ -1138,6 +1149,9 @@ export function useCommands(): Command[] {
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
+          if (/(?:冲突|conflict)/i.test(res.message || '')) {
+            window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
+          }
         } catch (e) {
           toasts.warning(`Cloud Folder: ${e}`);
         }

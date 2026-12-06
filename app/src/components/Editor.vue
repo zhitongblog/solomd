@@ -81,7 +81,7 @@ import { useToastsStore } from '../stores/toasts';
 import { useWorkspaceStore } from '../stores/workspace';
 import type { Tab } from '../types';
 import { livePreviewExtension, richHighlightOnly } from '../lib/cm-live-preview';
-import { liveEditExtension, setLiveEditCopyLabel } from '../lib/cm-live-render';
+import { liveEditExtension, setLiveEditCodeRunConfig, setLiveEditCopyLabel } from '../lib/cm-live-render';
 import { pdfPageBreaksExtension } from '../lib/pdf-page-breaks';
 import {
   liveBlocksExtension,
@@ -5021,6 +5021,16 @@ function foldExtensionFor(on: boolean) {
 // access to the i18n store — hand it a getter so its label tracks the UI
 // language like every other string.
 setLiveEditCopyLabel(() => t('toolbar.copy'));
+setLiveEditCodeRunConfig(() => ({
+  enabled: settings.codeBlockRunEnabled,
+  label: t('codeRun.run'),
+  runningLabel: t('codeRun.running'),
+  copyOutputLabel: t('toolbar.copy'),
+  clearLabel: t('codeRun.clear'),
+  workspace: workspace.currentFolder,
+  timeoutSec: settings.codeBlockRunTimeoutSec,
+  maxLines: settings.codeBlockRunMaxLines,
+}));
 
 function richExtensionsFor(tab: Tab) {
   if (tab.language !== 'markdown') return [];
@@ -7253,6 +7263,16 @@ watch(
   () => {
     view?.dispatch({ effects: richCompartment.reconfigure(richExtensionsFor(props.tab)) });
   }
+);
+
+// #751 — Reconfigure Live Edit decorations & plain-editor code blocks immediately
+// whenever opt-in code block execution settings change.
+watch(
+  () => [settings.codeBlockRunEnabled, settings.codeBlockRunTimeoutSec, settings.codeBlockRunMaxLines],
+  () => {
+    view?.dispatch({ effects: richCompartment.reconfigure(richExtensionsFor(props.tab)) });
+    void processPlainLiveRenderedBlocks();
+  },
 );
 
 // v2.3 / #512 / #516: switching into / out of `liveEdit` swaps the rich extension

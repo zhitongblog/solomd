@@ -8,7 +8,7 @@
  * `<<<<<<<<` diff-based merging anchored on the working copy, and confirms
  * before destructive resolution.
  */
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
@@ -19,6 +19,12 @@ import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { samePath } from '../lib/path-key';
+import {
+  applyHunkChoices,
+  buildSideBySideDiff,
+  type SideBySideDiffResult,
+  type SideBySideRow,
+} from '../lib/conflict-diff';
 
 export interface SyncConflictEntry {
   base_rel: string;
@@ -67,6 +73,106 @@ const selectedRel = ref<string | null>(null);
 const diff = ref<SyncConflictDiff | null>(null);
 const diffLoading = ref(false);
 const mergedText = ref('');
+
+// #804 — WinMerge / Beyond Compare-style side-by-side comparison state
+const viewMode = ref<'sideBySide' | 'merge'>('sideBySide');
+const onlyDiffRows = ref(false);
+const wrapLines = ref(true);
+const activeHunkIndex = ref(0);
+const hunkChoices = ref<Record<number, 'left' | 'right' | 'both'>>({});
+const manualEdited = ref(false);
+const sbsScrollRef = ref<HTMLElement | null>(null);
+
+const sideBySide = computed<SideBySideDiffResult | null>(() => {
+  if (!diff.value) return null;
+  return buildSideBySideDiff(diff.value.base_text, diff.value.conflict_text);
+});
+
+type VisibleSbsItem =
+  | { kind: 'row'; row: SideBySideRow; rowIdx: number; isHunkStart: boolean }
+  | { kind: 'fold'; key: string; hiddenCount: number };
+
+const visibleSideBySideRows = computed<VisibleSbsItem[]>(() => {
+  const sbs = sideBySide.value;
+  if (!sbs) return [];
+  const CONTEXT = 3;
+  const keep = new Uint8Array(sbs.rows.length);
+  if (!onlyDiffRows.value) {
+    keep.fill(1);
+  } else {
+    for (const h of sbs.hunks) {
+      const from = Math.max(0, h.rowStart - CONTEXT);
+      const to = Math.min(sbs.rows.length - 1, h.rowEnd + CONTEXT);
+      for (let i = from; i <= to; i++) keep[i] = 1;
+    }
+  }
+  const out: VisibleSbsItem[] = [];
+  let hiddenRun = 0;
+  for (let i = 0; i < sbs.rows.length; i++) {
+    if (!keep[i]) {
+      hiddenRun += 1;
+      continue;
+    }
+    if (hiddenRun > 0) {
+      out.push({ kind: 'fold', key: `fold-${i}`, hiddenCount: hiddenRun });
+      hiddenRun = 0;
+    }
+    const row = sbs.rows[i];
+    const isHunkStart =
+      row.hunkIndex >= 0 && (i === 0 || sbs.rows[i - 1].hunkIndex !== row.hunkIndex);
+    out.push({ kind: 'row', row, rowIdx: i, isHunkStart });
+  }
+  if (hiddenRun > 0) {
+    out.push({ kind: 'fold', key: `fold-end`, hiddenCount: hiddenRun });
+  }
+  return out;
+});
+
+function effectiveHunkChoice(hunkIndex: number): 'left' | 'right' | 'both' {
+  return hunkChoices.value[hunkIndex] ?? 'left';
+}
+
+async function setHunkChoice(hunkIndex: number, choice: 'left' | 'right' | 'both') {
+  if (manualEdited.value) {
+    const msg = zh.value
+      ? '你在「手工合并编辑」中已有自定义修改，按差异块选择将根据并排选项重新生成合并内容并覆盖手工修改，是否继续？'
+      : 'You have manual edits in the Merge Editor. Picking a hunk here will regenerate the merged text and overwrite those manual edits. Continue?';
+    let ok = false;
+    try {
+      ok = await tauriConfirm(msg, {
+        title: zh.value ? '覆盖手工修改确认' : 'Overwrite Manual Edits',
+        kind: 'warning',
+      });
+    } catch {
+      ok = window.confirm(msg);
+    }
+    if (!ok) return;
+    manualEdited.value = false;
+  }
+  hunkChoices.value = { ...hunkChoices.value, [hunkIndex]: choice };
+  activeHunkIndex.value = hunkIndex;
+  if (sideBySide.value) {
+    mergedText.value = applyHunkChoices(sideBySide.value, hunkChoices.value);
+  }
+}
+
+function applyManualPreset(text: string) {
+  mergedText.value = text;
+  manualEdited.value = true;
+}
+
+function jumpToHunk(delta: number) {
+  const sbs = sideBySide.value;
+  if (!sbs || sbs.hunks.length === 0) return;
+  const total = sbs.hunks.length;
+  activeHunkIndex.value = (activeHunkIndex.value + delta + total) % total;
+  void nextTick(() => {
+    const host = sbsScrollRef.value;
+    if (!host) return;
+    const target = host.querySelector<HTMLElement>(`[data-hunk-idx="${activeHunkIndex.value}"]`);
+    target?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+}
 
 const selectedEntry = computed(
   () => conflicts.value.find((c) => c.conflict_rel === selectedRel.value) ?? null,
@@ -187,7 +293,16 @@ async function loadDiff() {
     });
     if (seq !== diffSeq) return;
     diff.value = res;
-    mergedText.value = res.base_text || res.conflict_text;
+    manualEdited.value = false;
+    activeHunkIndex.value = 0;
+    if (res.base_text === '' && res.conflict_text !== '') {
+      // Keep UI hunk selection 100% consistent with mergedText when working copy is empty.
+      hunkChoices.value = { 0: 'right' };
+      mergedText.value = res.conflict_text;
+    } else {
+      hunkChoices.value = {};
+      mergedText.value = res.base_text;
+    }
   } catch (e) {
     if (seq !== diffSeq) return;
     diff.value = null;
@@ -308,9 +423,15 @@ watch(
 
 <template>
   <DsModal
+    class="sync-conflict-modal"
     :model-value="props.modelValue"
     :title="zh ? '同步冲突与快照管理' : 'Sync Conflict & Snapshot Manager'"
     width="1120px"
+    :resizable="true"
+    :draggable="true"
+    :min-width="760"
+    :min-height="500"
+    persist-key="solomd.modal.syncConflict.v1"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="scm">
@@ -368,7 +489,178 @@ watch(
           <div v-if="diffLoading" class="scm__empty">{{ zh ? '正在计算差异…' : 'Computing diff…' }}</div>
 
           <template v-else-if="diff">
-            <div class="scm__split">
+            <div class="scm__modebar">
+              <div class="scm__tabs" role="tablist">
+                <button
+                  type="button"
+                  role="tab"
+                  class="scm__tab"
+                  :class="{ 'is-active': viewMode === 'sideBySide' }"
+                  @click="viewMode = 'sideBySide'"
+                >
+                  {{ zh ? '并排比对' : 'Side-by-Side Diff' }}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  class="scm__tab"
+                  :class="{ 'is-active': viewMode === 'merge' }"
+                  @click="viewMode = 'merge'"
+                >
+                  {{ zh ? '手工合并编辑' : 'Merge Editor' }}
+                </button>
+              </div>
+              <div v-if="viewMode === 'sideBySide' && sideBySide" class="scm__sbs-tools">
+                <span class="scm__diff-stats">
+                  {{
+                    zh
+                      ? `${sideBySide.hunks.length} 处差异（修改 ${sideBySide.modifiedLines} / 新增 +${sideBySide.addedLines} / 删除 -${sideBySide.removedLines}）`
+                      : `${sideBySide.hunks.length} hunk(s) (~${sideBySide.modifiedLines} / +${sideBySide.addedLines} / -${sideBySide.removedLines})`
+                  }}
+                </span>
+                <DsButton
+                  v-if="sideBySide.hunks.length > 0"
+                  variant="ghost"
+                  size="sm"
+                  @click="jumpToHunk(-1)"
+                >
+                  {{ zh ? '↑ 上一处' : '↑ Prev' }}
+                </DsButton>
+                <span v-if="sideBySide.hunks.length > 0" class="scm__hunk-pos">
+                  {{ activeHunkIndex + 1 }} / {{ sideBySide.hunks.length }}
+                </span>
+                <DsButton
+                  v-if="sideBySide.hunks.length > 0"
+                  variant="ghost"
+                  size="sm"
+                  @click="jumpToHunk(1)"
+                >
+                  {{ zh ? '↓ 下一处' : '↓ Next' }}
+                </DsButton>
+                <label class="scm__chk">
+                  <input v-model="onlyDiffRows" type="checkbox" />
+                  <span>{{ zh ? '仅看差异' : 'Changes only' }}</span>
+                </label>
+                <label class="scm__chk">
+                  <input v-model="wrapLines" type="checkbox" />
+                  <span>{{ zh ? '自动换行' : 'Wrap' }}</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- #804 — WinMerge / Beyond Compare-style side-by-side line & inline diff -->
+            <div v-if="viewMode === 'sideBySide' && sideBySide" class="scm__sbs-wrap">
+              <div class="scm__sbs-head">
+                <div class="scm__sbs-col-title">
+                  {{ zh ? '左侧：当前工作副本' : 'Left: Working Copy' }}
+                </div>
+                <div class="scm__sbs-col-title">
+                  {{ zh ? '右侧：同步冲突副本' : 'Right: Conflict Copy' }}
+                </div>
+              </div>
+              <div
+                ref="sbsScrollRef"
+                class="scm__sbs-scroll"
+                :class="{ 'is-nowrap': !wrapLines }"
+              >
+                <div v-if="sideBySide.hunks.length === 0" class="scm__empty">
+                  {{ zh ? '工作副本与冲突副本内容完全一致，可直接保留工作副本。' : 'Both files have identical content.' }}
+                </div>
+                <template v-else>
+                  <template v-for="item in visibleSideBySideRows" :key="item.kind === 'fold' ? item.key : item.rowIdx">
+                    <div v-if="item.kind === 'fold'" class="scm__sbs-fold">
+                      {{
+                        zh
+                          ? `⋯ 已折叠 ${item.hiddenCount} 行相同内容 ⋯`
+                          : `⋯ ${item.hiddenCount} unchanged line(s) hidden ⋯`
+                      }}
+                    </div>
+                    <template v-else>
+                    <div
+                      v-if="item.isHunkStart"
+                      class="scm__sbs-hunk-bar"
+                      :class="{ 'is-current': item.row.hunkIndex === activeHunkIndex }"
+                      :data-hunk-idx="item.row.hunkIndex"
+                    >
+                      <span class="scm__sbs-hunk-label">
+                        {{ zh ? `差异块 #${item.row.hunkIndex + 1}` : `Diff #${item.row.hunkIndex + 1}` }}
+                      </span>
+                      <div class="scm__sbs-hunk-picks">
+                        <button
+                          type="button"
+                          class="scm__pick-btn"
+                          :class="{ 'is-selected': effectiveHunkChoice(item.row.hunkIndex) === 'left' }"
+                          @click="setHunkChoice(item.row.hunkIndex, 'left')"
+                        >
+                          {{ zh ? '采用左侧' : 'Use Left' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="scm__pick-btn"
+                          :class="{ 'is-selected': effectiveHunkChoice(item.row.hunkIndex) === 'right' }"
+                          @click="setHunkChoice(item.row.hunkIndex, 'right')"
+                        >
+                          {{ zh ? '采用右侧' : 'Use Right' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="scm__pick-btn"
+                          :class="{ 'is-selected': effectiveHunkChoice(item.row.hunkIndex) === 'both' }"
+                          @click="setHunkChoice(item.row.hunkIndex, 'both')"
+                        >
+                          {{ zh ? '两版保留' : 'Keep Both' }}
+                        </button>
+                      </div>
+                    </div>
+                    <div class="scm__sbs-row" :class="`scm__sbs-row--${item.row.kind}`">
+                      <div
+                        class="scm__sbs-cell scm__sbs-cell--left"
+                        :class="{
+                          'is-del': item.row.kind === 'del' || item.row.kind === 'modify',
+                          'is-empty': item.row.leftLineNo === null,
+                          'is-dimmed': item.row.hunkIndex >= 0 && effectiveHunkChoice(item.row.hunkIndex) === 'right',
+                        }"
+                      >
+                        <span class="scm__sbs-ln">{{ item.row.leftLineNo ?? '' }}</span>
+                        <span class="scm__sbs-code">
+                          <template v-if="item.row.leftSpans">
+                            <span
+                              v-for="(sp, si) in item.row.leftSpans"
+                              :key="si"
+                              :class="sp.kind === 'del' ? 'scm__inline-del' : ''"
+                            >{{ sp.text }}</span>
+                          </template>
+                          <template v-else>{{ item.row.leftText }}</template>
+                        </span>
+                      </div>
+                      <div
+                        class="scm__sbs-cell scm__sbs-cell--right"
+                        :class="{
+                          'is-add': item.row.kind === 'add' || item.row.kind === 'modify',
+                          'is-empty': item.row.rightLineNo === null,
+                          'is-dimmed': item.row.hunkIndex >= 0 && effectiveHunkChoice(item.row.hunkIndex) === 'left',
+                        }"
+                      >
+                        <span class="scm__sbs-ln">{{ item.row.rightLineNo ?? '' }}</span>
+                        <span class="scm__sbs-code">
+                          <template v-if="item.row.rightSpans">
+                            <span
+                              v-for="(sp, si) in item.row.rightSpans"
+                              :key="si"
+                              :class="sp.kind === 'add' ? 'scm__inline-add' : ''"
+                            >{{ sp.text }}</span>
+                          </template>
+                          <template v-else>{{ item.row.rightText }}</template>
+                        </span>
+                      </div>
+                    </div>
+                    </template>
+                  </template>
+                </template>
+              </div>
+            </div>
+
+            <div v-else class="scm__split">
               <div class="scm__pane">
                 <div class="scm__pane-head">
                   <span>{{ zh ? `差异参考 (+${diff.added_lines} / -${diff.removed_lines})` : `Diff Reference (+${diff.added_lines} / -${diff.removed_lines})` }}</span>
@@ -393,22 +685,22 @@ watch(
                 <div class="scm__pane-head">
                   <span>{{ zh ? '手工合并修复区' : 'Merge Editor' }}</span>
                   <div class="scm__merge-tools">
-                    <DsButton variant="ghost" size="sm" @click="mergedText = diff.base_text">
+                    <DsButton variant="ghost" size="sm" @click="applyManualPreset(diff.base_text)">
                       {{ zh ? '填入工作副本' : 'Working' }}
                     </DsButton>
-                    <DsButton variant="ghost" size="sm" @click="mergedText = diff.conflict_text">
+                    <DsButton variant="ghost" size="sm" @click="applyManualPreset(diff.conflict_text)">
                       {{ zh ? '填入冲突副本' : 'Conflict' }}
                     </DsButton>
                     <DsButton
                       variant="ghost"
                       size="sm"
-                      @click="mergedText = buildInlineDiffMerge(diff.base_text, diff.conflict_text)"
+                      @click="applyManualPreset(buildInlineDiffMerge(diff.base_text, diff.conflict_text))"
                     >
                       {{ zh ? '拼接工作&冲突副本 (<<<<<<<<)' : 'Inline Merge (<<<<<<<<)' }}
                     </DsButton>
                   </div>
                 </div>
-                <textarea v-model="mergedText" class="scm__textarea" spellcheck="false" />
+                <textarea v-model="mergedText" class="scm__textarea" spellcheck="false" @input="manualEdited = true" />
               </div>
             </div>
 
@@ -436,14 +728,13 @@ watch(
 </template>
 
 <style scoped>
-/* #687 — Fixed uniform modal height so switching conflicts or editing never jumps. */
+/* #687 / #804 — Fill resizable DsModal height smoothly without jumping. */
 .scm {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: 78vh;
-  min-height: 520px;
-  max-height: 86vh;
+  height: 100%;
+  min-height: 0;
 }
 .scm__bar {
   display: flex;
@@ -630,5 +921,214 @@ watch(
   padding-top: 6px;
   border-top: 1px solid var(--hairline);
   flex-shrink: 0;
+}
+.scm__modebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.scm__tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--fill-1);
+  border: 1px solid var(--hairline);
+}
+.scm__tab {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.scm__tab.is-active {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.scm__sbs-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.scm__diff-stats {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.scm__hunk-pos {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  padding: 0 2px;
+}
+.scm__sbs-fold {
+  padding: 4px 10px;
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--text-3);
+  background: color-mix(in srgb, var(--fill-1) 80%, transparent);
+  border-bottom: 1px solid var(--hairline);
+}
+.scm__chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+}
+.scm__sbs-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.scm__sbs-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--fill-1);
+  border-bottom: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+.scm__sbs-col-title {
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.scm__sbs-col-title + .scm__sbs-col-title {
+  border-left: 1px solid var(--hairline);
+}
+.scm__sbs-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.scm__sbs-hunk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--fill-1));
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  font-family: var(--font-ui);
+}
+.scm__sbs-hunk-bar.is-current {
+  background: color-mix(in srgb, var(--accent) 16%, var(--fill-1));
+}
+.scm__sbs-hunk-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.scm__sbs-hunk-picks {
+  display: inline-flex;
+  gap: 4px;
+}
+.scm__pick-btn {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.scm__pick-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.scm__pick-btn.is-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.scm__sbs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid color-mix(in srgb, var(--hairline) 45%, transparent);
+}
+.scm__sbs-cell {
+  display: flex;
+  min-width: 0;
+  line-height: 1.5;
+}
+.scm__sbs-cell--right {
+  border-left: 1px solid var(--hairline);
+}
+.scm__sbs-cell.is-del {
+  background: rgba(239, 68, 68, 0.11);
+}
+.scm__sbs-cell.is-add {
+  background: rgba(34, 197, 94, 0.11);
+}
+.scm__sbs-cell.is-empty {
+  background: color-mix(in srgb, var(--fill-1) 65%, transparent);
+}
+.scm__sbs-cell.is-dimmed {
+  opacity: 0.48;
+}
+.scm__sbs-ln {
+  width: 40px;
+  flex-shrink: 0;
+  padding: 1px 6px;
+  text-align: right;
+  color: var(--text-3);
+  user-select: none;
+  border-right: 1px solid color-mix(in srgb, var(--hairline) 60%, transparent);
+}
+.scm__sbs-code {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 8px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+}
+.scm__sbs-scroll.is-nowrap .scm__sbs-code {
+  white-space: pre;
+  word-break: normal;
+  overflow-x: auto;
+}
+.scm__inline-del {
+  background: rgba(239, 68, 68, 0.32);
+  border-radius: 2px;
+}
+.scm__inline-add {
+  background: rgba(34, 197, 94, 0.32);
+  border-radius: 2px;
+}
+</style>
+
+<style>
+/* #804 — Give SyncConflictModal a spacious default height and let user resizing stretch the inner body cleanly. */
+.sync-conflict-modal .ds-modal__panel {
+  height: 78vh;
+  max-height: 94vh;
+}
+.sync-conflict-modal .ds-modal__body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
 }
 </style>
