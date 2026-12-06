@@ -4787,7 +4787,7 @@ dependencies = [
 
 [[package]]
 name = "solomd"
-version = "5.5.0"
+version = "5.5.1"
 dependencies = [
  "arboard",
  "argon2",
