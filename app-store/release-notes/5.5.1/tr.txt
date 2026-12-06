@@ -1,0 +1,5 @@
+v5.5.1 Yenilikleri:
+- Yan Yana Çakışma Karşılaştırma: SyncConflictModal artık yeniden boyutlandırılabilir; satır içi fark vurgulama, katlanabilir bölgeler ve blok bazlı birleştirme seçimi sunar (#804 / #809).
+- Canlı Düzenlemede Kod Çalıştırma: CodeMirror canlı düzenleme moduna doğrudan Çalıştır düğmesi ve çıktı paneli eklendi (#751).
+- Dosya Ağacında Çoklu Silme: birden çok dosya ve klasörü toplu silin ve doğru şekilde geri alın (#806).
+- CJK Düzeltme ve Eşzamanlama Düzeltmeleri: kod blokları, frontmatter ve HTML etiketleri hariç tutuldu (#805); silme ve yeniden adlandırma yarış durumları giderildi (#807 / #808).

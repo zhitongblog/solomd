@@ -1,0 +1,5 @@
+Neu in v5.5.1:
+- Side-by-Side-Konfliktvergleich: Das SyncConflictModal ist nun größenveränderbar und bietet zeilenweisen Vergleich mit Inline-Hervorhebung, einklappbaren unveränderten Bereichen und Hunk-Auswahl (links/rechts/beide) (#804 / #809).
+- Live-Edit-Code-Runner: Fenced-Codeblöcke lassen sich nun direkt im Live-Edit-Modus ausführen, inkl. positionsverfolgtem Ausgabefeld (#751).
+- Mehrfach-Löschen im Dateibaum: Dateien, Ordner und gemischte Auswahlen können gesammelt gelöscht und zuverlässig rückgängig gemacht werden (#806).
+- CJK-Korrektur & Sync-Fixes: Codeblöcke, Inline-Code, Frontmatter und HTML-Tags werden von der CJK-Prüfung ausgeschlossen (#805); Race-Conditions beim Löschen, Umbenennen und Baidu-Shards wurden behoben (#807 / #808).

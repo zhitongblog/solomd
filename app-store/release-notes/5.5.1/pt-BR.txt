@@ -1,0 +1,5 @@
+Novidades da v5.5.1:
+- Comparação de conflitos lado a lado: SyncConflictModal redimensionável com destaque inline preciso, blocos recolhíveis e escolha por trecho (esquerda/direita/ambos) (#804 / #809).
+- Executor de código no Live Edit: botão Executar e painel de saída integrado diretamente no modo de edição ao vivo (#751).
+- Exclusão em lote na árvore de arquivos: exclua múltiplos arquivos e pastas selecionados com desfazer preciso (#806).
+- Correções de revisão CJK e sincronização: exclusão de blocos de código, frontmatter e tags HTML (#805) e correção de condições de corrida de exclusão e renomeação (#807 / #808).

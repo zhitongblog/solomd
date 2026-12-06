@@ -1,0 +1,5 @@
+Nieuw in v5.5.1:
+- Zij-aan-zij conflictvergelijking: SyncConflictModal is nu versleepbaar en schaalbaar met inline-diffmarkering, inklapbare gelijke regels en keuze per blok (#804 / #809).
+- Codeblok-uitvoerder in Live Edit: directe Uitvoeren-knop en positie-volgend uitvoerpaneel in de live-editor (#751).
+- Meervoudig verwijderen in bestandsboom: verwijder meerdere geselecteerde bestanden en mappen tegelijk met nauwkeurig ongedaan maken (#806).
+- CJK-proeflezen & sync-fixes: codeblokken, frontmatter en HTML-tags uitgesloten (#805); race-conditions bij verwijderen en hernoemen opgelost (#807 / #808).

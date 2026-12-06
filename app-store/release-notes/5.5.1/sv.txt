@@ -1,0 +1,5 @@
+Nyheter i v5.5.1:
+- Konfliktjämförelse sida vid sida: SyncConflictModal kan nu ändra storlek och erbjuder inline-diffmarkering, hopfällbara oförändrade block och val per block (#804 / #809).
+- Kodkörning i Live Edit: direkt Kör-knapp och utdatapanel som följer redigeringar i realtidsläget (#751).
+- Massborttagning i filträdet: ta bort flera markerade filer och mappar samtidigt med exakt ångra-stöd (#806).
+- CJK-korrektur & synkfixar: kodblock, frontmatter och HTML-taggar exkluderas (#805) och race-conditions vid borttagning och namnbyte har åtgärdats (#807 / #808).

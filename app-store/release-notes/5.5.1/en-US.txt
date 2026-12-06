@@ -1,0 +1,5 @@
+What's New in v5.5.1:
+- Side-by-Side Sync Conflict Diff & Resizable Modal: upgraded SyncConflictModal to a resizable, draggable dialog with pinpoint CJK + ASCII inline diff highlights, collapsible equal regions, per-hunk left/right/both merge choices, and automatic opening on command-palette pulls (#804 / #809).
+- Live Edit Code Block Runner: added an inline Run button and edit-tracked output widget directly inside CodeMirror Live Edit mode with one-click copy and clear (#751).
+- FileTree Multi-Select Batch Delete: batch-delete multi-selected files, folders, and mixed selections via context menu or keyboard Delete with nested-path pruning and accurate Undo (#806).
+- CJK Proofread & Sync Race Fixes: excluded code blocks, inline code, YAML frontmatter, and HTML tags from CJK proofreading (#805); fixed in-flight delete resurrection, Cloud Vault stale file cleanup, Baidu stale fs_id shard retry, and remote rename base-state protection (#807 / #808).

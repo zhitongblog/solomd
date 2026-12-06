@@ -59,7 +59,7 @@
   "tools": [
     {
       "name": "append_to_note",
-      "description": "Append text to an existing note. Requires --allow-write. A newline is inserted between existing content and new text if needed. Pass `workspace` (alias or absolute path) to target a non-default workspace; omit it to use the first registered workspace."
+      "description": "Append text to an existing note (.md, .markdown or .txt). Requires --allow-write. A newline is inserted between existing content and new text if needed. Pass `workspace` (alias or absolute path) to target a non-default workspace; omit it to use the first registered workspace."
     },
     {
       "name": "autogit_diff",

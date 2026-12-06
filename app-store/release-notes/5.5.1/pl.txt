@@ -1,0 +1,5 @@
+Nowości w v5.5.1:
+- Porównywanie konfliktów obok siebie: SyncConflictModal obsługuje zmianę rozmiaru, podświetlanie różnic w wierszu, zwijanie niezmienionych fragmentów i wybór zmian per blok (#804 / #809).
+- Uruchamianie bloków kodu w Live Edit: przycisk Uruchom i panel wyników śledzący pozycję bezpośrednio w trybie edycji na żywo (#751).
+- Zbiorcze usuwanie w drzewie plików: usuwaj wiele zaznaczonych plików i folderów naraz z dokładnym cofaniem (#806).
+- Poprawki korekty CJK i synchronizacji: wykluczenie bloków kodu, frontmatter i znaczników HTML (#805) oraz naprawa wyścigów usuwania i zmiany nazw (#807 / #808).

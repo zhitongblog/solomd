@@ -1,0 +1,5 @@
+Novedades en v5.5.1:
+- Comparador de conflictos lado a lado: SyncConflictModal ahora es redimensionable y ofrece comparación detallada con resaltado en línea, bloques plegables y selección por bloque (izquierda/derecha/ambos) (#804 / #809).
+- Ejecutor de código en edición en vivo: botón Ejecutar y panel de salida integrado directamente en el modo de edición en vivo (#751).
+- Eliminación por lotes en el árbol de archivos: elimina múltiples archivos y carpetas seleccionados mediante menú contextual o tecla Supr con deshacer preciso (#806).
+- Correcciones de revisión CJK y sincronización: excluye bloques de código, frontmatter y etiquetas HTML en la revisión CJK (#805) y corrige condiciones de carrera de borrado y renombrado (#807 / #808).

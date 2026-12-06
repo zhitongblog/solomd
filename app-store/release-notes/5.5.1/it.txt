@@ -1,0 +1,5 @@
+Novità in v5.5.1:
+- Confronto conflitti affiancato: SyncConflictModal ora è ridimensionabile con evidenziazione inline precisa, sezioni comprimibili e scelta per blocco (sinistra/destra/entrambi) (#804 / #809).
+- Esecutore codice in Live Edit: pulsante Esegui e pannello di output direttamente nella modalità modifica live (#751).
+- Eliminazione multipla nell'albero file: elimina in blocco file e cartelle selezionati con annullamento accurato (#806).
+- Correzioni revisione CJK e sincronizzazione: esclusi blocchi di codice, frontmatter e tag HTML (#805) e risolte race condition su eliminazione e rinomina (#807 / #808).
