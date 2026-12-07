@@ -1517,6 +1517,20 @@ fn write_local_hash_cache(workspace: &Path, cache: &LocalHashCache) {
     }
 }
 
+/// #810 — Drop a single entry from `local-hash-cache.json` after resolving a
+/// conflict so the follow-up push always re-hashes the repaired working copy
+/// even on filesystems with coarse mtime granularity and identical byte size.
+fn invalidate_local_hash_cache_entry(workspace: &Path, rel: &str) {
+    let key = rel.trim().replace('\\', "/");
+    if key.is_empty() {
+        return;
+    }
+    let mut cache = read_local_hash_cache(workspace);
+    if cache.entries.remove(&key).is_some() {
+        write_local_hash_cache(workspace, &cache);
+    }
+}
+
 fn file_stat_fingerprint(path: &Path) -> Option<(u64, i64, u32)> {
     let meta = std::fs::metadata(path).ok()?;
     let size = meta.len();
@@ -3325,6 +3339,7 @@ pub async fn sync_resolve_conflict(
                 super::watcher::mark_self_write(&base_path.to_string_lossy());
                 std::fs::write(&base_path, &conflict_bytes)
                     .map_err(|e| format!("写入工作副本失败: {e}"))?;
+                invalidate_local_hash_cache_entry(ws, base_rel.trim());
                 std::fs::remove_file(&conflict_path)
                     .map_err(|e| format!("删除冲突副本失败: {e}"))?;
                 append_sync_log(
@@ -3353,6 +3368,7 @@ pub async fn sync_resolve_conflict(
                 super::watcher::mark_self_write(&base_path.to_string_lossy());
                 std::fs::write(&base_path, merged.as_bytes())
                     .map_err(|e| format!("写入合并结果失败: {e}"))?;
+                invalidate_local_hash_cache_entry(ws, base_rel.trim());
                 std::fs::remove_file(&conflict_path)
                     .map_err(|e| format!("删除冲突副本失败: {e}"))?;
                 append_sync_log(
@@ -15438,5 +15454,72 @@ mod tests {
         assert_eq!(conflict_files.len(), 1, "expected exactly 1 conflict copy, got: {conflict_files:?}");
         let conflict_content = std::fs::read_to_string(&conflict_files[0]).unwrap();
         assert!(conflict_content.contains("电脑B离线编辑内容"));
+    }
+
+    #[test]
+    fn issue_810_conflict_resolve_invalidates_hash_cache_and_pushes_merged_copy_to_pc_b() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc_a = tmp.path().join("pc_a");
+        let pc_b = tmp.path().join("pc_b");
+        let vault_dir = tmp.path().join("vault");
+        std::fs::create_dir_all(&pc_a).unwrap();
+        std::fs::create_dir_all(&pc_b).unwrap();
+        std::fs::create_dir_all(&vault_dir).unwrap();
+
+        // 1. Both devices start synced on `note.md`
+        std::fs::write(pc_a.join("note.md"), "line-1\nbase\n").unwrap();
+        cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+        cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+
+        // 2. Concurrent edits: PC B edits & pushes; PC A edits locally and pulls -> conflict copy created on PC A
+        std::fs::write(pc_b.join("note.md"), "line-1\nedit-B\n").unwrap();
+        cloud_vault_push_full_options_inner(&pc_b, &vault_dir, "", false, false, false, 5, false).unwrap();
+
+        std::fs::write(pc_a.join("note.md"), "line-1\nedit-A\n").unwrap();
+        let pull_a = cloud_vault_pull_options_inner(&pc_a, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(pull_a.message.contains("冲突"), "expected conflict on PC A pull: {}", pull_a.message);
+
+        let conflicts = tauri::async_runtime::block_on(sync_list_conflicts(
+            pc_a.to_string_lossy().to_string(),
+        ))
+        .unwrap();
+        assert_eq!(conflicts.len(), 1);
+        let entry = &conflicts[0];
+
+        // Prime hash cache with current working copy entry to verify invalidation works
+        let mut cache = read_local_hash_cache(&pc_a);
+        let _ = compute_file_sha256_cached(&entry.base_rel, &pc_a.join(&entry.base_rel), &mut cache).unwrap();
+        write_local_hash_cache(&pc_a, &cache);
+        assert!(read_local_hash_cache(&pc_a).entries.contains_key(&entry.base_rel));
+
+        // 3. PC A resolves conflict via manual_merge
+        let merged = "line-1\nedit-B\nedit-A\n".to_string();
+        tauri::async_runtime::block_on(sync_resolve_conflict(
+            pc_a.to_string_lossy().to_string(),
+            entry.base_rel.clone(),
+            entry.conflict_rel.clone(),
+            "manual_merge".to_string(),
+            Some(merged.clone()),
+        ))
+        .unwrap();
+
+        // Hash cache entry for the resolved working copy must be invalidated
+        assert!(
+            !read_local_hash_cache(&pc_a).entries.contains_key(&entry.base_rel),
+            "sync_resolve_conflict must invalidate cached hash for resolved working copy"
+        );
+
+        // 4. Follow-up push on PC A uploads the repaired working copy cleanly
+        let push_a = cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+        assert!(
+            push_a.uploaded >= 1,
+            "PC A follow-up push after conflict resolution must upload repaired copy, got: {push_a:?}"
+        );
+
+        // 5. PC B pulls and receives the merged content without any new conflict
+        let pull_b = cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(pull_b.downloaded >= 1, "PC B must download repaired working copy, got: {pull_b:?}");
+        assert!(!pull_b.message.contains("冲突"), "PC B pull must be conflict-free: {}", pull_b.message);
+        assert_eq!(std::fs::read_to_string(pc_b.join("note.md")).unwrap(), merged);
     }
 }

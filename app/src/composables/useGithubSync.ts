@@ -62,6 +62,8 @@ export function useGithubSync() {
   let pulltimer: ReturnType<typeof setInterval> | null = null;
   // Debounce auto-push so a flurry of saves coalesces into one push.
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
+  // #810 — Surface an explicit confirmation toast when a conflict-resolution push uploads changes.
+  let pendingConflictUploadNotify = false;
 
   async function refreshIfLinked(folder: string | null): Promise<void> {
     if (!folder) return;
@@ -119,7 +121,10 @@ export function useGithubSync() {
     }
   }
 
-  async function pushIfWanted(targetFolderOverride?: string | null): Promise<void> {
+  async function pushIfWanted(
+    targetFolderOverride?: string | null,
+    opts?: { forceAllConfigured?: boolean; notifyOnUpload?: boolean },
+  ): Promise<void> {
     const folder =
       targetFolderOverride ??
       resolveSyncTargetFolder(
@@ -128,14 +133,25 @@ export function useGithubSync() {
         settings.syncVaults,
         settings.syncOnlyRegisteredVaults,
       );
+    const forceAll = Boolean(opts?.forceAllConfigured);
+    const notifyOnUpload = Boolean(opts?.notifyOnUpload) || pendingConflictUploadNotify;
+    pendingConflictUploadNotify = false;
     if (!folder) return;
 
     let postPushPullNeeded = false;
+    let totalCloudUploaded = 0;
+    let hadPushError = false;
+    let ranAnyCloudBackend = false;
     const canAutoPostPushPull = () => Date.now() - lastPostPushPullAt >= 5000;
 
-    if (settings.webdavEnabled && settings.webdavAutoSync && settings.webdavUrl.trim()) {
+    if (
+      settings.webdavEnabled &&
+      (forceAll || settings.webdavAutoSync) &&
+      settings.webdavUrl.trim()
+    ) {
+      ranAnyCloudBackend = true;
       try {
-        const res = await invoke<{ remote_updates_available?: number }>('webdav_push_workspace', {
+        const res = await invoke<{ uploaded?: number; remote_updates_available?: number }>('webdav_push_workspace', {
           workspace: folder,
           url: settings.webdavUrl,
           username: settings.webdavUsername,
@@ -147,21 +163,24 @@ export function useGithubSync() {
           categorizeFiles: settings.webdavCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
         });
+        totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
           postPushPullNeeded = true;
         }
       } catch (e) {
+        hadPushError = true;
         await handlePushConflictError('WebDAV', e);
       }
     }
 
     if (
-      settings.cloudVaultAutoSync &&
+      (forceAll || settings.cloudVaultAutoSync) &&
       settings.cloudVaultDir.trim() &&
       (!settings.cloudVaultEncrypted || settings.cloudVaultPassphrase.trim())
     ) {
+      ranAnyCloudBackend = true;
       try {
-        const res = await invoke<{ remote_updates_available?: number }>('cloud_vault_push_workspace', {
+        const res = await invoke<{ uploaded?: number; remote_updates_available?: number }>('cloud_vault_push_workspace', {
           workspace: folder,
           vaultDir: settings.cloudVaultDir,
           passphrase: settings.cloudVaultPassphrase,
@@ -170,10 +189,12 @@ export function useGithubSync() {
           categorizeFiles: settings.cloudVaultCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
         });
+        totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
           postPushPullNeeded = true;
         }
       } catch (e) {
+        hadPushError = true;
         await handlePushConflictError('Cloud Vault', e);
       }
     }
@@ -194,13 +215,14 @@ export function useGithubSync() {
         : settings.cloudApiToken.trim();
 
     if (
-      settings.cloudApiAutoSync &&
+      (forceAll || settings.cloudApiAutoSync) &&
       effectiveApiToken &&
       ((settings.cloudApiSyncMode === 'folder' && !settings.cloudApiEncrypted) ||
         settings.cloudApiPassphrase.trim())
     ) {
+      ranAnyCloudBackend = true;
       try {
-        const res = await invoke<{ remote_updates_available?: number }>('cloud_api_push_workspace', {
+        const res = await invoke<{ uploaded?: number; remote_updates_available?: number }>('cloud_api_push_workspace', {
           workspace: folder,
           provider: settings.cloudApiProvider,
           accessToken: effectiveApiToken,
@@ -212,11 +234,27 @@ export function useGithubSync() {
           categorizeFiles: settings.cloudApiCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
         });
+        totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
           postPushPullNeeded = true;
         }
       } catch (e) {
+        hadPushError = true;
         await handlePushConflictError('Cloud API', e);
+      }
+    }
+
+    // #810 — Give explicit confirmation when a conflict-resolution or manual modal push finishes.
+    if (notifyOnUpload && !hadPushError) {
+      const isZh = settings.language?.startsWith('zh');
+      if (totalCloudUploaded > 0) {
+        toasts.success(
+          isZh
+            ? `已将修复后的工作副本同步上传到云端（更新 ${totalCloudUploaded} 个文件）`
+            : `Uploaded resolved working copy to cloud (${totalCloudUploaded} file(s))`,
+        );
+      } else if (forceAll && ranAnyCloudBackend) {
+        toasts.info(isZh ? '云端已是最新，无需上传' : 'Cloud is already up to date');
       }
     }
 
@@ -230,7 +268,7 @@ export function useGithubSync() {
 
     if (!hasGitBackend()) return;
     if (!sync.status?.linked) return;
-    if (!sync.status?.auto_push) return;
+    if (!forceAll && !sync.status?.auto_push) return;
     try {
       await sync.push(folder);
       toasts.success(t(syncToast('pushedToast')));
@@ -268,24 +306,31 @@ export function useGithubSync() {
   }
 
   /**
-   * #775 — File/folder move, rename, or delete in FileTree triggers a faster
-   * cloud sync push (1.5s debounce) so other devices learn about structural
-   * changes quickly instead of editing a stale old path.
+   * #775 / #810 — File/folder move, rename, delete, or conflict resolution triggers
+   * a fast cloud sync push so other devices learn about structural changes and
+   * repaired working copies quickly instead of pulling stale versions.
    */
   function onWorkspaceMutated(e?: Event): void {
-    const mutatedPath = (e as CustomEvent<{ path?: string }> | undefined)?.detail?.path;
+    const detail = (
+      e as CustomEvent<{ path?: string; workspace?: string; source?: string }> | undefined
+    )?.detail;
+    const mutatedPath = detail?.path;
+    const isConflictResolved = detail?.source === 'conflict-resolved';
     const folder = resolveSyncTargetFolder(
       mutatedPath || tabs.activeTab?.textpackPath || tabs.activeTab?.filePath,
-      workspace.currentFolder,
+      detail?.workspace || workspace.currentFolder,
       settings.syncVaults,
       settings.syncOnlyRegisteredVaults,
     );
     if (!folder) return;
+    if (isConflictResolved) {
+      pendingConflictUploadNotify = true;
+    }
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(() => {
       pushTimer = null;
       void pushIfWanted(folder);
-    }, 1500);
+    }, isConflictResolved ? 1000 : 1500);
   }
 
   async function pullIfWanted(): Promise<void> {
@@ -485,6 +530,20 @@ export function useGithubSync() {
     void pullAllEnabledSyncs();
   }
 
+  function onTriggerSyncPush(e?: Event): void {
+    const detail = (e as CustomEvent<{ workspace?: string }> | undefined)?.detail;
+    const target = resolveSyncTargetFolder(
+      undefined,
+      detail?.workspace || workspace.currentFolder,
+      settings.syncVaults,
+      settings.syncOnlyRegisteredVaults,
+    );
+    void pushIfWanted(target ?? detail?.workspace ?? workspace.currentFolder, {
+      forceAllConfigured: true,
+      notifyOnUpload: true,
+    });
+  }
+
   function start(): void {
     if (listening) return;
     listening = true;
@@ -492,6 +551,7 @@ export function useGithubSync() {
     window.addEventListener('solomd:saved', onSaved as EventListener);
     window.addEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
     window.addEventListener('solomd:trigger-sync-pull', onTriggerSyncPull);
+    window.addEventListener('solomd:trigger-sync-push', onTriggerSyncPush as EventListener);
     window.addEventListener('online', onNetworkOnline);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
@@ -543,6 +603,7 @@ export function useGithubSync() {
     window.removeEventListener('solomd:saved', onSaved as EventListener);
     window.removeEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
     window.removeEventListener('solomd:trigger-sync-pull', onTriggerSyncPull);
+    window.removeEventListener('solomd:trigger-sync-push', onTriggerSyncPush as EventListener);
     window.removeEventListener('online', onNetworkOnline);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);

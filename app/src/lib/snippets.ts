@@ -18,6 +18,8 @@ export interface SnippetExpandContext {
   title: string;
   filebaseprev: string;
   filebasenext: string;
+  /** #811 — Current device ID (formatted as 8-char uppercase for `${uuid}`). */
+  uuid?: string;
   now?: Date;
 }
 
@@ -104,7 +106,18 @@ export const SNIPPET_VARIABLES: Array<{ token: string; descZh: string; descEn: s
   { token: '${dd}', descZh: '2 位日期 (01-31)', descEn: '2-digit day' },
   { token: '${weekday}', descZh: '英文星期', descEn: 'English weekday' },
   { token: '${weekdaycn}', descZh: '中文星期', descEn: 'Chinese weekday' },
+  { token: '${uuid}', descZh: '当前设备 ID（8 位大写）', descEn: 'Current device ID (8-char uppercase)' },
 ];
+
+/**
+ * #811 — Format the machine-local Device ID for `${uuid}` watermarks:
+ * uses the same 8-char Device ID shown in Settings, normalized to UPPERCASE.
+ */
+export function formatSnippetDeviceUuid(deviceId: string | null | undefined): string {
+  const trimmed = (deviceId ?? '').trim();
+  if (!trimmed) return '';
+  return trimmed.slice(0, 8).toUpperCase();
+}
 
 export function extractFirstH1Title(markdown: string): string {
   for (const line of markdown.split(/\r?\n/)) {
@@ -161,6 +174,7 @@ export function expandSnippet(
     title: ctx.title,
     filebaseprev: ctx.filebaseprev,
     filebasenext: ctx.filebasenext,
+    uuid: formatSnippetDeviceUuid(ctx.uuid),
   };
 
   // Replace `%%` (selection alias) and `${varName}` tokens.

@@ -222,6 +222,7 @@ function insertSnippet(item: SnippetItem) {
     title,
     filebaseprev: prev,
     filebasenext: next,
+    uuid: settings.deviceId,
   });
   const payload = toInsertMarkdownPayload(expanded);
   window.dispatchEvent(

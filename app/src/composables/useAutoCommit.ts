@@ -119,10 +119,10 @@ export function useAutoCommit() {
   }
 
   /** Run a single auto-commit. Always surfaces a toast (no quiet path). */
-  async function performCommit(): Promise<void> {
+  async function performCommit(filePathOverride?: string): Promise<void> {
     if (busy) return;
     if (!isEnabled()) return;
-    const filePath = tabs.activeTab?.filePath ?? undefined;
+    const filePath = filePathOverride ?? tabs.activeTab?.filePath ?? undefined;
     const folder = resolveSyncTargetFolder(
       filePath,
       workspace.currentFolder,
@@ -154,6 +154,13 @@ export function useAutoCommit() {
     void performCommit();
   }
 
+  /** #810 — Commit resolved conflict working copies immediately before Git auto-push. */
+  function onWorkspaceMutated(e?: Event): void {
+    const detail = (e as CustomEvent<{ path?: string; source?: string }> | undefined)?.detail;
+    if (detail?.source !== 'conflict-resolved') return;
+    void performCommit(detail.path);
+  }
+
   function start(): void {
     if (listening) return;
     // #230 — AutoGit is the loudest path of all: it toasts on every failure,
@@ -162,6 +169,7 @@ export function useAutoCommit() {
     if (!hasGitBackend()) return;
     listening = true;
     window.addEventListener('solomd:saved', onSaved as EventListener);
+    window.addEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
 
     // The moment AutoGit is toggled ON, immediately initialize the repo
     // so the user gets visible feedback right after flipping the switch
@@ -184,6 +192,7 @@ export function useAutoCommit() {
     if (!listening) return;
     listening = false;
     window.removeEventListener('solomd:saved', onSaved as EventListener);
+    window.removeEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
   }
 
   /** Explicit "Save snapshot now" command-palette entry. Bypasses the toggle. */

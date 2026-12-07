@@ -17,6 +17,7 @@ import DsButton from '../ui/DsButton.vue';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
+import { useGithubSyncStore } from '../stores/githubSync';
 import { useToastsStore } from '../stores/toasts';
 import { samePath } from '../lib/path-key';
 import {
@@ -61,10 +62,54 @@ const emit = defineEmits<{ (e: 'update:modelValue', v: boolean): void }>();
 const workspace = useWorkspaceStore();
 const tabs = useTabsStore();
 const settings = useSettingsStore();
+const githubSync = useGithubSyncStore();
 const toasts = useToastsStore();
 
 const zh = computed(() => settings.language?.startsWith('zh'));
 const folder = computed(() => workspace.currentFolder);
+
+const hasEffectiveCloudApiAuth = computed(() =>
+  settings.cloudApiProvider === 'r2'
+    ? Boolean(
+        settings.cloudR2Endpoint.trim() &&
+          settings.cloudR2Bucket.trim() &&
+          settings.cloudR2AccessKeyId.trim() &&
+          settings.cloudR2SecretAccessKey.trim(),
+      )
+    : Boolean(settings.cloudApiToken.trim()),
+);
+
+const hasAutoSyncEnabled = computed(() => {
+  const webdavAuto = Boolean(settings.webdavEnabled && settings.webdavAutoSync && settings.webdavUrl.trim());
+  const vaultAuto = Boolean(
+    settings.cloudVaultAutoSync &&
+      settings.cloudVaultDir.trim() &&
+      (!settings.cloudVaultEncrypted || settings.cloudVaultPassphrase.trim()),
+  );
+  const apiAuto = Boolean(
+    settings.cloudApiAutoSync &&
+      hasEffectiveCloudApiAuth.value &&
+      ((settings.cloudApiSyncMode === 'folder' && !settings.cloudApiEncrypted) ||
+        settings.cloudApiPassphrase.trim()),
+  );
+  const gitAuto = Boolean(githubSync.status?.linked && githubSync.status?.auto_push);
+  return webdavAuto || vaultAuto || apiAuto || gitAuto;
+});
+
+const hasAnyConfiguredSync = computed(() => {
+  const webdavConfigured = Boolean(settings.webdavEnabled && settings.webdavUrl.trim());
+  const vaultConfigured = Boolean(
+    settings.cloudVaultDir.trim() &&
+      (!settings.cloudVaultEncrypted || settings.cloudVaultPassphrase.trim()),
+  );
+  const apiConfigured = Boolean(
+    hasEffectiveCloudApiAuth.value &&
+      ((settings.cloudApiSyncMode === 'folder' && !settings.cloudApiEncrypted) ||
+        settings.cloudApiPassphrase.trim()),
+  );
+  const gitConfigured = Boolean(githubSync.status?.linked);
+  return webdavConfigured || vaultConfigured || apiConfigured || gitConfigured;
+});
 
 const loading = ref(false);
 const resolving = ref(false);
@@ -382,22 +427,49 @@ async function resolve(strategy: 'keep_base' | 'use_conflict' | 'manual_merge') 
       reloadOpenBaseTab(entry.base_rel, mergedText.value);
     }
     closeOpenConflictTab(entry.conflict_rel);
+    const resolvedFullPath = `${folder.value.replace(/\\/g, '/').replace(/\/+$/, '')}/${entry.base_rel.replace(/^\/+/, '')}`;
+    const willAutoUpload = hasAutoSyncEnabled.value;
     toasts.success(
       zh.value
-        ? strategy === 'keep_base'
-          ? '已保留工作副本并移除冲突副本'
-          : strategy === 'use_conflict'
-            ? '已采用冲突副本覆盖工作副本（原版本已保存快照）'
-            : '已保存手工合并结果并移除冲突副本'
-        : 'Conflict resolved',
+        ? (strategy === 'keep_base'
+            ? '已保留工作副本并移除冲突副本'
+            : strategy === 'use_conflict'
+              ? '已采用冲突副本覆盖工作副本（原版本已保存快照）'
+              : '已保存手工合并结果并移除冲突副本') +
+          (willAutoUpload ? '，正在同步上传到云端…' : '')
+        : willAutoUpload
+          ? 'Conflict resolved — uploading working copy to cloud…'
+          : 'Conflict resolved',
     );
     window.dispatchEvent(new CustomEvent('solomd:refresh-tree'));
+    // #810 — Trigger workspace sync push (and AutoGit commit when enabled) after
+    // resolving a conflict so the repaired working copy is uploaded to the cloud
+    // and peer devices receive the latest content on their next pull.
+    window.dispatchEvent(
+      new CustomEvent('solomd:workspace-mutated', {
+        detail: {
+          path: resolvedFullPath,
+          workspace: folder.value,
+          source: 'conflict-resolved',
+          strategy,
+        },
+      }),
+    );
     await reload();
   } catch (e) {
     toasts.error(String(e));
   } finally {
     resolving.value = false;
   }
+}
+
+function pushResolvedToCloud() {
+  if (!folder.value) return;
+  window.dispatchEvent(
+    new CustomEvent('solomd:trigger-sync-push', {
+      detail: { workspace: folder.value, source: 'conflict-modal' },
+    }),
+  );
 }
 
 async function openSnapshotDir() {
@@ -444,6 +516,15 @@ watch(
           }}
         </span>
         <div class="scm__bar-actions">
+          <DsButton
+            v-if="hasAnyConfiguredSync && folder"
+            variant="ghost"
+            size="sm"
+            :disabled="loading || resolving"
+            @click="pushResolvedToCloud"
+          >
+            {{ zh ? '同步上传到云端' : 'Upload to Cloud' }}
+          </DsButton>
           <DsButton variant="ghost" size="sm" @click="openSnapshotDir">
             {{ zh ? '打开快照目录' : 'Open Snapshot Dir' }}
           </DsButton>
