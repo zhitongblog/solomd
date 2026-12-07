@@ -317,6 +317,8 @@ interface Settings {
   uiFontSize: number;
   language: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru';
   autoCheckUpdate: boolean;
+  /** Discussion #816 — Automatically relaunch SoloMD and restore pre-upgrade session after installing an update (default ON). */
+  autoRelaunchAfterUpdate: boolean;
   // Preview layout
   previewFitWidth: boolean;
   /** v4.10 issue #165 — preview/reading content column width in px (was a
@@ -982,6 +984,7 @@ function defaults(): Settings {
     windowsEditorEngineExplicit: false,
     uiFontSize: 13,
     autoCheckUpdate: true,
+    autoRelaunchAfterUpdate: true,
     language: (() => {
       // Detect browser language on first run. Maps navigator BCP-47 tag
       // to one of the 15 shipped UI locales; everything else → 'en'.
@@ -1970,6 +1973,10 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleAutoCheckUpdate() {
       this.autoCheckUpdate = !this.autoCheckUpdate;
+      this.persist();
+    },
+    toggleAutoRelaunchAfterUpdate() {
+      this.autoRelaunchAfterUpdate = !this.autoRelaunchAfterUpdate;
       this.persist();
     },
     toggleTelemetry() {

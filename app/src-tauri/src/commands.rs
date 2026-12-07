@@ -4112,6 +4112,107 @@ pub fn cancel_update_download() {
     UPDATE_CANCELLED.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// Discussion #816 — Build the detached Windows `.cmd` helper that swaps a
+/// portable installation in place after the current PID exits and optionally
+/// relaunches `SoloMD.exe`.
+fn build_windows_portable_update_script(
+    pid: u32,
+    stage_str: &str,
+    exe_dir_str: &str,
+    target_exe_str: &str,
+    zip_str: &str,
+    auto_relaunch: bool,
+) -> String {
+    let relaunch_line = if auto_relaunch {
+        format!("start \"\" \"{target_exe_str}\"\r\n")
+    } else {
+        String::new()
+    };
+    format!(
+        "@echo off\r\n\
+         setlocal\r\n\
+         set \"PID={pid}\"\r\n\
+         for /L %%i in (1,1,30) do (\r\n\
+           tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
+           if errorlevel 1 goto :do_swap\r\n\
+           timeout /t 1 /nobreak >NUL\r\n\
+         )\r\n\
+         :do_swap\r\n\
+         for /L %%r in (1,1,10) do (\r\n\
+           copy /Y \"{stage_str}\\SoloMD.exe\" \"{target_exe_str}\" >NUL 2>&1\r\n\
+           if not errorlevel 1 goto :copy_rest\r\n\
+           timeout /t 1 /nobreak >NUL\r\n\
+         )\r\n\
+         :copy_rest\r\n\
+         if exist \"{stage_str}\\solomd-mcp.exe\" copy /Y \"{stage_str}\\solomd-mcp.exe\" \"{exe_dir_str}\\solomd-mcp.exe\" >NUL 2>&1\r\n\
+         if exist \"{stage_str}\\README.txt\" copy /Y \"{stage_str}\\README.txt\" \"{exe_dir_str}\\README.txt\" >NUL 2>&1\r\n\
+         {relaunch_line}\
+         rmdir /S /Q \"{stage_str}\" >NUL 2>&1\r\n\
+         del /F /Q \"{zip_str}\" >NUL 2>&1\r\n\
+         del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+    )
+}
+
+/// Discussion #816 — Build the detached Windows `.cmd` helper that waits for
+/// the current PID to exit, runs `msiexec /i` synchronously, and automatically
+/// relaunches `SoloMD.exe` when installation succeeds (exit code 0 or 3010).
+fn build_windows_msi_update_script(
+    pid: u32,
+    msi_str: &str,
+    target_exe_str: &str,
+    auto_relaunch: bool,
+) -> String {
+    if !auto_relaunch {
+        return format!(
+            "@echo off\r\n\
+             setlocal\r\n\
+             set \"PID={pid}\"\r\n\
+             for /L %%i in (1,1,30) do (\r\n\
+               tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
+               if errorlevel 1 goto :run_msi\r\n\
+               timeout /t 1 /nobreak >NUL\r\n\
+             )\r\n\
+             :run_msi\r\n\
+             start \"\" msiexec /i \"{msi_str}\"\r\n\
+             del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+        );
+    }
+    format!(
+        "@echo off\r\n\
+         setlocal\r\n\
+         set \"PID={pid}\"\r\n\
+         for /L %%i in (1,1,30) do (\r\n\
+           tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
+           if errorlevel 1 goto :run_msi\r\n\
+           timeout /t 1 /nobreak >NUL\r\n\
+         )\r\n\
+         :run_msi\r\n\
+         msiexec /i \"{msi_str}\"\r\n\
+         set \"MSI_RC=%ERRORLEVEL%\"\r\n\
+         if \"%MSI_RC%\"==\"0\" goto :relaunch\r\n\
+         if \"%MSI_RC%\"==\"3010\" goto :relaunch\r\n\
+         goto :cleanup\r\n\
+         :relaunch\r\n\
+         if exist \"{target_exe_str}\" (\r\n\
+           start \"\" \"{target_exe_str}\"\r\n\
+           goto :cleanup\r\n\
+         )\r\n\
+         if exist \"%LOCALAPPDATA%\\SoloMD\\SoloMD.exe\" (\r\n\
+           start \"\" \"%LOCALAPPDATA%\\SoloMD\\SoloMD.exe\"\r\n\
+           goto :cleanup\r\n\
+         )\r\n\
+         if exist \"%ProgramFiles%\\SoloMD\\SoloMD.exe\" (\r\n\
+           start \"\" \"%ProgramFiles%\\SoloMD\\SoloMD.exe\"\r\n\
+           goto :cleanup\r\n\
+         )\r\n\
+         if exist \"%ProgramFiles(x86)%\\SoloMD\\SoloMD.exe\" (\r\n\
+           start \"\" \"%ProgramFiles(x86)%\\SoloMD\\SoloMD.exe\"\r\n\
+         )\r\n\
+         :cleanup\r\n\
+         del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+    )
+}
+
 /// Download the platform installer for `version` (switching to Gitee automatically
 /// when the visitor is in China, with cross-mirror fallback between Gitee and GitHub)
 /// and launch the installer directly.
@@ -4119,6 +4220,7 @@ pub fn cancel_update_download() {
 pub async fn download_and_install_update(
     version: String,
     prefer_cn: bool,
+    auto_relaunch: Option<bool>,
     app: tauri::AppHandle,
 ) -> Result<String, String> {
     use futures_util::StreamExt;
@@ -4302,23 +4404,25 @@ pub async fn download_and_install_update(
         return Err(last_err);
     }
 
+    let should_relaunch = auto_relaunch.unwrap_or(true);
+
     #[cfg(target_os = "windows")]
     {
-        if is_portable_win {
-            // #740 — Windows portable in-place update: extract the downloaded
-            // portable zip to a temp staging directory, spawn a detached helper
-            // script that waits for this PID to exit, replaces SoloMD.exe (and
-            // solomd-mcp.exe / README.txt) in place without touching `data/`,
-            // cleans up the staging dir + zip, and relaunches the new portable exe.
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+        let pid = std::process::id();
+        if is_portable_win {
+            // #740 / Discussion #816 — Windows portable in-place update: extract
+            // the downloaded portable zip to a temp staging directory, spawn a
+            // detached helper script that waits for this PID to exit, replaces
+            // SoloMD.exe (and solomd-mcp.exe / README.txt) in place without
+            // touching `data/`, cleans up temp files, and relaunches if enabled.
             let current_exe = std::env::current_exe()
                 .map_err(|e| format!("locate current portable exe failed: {e}"))?;
             let exe_dir = current_exe
                 .parent()
                 .ok_or_else(|| "current portable exe has no parent directory".to_string())?;
-            let pid = std::process::id();
             let stage_dir = std::env::temp_dir().join(format!("solomd-portable-stage-{pid}"));
             let _ = extract_portable_zip_to_stage(&dest_path, &stage_dir)?;
 
@@ -4327,30 +4431,13 @@ pub async fn download_and_install_update(
             let stage_str = stage_dir.to_string_lossy().replace('"', "");
             let zip_str = dest_path.to_string_lossy().replace('"', "");
             let target_exe_str = current_exe.to_string_lossy().replace('"', "");
-            // Wait for PID to exit, copy staged binaries over existing folder
-            // (preserving data/), relaunch portable exe, clean up temp files.
-            let script = format!(
-                "@echo off\r\n\
-                 setlocal\r\n\
-                 set \"PID={pid}\"\r\n\
-                 for /L %%i in (1,1,30) do (\r\n\
-                   tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
-                   if errorlevel 1 goto :do_swap\r\n\
-                   timeout /t 1 /nobreak >NUL\r\n\
-                 )\r\n\
-                 :do_swap\r\n\
-                 for /L %%r in (1,1,10) do (\r\n\
-                   copy /Y \"{stage_str}\\SoloMD.exe\" \"{target_exe_str}\" >NUL 2>&1\r\n\
-                   if not errorlevel 1 goto :copy_rest\r\n\
-                   timeout /t 1 /nobreak >NUL\r\n\
-                 )\r\n\
-                 :copy_rest\r\n\
-                 if exist \"{stage_str}\\solomd-mcp.exe\" copy /Y \"{stage_str}\\solomd-mcp.exe\" \"{exe_dir_str}\\solomd-mcp.exe\" >NUL 2>&1\r\n\
-                 if exist \"{stage_str}\\README.txt\" copy /Y \"{stage_str}\\README.txt\" \"{exe_dir_str}\\README.txt\" >NUL 2>&1\r\n\
-                 start \"\" \"{target_exe_str}\"\r\n\
-                 rmdir /S /Q \"{stage_str}\" >NUL 2>&1\r\n\
-                 del /F /Q \"{zip_str}\" >NUL 2>&1\r\n\
-                 del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+            let script = build_windows_portable_update_script(
+                pid,
+                &stage_str,
+                &exe_dir_str,
+                &target_exe_str,
+                &zip_str,
+                should_relaunch,
             );
             fs::write(&script_path, script)
                 .map_err(|e| format!("write portable swap helper failed: {e}"))?;
@@ -4362,22 +4449,44 @@ pub async fn download_and_install_update(
 
             let app_for_exit = app.clone();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(600));
+                std::thread::sleep(std::time::Duration::from_millis(800));
                 app_for_exit.exit(0);
             });
             return Ok(format!("portable:{}", target_exe_str));
         }
-        std::process::Command::new("msiexec")
-            .arg("/i")
-            .arg(&dest_path)
-            .spawn()
-            .map_err(|e| format!("failed to launch MSI installer: {e}"))?;
+
+        if should_relaunch {
+            // Discussion #816 — Spawn a detached MSI helper that waits for this
+            // PID to exit cleanly, runs `msiexec /i` synchronously, and automatically
+            // relaunches SoloMD when installation completes (exit code 0 or 3010).
+            let target_exe_str = std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().replace('"', ""))
+                .unwrap_or_default();
+            let msi_str = dest_path.to_string_lossy().replace('"', "");
+            let script_path = std::env::temp_dir().join(format!("solomd-msi-update-{pid}.cmd"));
+            let script = build_windows_msi_update_script(pid, &msi_str, &target_exe_str, true);
+            fs::write(&script_path, script)
+                .map_err(|e| format!("write MSI update helper failed: {e}"))?;
+            std::process::Command::new("cmd")
+                .args(["/C", &script_path.to_string_lossy()])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("failed to launch MSI update helper: {e}"))?;
+        } else {
+            std::process::Command::new("msiexec")
+                .arg("/i")
+                .arg(&dest_path)
+                .spawn()
+                .map_err(|e| format!("failed to launch MSI installer: {e}"))?;
+        }
         let app_for_exit = app.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(600));
+            std::thread::sleep(std::time::Duration::from_millis(800));
             app_for_exit.exit(0);
         });
     }
+    let _ = should_relaunch;
 
     #[cfg(target_os = "macos")]
     {
@@ -5657,6 +5766,52 @@ mod v523_regression_tests {
             linux_installer_asset_name("5.4.12", true, LinuxPackageKind::AppImage),
             "SoloMD_5.4.12_aarch64.AppImage"
         );
+    }
+
+    #[test]
+    fn discussion_816_windows_msi_and_portable_update_scripts_support_auto_relaunch_toggle() {
+        let msi_on = build_windows_msi_update_script(
+            4242,
+            r"C:\Temp\SoloMD_5.5.2_x64.msi",
+            r"C:\Users\me\AppData\Local\SoloMD\SoloMD.exe",
+            true,
+        );
+        assert!(msi_on.contains("set \"PID=4242\""));
+        assert!(msi_on.contains("msiexec /i \"C:\\Temp\\SoloMD_5.5.2_x64.msi\""));
+        assert!(msi_on.contains("if \"%MSI_RC%\"==\"0\" goto :relaunch"));
+        assert!(msi_on.contains("if \"%MSI_RC%\"==\"3010\" goto :relaunch"));
+        assert!(msi_on.contains("start \"\" \"C:\\Users\\me\\AppData\\Local\\SoloMD\\SoloMD.exe\""));
+        assert!(msi_on.contains("%LOCALAPPDATA%\\SoloMD\\SoloMD.exe"));
+        assert!(msi_on.contains("%ProgramFiles%\\SoloMD\\SoloMD.exe"));
+
+        let msi_off = build_windows_msi_update_script(
+            4242,
+            r"C:\Temp\SoloMD_5.5.2_x64.msi",
+            r"C:\Users\me\AppData\Local\SoloMD\SoloMD.exe",
+            false,
+        );
+        assert!(!msi_off.contains(":relaunch"));
+        assert!(msi_off.contains("msiexec /i \"C:\\Temp\\SoloMD_5.5.2_x64.msi\""));
+
+        let port_on = build_windows_portable_update_script(
+            9001,
+            r"C:\Temp\stage",
+            r"D:\SoloMD",
+            r"D:\SoloMD\SoloMD.exe",
+            r"C:\Temp\SoloMD.zip",
+            true,
+        );
+        assert!(port_on.contains("start \"\" \"D:\\SoloMD\\SoloMD.exe\""));
+
+        let port_off = build_windows_portable_update_script(
+            9001,
+            r"C:\Temp\stage",
+            r"D:\SoloMD",
+            r"D:\SoloMD\SoloMD.exe",
+            r"C:\Temp\SoloMD.zip",
+            false,
+        );
+        assert!(!port_off.contains("start \"\" \"D:\\SoloMD\\SoloMD.exe\""));
     }
 
     #[test]

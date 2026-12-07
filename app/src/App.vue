@@ -84,6 +84,7 @@ import { themeFamily } from './lib/themes';
 import type { Theme, ViewMode } from './types';
 import { useAppMenu } from './composables/useAppMenu';
 import { useUpdateCheck } from './composables/useUpdateCheck';
+import { consumeUpgradeRestorePending } from './lib/upgrade-restore';
 import { useCommands } from './composables/useCommands';
 import { useI18n } from './i18n';
 import { quickCaptureError } from './lib/quick-capture-status';
@@ -1662,7 +1663,11 @@ onMounted(async () => {
   // setting look dead whenever restore-tabs was off: last-used mode always
   // won). Defer instead: apply reading the moment the first readable tab
   // appears (file opened / first text typed), then stop watching.
-  if (settings.startupViewMode && settings.startupViewMode !== settings.viewMode) {
+  // Discussion #816 — Consume one-shot post-upgrade restore marker now that
+  // tabs & tiles stores have hydrated; skip pinned startupViewMode override
+  // so the user returns to the exact editor mode they were writing in.
+  const restoredFromUpgrade = consumeUpgradeRestorePending();
+  if (!restoredFromUpgrade && settings.startupViewMode && settings.startupViewMode !== settings.viewMode) {
     const hasReadable = () =>
       tabs.tabs.some((t) => t.filePath || (t.content && t.content.trim().length > 0));
     if (settings.startupViewMode !== 'reading' || hasReadable()) {

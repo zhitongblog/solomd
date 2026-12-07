@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import type { SplitDirection, TileBranch, TileLeaf, TileNode } from '../types';
 import { useTabsStore } from './tabs';
+import { hasUpgradeRestorePending } from '../lib/upgrade-restore';
 
 const LS_KEY = 'solomd.tiles.v1';
 
@@ -36,7 +37,7 @@ function restoreSessionEnabled(): boolean {
 }
 
 function loadPersisted(): PersistedState | null {
-  if (!restoreSessionEnabled()) return null;
+  if (!restoreSessionEnabled() && !hasUpgradeRestorePending()) return null;
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (raw) {

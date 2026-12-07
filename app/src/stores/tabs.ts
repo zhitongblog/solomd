@@ -6,6 +6,7 @@ import { useTilesStore } from './tiles';
 import { useWritingSessionStore } from './writingSession';
 import { useWindowsStore } from './windows';
 import { stampGoalSetAtIfMissing } from '../composables/useWritingGoals';
+import { hasUpgradeRestorePending } from '../lib/upgrade-restore';
 
 // Legacy / global key (used when per-workspace tabs is OFF, and as the
 // migration source on first upgrade).
@@ -162,7 +163,9 @@ function readBucket(key: string): PersistedState | null {
 }
 
 function loadPersisted(): PersistedState {
-  if (!restoreSessionEnabled()) return { tabs: [], activeId: '', groups: [] };
+  if (!restoreSessionEnabled() && !hasUpgradeRestorePending()) {
+    return { tabs: [], activeId: '', groups: [] };
+  }
   // Per-workspace OFF → behave exactly like before (single global blob).
   if (!perWorkspaceTabsEnabled()) {
     return readBucket(bucketKey(null)) ?? { tabs: [], activeId: '', groups: [] };

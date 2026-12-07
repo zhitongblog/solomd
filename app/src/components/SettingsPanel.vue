@@ -3497,6 +3497,18 @@ function onSelectPdfFont(v: string) {
             <input type="checkbox" :checked="settings.autoCheckUpdate" @change="settings.toggleAutoCheckUpdate()" />
             {{ t('settings.autoCheckUpdate') }}
           </label>
+          <label style="margin-top: 6px;">
+            <input
+              type="checkbox"
+              :checked="settings.autoRelaunchAfterUpdate"
+              @change="settings.toggleAutoRelaunchAfterUpdate()"
+            />
+            {{
+              settings.language?.startsWith('zh')
+                ? '升级安装完成后自动重启并恢复上次打开的文档与状态'
+                : 'Automatically relaunch and restore open tabs & state after update'
+            }}
+          </label>
           <div class="row" style="gap: 8px; align-items: center; margin-top: 8px;">
             <button :disabled="checkingUpdate" @click="manualCheckUpdate">
               {{ checkingUpdate ? t('settings.checkingUpdate') : t('settings.checkUpdate') }}

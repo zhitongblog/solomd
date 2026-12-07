@@ -14,6 +14,14 @@ import {
   resolveImageFallbackPaths,
   rewriteImageUrls,
 } from './image-resolve.ts';
+import {
+  UPGRADE_RESTORE_KEY,
+  UPGRADE_RESTORE_TTL_MS,
+  clearUpgradeRestorePending,
+  consumeUpgradeRestorePending,
+  hasUpgradeRestorePending,
+  markUpgradeRestorePending,
+} from './upgrade-restore.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appSrc = resolve(__dirname, '..');
@@ -157,5 +165,64 @@ describe('#815 — Virtual Workspace rows do not clip or overlap multi-line repo
     assert.match(sidebar, /\.sb__virtual-item \.sb__row\s*\{[\s\S]*?height:\s*auto;[\s\S]*?min-height:\s*30px;/);
     assert.match(sidebar, /\.sb__virtual-item \.sb__row-main\s*\{[\s\S]*?height:\s*auto;/);
     assert.match(sidebar, /\.sb__virtual-sub\s*\{[\s\S]*?line-height:\s*1\.25;/);
+  });
+});
+
+describe('Discussion #816 — Auto-relaunch and one-shot session restore after update', () => {
+  it('marks, validates TTL, and consumes the one-shot upgrade-restore marker in localStorage', () => {
+    const store = new Map<string, string>();
+    const prevStorage = (globalThis as any).localStorage;
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => store.set(k, String(v)),
+      removeItem: (k: string) => store.delete(k),
+    };
+    try {
+      const t0 = 1_700_000_000_000;
+      clearUpgradeRestorePending();
+      assert.equal(hasUpgradeRestorePending(t0), false);
+
+      markUpgradeRestorePending('v5.5.2', t0);
+      assert.ok(store.has(UPGRADE_RESTORE_KEY));
+      // Non-destructive check stays true for both tabs.ts and tiles.ts hydration
+      assert.equal(hasUpgradeRestorePending(t0 + 60_000), true);
+      assert.equal(hasUpgradeRestorePending(t0 + 60_000), true);
+
+      // Consuming clears the one-shot flag so subsequent launches obey settings.restoreSession
+      assert.equal(consumeUpgradeRestorePending(t0 + 60_000), true);
+      assert.equal(hasUpgradeRestorePending(t0 + 60_000), false);
+      assert.equal(consumeUpgradeRestorePending(t0 + 60_000), false);
+
+      // Expired marker is auto-cleared
+      markUpgradeRestorePending('5.5.2', t0);
+      assert.equal(hasUpgradeRestorePending(t0 + UPGRADE_RESTORE_TTL_MS + 1), false);
+      assert.equal(store.has(UPGRADE_RESTORE_KEY), false);
+    } finally {
+      if (prevStorage === undefined) delete (globalThis as any).localStorage;
+      else (globalThis as any).localStorage = prevStorage;
+    }
+  });
+
+  it('wires autoRelaunchAfterUpdate toggle, pre-upgrade tabs+tiles persist, and Windows MSI relaunch helper', () => {
+    const settingsTs = readFileSync(resolve(appSrc, 'stores/settings.ts'), 'utf8');
+    const settingsPanel = readFileSync(resolve(appSrc, 'components/SettingsPanel.vue'), 'utf8');
+    const tabsTs = readFileSync(resolve(appSrc, 'stores/tabs.ts'), 'utf8');
+    const tilesTs = readFileSync(resolve(appSrc, 'stores/tiles.ts'), 'utf8');
+    const appVue = readFileSync(resolve(appSrc, 'App.vue'), 'utf8');
+    const updateCheck = readFileSync(resolve(appSrc, 'composables/useUpdateCheck.ts'), 'utf8');
+    const checkUpdate = readFileSync(resolve(appSrc, 'lib/check-update.ts'), 'utf8');
+    const commandsRs = readFileSync(resolve(appSrc, '../src-tauri/src/commands.rs'), 'utf8');
+
+    assert.match(settingsTs, /autoRelaunchAfterUpdate:\s*true/);
+    assert.match(settingsTs, /toggleAutoRelaunchAfterUpdate\(\)/);
+    assert.match(settingsPanel, /settings\.autoRelaunchAfterUpdate/);
+    assert.match(tabsTs, /hasUpgradeRestorePending\(\)/);
+    assert.match(tilesTs, /hasUpgradeRestorePending\(\)/);
+    assert.match(appVue, /consumeUpgradeRestorePending\(\)/);
+    assert.match(updateCheck, /flushAndPersistUpgradeSession/);
+    assert.match(updateCheck, /autoRelaunch:\s*settings\.autoRelaunchAfterUpdate !== false|const autoRelaunch = settings\.autoRelaunchAfterUpdate !== false/);
+    assert.match(checkUpdate, /autoRelaunch:\s*opts\?\.autoRelaunch \?\? true/);
+    assert.match(commandsRs, /fn build_windows_msi_update_script/);
+    assert.match(commandsRs, /auto_relaunch:\s*Option<bool>/);
   });
 });
