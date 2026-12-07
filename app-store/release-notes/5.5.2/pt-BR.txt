@@ -1,0 +1,4 @@
+Novidades da v5.5.2:
+- Reinício automático e restauração de sessão após atualização (#816): salva abas e painéis abertos antes de atualizar, reinicia automaticamente e restaura a sessão exata.
+- Upload automático após resolver conflitos e ID de dispositivo unificado (#810 / #811 / #812): envia automaticamente a cópia resolvida para a nuvem e adiciona a variável ${uuid} unificada.
+- Imagens locais, confirmação por teclado e espaço virtual (#813 / #814 / #815): fallback binário IPC para imagens locais, confirmação com Enter/Espaço ao excluir e correção de subtítulos multilinha.

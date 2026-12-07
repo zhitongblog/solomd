@@ -1,0 +1,4 @@
+Nyheter i v5.5.2:
+- Automatisk omstart och sessionsåterställning efter uppdatering (#816): sparar öppna flikar och paneler före uppdatering och återställer sessionen automatiskt efter omstart.
+- Automatisk uppladdning efter konfliktlösning och enhetligt enhets-ID (#810 / #811 / #812): laddar upp lösta filer till molnet och lägger till variabeln ${uuid}.
+- Lokala bilder, tangentbordsbekräftelse och virtuell arbetsyta (#813 / #814 / #815): IPC-fallback för lokala bilder, Enter/Mellanslag i borttagningsdialogen och fixad radbrytning.

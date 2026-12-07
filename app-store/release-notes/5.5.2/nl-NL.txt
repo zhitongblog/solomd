@@ -1,0 +1,4 @@
+Nieuw in v5.5.2:
+- Automatisch herstarten en sessieherstel na updates (#816): bewaart open tabbladen en deelvensters voor de update en herstelt uw sessie automatisch na het herstarten.
+- Automatisch uploaden na conflictoplossing en uniforme apparaat-ID (#810 / #811 / #812): uploadt opgeloste bestanden direct naar de cloud en voegt de ${uuid}-snippetvariabele toe.
+- Lokale afbeeldingen, toetsenbordbevestiging en virtuele werkruimte (#813 / #814 / #815): IPC-binaire fallback voor lokale afbeeldingen, Enter/Spatie in verwijdervenster en verbeterde meerregelige subtitels.

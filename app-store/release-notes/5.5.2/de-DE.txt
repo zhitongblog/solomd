@@ -1,0 +1,4 @@
+Neu in v5.5.2:
+- Automatischer Neustart & Sitzungswiederherstellung nach Updates (#816): Offene Tabs und geteilte Ansichten werden vor dem Update gesichert und nach dem automatischen Neustart einmalig wiederhergestellt.
+- Auto-Upload nach Konfliktlösung & einheitliche Geräte-ID (#810 / #811 / #812): Gelöste Sync-Konflikte werden direkt in die Cloud hochgeladen und per AutoGit gesichert; neue Snippet-Variable ${uuid} und vereinheitlichte Geräte-ID.
+- Lokale Bilder, Tastatur-Bestätigung & Virtueller Arbeitsbereich (#813 / #814 / #815): Verbesserter lokaler Bild-Fallback inkl. IPC-Wiederherstellung, Enter/Leertaste im Löschdialog und korrigierte mehrzeilige Untertitel in der Seitenleiste.

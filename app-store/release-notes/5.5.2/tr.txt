@@ -1,0 +1,4 @@
+v5.5.2 Yenilikleri:
+- Güncelleme Sonrası Otomatik Yeniden Başlatma ve Oturum Geri Yükleme (#816): güncellemeden önce açık sekmeleri ve bölmeleri kaydeder, otomatik yeniden başlatır ve oturumu geri yükler.
+- Çakışma Çözümü Sonrası Otomatik Yükleme ve Birleşik Cihaz Kimliği (#810 / #811 / #812): çözülen kopyayı buluta otomatik gönderir ve ${uuid} kod parçacığı değişkenini ekler.
+- Yerel Görsel Yedekleme, Klavye Onayı ve Sanal Çalışma Alanı (#813 / #814 / #815): yerel görseller için IPC yedek yükleme, silme penceresinde Enter/Boşluk onayı ve çok satırlı alt başlık düzeltmesi.

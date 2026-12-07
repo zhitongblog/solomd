@@ -1,0 +1,4 @@
+Nowości w v5.5.2:
+- Automatyczne ponowne uruchomienie i przywracanie sesji po aktualizacji (#816): zapisuje otwarte karty i panele przed aktualizacją i przywraca sesję po restarcie.
+- Automatyczne wysyłanie po rozwiązaniu konfliktu i ujednolicone ID urządzenia (#810 / #811 / #812): automatycznie wysyła rozwiązaną kopię do chmury oraz dodaje zmienną ${uuid}.
+- Lokalne obrazy, potwierdzanie klawiaturą i wirtualna przestrzeń robocza (#813 / #814 / #815): zapasowe ładowanie IPC dla lokalnych obrazów, Enter/Spacja w oknie usuwania oraz poprawka wielowierszowych podtytułów.

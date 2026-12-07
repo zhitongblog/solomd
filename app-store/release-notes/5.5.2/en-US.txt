@@ -1,0 +1,4 @@
+What's New in v5.5.2:
+- Auto-Relaunch & One-Shot Session Restore After Update (Discussion #816): added an autoRelaunchAfterUpdate option (default ON) that persists open tabs and split-pane tiles before installing updates, relaunches automatically, and restores your exact session once.
+- Auto-Upload Resolved Conflicts & Unified Device ID (#810 / #811 / #812): resolving a sync conflict invalidates the local hash cache, triggers a fast cloud push with upload toast (or a manual upload button), and commits via AutoGit; added the uppercase ${uuid} snippet variable and unified Settings, Snippets, and Sync Log device IDs.
+- Local Image Fallbacks, Keyboard Delete Confirm & Virtual Workspace Fixes (#813 / #814 / #815): hardened local ./image fallbacks with IPC binary data-URL recovery when asset:// fails; added Enter/Space confirmation in the FileTree delete modal; fixed multi-line subtitle clipping in Virtual Workspace rows.

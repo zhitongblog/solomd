@@ -1,0 +1,4 @@
+Nouveautés de la v5.5.2 :
+- Relance automatique et restauration de session après mise à jour (#816) : sauvegarde vos onglets et panneaux avant l'installation, relance SoloMD et restaure votre session exacte.
+- Envoi automatique après résolution de conflit et ID d'appareil unifié (#810 / #811 / #812) : synchronise automatiquement la copie résolue vers le cloud et ajoute la variable ${uuid} unifiée.
+- Images locales, confirmation clavier et espace virtuel (#813 / #814 / #815) : secours binaire IPC pour les images locales, confirmation Entrée/Espace lors de la suppression et correction des sous-titres multilignes.

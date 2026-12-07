@@ -1,0 +1,4 @@
+Novedades en v5.5.2:
+- Reinicio automático y restauración de sesión tras actualizar (#816): guarda las pestañas y paneles abiertos antes de actualizar, reinicia automáticamente y restaura tu sesión exacta.
+- Subida automática al resolver conflictos e ID de dispositivo unificado (#810 / #811 / #812): sube automáticamente la copia resuelta a la nube y añade la variable de fragmento ${uuid} unificada con los registros.
+- Imágenes locales, confirmación con teclado y espacio virtual (#813 / #814 / #815): respaldo binario IPC para imágenes locales, confirmación con Enter/Espacio al eliminar y corrección de subtítulos multilínea.

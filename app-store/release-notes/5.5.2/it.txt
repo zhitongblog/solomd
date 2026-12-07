@@ -1,0 +1,4 @@
+Novità in v5.5.2:
+- Riavvio automatico e ripristino sessione dopo l'aggiornamento (#816): salva schede e pannelli aperti prima dell'aggiornamento, riavvia automaticamente e ripristina la sessione.
+- Caricamento automatico dopo risoluzione conflitti e ID dispositivo unificato (#810 / #811 / #812): sincronizza automaticamente la copia risolta nel cloud e aggiunge la variabile ${uuid} unificata.
+- Immagini locali, conferma da tastiera e spazio virtuale (#813 / #814 / #815): fallback binario IPC per immagini locali, conferma Invio/Spazio nella finestra di eliminazione e correzione dei sottotitoli multilinea.

@@ -1,6 +1,6 @@
 # Maintainer: zhitongblog <lixd220@gmail.com>
 pkgname=solomd-bin
-pkgver=5.5.1
+pkgver=5.5.2
 pkgrel=1
 pkgdesc="Lightweight local-first Markdown editor with live preview, AI rewrite, MCP server, and multi-cloud sync"
 arch=('x86_64' 'aarch64')
@@ -13,8 +13,8 @@ options=('!strip' '!debug')
 
 source_x86_64=("https://github.com/zhitongblog/solomd/releases/download/v${pkgver}/SoloMD_${pkgver}_amd64.deb")
 source_aarch64=("https://github.com/zhitongblog/solomd/releases/download/v${pkgver}/SoloMD_${pkgver}_arm64.deb")
-sha256sums_x86_64=('b95e48425e324880f6e198a4217c9d2b9ca211508a0de489e67e9251bb977d4d')
-sha256sums_aarch64=('0d313401f03d0d6af956728ab183d3bf0a919a51dc1c704f27a7f209bd7e8840')
+sha256sums_x86_64=('6d4c278fb982bb4a2e25df71c7f5201f3c7e4a276b49f6625ca70e57528df97b')
+sha256sums_aarch64=('6020db38fd86d2cfd696db0c766ff260db7bcb19c47e6e4ec0f5103afcefa93b')
 
 package() {
   bsdtar -xf data.tar.* -C "${pkgdir}/"
