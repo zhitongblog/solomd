@@ -2797,5 +2797,17 @@ export const useSettingsStore = defineStore('settings', {
       this.autoAdvanceInboxAfterOrganize = !this.autoAdvanceInboxAfterOrganize;
       this.persist();
     },
+    /** #812 — Align the frontend deviceId (Settings header + `${uuid}` snippets)
+     *  with the canonical backend `~/.solomd-device-id` logged by sync. */
+    setDeviceId(id: string) {
+      const cleaned = (id || '').trim();
+      if (!cleaned) return;
+      this.deviceId = cleaned;
+      try {
+        localStorage.setItem(DEVICE_ID_KEY, cleaned);
+      } catch {
+        /* ignore */
+      }
+    },
   },
 });

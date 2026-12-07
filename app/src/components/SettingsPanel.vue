@@ -4,6 +4,7 @@ import { ref, computed, watch, onUnmounted, nextTick } from 'vue';
 import { shortcutLabel } from '../lib/keybindings';
 import { invoke } from '@tauri-apps/api/core';
 import { useSettingsStore } from '../stores/settings';
+import { useCloudSyncStore } from '../stores/cloudSync';
 import { useTabsStore } from '../stores/tabs';
 import { useToastsStore } from '../stores/toasts';
 import { useWorkspaceStore } from '../stores/workspace';
@@ -451,6 +452,8 @@ watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return;
+    // #812 — Ensure the Settings header Device ID matches backend sync log UUID.
+    void useCloudSyncStore().ensureDeviceId().catch(() => {});
     const target = props.initialSection;
     if (target && VALID_CATEGORIES.has(target as SettingsCategory)) {
       activeCategory.value = target as SettingsCategory;

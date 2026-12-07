@@ -1293,14 +1293,37 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 2px;
 }
+/* #815 — Virtual Workspace rows stack filename + source repo subtitle vertically;
+   override the single-line 30px height on .sb__row so text never overlaps. */
+.sb__virtual-item .sb__row {
+  height: auto;
+  min-height: 30px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.sb__virtual-item .sb__row-main {
+  height: auto;
+  min-height: 0;
+  align-items: flex-start;
+}
+.sb__virtual-item .sb__row-icon {
+  margin-top: 2px;
+}
 .sb__virtual-text {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   min-width: 0;
   flex: 1;
+  line-height: 1.3;
+}
+.sb__virtual-text .sb__row-label {
+  flex: 0 0 auto;
+  line-height: 1.35;
 }
 .sb__virtual-sub {
   font-size: 11px;
+  line-height: 1.25;
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;

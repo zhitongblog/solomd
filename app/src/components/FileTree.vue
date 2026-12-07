@@ -2345,7 +2345,7 @@ function onTreeKey(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null;
   // The inline rename box, the filter popover's inputs… type normally there.
   if (target?.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-  if (editing.value || deleteTarget.value) return;
+  if (editing.value || deleteModalOpen.value) return;
   // Enter on a file: open it (if the click hasn't already) and hand the
   // keyboard to the editor — the keyboard way out of the tree.
   if (e.key === 'Enter' && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -2748,6 +2748,25 @@ function resolveCtxAccessKey(e: KeyboardEvent): string | null {
 }
 
 function onWindowKeyCapture(e: KeyboardEvent) {
+  // #813 — While the FileTree delete confirmation modal is open, Space or Enter
+  // confirms deletion immediately (supporting rapid keyboard-driven file cleanup),
+  // while Esc cancels and explicit focus on Cancel / Close (×) still cancels.
+  if (deleteModalOpen.value) {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const isConfirmKey =
+      e.key === 'Enter' ||
+      e.key === ' ' ||
+      e.code === 'Space' ||
+      e.code === 'NumpadEnter';
+    if (!isConfirmKey) return;
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest('[data-delete-cancel], .ds-modal__close')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void confirmDelete();
+    return;
+  }
   if (!ctx.value || isMobile()) return;
   if (e.key === 'Escape') {
     e.preventDefault();
@@ -3341,8 +3360,8 @@ onBeforeUnmount(() => {
         {{ isMobile() ? t('explorer.deletePermanent') : t('explorer.deleteTrash') }}
       </p>
       <template #footer>
-        <DsButton variant="ghost" @click="deleteTargets = []">{{ t('explorer.cancel') }}</DsButton>
-        <DsButton variant="danger" @click="confirmDelete">{{ t('explorer.delete') }}</DsButton>
+        <DsButton variant="ghost" data-delete-cancel @click="deleteTargets = []">{{ t('explorer.cancel') }}</DsButton>
+        <DsButton variant="danger" data-autofocus @click="confirmDelete">{{ t('explorer.delete') }}</DsButton>
       </template>
     </DsModal>
 

@@ -121,6 +121,16 @@ export function isLocalSvgPath(value: string): boolean {
   return /\.svg$/i.test(stripLocalImageUrlSuffix(value));
 }
 
+/**
+ * #814 — True when `value` points to a local filesystem / SAF image that can be
+ * read via Tauri IPC if the WebView `asset://` / `http://asset.localhost` load fails.
+ */
+export function isLocalImagePath(value: string): boolean {
+  if (!value || /^(https?|data|blob|asset|tauri):/i.test(value)) return false;
+  if (value.startsWith('saf:') || isAndroidSharedStoragePath(value)) return true;
+  return imageMimeForPath(value) !== null;
+}
+
 export function svgTextToDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -130,6 +140,19 @@ const TRANSPARENT_PIXEL =
 
 /** In-memory cache of resolved SAF image data URLs (`saf:...` → `data:image/...;base64,...`). */
 const safImageDataUrlCache = new Map<string, string>();
+/** #814 — Bounded LRU cache for desktop local image IPC fallback data URLs. */
+const localImageDataUrlCache = new Map<string, string>();
+const LOCAL_IMAGE_CACHE_MAX = 64;
+
+function rememberLocalImageDataUrl(key: string, dataUrl: string): void {
+  if (localImageDataUrlCache.has(key)) {
+    localImageDataUrlCache.delete(key);
+  } else if (localImageDataUrlCache.size >= LOCAL_IMAGE_CACHE_MAX) {
+    const oldest = localImageDataUrlCache.keys().next().value;
+    if (oldest !== undefined) localImageDataUrlCache.delete(oldest);
+  }
+  localImageDataUrlCache.set(key, dataUrl);
+}
 
 function isAndroidSharedStoragePath(p: string): boolean {
   return /^\/(?:storage\/emulated\/0|sdcard)\//i.test(p);
@@ -248,11 +271,12 @@ export function resolveImageFallbackPaths(
   const noteDir = filePath.replace(/[\\/][^\\/]*$/, '');
   if (!noteDir || noteDir === filePath) return [];
 
-  // 1. If primary deduplicated an overlapping trailing prefix, keep the literal
-  // noteDir + '/' + p as fallback in case a genuine `Folder/Folder/img.png` exists.
-  if (!imageRoot) {
-    add(`${noteDir}/${p}`);
-  }
+  // 1. Always keep the literal noteDir + '/' + p as fallback:
+  //    - #768: when primary deduplicated an overlapping trailing prefix, in case a
+  //      genuine `Folder/Folder/img.png` exists;
+  //    - #814: when `imageRoot` / `typora-root-url` is set, an explicit `./img.png`
+  //      stored beside the note still resolves if absent from `imageRoot`.
+  add(`${noteDir}/${p}`);
 
   // 2. Skip ancestor/vault fallbacks for explicit relative prefixes (`./`, `../`).
   const normP = p.replace(/\\/g, '/');
@@ -372,6 +396,11 @@ export function resolveImagePath(
         return normalizePath(deduped);
       }
     }
+    // #814 — For unsaved tabs inside an open workspace, fall back to the active
+    // workspace root so `./xxx.png` still resolves to a real local path.
+    if (!base && !filePath) {
+      base = activeWorkspaceFolder();
+    }
     if (base) {
       p = base + '/' + p;
     }
@@ -482,15 +511,18 @@ export function rewriteImageUrls(
         })
         .filter(Boolean);
       const needsLocalSrcAttr =
-        !!resolved.localPath &&
-        (isLocalSvgPath(resolved.localPath) ||
-          resolved.localPath.startsWith('saf:') ||
-          isAndroidSharedStoragePath(resolved.localPath));
+        !!resolved.localPath && isLocalImagePath(resolved.localPath);
       let nextPrefix = prefix;
       if (needsLocalSrcAttr && resolved.localPath) {
         nextPrefix = nextPrefix.replace(
           /^<img\b/i,
           `<img data-solomd-local-src="${encodeHtmlAttr(resolved.localPath)}"`,
+        );
+      }
+      if (fallbackPaths.length > 0) {
+        nextPrefix = nextPrefix.replace(
+          /^<img\b/i,
+          `<img data-solomd-fallback-paths="${encodeHtmlAttr(JSON.stringify(fallbackPaths))}"`,
         );
       }
       if (fallbackUrls.length > 0) {
@@ -692,77 +724,117 @@ export async function inlineLocalImages(
   return out + rawHtml.slice(cursor);
 }
 
+/**
+ * #814 — Read a local image (PNG/JPG/WEBP/GIF/SVG/etc.) through Tauri IPC
+ * (`read_binary_file` / `read_file` / `saf_read_base64`) as a `data:` URL when
+ * the WebView `asset://` / `http://asset.localhost` request fails (e.g. Windows
+ * system proxy/VPN intercepting `asset.localhost`, UNC paths, or special chars).
+ */
+export async function loadLocalImageDataUrl(
+  paths: string | string[],
+  readBytes: BinaryReader = readBinaryViaTauri,
+): Promise<string | null> {
+  const list = (Array.isArray(paths) ? paths : [paths]).filter(Boolean);
+  for (const rawPath of list) {
+    const cleanPath = stripLocalImageUrlSuffix(rawPath);
+    if (!cleanPath || /^(https?|data|blob|asset|tauri):/i.test(cleanPath)) continue;
+    const cached = localImageDataUrlCache.get(cleanPath);
+    if (cached) return cached;
+    if (cleanPath.startsWith('saf:') || isAndroidSharedStoragePath(cleanPath)) {
+      const safUrl = await loadSafImageDataUrl(cleanPath);
+      if (safUrl) return safUrl;
+    }
+    if (isLocalSvgPath(cleanPath) && readBytes === readBinaryViaTauri) {
+      const svgUrl = await loadLocalSvgDataUrl(cleanPath);
+      if (svgUrl) {
+        rememberLocalImageDataUrl(cleanPath, svgUrl);
+        return svgUrl;
+      }
+    }
+    const mime = imageMimeForPath(cleanPath);
+    if (!mime) continue;
+    const bytes = await readBytes(cleanPath);
+    if (bytes && bytes.length > 0) {
+      const dataUrl = `data:${mime};base64,${bytesToBase64(bytes)}`;
+      rememberLocalImageDataUrl(cleanPath, dataUrl);
+      return dataUrl;
+    }
+  }
+  return null;
+}
+
 export function installSvgImageFallbacks(root: ParentNode): void {
   // #754 — Warm & bind in-memory cache for remote http(s) images in the same pass
   // so every Preview / Live Edit surface shares zero-reload tab-switch caching.
   installRemoteImageCache(root);
-  // #768 — Cycle through vault-root-relative / ancestor fallback URLs when the
-  // primary local image URL fails to load (e.g. Obsidian `![[attachments/x.jpg]]`).
-  const fallbackImgs = root.querySelectorAll<HTMLImageElement>('img[data-solomd-fallbacks]');
-  for (const img of Array.from(fallbackImgs)) {
-    if (img.dataset.solomdPathFallbackBound === '1') continue;
-    img.dataset.solomdPathFallbackBound = '1';
-    let queue: string[] = [];
+  // #768 & #814 — Unified local-image fallback pipeline:
+  // 1) Try any `data-solomd-fallbacks` `asset://` URLs (vault/note-dir fallbacks).
+  // 2) If all `asset://` URLs fail (e.g. Windows proxy blocking `asset.localhost`
+  //    or SVG/SAF/UNC paths), read bytes directly via Tauri IPC as a `data:` URL.
+  const targets = root.querySelectorAll<HTMLImageElement>(
+    'img[data-solomd-fallbacks], img[data-solomd-local-src]',
+  );
+  for (const img of Array.from(targets)) {
+    if (img.dataset.solomdLocalFallbackBound === '1') continue;
+    img.dataset.solomdLocalFallbackBound = '1';
+
+    let urlQueue: string[] = [];
     try {
       const parsed = JSON.parse(img.dataset.solomdFallbacks || '[]');
-      if (Array.isArray(parsed)) queue = parsed.filter((u): u is string => typeof u === 'string' && u.length > 0);
-    } catch {
-      queue = [];
-    }
-    if (!queue.length) continue;
-    let idx = 0;
-    const tryNext = () => {
-      if (idx >= queue.length) return;
-      const nextUrl = queue[idx++];
-      if (nextUrl && img.src !== nextUrl) {
-        img.src = nextUrl;
+      if (Array.isArray(parsed)) {
+        urlQueue = parsed.filter((u): u is string => typeof u === 'string' && u.length > 0);
       }
-    };
-    img.addEventListener('error', tryNext);
-    if (img.complete && img.naturalWidth === 0) {
-      tryNext();
+    } catch {
+      urlQueue = [];
     }
-  }
-  const images = root.querySelectorAll<HTMLImageElement>('img[data-solomd-local-src]');
-  for (const img of Array.from(images)) {
-    if (img.dataset.solomdSvgFallbackBound === '1') continue;
-    const path = img.dataset.solomdLocalSrc || '';
-    if (!path) continue;
-    const isSaf = path.startsWith('saf:');
-    const isAndroidStorage = isAndroidSharedStoragePath(path);
-    const isSvg = isLocalSvgPath(path);
-    if (!isSaf && !isAndroidStorage && !isSvg) continue;
-    img.dataset.solomdSvgFallbackBound = '1';
 
-    if (isSaf) {
-      const cached = safImageDataUrlCache.get(path);
+    const primaryLocalPath = img.dataset.solomdLocalSrc || '';
+    let fallbackLocalPaths: string[] = [];
+    try {
+      const parsed = JSON.parse(img.dataset.solomdFallbackPaths || '[]');
+      if (Array.isArray(parsed)) {
+        fallbackLocalPaths = parsed.filter((p): p is string => typeof p === 'string' && p.length > 0);
+      }
+    } catch {
+      fallbackLocalPaths = [];
+    }
+    const candidateLocalPaths = [primaryLocalPath, ...fallbackLocalPaths].filter(Boolean);
+
+    if (primaryLocalPath.startsWith('saf:')) {
+      const cached = safImageDataUrlCache.get(primaryLocalPath);
       if (cached) {
         img.src = cached;
       } else {
-        void loadSafImageDataUrl(path).then((dataUrl) => {
+        void loadSafImageDataUrl(primaryLocalPath).then((dataUrl) => {
           if (dataUrl) img.src = dataUrl;
         });
       }
       continue;
     }
 
-    const fallback = async () => {
+    let urlIdx = 0;
+    let ipcAttempted = false;
+    const handleError = () => {
       if (img.src.startsWith('data:image/')) return;
-      if (isAndroidStorage) {
-        const safDataUrl = await loadSafImageDataUrl(path);
-        if (safDataUrl) {
-          img.src = safDataUrl;
+      while (urlIdx < urlQueue.length) {
+        const nextUrl = urlQueue[urlIdx++];
+        if (nextUrl && img.src !== nextUrl) {
+          img.src = nextUrl;
           return;
         }
       }
-      if (isSvg) {
-        const dataUrl = await loadLocalSvgDataUrl(path);
-        if (dataUrl) img.src = dataUrl;
-      }
+      if (ipcAttempted || candidateLocalPaths.length === 0) return;
+      ipcAttempted = true;
+      void loadLocalImageDataUrl(candidateLocalPaths).then((dataUrl) => {
+        if (dataUrl && !img.src.startsWith('data:image/')) {
+          img.src = dataUrl;
+        }
+      });
     };
-    img.addEventListener('error', fallback, { once: true });
+
+    img.addEventListener('error', handleError);
     if (img.complete && img.naturalWidth === 0) {
-      void fallback();
+      handleError();
     }
   }
 }

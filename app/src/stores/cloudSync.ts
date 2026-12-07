@@ -11,6 +11,7 @@
  */
 import { defineStore } from 'pinia';
 import { invoke } from '@tauri-apps/api/core';
+import { useSettingsStore } from './settings';
 
 export type CloudProvider =
   | 'none'
@@ -87,8 +88,18 @@ export const useCloudSyncStore = defineStore('cloudSync', {
 
   actions: {
     async ensureDeviceId(): Promise<string> {
-      if (this.deviceId) return this.deviceId;
-      this.deviceId = await invoke<string>('device_id_get_or_create');
+      if (!this.deviceId) {
+        this.deviceId = await invoke<string>('device_id_get_or_create');
+      }
+      // #812 — Keep settings.deviceId (Settings modal header & `${uuid}` snippet var)
+      // strictly aligned with the backend `~/.solomd-device-id` printed in sync logs.
+      if (this.deviceId) {
+        try {
+          useSettingsStore().setDeviceId(this.deviceId);
+        } catch {
+          /* ignore in isolated test harnesses without settings store */
+        }
+      }
       return this.deviceId;
     },
 

@@ -134,6 +134,7 @@ import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import PanelHeader from './panel/PanelHeader.vue';
 import { useSettingsStore } from '../stores/settings';
+import { useCloudSyncStore } from '../stores/cloudSync';
 import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
@@ -384,6 +385,8 @@ function onGlobalCloseMenus(e: Event) {
 }
 
 onMounted(() => {
+  // #812 — Ensure `${uuid}` snippet variable uses the same backend Device ID as sync logs.
+  void useCloudSyncStore().ensureDeviceId().catch(() => {});
   window.addEventListener('mousedown', onGlobalPointerDown, true);
   window.addEventListener('contextmenu', onGlobalPointerDown, true);
   window.addEventListener('click', closeCtx);

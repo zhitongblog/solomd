@@ -8,6 +8,12 @@ import {
   expandSnippet,
   formatSnippetDeviceUuid,
 } from './snippets.ts';
+import {
+  isLocalImagePath,
+  loadLocalImageDataUrl,
+  resolveImageFallbackPaths,
+  rewriteImageUrls,
+} from './image-resolve.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appSrc = resolve(__dirname, '..');
@@ -83,5 +89,73 @@ describe('#811 — Built-in ${uuid} snippet variable for uppercase current Devic
   it('passes settings.deviceId from SnippetsPanel.vue into expandSnippet', () => {
     const panel = readFileSync(resolve(appSrc, 'components/SnippetsPanel.vue'), 'utf8');
     assert.match(panel, /uuid:\s*settings\.deviceId/);
+  });
+});
+
+describe('#812 — Unify Settings Device ID, ${uuid} snippet variable, and Sync Log UUID', () => {
+  it('syncs backend device_id_get_or_create into settings.deviceId via cloudSync.ensureDeviceId()', () => {
+    const settingsTs = readFileSync(resolve(appSrc, 'stores/settings.ts'), 'utf8');
+    const cloudSyncTs = readFileSync(resolve(appSrc, 'stores/cloudSync.ts'), 'utf8');
+    const settingsPanel = readFileSync(resolve(appSrc, 'components/SettingsPanel.vue'), 'utf8');
+    const snippetsPanel = readFileSync(resolve(appSrc, 'components/SnippetsPanel.vue'), 'utf8');
+    const syncRs = readFileSync(resolve(appSrc, '../src-tauri/src/webdav_sync.rs'), 'utf8');
+
+    assert.match(settingsTs, /setDeviceId\(id:\s*string\)/);
+    assert.match(cloudSyncTs, /device_id_get_or_create/);
+    assert.match(cloudSyncTs, /useSettingsStore\(\)\.setDeviceId\(this\.deviceId\)/);
+    assert.match(settingsPanel, /useCloudSyncStore\(\)\.ensureDeviceId\(\)/);
+    assert.match(snippetsPanel, /useCloudSyncStore\(\)\.ensureDeviceId\(\)/);
+    // Sync log short ID also uses the exact same backend `device_id_get_or_create` first 8 chars
+    assert.match(syncRs, /device_id_get_or_create\(\)/);
+    assert.match(syncRs, /\.take\(8\)/);
+  });
+});
+
+describe('#813 — FileTree delete confirmation modal responds to Space and Enter', () => {
+  it('focuses Delete button, guards onTreeKey with deleteModalOpen, and confirms on Space/Enter unless Cancel/Close is focused', () => {
+    const treeVue = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+    assert.match(treeVue, /if \(editing\.value \|\| deleteModalOpen\.value\) return;/);
+    assert.match(treeVue, /if \(deleteModalOpen\.value\) \{[\s\S]*?e\.key === 'Enter'[\s\S]*?e\.key === ' '[\s\S]*?e\.code === 'Space'[\s\S]*?\[data-delete-cancel\], \.ds-modal__close[\s\S]*?void confirmDelete\(\);/);
+    assert.match(treeVue, /<DsButton variant="ghost" data-delete-cancel @click="deleteTargets = \[\]">/);
+    assert.match(treeVue, /<DsButton variant="danger" data-autofocus @click="confirmDelete">/);
+  });
+});
+
+describe('#814 — Local ./image fallback under imageRoot and IPC binary fallback when asset:// fails', () => {
+  it('keeps note-directory fallback for ./xxx.png even when imageRoot is set, and loads local PNG via IPC fallback', async () => {
+    const note = 'C:/Users/demo/notes/doc.md';
+    const fallbacks = resolveImageFallbackPaths('./xxx.png', 'assets', note);
+    assert.deepEqual(fallbacks, ['C:/Users/demo/notes/xxx.png']);
+
+    const rewritten = rewriteImageUrls('<img src="./xxx.png" alt="text">', 'assets', note);
+    assert.match(rewritten, /data-solomd-local-src="C:\/Users\/demo\/notes\/assets\/xxx\.png"/);
+    assert.match(rewritten, /data-solomd-fallback-paths="\[&quot;C:\/Users\/demo\/notes\/xxx\.png&quot;\]"/);
+
+    assert.equal(isLocalImagePath('C:/Users/demo/notes/xxx.png'), true);
+    assert.equal(isLocalImagePath('https://example.com/xxx.png'), false);
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    const tried: string[] = [];
+    const dataUrl = await loadLocalImageDataUrl(
+      ['C:/Users/demo/notes/assets/xxx.png', 'C:/Users/demo/notes/xxx.png'],
+      async (p) => {
+        tried.push(p);
+        return p === 'C:/Users/demo/notes/xxx.png' ? pngBytes : null;
+      },
+    );
+    assert.deepEqual(tried, ['C:/Users/demo/notes/assets/xxx.png', 'C:/Users/demo/notes/xxx.png']);
+    assert.ok(dataUrl?.startsWith('data:image/png;base64,'));
+
+    const liveBlocks = readFileSync(resolve(appSrc, 'lib/cm-live-blocks.ts'), 'utf8');
+    assert.match(liveBlocks, /loadLocalImageDataUrl\(localCandidates\)/);
+  });
+});
+
+describe('#815 — Virtual Workspace rows do not clip or overlap multi-line repo subtitle', () => {
+  it('overrides fixed 30px .sb__row height for .sb__virtual-item rows in Sidebar.vue', () => {
+    const sidebar = readFileSync(resolve(appSrc, 'components/Sidebar.vue'), 'utf8');
+    assert.match(sidebar, /\.sb__virtual-item \.sb__row\s*\{[\s\S]*?height:\s*auto;[\s\S]*?min-height:\s*30px;/);
+    assert.match(sidebar, /\.sb__virtual-item \.sb__row-main\s*\{[\s\S]*?height:\s*auto;/);
+    assert.match(sidebar, /\.sb__virtual-sub\s*\{[\s\S]*?line-height:\s*1\.25;/);
   });
 });

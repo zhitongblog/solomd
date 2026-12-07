@@ -435,7 +435,9 @@ const tableFoldState = StateField.define<ReadonlyMap<number, boolean>>({
 });
 import {
   installSvgImageFallbacks,
-  isLocalSvgPath,
+  isLocalImagePath,
+  loadLocalImageDataUrl,
+  resolveImageFallbackPaths,
   resolveImageFallbackSrcs,
   resolveImagePath,
   resolveImageSrc,
@@ -728,6 +730,7 @@ class ImageWidget extends WidgetType {
   private readonly width: string | null;
   private readonly height: string | null;
   private readonly fallbackSrcs: string[];
+  private readonly fallbackLocalPaths: string[];
 
   // Plain field assignments, not TS parameter properties: node --test strips
   // types only and rejects parameter-property syntax, and the regression
@@ -741,6 +744,7 @@ class ImageWidget extends WidgetType {
     explicitWidth: string | null = null,
     explicitHeight: string | null = null,
     fallbackSrcs: string[] = [],
+    fallbackLocalPaths: string[] = [],
   ) {
     super();
     this.src = src;
@@ -753,6 +757,7 @@ class ImageWidget extends WidgetType {
     this.width = explicitWidth || parsed.width;
     this.height = explicitHeight || parsed.height;
     this.fallbackSrcs = fallbackSrcs;
+    this.fallbackLocalPaths = fallbackLocalPaths;
   }
 
   private get heightKey(): string {
@@ -787,7 +792,9 @@ class ImageWidget extends WidgetType {
       other.width === this.width &&
       other.height === this.height &&
       other.fallbackSrcs.length === this.fallbackSrcs.length &&
-      other.fallbackSrcs.every((u, idx) => u === this.fallbackSrcs[idx])
+      other.fallbackSrcs.every((u, idx) => u === this.fallbackSrcs[idx]) &&
+      other.fallbackLocalPaths.length === this.fallbackLocalPaths.length &&
+      other.fallbackLocalPaths.every((p, idx) => p === this.fallbackLocalPaths[idx])
     );
   }
 
@@ -806,27 +813,48 @@ class ImageWidget extends WidgetType {
     if (this.height) img.style.height = this.height;
     if (this.lineNumber > 0) img.dataset.solomdLine = String(this.lineNumber);
     if (this.localPath) img.dataset.solomdLocalSrc = this.localPath;
+    if (this.fallbackLocalPaths.length > 0) {
+      img.dataset.solomdFallbackPaths = JSON.stringify(this.fallbackLocalPaths);
+    }
     img.src = this.src;
     let fallbackIdx = 0;
+    let ipcAttempted = false;
+    const showBrokenCaption = () => {
+      wrap.classList.add('cm-live-block--broken');
+      wrap.textContent = `🖼 ${this.cleanAlt || this.src}`;
+    };
     img.onerror = () => {
-      // #768 — Try Obsidian vault-root-relative / ancestor fallback URLs before
-      // declaring the image broken.
-      if (fallbackIdx < this.fallbackSrcs.length) {
+      // #768 — Try Obsidian vault-root-relative / note-dir fallback URLs first.
+      while (fallbackIdx < this.fallbackSrcs.length) {
         const nextUrl = this.fallbackSrcs[fallbackIdx++];
         if (nextUrl && img.src !== nextUrl) {
           img.src = nextUrl;
           return;
         }
       }
-      // Image failed to load — fall back to a small "broken image" caption
-      // rather than a giant empty box. The source text is one cursor-move
-      // away regardless.
-      if (this.localPath) return;
-      wrap.classList.add('cm-live-block--broken');
-      wrap.textContent = `🖼 ${this.cleanAlt || this.src}`;
+      // #814 — If `asset://` / `http://asset.localhost` failed (e.g. Windows proxy/VPN
+      // intercepting asset.localhost, UNC path, or SVG/SAF), read via Tauri IPC once.
+      const localCandidates = [this.localPath, ...this.fallbackLocalPaths].filter(
+        (p): p is string => Boolean(p),
+      );
+      if (!ipcAttempted && localCandidates.length > 0 && !img.src.startsWith('data:image/')) {
+        ipcAttempted = true;
+        void loadLocalImageDataUrl(localCandidates).then((dataUrl) => {
+          if (dataUrl) {
+            img.src = dataUrl;
+          } else {
+            showBrokenCaption();
+          }
+        });
+        return;
+      }
+      showBrokenCaption();
     };
     wrap.appendChild(img);
-    installSvgImageFallbacks(wrap);
+    // For SAF paths, immediately hydrate from cache/IPC instead of waiting for asset:// error.
+    if (this.localPath?.startsWith('saf:')) {
+      installSvgImageFallbacks(wrap);
+    }
     trackImageHeights(wrap);
     if (!this.inline) {
       observeWidgetHeight(this.heightKey, wrap);
@@ -3197,11 +3225,9 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
             const filePath = opts.getFilePath?.();
             const src = resolveImageSrc(imgSpan.src, root, filePath);
             const localPath = resolveImagePath(imgSpan.src, root, filePath);
+            const fallbackPaths = resolveImageFallbackPaths(imgSpan.src, root, filePath);
             const fallbackSrcs = resolveImageFallbackSrcs(imgSpan.src, root, filePath);
-            const needsFallback =
-              isLocalSvgPath(localPath) ||
-              localPath.startsWith('saf:') ||
-              /^\/(?:storage\/emulated\/0|sdcard)\//i.test(localPath);
+            const needsFallback = isLocalImagePath(localPath);
             const imageWidget = new ImageWidget(
               src,
               imgSpan.alt,
@@ -3211,6 +3237,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               imgSpan.width ?? null,
               imgSpan.height ?? null,
               fallbackSrcs,
+              fallbackPaths,
             );
             if (pureWysiwyg) {
               builder.add(
@@ -3722,11 +3749,9 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
             const filePath = opts.getFilePath?.();
             const src = resolveImageSrc(firstImg.src, root, filePath);
             const localPath = resolveImagePath(firstImg.src, root, filePath);
+            const fallbackPaths = resolveImageFallbackPaths(firstImg.src, root, filePath);
             const fallbackSrcs = resolveImageFallbackSrcs(firstImg.src, root, filePath);
-            const needsFallback =
-              isLocalSvgPath(localPath) ||
-              localPath.startsWith('saf:') ||
-              /^\/(?:storage\/emulated\/0|sdcard)\//i.test(localPath);
+            const needsFallback = isLocalImagePath(localPath);
             builder.add(
               line.to,
               line.to,
@@ -3740,6 +3765,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   firstImg.width ?? null,
                   firstImg.height ?? null,
                   fallbackSrcs,
+                  fallbackPaths,
                 ),
                 block: true,
                 side: 1,
@@ -3766,11 +3792,9 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               for (const imgSpan of lineImages) {
                 const src = resolveImageSrc(imgSpan.src, root, filePath);
                 const localPath = resolveImagePath(imgSpan.src, root, filePath);
+                const fallbackPaths = resolveImageFallbackPaths(imgSpan.src, root, filePath);
                 const fallbackSrcs = resolveImageFallbackSrcs(imgSpan.src, root, filePath);
-                const needsFallback =
-                  isLocalSvgPath(localPath) ||
-                  localPath.startsWith('saf:') ||
-                  /^\/(?:storage\/emulated\/0|sdcard)\//i.test(localPath);
+                const needsFallback = isLocalImagePath(localPath);
                 inlineSpans.push({
                   start: imgSpan.start,
                   end: imgSpan.end,
@@ -3784,6 +3808,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                       imgSpan.width ?? null,
                       imgSpan.height ?? null,
                       fallbackSrcs,
+                      fallbackPaths,
                     ),
                   }),
                 });
