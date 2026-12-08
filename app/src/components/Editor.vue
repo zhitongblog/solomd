@@ -149,6 +149,7 @@ import { stableClickSelection } from '../lib/cm-stable-click';
 import { focusCodeMirrorWithoutScroll, preservePointerFocusScroll } from '../lib/cm-preserve-focus';
 import { cjkDoubleClickSelection } from '../lib/cm-cjk-dblclick';
 import { installSvgImageFallbacks, rewriteImageUrls } from '../lib/image-resolve';
+import { computeMinimalTextChange, findNearestAnchorLine } from '../lib/external-reload-scroll';
 import { SLASH_BLOCKS, filterBlocks, expandSnippet, indentExpandedSnippet } from '../lib/slash-blocks';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
 import { isWindowsEditorRuntime, shouldUsePlainWindowsEditor } from '../lib/platform';
@@ -1948,6 +1949,8 @@ function focusPlainEditor(preventScroll = false) {
 function syncPlainEditorFromStore(rawText: string, preserveCaret = false) {
   const text = (rawText || '').replace(/\r\n?/g, '\n');
   const el = plainEditor.value;
+  const prevLiveHostScroll = preserveCaret ? (plainLiveHost.value?.scrollTop ?? null) : null;
+  const prevTextareaScroll = preserveCaret && el ? el.scrollTop : null;
   plainText.value = text;
   if (plainLiveEnabled.value) {
     plainActiveBlock.value = Math.max(0, Math.min(plainActiveBlock.value, Math.max(0, plainBlocks.value.length - 1)));
@@ -1970,6 +1973,16 @@ function syncPlainEditorFromStore(rawText: string, preserveCaret = false) {
       }
       if (bEl) autoSizePlainBlock(bEl);
       emitPlainCursorAndSelection();
+      // #820 — Preserve reading scroll position in Windows plain-live mode on external/AI reload.
+      if (preserveCaret && prevLiveHostScroll != null && prevLiveHostScroll > 2 && plainLiveHost.value) {
+        const hostEl = plainLiveHost.value;
+        hostEl.scrollTop = prevLiveHostScroll;
+        requestAnimationFrame(() => {
+          if (plainLiveHost.value === hostEl) {
+            hostEl.scrollTop = prevLiveHostScroll;
+          }
+        });
+      }
       syncPlainLiveScroll();
     });
     return;
@@ -2011,7 +2024,14 @@ function syncPlainEditorFromStore(rawText: string, preserveCaret = false) {
       // Re-assert focus: some engines drop it when `.value` is replaced, and
       // a blurred textarea sends the user's next keystrokes to the document,
       // where single letters hit global handlers instead of being typed.
-      if (hadFocus && document.activeElement !== el) el.focus();
+      if (hadFocus && document.activeElement !== el) el.focus({ preventScroll: true });
+      // #820 — Keep flat textarea scrollTop pinned on external/AI reload.
+      if (prevTextareaScroll != null && prevTextareaScroll > 2) {
+        el.scrollTop = prevTextareaScroll;
+        requestAnimationFrame(() => {
+          if (plainEditor.value === el) el.scrollTop = prevTextareaScroll;
+        });
+      }
     }
   }
   nextTick(() => {
@@ -7079,18 +7099,57 @@ watch(
     if (!view) return;
     const normalized = (next || '').replace(/\r\n?/g, '\n');
     if (view.state.doc.toString() !== normalized) {
-      // #186 defense-in-depth: never interrupt an active IME composition —
-      // dispatching here aborts it and strands the composed text — and keep
-      // the caret at its old offset instead of letting the full-doc replace
-      // map it to 0. (While the user is typing, the editor is the source of
-      // truth; a skipped write is re-reconciled by the next content sync.)
+      // #186 + #820 — Never interrupt an active IME composition, apply only the
+      // minimal diff slice so untouched widgets/heights & mapped caret survive,
+      // and anchor the top visible reading line so AI/external edits never jump
+      // the viewport back to the top of the document.
       if (view.composing) return;
-      const head = Math.min(view.state.selection.main.head, normalized.length);
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: normalized },
-        selection: { anchor: head },
+      const currentDoc = view.state.doc.toString();
+      const change = computeMinimalTextChange(currentDoc, normalized);
+      if (!change) return;
+
+      const prevScrollTop = view.scrollDOM.scrollTop;
+      const topBlock = prevScrollTop > 2 ? view.lineBlockAtHeight(prevScrollTop) : null;
+      const topLine = topBlock ? view.state.doc.lineAt(topBlock.from) : null;
+      const intraLineOffset = topBlock ? Math.max(0, prevScrollTop - topBlock.top) : 0;
+      const anchorText = topLine?.text.trim() ?? '';
+      const editStrictlyBelowViewportTop = topBlock != null && change.from > topBlock.to;
+
+      const tr = view.state.update({
+        changes: change,
         annotations: Transaction.addToHistory.of(false),
       });
+      view.dispatch(tr);
+
+      if (prevScrollTop > 2 && topLine) {
+        const mappedPos = tr.changes.mapPos(topLine.from, 1);
+        const mappedLineNo = view.state.doc.lineAt(
+          Math.min(mappedPos, view.state.doc.length),
+        ).number;
+        const targetLineNo = editStrictlyBelowViewportTop
+          ? topLine.number
+          : findNearestAnchorLine(
+              normalized.split('\n'),
+              mappedLineNo,
+              anchorText,
+            );
+        const restoreScroll = () => {
+          if (!view) return;
+          if (editStrictlyBelowViewportTop) {
+            view.scrollDOM.scrollTop = prevScrollTop;
+            return;
+          }
+          const safeLine = Math.max(1, Math.min(targetLineNo, view.state.doc.lines));
+          const lineObj = view.state.doc.line(safeLine);
+          const block = view.lineBlockAt(lineObj.from);
+          const desiredTop = Math.max(0, block.top + intraLineOffset);
+          if (Math.abs(view.scrollDOM.scrollTop - desiredTop) > 1) {
+            view.scrollDOM.scrollTop = desiredTop;
+          }
+        };
+        restoreScroll();
+        requestAnimationFrame(() => restoreScroll());
+      }
     }
   }
 );

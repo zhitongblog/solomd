@@ -77,6 +77,9 @@
         "ext": [
           "mdz"
         ],
+        "contentTypes": [
+          "org.mdzip.mdz"
+        ],
         "name": "MDZip Document",
         "description": "MDZip single-file Markdown container",
         "role": "Editor",

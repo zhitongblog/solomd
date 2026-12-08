@@ -62,7 +62,10 @@ import {
   sortNeedsTimes,
   reorderedNames,
   renameInOrder,
+  oneShotSortedNames,
+  ONE_SHOT_SORT_MODES,
   TREE_SORT_MODES,
+  type OneShotSortMode,
   type TreeSortMode,
 } from '../lib/tree-sort';
 
@@ -121,6 +124,11 @@ async function copyNodePath(node: Node) {
   await writeText(node.path);
   toasts.success(t('explorer.copyPathDone') || 'Path copied.');
   closeCtx();
+}
+
+function openUnusedAssetsCleanup() {
+  closeCtx();
+  window.dispatchEvent(new CustomEvent('solomd:open-unused-assets'));
 }
 
 function openNodeInNewWindow(node: Node) {
@@ -934,6 +942,9 @@ interface CtxMenu {
   node: Node | null;
 }
 const ctx = ref<CtxMenu | null>(null);
+// #819 — Per-folder one-shot 1-level sort submenu state inside context menu.
+const ctxSortOpen = ref(false);
+const ctxSortFlipLeft = ref(false);
 
 interface InlineEdit {
   /** 'new-file' / 'new-dir' / 'rename' */
@@ -1095,6 +1106,75 @@ function cancelLongPress() {
 }
 function closeCtx() {
   ctx.value = null;
+  ctxSortOpen.value = false;
+}
+
+function openCtxSortSubmenu(e?: Event) {
+  ctxSortOpen.value = true;
+  if (typeof window !== 'undefined' && ctxEl.value) {
+    const rect = ctxEl.value.getBoundingClientRect();
+    ctxSortFlipLeft.value = rect.right + 190 > window.innerWidth - 8;
+  } else if (e) {
+    ctxSortFlipLeft.value = false;
+  }
+}
+
+/**
+ * #819 — One-shot 1-level sort of a folder's direct children into `.solomd/order.json`
+ * without changing the global sort mode or recursively touching subfolders.
+ */
+async function sortFolderDirectChildrenOnce(folderNode: Node | null, mode: OneShotSortMode) {
+  const targetNode = folderNode ?? root.value;
+  closeCtx();
+  if (!targetNode || !targetNode.is_dir) return;
+  const folderPath = targetNode.path;
+  try {
+    let entries: Entry[] = [];
+    if (isSafPath(folderPath) && workspace.safTreeUri) {
+      const safChildren = await safList(workspace.safTreeUri, fromSafPath(folderPath));
+      entries = (safChildren as Entry[]).filter((c) => !isDeletePending(c.path) && !hiddenInTree(c));
+    } else {
+      const raw = await invoke<Entry[]>('list_dir', {
+        path: folderPath,
+        showHidden: settings.explorerShowHidden,
+        withTimes: sortNeedsTimes(mode),
+      });
+      entries = raw.filter(
+        (e) =>
+          !(e.name === TRUNCATED_SENTINEL && !e.is_dir && e.path === '') &&
+          !isDeletePending(e.path) &&
+          !hiddenInTree(e),
+      );
+    }
+    if (entries.length === 0) return;
+    const sortedNames = oneShotSortedNames(entries, mode);
+    const key = orderKey(folderPath);
+    manualOrder.value = { ...manualOrder.value, [key]: sortedNames };
+    if (targetNode.children) {
+      targetNode.children = sortChildren(folderPath, targetNode.children);
+    }
+    await saveManualOrder();
+    window.dispatchEvent(
+      new CustomEvent('solomd:workspace-mutated', { detail: { path: orderPath() ?? folderPath } }),
+    );
+    const zh = settings.language?.startsWith('zh');
+    const modeLabel = sortLabel(mode);
+    if (sortMode.value === 'manual') {
+      toasts.success(
+        zh
+          ? `已按「${modeLabel}」完成当前目录子节点排序`
+          : `Sorted folder children by "${modeLabel}"`,
+      );
+    } else {
+      toasts.info(
+        zh
+          ? `已按「${modeLabel}」写入当前目录手动顺序（切换至「手动排序」后生效）`
+          : `Saved one-shot order ("${modeLabel}") for this folder (switch global sort to Manual to apply)`,
+      );
+    }
+  } catch (err) {
+    toasts.error(String(err));
+  }
 }
 
 /** Open a collapsed folder before creating in it, so the new row has
@@ -2110,11 +2190,14 @@ async function commitEdit() {
         workspaceRoot: workspace.currentFolder ?? undefined,
         updateLinks: settings.autoUpdateLinksOnRename,
       });
-      // #342 + #628 — a renamed child keeps its hand-placed position and any
-      // descendant folder order keys move with it.
+      // #342 + #628 + #818 — a renamed child keeps its hand-placed position and any
+      // descendant folder order keys move with it. When renaming a folder in manual
+      // mode that didn't yet have an explicit entry in order.json, snapshot its
+      // current child order so peer devices receive the exact same order on sync.
       const key = orderKey(e.parent);
       const oldFolderKey = orderKey(e.original);
       const newFolderKey = orderKey(target);
+      const renamedNodeBefore = e.isDir ? findNode(e.original) : null;
       let orderChanged = false;
       const nextOrder: Record<string, string[]> = {};
       for (const [k, v] of Object.entries(manualOrder.value)) {
@@ -2130,9 +2213,19 @@ async function commitEdit() {
           nextOrder[nextKey] = v;
         }
       }
+      if (
+        e.isDir &&
+        newFolderKey &&
+        !nextOrder[newFolderKey] &&
+        renamedNodeBefore?.children?.length &&
+        sortMode.value === 'manual'
+      ) {
+        nextOrder[newFolderKey] = renamedNodeBefore.children.map((c) => c.name);
+        orderChanged = true;
+      }
       if (orderChanged) {
         manualOrder.value = nextOrder;
-        void saveManualOrder();
+        await saveManualOrder();
       }
       if (selected.value) {
         selected.value = {
@@ -3214,6 +3307,38 @@ onBeforeUnmount(() => {
         <button class="ftree__ctx-item" data-accesskey="C" @click="collapseSubtree(ctx.node)">
           <span>{{ t('explorer.collapseSubtree') || '折叠全部子目录' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>C</u>)</span></span>
         </button>
+        <div
+          class="ftree__ctx-subwrap"
+          @mouseenter="openCtxSortSubmenu($event)"
+          @mouseleave="ctxSortOpen = false"
+        >
+          <button
+            class="ftree__ctx-item ftree__ctx-item--kbd"
+            data-accesskey="S"
+            type="button"
+            :aria-expanded="ctxSortOpen"
+            @click.stop="ctxSortOpen ? (ctxSortOpen = false) : openCtxSortSubmenu($event)"
+          >
+            <span>{{ settings.language?.startsWith('zh') ? '排序' : (t('explorer.sortBy') || 'Sort') }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>S</u>)</span></span>
+            <span class="ftree__ctx-arrow">▸</span>
+          </button>
+          <div
+            v-if="ctxSortOpen"
+            class="ftree__menu ftree__ctx-submenu"
+            :class="{ 'ftree__ctx-submenu--left': ctxSortFlipLeft }"
+            role="menu"
+          >
+            <button
+              v-for="m in ONE_SHOT_SORT_MODES"
+              :key="m"
+              type="button"
+              class="ftree__ctx-item"
+              @click="sortFolderDirectChildrenOnce(ctx.node, m)"
+            >
+              <span>{{ sortLabel(m) }}</span>
+            </button>
+          </div>
+        </div>
       </template>
       <!-- Only between the "new file / folder" section (folders) and the rest:
            on a file the menu would otherwise open with an empty divider. -->
@@ -3285,6 +3410,14 @@ onBeforeUnmount(() => {
         </button>
         <button v-if="ctx.node && !ctx.node.is_dir" class="ftree__ctx-item" data-accesskey="A" @click="openNodeWithDefaultApp(ctx.node)">
           <span>{{ settings.language === 'zh' ? '使用默认应用打开' : 'Open with Default App' }}<span class="ftree__ctx-acc">(<u>A</u>)</span></span>
+        </button>
+        <button
+          v-if="localVault && (!ctx.node || ctx.node.is_dir)"
+          class="ftree__ctx-item"
+          data-accesskey="U"
+          @click="openUnusedAssetsCleanup"
+        >
+          <span>{{ t('unusedAssets.title') }}…<span class="ftree__ctx-acc">(<u>U</u>)</span></span>
         </button>
         <button class="ftree__ctx-item" data-accesskey="O" @click="revealNode(ctx.node ?? root!)">
           <span>{{ t(revealLabelKey('explorer.reveal')) }}<span class="ftree__ctx-acc">(<u>O</u>)</span></span>
@@ -4061,6 +4194,25 @@ export const FileTreeNode = defineComponent({
   height: var(--hair-w);
   background: var(--hairline);
   margin: var(--sp-1) 6px;
+}
+.ftree__ctx-subwrap {
+  position: relative;
+}
+.ftree__ctx-arrow {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-left: 12px;
+}
+.ftree__ctx-submenu {
+  position: absolute;
+  top: -4px;
+  left: calc(100% + 2px);
+  min-width: 176px;
+  z-index: 2;
+}
+.ftree__ctx-submenu--left {
+  left: auto;
+  right: calc(100% + 2px);
 }
 
 /* ── States: missing folder, empty, loading ── */

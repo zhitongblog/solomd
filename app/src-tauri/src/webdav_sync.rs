@@ -1109,6 +1109,26 @@ pub fn find_remote_rename_target(
             }
         }
     }
+    // 4. #817 / #818 — Unique same-leaf cross-directory move fallback:
+    // if `old_rel` disappeared from remote and a single newly-added remote file
+    // (absent from `local_base`) shares the exact same leaf filename in a
+    // different folder, treat it as the move target even when content was also
+    // modified after moving or `renames` was pruned.
+    let old_leaf = old_rel.rsplit('/').next().unwrap_or(old_rel);
+    if !old_leaf.is_empty() && !is_sync_tree_meta(Path::new(old_rel)) {
+        let leaf_matches: Vec<&String> = remote_manifest
+            .files
+            .keys()
+            .filter(|rem_rel| {
+                *rem_rel != old_rel
+                    && !local_base.files.contains_key(*rem_rel)
+                    && rem_rel.rsplit('/').next().unwrap_or(rem_rel.as_str()) == old_leaf
+            })
+            .collect();
+        if leaf_matches.len() == 1 {
+            return Some(leaf_matches[0].clone());
+        }
+    }
     None
 }
 
@@ -1151,18 +1171,82 @@ fn record_push_renames(
 
     if let Some(base) = local_base {
         let mut added_by_sha: HashMap<&str, Vec<&String>> = HashMap::new();
+        let mut all_added: Vec<&String> = Vec::new();
         for (rel, entry) in new_files_map {
-            if !base.files.contains_key(rel) && !entry.sha256.is_empty() {
-                added_by_sha.entry(entry.sha256.as_str()).or_default().push(rel);
+            if !base.files.contains_key(rel) {
+                all_added.push(rel);
+                if !entry.sha256.is_empty() {
+                    added_by_sha.entry(entry.sha256.as_str()).or_default().push(rel);
+                }
             }
         }
+        // #817 / #818 — Disambiguate multiple moved/renamed files that share identical
+        // content (same SHA-256) by preferring exact same leaf filename, then same
+        // parent directory, and never mapping two different old paths to the same target.
+        let mut used_targets: HashSet<&String> = HashSet::new();
+        let mut unmatched_old: Vec<&String> = Vec::new();
         for (old_rel, base_entry) in &base.files {
-            if new_files_map.contains_key(old_rel) || base_entry.sha256.is_empty() {
+            if new_files_map.contains_key(old_rel) {
                 continue;
             }
-            if let Some(cands) = added_by_sha.get(base_entry.sha256.as_str()) {
-                if let Some(target) = cands.first() {
-                    out.insert(old_rel.clone(), (*target).clone());
+            let old_leaf = old_rel.rsplit('/').next().unwrap_or(old_rel.as_str());
+            let old_parent = old_rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+            let mut matched_target: Option<&String> = None;
+            if !base_entry.sha256.is_empty() {
+                if let Some(cands) = added_by_sha.get(base_entry.sha256.as_str()) {
+                    let mut avail: Vec<&String> = cands
+                        .iter()
+                        .copied()
+                        .filter(|c| !used_targets.contains(c))
+                        .collect();
+                    avail.sort();
+                    matched_target = avail
+                        .iter()
+                        .copied()
+                        .find(|c| c.rsplit('/').next().unwrap_or(c.as_str()) == old_leaf)
+                        .or_else(|| {
+                            avail
+                                .iter()
+                                .copied()
+                                .find(|c| c.rsplit_once('/').map(|(p, _)| p).unwrap_or("") == old_parent)
+                        })
+                        .or_else(|| avail.first().copied());
+                }
+            }
+            if let Some(target) = matched_target {
+                used_targets.insert(target);
+                out.insert(old_rel.clone(), target.clone());
+            } else {
+                unmatched_old.push(old_rel);
+            }
+        }
+        // Second pass (#817): if a file was moved across folders AND edited before push,
+        // match unique removed+added entries sharing the exact same leaf filename.
+        if !unmatched_old.is_empty() {
+            let mut old_by_leaf: HashMap<&str, Vec<&String>> = HashMap::new();
+            for old_rel in &unmatched_old {
+                let leaf = old_rel.rsplit('/').next().unwrap_or(old_rel.as_str());
+                if !leaf.is_empty() && !is_sync_tree_meta(Path::new(old_rel.as_str())) {
+                    old_by_leaf.entry(leaf).or_default().push(*old_rel);
+                }
+            }
+            let mut add_by_leaf: HashMap<&str, Vec<&String>> = HashMap::new();
+            for add_rel in &all_added {
+                if used_targets.contains(add_rel) {
+                    continue;
+                }
+                let leaf = add_rel.rsplit('/').next().unwrap_or(add_rel.as_str());
+                if !leaf.is_empty() && !is_sync_tree_meta(Path::new(add_rel.as_str())) {
+                    add_by_leaf.entry(leaf).or_default().push(*add_rel);
+                }
+            }
+            for (leaf, olds) in old_by_leaf {
+                if olds.len() == 1 {
+                    if let Some(adds) = add_by_leaf.get(leaf) {
+                        if adds.len() == 1 {
+                            out.insert(olds[0].clone(), adds[0].clone());
+                        }
+                    }
                 }
             }
         }
@@ -1246,25 +1330,31 @@ pub fn reconcile_remotely_deleted_local_files(
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or(local_rel);
-                let _ = write_conflict_copy_file(
+                let conflict_written = write_conflict_copy_file(
                     workspace,
                     &new_rel,
                     &existing_bytes,
                     &format!("原-{old_leaf}"),
                 );
-                if std::fs::remove_file(&local_path).is_ok() {
+                let removed_old = std::fs::remove_file(&local_path).is_ok();
+                if removed_old {
                     removed += 1;
+                    if let Some(parent) = local_path.parent() {
+                        candidate_dirs.push(parent.to_path_buf());
+                    }
+                }
+                // #817 / #818 — Always count the conflict once the conflict copy is written
+                // so SyncConflictModal opens reliably even if removing the old file hits a
+                // transient Windows handle lock.
+                if conflict_written.is_some() || removed_old {
                     rename_conflicts += 1;
                     append_sync_log(
                         channel,
                         "pull",
                         &format!(
-                            "🔄 远程已将「{local_rel}」更名为「{new_rel}」，已将本地修改转为「{new_rel}」的冲突副本并清理旧路径（避免多活）"
+                            "🔄 远程已将「{local_rel}」更名/移动为「{new_rel}」，已将本地修改转为「{new_rel}」的冲突副本并清理旧路径（避免多活）"
                         ),
                     );
-                    if let Some(parent) = local_path.parent() {
-                        candidate_dirs.push(parent.to_path_buf());
-                    }
                 }
             } else {
                 append_sync_log(
@@ -2139,18 +2229,42 @@ pub fn check_remote_updates_under_path(
                 _ => {}
             }
         }
-        // Check if files under this directory in `local_base` were already moved/renamed on remote
-        for (old_rel, base_entry) in &local_base.files {
-            if !old_rel.starts_with(&prefix) || remote_manifest.files.contains_key(old_rel) {
-                continue;
-            }
-            res.remote_removed_or_renamed = true;
-            if res.remote_renamed_to.is_none() {
-                if let Some(target) =
-                    find_remote_rename_target(old_rel, base_entry, remote_manifest, local_base)
+        // #821 — Only treat the directory itself as remotely removed/renamed when
+        // the directory no longer has ANY live files or dir entry on the cloud,
+        // ignoring tombstones authored by `this_client_id`. Otherwise a stale
+        // single-file removal under a still-live directory falsely blocks renaming!
+        let remote_dir_still_live = remote_manifest
+            .dirs
+            .iter()
+            .any(|d| d == clean || d.starts_with(&prefix))
+            || remote_manifest
+                .files
+                .keys()
+                .any(|r| r.starts_with(&prefix) && !is_sync_tree_meta(Path::new(r)));
+        if !remote_dir_still_live {
+            for (old_rel, base_entry) in &local_base.files {
+                if !old_rel.starts_with(&prefix)
+                    || is_sync_tree_meta(Path::new(old_rel))
+                    || remote_manifest.files.contains_key(old_rel)
                 {
-                    if let Some((_, new_dir)) = infer_dir_rename_pair(old_rel, &target) {
-                        res.remote_renamed_to = Some(new_dir);
+                    continue;
+                }
+                if remote_manifest
+                    .tombstones
+                    .get(old_rel)
+                    .and_then(|t| t.client_id.as_deref())
+                    == Some(this_client_id)
+                {
+                    continue;
+                }
+                res.remote_removed_or_renamed = true;
+                if res.remote_renamed_to.is_none() {
+                    if let Some(target) =
+                        find_remote_rename_target(old_rel, base_entry, remote_manifest, local_base)
+                    {
+                        if let Some((_, new_dir)) = infer_dir_rename_pair(old_rel, &target) {
+                            res.remote_renamed_to = Some(new_dir);
+                        }
                     }
                 }
             }
@@ -7827,11 +7941,13 @@ async fn baidu_fetch_manifest_smart(
     workspace: &Path,
     meta_remote_dir: &str,
     prefetched_meta: Option<BaiduRemoteFileMeta>,
+    prefetched_shards: Option<Vec<(String, BaiduRemoteFileMeta)>>,
 ) -> BaiduManifestFetchReport {
     let mut list_ms = 0u128;
-    let (meta, shard_metas) = match prefetched_meta {
-        Some(m) => (Some(m), Vec::new()),
-        None => {
+    let (meta, shard_metas) = match (prefetched_meta, prefetched_shards) {
+        (Some(m), Some(shards)) => (Some(m), shards),
+        (None, Some(shards)) if !shards.is_empty() => (None, shards),
+        _ => {
             let t_list = std::time::Instant::now();
             let found = baidu_list_all_manifest_metas(client, token, meta_remote_dir).await;
             list_ms = t_list.elapsed().as_millis();
@@ -8209,7 +8325,7 @@ async fn baidu_push_folder(
         "push",
         &format!("[1/5] 正在连接百度网盘并读取远程同步清单 ({manifest_remote_path})…"),
     );
-    let fetch_report = baidu_fetch_manifest_smart(client, token, workspace, &meta_remote_dir, None).await;
+    let fetch_report = baidu_fetch_manifest_smart(client, token, workspace, &meta_remote_dir, None, None).await;
     append_sync_log(
         "cloud_api",
         "push",
@@ -8757,6 +8873,22 @@ async fn baidu_push_folder(
     }
     manifest.writer_client_id = Some(this_client_id.clone());
 
+    // #817 / #818 — CRITICAL: When a push uploaded 0 files, deleted 0 remote files,
+    // AND is aborting on multi-device conflicts, NEVER overwrite cloud `manifest.json`
+    // / `manifest_<id>.json` or `local_base`! Doing so from a stale conflicting client
+    // resurrected remotely-renamed/deleted folders in `manifest.dirs`, clobbered cloud
+    // `renames`, and prevented the immediate follow-up Pull from creating conflict copies.
+    if !conflict_blocked.is_empty() && uploaded == 0 && remote_deleted_count == 0 {
+        let err_msg =
+            format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
+        append_sync_log(
+            "cloud_api",
+            "push",
+            &format!("🛡️ 推送因多端并发冲突中止（未上传任何文件，保留云端清单与本地基线不变）: {err_msg}"),
+        );
+        return Err(err_msg);
+    }
+
     let manifest_changed = !remote_had_manifest
         || uploaded > 0
         || remote_deleted_count > 0
@@ -8887,6 +9019,7 @@ async fn baidu_pull_folder(
     );
     let mut fast_files: Option<Vec<(String, String, u64)>> = None;
     let mut manifest_meta_from_listall: Option<BaiduRemoteFileMeta> = None;
+    let mut shard_metas_from_listall: Vec<(String, BaiduRemoteFileMeta)> = Vec::new();
     let mut listall_fail_reason: Option<String> = None;
     let mut listall_pages: usize = 0;
     {
@@ -8954,9 +9087,17 @@ async fn baidu_pull_folder(
                         .strip_prefix(&ws_remote_root)
                         .unwrap_or(server_path)
                         .trim_start_matches('/');
-                    // #750 — Capture `.solomd-sync/manifest.json` metadata directly from `listall`
+                    // #750 + #817/#818 — Capture `.solomd-sync/manifest.json` AND every
+                    // per-device shard `manifest_<id>.json` directly from `listall` so
+                    // pull never drops peer device shards when `listall` succeeds!
                     if rel == SYNC_MANIFEST_REL || server_path == manifest_remote_path {
                         manifest_meta_from_listall = extract_baidu_file_meta(item, &manifest_remote_path);
+                        continue;
+                    }
+                    if rel.starts_with(&format!("{SYNC_META_DIR}/")) && is_shard_manifest_name(name) {
+                        if let Some(sm) = extract_baidu_file_meta(item, server_path) {
+                            shard_metas_from_listall.push((name.to_string(), sm));
+                        }
                         continue;
                     }
                     // #760 — Allow `.solomd/order.json` and `.solomd/sort.json` (plus `.enc`) so
@@ -9002,12 +9143,18 @@ async fn baidu_pull_folder(
         "pull",
         &format!("[2/4] 正在读取百度网盘同步清单 ({manifest_remote_path})…"),
     );
+    let prefetched_shards = if fast_files.is_some() {
+        Some(shard_metas_from_listall)
+    } else {
+        None
+    };
     let manifest_report = baidu_fetch_manifest_smart(
         client,
         token,
         workspace,
         &meta_remote_dir,
         manifest_meta_from_listall,
+        prefetched_shards,
     )
     .await;
     append_sync_log(
@@ -13109,6 +13256,7 @@ pub async fn sync_check_remote_updates_for_path(
                                     &ws,
                                     &meta_remote_dir,
                                     None,
+                                    None,
                                 )
                                 .await
                                 .manifest
@@ -13228,9 +13376,16 @@ pub async fn sync_check_remote_updates_for_path(
     let Some(remote) = remote_manifest else {
         return Ok(RemotePathFreshnessResult::default());
     };
+    // #821 — Filter out stale `local_base` entries that no longer exist on local disk
+    // before running the pre-rename freshness check so previously deleted files never
+    // trigger a false "already removed/moved on another device" rename block.
+    let mut live_local_base = local_base;
+    live_local_base
+        .files
+        .retain(|rel, _| ws.join(rel).is_file());
     Ok(check_remote_updates_under_path(
         &remote,
-        &local_base,
+        &live_local_base,
         &rel_path,
         is_dir,
         &this_client_id,
@@ -15521,5 +15676,126 @@ mod tests {
         assert!(pull_b.downloaded >= 1, "PC B must download repaired working copy, got: {pull_b:?}");
         assert!(!pull_b.message.contains("冲突"), "PC B pull must be conflict-free: {}", pull_b.message);
         assert_eq!(std::fs::read_to_string(pc_b.join("note.md")).unwrap(), merged);
+    }
+
+    #[test]
+    fn issue_817_cross_dir_move_with_same_sha_or_edit_triggers_conflict_and_zero_dual_live() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc_a = tmp.path().join("pc_a");
+        let pc_b = tmp.path().join("pc_b");
+        let vault_dir = tmp.path().join("vault");
+        std::fs::create_dir_all(pc_a.join("02 同步目录-2")).unwrap();
+        std::fs::create_dir_all(pc_a.join("02 同步目录2")).unwrap();
+        std::fs::create_dir_all(&pc_b).unwrap();
+        std::fs::create_dir_all(&vault_dir).unwrap();
+
+        // Both 9.md and 10.md start with IDENTICAL template content (same SHA-256!)
+        std::fs::write(pc_a.join("02 同步目录-2/同步测试文件_2-9.md"), "# 模板\n").unwrap();
+        std::fs::write(pc_a.join("02 同步目录-2/同步测试文件_2-10.md"), "# 模板\n").unwrap();
+        cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+        cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+
+        // PC A moves BOTH 9.md and 10.md to `02 同步目录2` and pushes
+        std::fs::rename(
+            pc_a.join("02 同步目录-2/同步测试文件_2-9.md"),
+            pc_a.join("02 同步目录2/同步测试文件_2-9.md"),
+        )
+        .unwrap();
+        std::fs::rename(
+            pc_a.join("02 同步目录-2/同步测试文件_2-10.md"),
+            pc_a.join("02 同步目录2/同步测试文件_2-10.md"),
+        )
+        .unwrap();
+        cloud_vault_push_full_options_inner(&pc_a, &vault_dir, "", false, false, false, 5, false).unwrap();
+
+        // Verify `record_push_renames` mapped 9->9 and 10->10 without colliding on the same target!
+        let m = read_merged_local_vault_manifest(&vault_dir).unwrap();
+        assert_eq!(
+            m.renames.get("02 同步目录-2/同步测试文件_2-9.md").map(String::as_str),
+            Some("02 同步目录2/同步测试文件_2-9.md")
+        );
+        assert_eq!(
+            m.renames.get("02 同步目录-2/同步测试文件_2-10.md").map(String::as_str),
+            Some("02 同步目录2/同步测试文件_2-10.md")
+        );
+
+        // PC B modifies old `02 同步目录-2/同步测试文件_2-9.md` and saves -> push blocks -> pull reconciles!
+        std::fs::write(
+            pc_b.join("02 同步目录-2/同步测试文件_2-9.md"),
+            "# 模板\n电脑B在旧目录编辑的内容\n",
+        )
+        .unwrap();
+        let push_b = cloud_vault_push_full_options_inner(&pc_b, &vault_dir, "", false, false, false, 5, false).unwrap();
+        assert_eq!(push_b.uploaded, 0);
+        assert!(push_b.message.contains("多端并发修改"));
+
+        let pull_b = cloud_vault_pull_options_inner(&pc_b, &vault_dir, "", false, false, false, 5).unwrap();
+        assert!(pull_b.message.contains("冲突"), "pull must report conflict to open SyncConflictModal: {}", pull_b.message);
+        assert!(pc_b.join("02 同步目录2/同步测试文件_2-9.md").is_file());
+        assert!(!pc_b.join("02 同步目录-2/同步测试文件_2-9.md").exists(), "old moved file must be removed (zero dual-live)");
+
+        let conflicts = tauri::async_runtime::block_on(sync_list_conflicts(
+            pc_b.to_string_lossy().to_string(),
+        ))
+        .unwrap();
+        assert_eq!(conflicts.len(), 1);
+        assert_eq!(conflicts[0].base_rel, "02 同步目录2/同步测试文件_2-9.md");
+    }
+
+    #[test]
+    fn issue_821_live_directory_with_prior_deleted_child_is_not_falsely_blocked_from_rename() {
+        let mut remote = SyncFolderManifest::default();
+        remote.dirs.push("02 同步目录-2".to_string());
+        remote.files.insert(
+            "02 同步目录-2/keep.md".to_string(),
+            SyncFileManifestEntry {
+                local_rel: "02 同步目录-2/keep.md".to_string(),
+                remote_rel: "02 同步目录-2/keep.md".to_string(),
+                sha256: "sha_keep".to_string(),
+                size: 10,
+                updated_at: 100,
+                encrypted: false,
+                client_id: Some("ws_A".to_string()),
+                rev: 2,
+                prev_sha256: None,
+            },
+        );
+        // A prior child was deleted by ws_A itself (or disappeared) while the directory is still live
+        remote.tombstones.insert(
+            "02 同步目录-2/old.md".to_string(),
+            ManifestTombstone {
+                deleted_at: 101,
+                deleted_sha256: "sha_old".to_string(),
+                deleted_rev: 2,
+                client_id: Some("ws_A".to_string()),
+            },
+        );
+
+        let mut base = SyncFolderManifest::default();
+        base.dirs.push("02 同步目录-2".to_string());
+        base.files.insert(
+            "02 同步目录-2/keep.md".to_string(),
+            remote.files.get("02 同步目录-2/keep.md").unwrap().clone(),
+        );
+        base.files.insert(
+            "02 同步目录-2/old.md".to_string(),
+            SyncFileManifestEntry {
+                local_rel: "02 同步目录-2/old.md".to_string(),
+                remote_rel: "02 同步目录-2/old.md".to_string(),
+                sha256: "sha_old".to_string(),
+                size: 5,
+                updated_at: 90,
+                encrypted: false,
+                client_id: Some("ws_A".to_string()),
+                rev: 1,
+                prev_sha256: None,
+            },
+        );
+
+        let res = check_remote_updates_under_path(&remote, &base, "02 同步目录-2", true, "ws_A");
+        assert!(
+            !res.remote_removed_or_renamed && !res.has_remote_updates,
+            "live directory must NOT be falsely flagged as removed/moved: {res:?}"
+        );
     }
 }

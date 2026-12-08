@@ -2452,6 +2452,9 @@ export const ru: I18n = {
       startLast: 'Начать сеанс письма (дзен)',
       open: "Сеанс письма (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

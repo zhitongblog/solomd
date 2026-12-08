@@ -2478,6 +2478,9 @@ export const uk: I18n = {
       startLast: "Почати сеанс письма",
       open: "Сеанс письма (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

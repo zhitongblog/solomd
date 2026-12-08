@@ -1083,6 +1083,15 @@ div.mermaidTooltip {
     break-inside: avoid;
     page-break-inside: avoid;
   }
+  /* #823 — Keep images proportional, bounded within a printed page height,
+   * and never sliced mid-image across pages. */
+  body.solomd-printing .solomd-print-content img {
+    max-width: 100%;
+    height: auto;
+    max-height: 230mm;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
   /* #293 — the same "paper can't scroll" argument for prose: a paragraph
    * whose words are joined by NO-BREAK SPACE (Word / web / chat pastes) is
    * one unbreakable run to the layout engine and runs off the page. */

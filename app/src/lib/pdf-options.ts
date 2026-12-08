@@ -487,13 +487,193 @@ export function buildWindowsPrintFrameStyle(opts: ResolvedPdfOptions): string {
 const TOC_LINE_RE = /^[ \t]*\[toc\][ \t]*$/im;
 
 /**
- * #347 — the source the text PDF renders when a table of contents was asked
- * for: a `[TOC]` marker (rendered by markdown.ts as `<nav class="md-toc">`)
- * at the top, unless the note already places one itself. The print
- * stylesheet starts the body on a new page after a leading TOC.
- * Expects the front matter to be stripped already, as `exportPdfPrint` does.
+ * #823 — Count Markdown headings (ATX `#`..`######` and Setext `===`/`---`)
+ * outside fenced code blocks so auto-TOC does not generate an entire blank
+ * cover-like TOC page for 0-heading or single-heading short notes.
+ */
+export function countMarkdownHeadings(source: string): number {
+  const lines = source.split(/\r?\n/);
+  let count = 0;
+  let fenceChar = '';
+  let fenceLen = 0;
+  let prevTextLine = false;
+
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    const fenceMatch = raw.match(/^[ \t]{0,3}(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const marker = fenceMatch[1];
+      if (!fenceChar) {
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+        prevTextLine = false;
+        continue;
+      }
+      if (marker[0] === fenceChar && marker.length >= fenceLen && trimmed.slice(marker.length).trim() === '') {
+        fenceChar = '';
+        fenceLen = 0;
+        prevTextLine = false;
+        continue;
+      }
+    }
+    if (fenceChar) continue;
+
+    if (/^[ \t]{0,3}#{1,6}[ \t]+\S/.test(raw)) {
+      count++;
+      prevTextLine = false;
+      continue;
+    }
+    if (prevTextLine && /^[ \t]{0,3}(?:={2,}|-{2,})[ \t]*$/.test(raw)) {
+      count++;
+      prevTextLine = false;
+      continue;
+    }
+    prevTextLine = trimmed.length > 0 && !/^[ \t]{0,3}(?:[-*+]|\d+[.)]|>|<!--)/.test(raw);
+  }
+  return count;
+}
+
+/**
+ * #347 / #823 — the source the text/raster PDF renders when a table of contents
+ * was asked for: a `[TOC]` marker (rendered by markdown.ts as `<nav class="md-toc">`)
+ * at the top, unless the note already places one itself.
+ *
+ * When auto-inserting (no explicit `[TOC]` in the document), skip documents
+ * with fewer than 2 headings so a short single-heading note does not get an
+ * almost-empty standalone TOC page before its body.
  */
 export function withPdfToc(source: string): string {
   if (TOC_LINE_RE.test(source)) return source;
+  if (countMarkdownHeadings(source) < 2) return source;
   return `[TOC]\n\n${source}`;
+}
+
+function decodeBase64Prefix(b64: string, maxBytes: number): Uint8Array | null {
+  const clean = b64.replace(/\s+/g, '');
+  const neededChars = Math.min(clean.length, Math.ceil(maxBytes / 3) * 4);
+  const slice = clean.slice(0, neededChars - (neededChars % 4));
+  if (!slice) return null;
+  try {
+    if (typeof atob === 'function') {
+      const bin = atob(slice);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    if (typeof Buffer !== 'undefined') {
+      return new Uint8Array(Buffer.from(slice, 'base64'));
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * #823 — Inspect a PNG's `IHDR` + `pHYs` chunk and return its logical CSS
+ * pixel width when the PNG carries a Retina/HiDPI physical resolution
+ * (e.g. macOS 144 DPI = 2x, 216 DPI = 3x; Windows 192 DPI = 2x).
+ * Returns `null` for standard 72/96 DPI images or non-PNG inputs.
+ */
+export function parsePngLogicalWidth(input: string | Uint8Array): number | null {
+  let bytes: Uint8Array | null = null;
+  if (typeof input === 'string') {
+    const m = input.match(/^data:image\/png;base64,(.+)$/i);
+    if (!m) return null;
+    // IHDR + pHYs always appear before IDAT (typically within the first 4 KB).
+    bytes = decodeBase64Prefix(m[1], 16_384);
+  } else {
+    bytes = input;
+  }
+  if (!bytes || bytes.length < 33) return null;
+  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    bytes[0] !== 0x89 ||
+    bytes[1] !== 0x50 ||
+    bytes[2] !== 0x4e ||
+    bytes[3] !== 0x47 ||
+    bytes[4] !== 0x0d ||
+    bytes[5] !== 0x0a ||
+    bytes[6] !== 0x1a ||
+    bytes[7] !== 0x0a
+  ) {
+    return null;
+  }
+  const readU32 = (off: number) =>
+    ((bytes![off] << 24) | (bytes![off + 1] << 16) | (bytes![off + 2] << 8) | bytes![off + 3]) >>> 0;
+  // IHDR must be the first chunk at offset 8
+  if (
+    bytes[12] !== 0x49 ||
+    bytes[13] !== 0x48 ||
+    bytes[14] !== 0x44 ||
+    bytes[15] !== 0x52
+  ) {
+    return null;
+  }
+  const pixelWidth = readU32(16);
+  if (!pixelWidth) return null;
+
+  let off = 8;
+  while (off + 12 <= bytes.length) {
+    const len = readU32(off);
+    const t0 = bytes[off + 4];
+    const t1 = bytes[off + 5];
+    const t2 = bytes[off + 6];
+    const t3 = bytes[off + 7];
+    // `pHYs` = 0x70 0x48 0x59 0x73
+    if (t0 === 0x70 && t1 === 0x48 && t2 === 0x59 && t3 === 0x73 && len === 9 && off + 17 <= bytes.length) {
+      const ppuX = readU32(off + 8);
+      const unit = bytes[off + 16];
+      if (unit === 1 && ppuX > 0) {
+        const dpi = ppuX / 39.37007874;
+        let scale = 1;
+        if (dpi >= 140 && dpi <= 148) scale = 2; // macOS 2x Retina (144 DPI)
+        else if (dpi >= 188 && dpi <= 196) scale = 2; // Windows 200% HiDPI (192 DPI)
+        else if (dpi >= 212 && dpi <= 220) scale = 3; // macOS/iOS 3x Retina (216 DPI)
+        else if (dpi >= 284 && dpi <= 292) scale = 3; // 3x HiDPI (288 DPI)
+        if (scale > 1) {
+          return Math.max(1, Math.round(pixelWidth / scale));
+        }
+      }
+      return null;
+    }
+    // Stop at `IDAT` (0x49 0x44 0x41 0x54) or `IEND` (0x49 0x45 0x4E 0x44)
+    if (
+      (t0 === 0x49 && t1 === 0x44 && t2 === 0x41 && t3 === 0x54) ||
+      (t0 === 0x49 && t1 === 0x45 && t2 === 0x4e && t3 === 0x44)
+    ) {
+      break;
+    }
+    off += 12 + len;
+  }
+  return null;
+}
+
+/**
+ * #823 — Scale HiDPI/Retina inlined PNG images in PDF/print containers to their
+ * logical CSS pixel width (matching Typora / macOS Preview) unless the author
+ * already specified an explicit `width`/`height` attribute or inline style.
+ */
+export function applyRetinaPdfImageSizing(root: ParentNode): number {
+  let scaled = 0;
+  const imgs = Array.from(root.querySelectorAll<HTMLImageElement>('img'));
+  for (const img of imgs) {
+    if (
+      img.hasAttribute('width') ||
+      img.hasAttribute('height') ||
+      img.style.width ||
+      img.style.height
+    ) {
+      continue;
+    }
+    const src = img.getAttribute('src') || '';
+    const logicalWidth = parsePngLogicalWidth(src);
+    if (logicalWidth && logicalWidth > 0) {
+      img.style.width = `${logicalWidth}px`;
+      img.style.height = 'auto';
+      img.style.maxWidth = '100%';
+      scaled++;
+    }
+  }
+  return scaled;
 }

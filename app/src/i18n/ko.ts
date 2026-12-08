@@ -2461,6 +2461,9 @@ export const ko: I18n = {
       startLast: "글쓰기 세션 시작",
       open: "집중 세션(뽀모도로)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

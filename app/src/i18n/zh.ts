@@ -2465,6 +2465,9 @@ export const zh: I18n = {
       startLast: "开始专注写作会话",
       open: "专注计时…",
     },
+    workspace: {
+      cleanUnusedAssets: "清理未引用的图片与附件…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
@@ -2595,15 +2598,15 @@ export const zh: I18n = {
   },
   unusedAssets: {
     title: '清理未引用的图片与附件',
-    subtitle: '扫描工作区 _assets 目录中不再被任何笔记引用的孤立文件（手动触发，避免误删撤销中的图片）',
+    subtitle: '自动扫描 _assets / *.assets / 自定义及常见附件目录（assets、attachments、images 等）中不再被引用的孤立图片与附件，支持缩略图预览后移入回收站',
     openBtn: '扫描并清理…',
-    scanning: '正在扫描工作区笔记与 _assets 目录…',
-    noWorkspace: '请先打开一个本地工作区文件夹后再执行扫描。',
+    scanning: '正在扫描工作区笔记与附件目录…',
+    noWorkspace: '请先打开一个本地工作区文件夹或保存当前笔记后再执行扫描。',
     summary: '已扫描 {notes} 篇文档、{assets} 个附件，发现 {unused} 个未引用文件（共 {size}）',
     selectAll: '全选',
     deselectAll: '取消全选',
     rescan: '重新扫描',
-    empty: '太棒了！当前工作区 _assets 目录中没有未引用的孤立文件。',
+    empty: '太棒了！当前扫描范围内没有未引用的孤立图片或附件。',
     syncHint: '文件将移入系统回收站，并在下次云同步时同步清理云端及其他设备副本。',
     close: '关闭',
     cleaning: '正在清理…',

@@ -764,7 +764,7 @@ export function useCommands(): Command[] {
     {
       id: 'workspace.cleanUnusedAssets',
       title: 'Clean Up Unused Images & Attachments…',
-      hint: 'Scan _assets/ for unreferenced files and move selected items to Recycle Bin',
+      hint: 'Scan attachment folders (_assets, *.assets, assets, attachments, images, custom) & loose images for unreferenced files — 清理未引用的图片与附件',
       run: () => window.dispatchEvent(new CustomEvent('solomd:open-unused-assets')),
     },
 

@@ -2478,6 +2478,9 @@ export const tr: I18n = {
       startLast: "Yazma oturumu başlat",
       open: "Yazma oturumu (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

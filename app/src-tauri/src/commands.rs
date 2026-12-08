@@ -3772,15 +3772,22 @@ pub struct UpdateProgressPayload {
     pub source: String,
 }
 
-/// #740 — Detect whether the current Windows executable is running as a
-/// portable build rather than an MSI/NSIS system install, Scoop install, or
-/// cargo dev binary.
+/// #740 / custom-path MSI fix — Detect whether the current Windows executable is
+/// running as a portable build rather than an MSI/NSIS system install, Scoop
+/// install, or cargo dev binary.
+///
+/// Positive portable markers ONLY (`data/` folder beside `SoloMD.exe`, or the
+/// portable `README.txt` shipped inside official `-portable.zip` builds when the
+/// folder is not a registered MSI/NSIS install). Never default to `true` merely
+/// because the user installed the MSI to a custom drive/folder (e.g.
+/// `D:\软件\solomd\已安装\SoloMD.exe`).
 #[cfg(any(target_os = "windows", test))]
-pub fn is_windows_portable_install(
+pub fn is_windows_portable_install_with_registry(
     exe_path: &Path,
     program_files: Option<&str>,
     program_files_x86: Option<&str>,
     local_app_data: Option<&str>,
+    registered_install_dirs: &[String],
 ) -> bool {
     let Some(exe_dir) = exe_path.parent() else {
         return false;
@@ -3793,18 +3800,10 @@ pub fn is_windows_portable_install(
     if exe_dir.join("uninstall.exe").is_file() {
         return false;
     }
-    // Portable README marker from release.yml.
-    if let Ok(readme) = fs::read_to_string(exe_dir.join("README.txt")) {
-        if readme.to_ascii_lowercase().contains("portable build") {
-            return true;
-        }
-    }
     let norm = |s: &str| {
-        s.trim()
-            .trim_matches('"')
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_ascii_lowercase()
+        let trimmed = s.trim().trim_matches('"').replace('/', "\\");
+        let no_verbatim = trimmed.strip_prefix(r"\\?\").unwrap_or(&trimmed);
+        no_verbatim.trim_end_matches('\\').to_ascii_lowercase()
     };
     // On POSIX test hosts, `Path::new(r"C:\Program Files\SoloMD\SoloMD.exe").parent()`
     // returns `Some("")` because `\` is not a POSIX separator. Fall back to splitting
@@ -3841,7 +3840,82 @@ pub fn is_windows_portable_install(
             return false;
         }
     }
-    true
+    // Registered Windows MSI / NSIS install directory (including custom paths
+    // like `D:\软件\solomd\已安装`) is never portable — even if an older build
+    // mistakenly ran the portable updater and dropped a stray `README.txt` there.
+    for reg_dir in registered_install_dirs {
+        let reg_norm = norm(reg_dir);
+        if !reg_norm.is_empty() && dir_norm == reg_norm {
+            return false;
+        }
+    }
+    // MSI bundle resources (`icons/file_icon.ico`, `resources/dicts/`) are only
+    // installed by the MSI package and never exist in the portable ZIP.
+    if exe_dir.join("icons").join("file_icon.ico").is_file()
+        || exe_dir.join("resources").join("dicts").is_dir()
+    {
+        return false;
+    }
+    // Portable README marker from release.yml.
+    if let Ok(readme) = fs::read_to_string(exe_dir.join("README.txt")) {
+        if readme.to_ascii_lowercase().contains("portable build") {
+            return true;
+        }
+    }
+    // Without an explicit portable marker (`data/` or portable `README.txt`),
+    // assume an installed MSI build rather than hijacking custom install paths.
+    false
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[allow(dead_code)]
+pub fn is_windows_portable_install(
+    exe_path: &Path,
+    program_files: Option<&str>,
+    program_files_x86: Option<&str>,
+    local_app_data: Option<&str>,
+) -> bool {
+    is_windows_portable_install_with_registry(
+        exe_path,
+        program_files,
+        program_files_x86,
+        local_app_data,
+        &[],
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn windows_registered_install_dirs() -> Vec<String> {
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+    use winreg::RegKey;
+
+    let mut dirs = Vec::new();
+    let mut push_val = |val: Result<String, _>| {
+        if let Ok(s) = val {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                dirs.push(trimmed.to_string());
+            }
+        }
+    };
+
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    if let Ok(key) = hklm.open_subkey(r"Software\zhitong\SoloMD") {
+        push_val(key.get_value::<String, _>("InstallDir"));
+        push_val(key.get_value::<String, _>(""));
+    }
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok(key) = hkcu.open_subkey(r"Software\zhitong\SoloMD") {
+        push_val(key.get_value::<String, _>("InstallDir"));
+        push_val(key.get_value::<String, _>(""));
+    }
+    if let Ok(key) = hkcu.open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\SoloMD")
+    {
+        push_val(key.get_value::<String, _>("InstallLocation"));
+    }
+
+    dirs
 }
 
 #[cfg(target_os = "windows")]
@@ -3855,7 +3929,14 @@ fn running_as_windows_portable() -> bool {
     let pf = std::env::var("ProgramFiles").ok();
     let pf86 = std::env::var("ProgramFiles(x86)").ok();
     let local = std::env::var("LOCALAPPDATA").ok();
-    is_windows_portable_install(&exe, pf.as_deref(), pf86.as_deref(), local.as_deref())
+    let reg_dirs = windows_registered_install_dirs();
+    is_windows_portable_install_with_registry(
+        &exe,
+        pf.as_deref(),
+        pf86.as_deref(),
+        local.as_deref(),
+        &reg_dirs,
+    )
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -4112,9 +4193,87 @@ pub fn cancel_update_download() {
     UPDATE_CANCELLED.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Discussion #816 — Build the detached Windows `.cmd` helper that swaps a
-/// portable installation in place after the current PID exits and optionally
-/// relaunches `SoloMD.exe`.
+#[allow(dead_code)]
+fn ps_string_expr(s: &str) -> String {
+    // Windows PowerShell 5.1 treats Unicode curly apostrophes as single-quote
+    // delimiters inside `'...'`. Fall back to UTF-8 Base64 decoding when curly
+    // quotes or control characters are present; otherwise emit a clean
+    // single-quoted literal (which never expands `$`, `%`, backticks, `&`, or `\`).
+    let needs_b64 = s.chars().any(|c| {
+        matches!(
+            c,
+            '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' | '\r' | '\n' | '\0'
+        )
+    });
+    if needs_b64 {
+        use base64::Engine as _;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(s.as_bytes());
+        format!(
+            "[System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{b64}'))"
+        )
+    } else {
+        format!("'{}'", s.replace('\'', "''"))
+    }
+}
+
+#[allow(dead_code)]
+fn encode_windows_powershell_script(script: &str) -> String {
+    use base64::Engine as _;
+    let utf16_le: Vec<u8> = script
+        .encode_utf16()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect();
+    base64::engine::general_purpose::STANDARD.encode(utf16_le)
+}
+
+#[cfg(target_os = "windows")]
+fn clean_windows_path_for_script(path: &Path) -> String {
+    let raw = path.to_string_lossy().replace('"', "");
+    raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
+}
+
+#[cfg(target_os = "windows")]
+fn windows_powershell_exe() -> std::path::PathBuf {
+    if let Some(sys_root) = std::env::var_os("SystemRoot") {
+        let full = std::path::PathBuf::from(sys_root)
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        if full.is_file() {
+            return full;
+        }
+    }
+    std::path::PathBuf::from("powershell.exe")
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_windows_powershell_helper(script: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let encoded = encode_windows_powershell_script(script);
+    std::process::Command::new(windows_powershell_exe())
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-EncodedCommand",
+            &encoded,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Discussion #816 / Unicode-path fix — Build a PowerShell helper script
+/// (launched via `-EncodedCommand` UTF-16LE so Chinese/non-ASCII paths in both
+/// the install directory and `%TEMP%` are never mangled by `cmd.exe`'s OEM/GBK
+/// codepage) that swaps a portable installation in place after `pid` exits and
+/// optionally relaunches `SoloMD.exe`.
+#[allow(dead_code)]
 fn build_windows_portable_update_script(
     pid: u32,
     stage_str: &str,
@@ -4123,93 +4282,93 @@ fn build_windows_portable_update_script(
     zip_str: &str,
     auto_relaunch: bool,
 ) -> String {
-    let relaunch_line = if auto_relaunch {
-        format!("start \"\" \"{target_exe_str}\"\r\n")
+    let stage_expr = ps_string_expr(stage_str);
+    let exe_dir_expr = ps_string_expr(exe_dir_str);
+    let target_exe_expr = ps_string_expr(target_exe_str);
+    let zip_expr = ps_string_expr(zip_str);
+    let relaunch_block = if auto_relaunch {
+        "if (Test-Path -LiteralPath $targetExe -PathType Leaf) {\n\
+         \x20 Start-Process -FilePath $targetExe\n\
+         }\n"
     } else {
-        String::new()
+        ""
     };
     format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set \"PID={pid}\"\r\n\
-         for /L %%i in (1,1,30) do (\r\n\
-           tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
-           if errorlevel 1 goto :do_swap\r\n\
-           timeout /t 1 /nobreak >NUL\r\n\
-         )\r\n\
-         :do_swap\r\n\
-         for /L %%r in (1,1,10) do (\r\n\
-           copy /Y \"{stage_str}\\SoloMD.exe\" \"{target_exe_str}\" >NUL 2>&1\r\n\
-           if not errorlevel 1 goto :copy_rest\r\n\
-           timeout /t 1 /nobreak >NUL\r\n\
-         )\r\n\
-         :copy_rest\r\n\
-         if exist \"{stage_str}\\solomd-mcp.exe\" copy /Y \"{stage_str}\\solomd-mcp.exe\" \"{exe_dir_str}\\solomd-mcp.exe\" >NUL 2>&1\r\n\
-         if exist \"{stage_str}\\README.txt\" copy /Y \"{stage_str}\\README.txt\" \"{exe_dir_str}\\README.txt\" >NUL 2>&1\r\n\
-         {relaunch_line}\
-         rmdir /S /Q \"{stage_str}\" >NUL 2>&1\r\n\
-         del /F /Q \"{zip_str}\" >NUL 2>&1\r\n\
-         del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+        "$ErrorActionPreference = 'SilentlyContinue'\n\
+         $stage = {stage_expr}\n\
+         $exeDir = {exe_dir_expr}\n\
+         $targetExe = {target_exe_expr}\n\
+         $zip = {zip_expr}\n\
+         Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
+         $srcExe = Join-Path $stage 'SoloMD.exe'\n\
+         for ($r = 0; $r -lt 10; $r++) {{\n\
+         \x20 try {{\n\
+         \x20   Copy-Item -LiteralPath $srcExe -Destination $targetExe -Force -ErrorAction Stop\n\
+         \x20   break\n\
+         \x20 }} catch {{\n\
+         \x20   Start-Sleep -Seconds 1\n\
+         \x20 }}\n\
+         }}\n\
+         foreach ($extra in @('solomd-mcp.exe', 'README.txt')) {{\n\
+         \x20 $src = Join-Path $stage $extra\n\
+         \x20 if (Test-Path -LiteralPath $src -PathType Leaf) {{\n\
+         \x20   Copy-Item -LiteralPath $src -Destination (Join-Path $exeDir $extra) -Force -ErrorAction SilentlyContinue\n\
+         \x20 }}\n\
+         }}\n\
+         {relaunch_block}\
+         Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue\n\
+         Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
     )
 }
 
-/// Discussion #816 — Build the detached Windows `.cmd` helper that waits for
-/// the current PID to exit, runs `msiexec /i` synchronously, and automatically
-/// relaunches `SoloMD.exe` when installation succeeds (exit code 0 or 3010).
+/// Discussion #816 / Unicode-path fix — Build a PowerShell helper script
+/// (launched via `-EncodedCommand` UTF-16LE so Chinese/non-ASCII paths in both
+/// the install directory and `%TEMP%` are never mangled by `cmd.exe`'s OEM/GBK
+/// codepage) that waits for `pid` to exit, runs `msiexec.exe /i` synchronously,
+/// and automatically relaunches `SoloMD.exe` when installation succeeds (exit
+/// code 0 or 3010).
+#[allow(dead_code)]
 fn build_windows_msi_update_script(
     pid: u32,
     msi_str: &str,
     target_exe_str: &str,
     auto_relaunch: bool,
 ) -> String {
+    let msi_expr = ps_string_expr(msi_str);
+    let target_exe_expr = ps_string_expr(target_exe_str);
     if !auto_relaunch {
         return format!(
-            "@echo off\r\n\
-             setlocal\r\n\
-             set \"PID={pid}\"\r\n\
-             for /L %%i in (1,1,30) do (\r\n\
-               tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
-               if errorlevel 1 goto :run_msi\r\n\
-               timeout /t 1 /nobreak >NUL\r\n\
-             )\r\n\
-             :run_msi\r\n\
-             start \"\" msiexec /i \"{msi_str}\"\r\n\
-             del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+            "$ErrorActionPreference = 'SilentlyContinue'\n\
+             $msi = {msi_expr}\n\
+             Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
+             Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $msi + '\"')\n"
         );
     }
     format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         set \"PID={pid}\"\r\n\
-         for /L %%i in (1,1,30) do (\r\n\
-           tasklist /FI \"PID eq %PID%\" 2>NUL | find \"%PID%\" >NUL\r\n\
-           if errorlevel 1 goto :run_msi\r\n\
-           timeout /t 1 /nobreak >NUL\r\n\
-         )\r\n\
-         :run_msi\r\n\
-         msiexec /i \"{msi_str}\"\r\n\
-         set \"MSI_RC=%ERRORLEVEL%\"\r\n\
-         if \"%MSI_RC%\"==\"0\" goto :relaunch\r\n\
-         if \"%MSI_RC%\"==\"3010\" goto :relaunch\r\n\
-         goto :cleanup\r\n\
-         :relaunch\r\n\
-         if exist \"{target_exe_str}\" (\r\n\
-           start \"\" \"{target_exe_str}\"\r\n\
-           goto :cleanup\r\n\
-         )\r\n\
-         if exist \"%LOCALAPPDATA%\\SoloMD\\SoloMD.exe\" (\r\n\
-           start \"\" \"%LOCALAPPDATA%\\SoloMD\\SoloMD.exe\"\r\n\
-           goto :cleanup\r\n\
-         )\r\n\
-         if exist \"%ProgramFiles%\\SoloMD\\SoloMD.exe\" (\r\n\
-           start \"\" \"%ProgramFiles%\\SoloMD\\SoloMD.exe\"\r\n\
-           goto :cleanup\r\n\
-         )\r\n\
-         if exist \"%ProgramFiles(x86)%\\SoloMD\\SoloMD.exe\" (\r\n\
-           start \"\" \"%ProgramFiles(x86)%\\SoloMD\\SoloMD.exe\"\r\n\
-         )\r\n\
-         :cleanup\r\n\
-         del /F /Q \"%~f0\" >NUL 2>&1\r\n"
+        "$ErrorActionPreference = 'SilentlyContinue'\n\
+         $msi = {msi_expr}\n\
+         $targetExe = {target_exe_expr}\n\
+         Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
+         $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $msi + '\"') -Wait -PassThru\n\
+         if ($p -and ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010)) {{\n\
+         \x20 $candidates = @()\n\
+         \x20 if (-not [string]::IsNullOrWhiteSpace($targetExe)) {{ $candidates += $targetExe }}\n\
+         \x20 foreach ($regPath in @('HKLM:\\Software\\zhitong\\SoloMD', 'HKCU:\\Software\\zhitong\\SoloMD')) {{\n\
+         \x20   $regDir = (Get-ItemProperty -Path $regPath -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir\n\
+         \x20   if (-not [string]::IsNullOrWhiteSpace($regDir)) {{\n\
+         \x20     $candidates += (Join-Path $regDir.Trim('\"') 'SoloMD.exe')\n\
+         \x20   }}\n\
+         \x20 }}\n\
+         \x20 if ($env:LOCALAPPDATA) {{ $candidates += (Join-Path $env:LOCALAPPDATA 'SoloMD\\SoloMD.exe') }}\n\
+         \x20 if ($env:ProgramFiles) {{ $candidates += (Join-Path $env:ProgramFiles 'SoloMD\\SoloMD.exe') }}\n\
+         \x20 if (${{env:ProgramFiles(x86)}}) {{ $candidates += (Join-Path ${{env:ProgramFiles(x86)}} 'SoloMD\\SoloMD.exe') }}\n\
+         \x20 foreach ($cand in $candidates) {{\n\
+         \x20   if (Test-Path -LiteralPath $cand -PathType Leaf) {{\n\
+         \x20     Start-Process -FilePath $cand\n\
+         \x20     break\n\
+         \x20   }}\n\
+         \x20 }}\n\
+         }}\n"
     )
 }
 
@@ -4408,16 +4567,14 @@ pub async fn download_and_install_update(
 
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
         let pid = std::process::id();
         if is_portable_win {
             // #740 / Discussion #816 — Windows portable in-place update: extract
             // the downloaded portable zip to a temp staging directory, spawn a
-            // detached helper script that waits for this PID to exit, replaces
-            // SoloMD.exe (and solomd-mcp.exe / README.txt) in place without
-            // touching `data/`, cleans up temp files, and relaunches if enabled.
+            // detached UTF-16LE PowerShell helper that waits for this PID to
+            // exit, replaces SoloMD.exe (and solomd-mcp.exe / README.txt) in
+            // place without touching `data/`, cleans up temp files, and
+            // relaunches if enabled.
             let current_exe = std::env::current_exe()
                 .map_err(|e| format!("locate current portable exe failed: {e}"))?;
             let exe_dir = current_exe
@@ -4426,11 +4583,10 @@ pub async fn download_and_install_update(
             let stage_dir = std::env::temp_dir().join(format!("solomd-portable-stage-{pid}"));
             let _ = extract_portable_zip_to_stage(&dest_path, &stage_dir)?;
 
-            let script_path = std::env::temp_dir().join(format!("solomd-portable-swap-{pid}.cmd"));
-            let exe_dir_str = exe_dir.to_string_lossy().replace('"', "");
-            let stage_str = stage_dir.to_string_lossy().replace('"', "");
-            let zip_str = dest_path.to_string_lossy().replace('"', "");
-            let target_exe_str = current_exe.to_string_lossy().replace('"', "");
+            let exe_dir_str = clean_windows_path_for_script(exe_dir);
+            let stage_str = clean_windows_path_for_script(&stage_dir);
+            let zip_str = clean_windows_path_for_script(&dest_path);
+            let target_exe_str = clean_windows_path_for_script(&current_exe);
             let script = build_windows_portable_update_script(
                 pid,
                 &stage_str,
@@ -4439,12 +4595,7 @@ pub async fn download_and_install_update(
                 &zip_str,
                 should_relaunch,
             );
-            fs::write(&script_path, script)
-                .map_err(|e| format!("write portable swap helper failed: {e}"))?;
-            std::process::Command::new("cmd")
-                .args(["/C", &script_path.to_string_lossy()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
+            spawn_windows_powershell_helper(&script)
                 .map_err(|e| format!("launch portable update helper failed: {e}"))?;
 
             let app_for_exit = app.clone();
@@ -4456,22 +4607,17 @@ pub async fn download_and_install_update(
         }
 
         if should_relaunch {
-            // Discussion #816 — Spawn a detached MSI helper that waits for this
-            // PID to exit cleanly, runs `msiexec /i` synchronously, and automatically
-            // relaunches SoloMD when installation completes (exit code 0 or 3010).
+            // Discussion #816 — Spawn a detached UTF-16LE PowerShell MSI helper
+            // that waits for this PID to exit cleanly, runs `msiexec.exe /i`
+            // synchronously, and automatically relaunches SoloMD when
+            // installation completes (exit code 0 or 3010).
             let target_exe_str = std::env::current_exe()
                 .ok()
-                .map(|p| p.to_string_lossy().replace('"', ""))
+                .map(|p| clean_windows_path_for_script(&p))
                 .unwrap_or_default();
-            let msi_str = dest_path.to_string_lossy().replace('"', "");
-            let script_path = std::env::temp_dir().join(format!("solomd-msi-update-{pid}.cmd"));
+            let msi_str = clean_windows_path_for_script(&dest_path);
             let script = build_windows_msi_update_script(pid, &msi_str, &target_exe_str, true);
-            fs::write(&script_path, script)
-                .map_err(|e| format!("write MSI update helper failed: {e}"))?;
-            std::process::Command::new("cmd")
-                .args(["/C", &script_path.to_string_lossy()])
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
+            spawn_windows_powershell_helper(&script)
                 .map_err(|e| format!("failed to launch MSI update helper: {e}"))?;
         } else {
             std::process::Command::new("msiexec")
@@ -4571,7 +4717,9 @@ pub fn convert_image_format_inner(
 }
 
 // ============================================================================
-// #759 — Unused workspace assets (`_assets/`) scanner & recycle-bin cleanup
+// #759 (upgraded) — Unused workspace assets scanner & recycle-bin cleanup
+// Supports SoloMD `_assets/`, `*.assets/`, user-configured attachment folders,
+// common Obsidian/Typora attachment dirs, and optional loose workspace images.
 // ============================================================================
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4581,6 +4729,8 @@ pub struct UnusedAssetEntry {
     pub name: String,
     pub size: u64,
     pub modified_ms: u64,
+    pub is_image: bool,
+    pub bucket: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4590,6 +4740,7 @@ pub struct UnusedAssetsScanResult {
     pub scanned_notes: usize,
     pub unused: Vec<UnusedAssetEntry>,
     pub total_unused_bytes: u64,
+    pub scanned_dirs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -4623,12 +4774,58 @@ fn percent_decode_lossy(input: &str) -> String {
 fn is_skipped_workspace_dir(name: &str) -> bool {
     matches!(
         name,
-        ".git" | ".solomd" | ".solomd-sync" | ".solomd-versions" | "node_modules" | ".obsidian"
+        ".git"
+            | ".solomd"
+            | ".solomd-sync"
+            | ".solomd-versions"
+            | "node_modules"
+            | ".obsidian"
+            | ".trash"
+            | "target"
+            | "dist"
+            | "build"
     )
 }
 
-fn path_has_assets_component(rel: &Path) -> bool {
-    rel.components().any(|c| c.as_os_str() == "_assets")
+fn is_image_ext(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" | "tif" | "tiff")
+    )
+}
+
+fn is_common_attachment_ext(path: &Path) -> bool {
+    if is_image_ext(path) {
+        return true;
+    }
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .as_deref(),
+        Some(
+            "pdf"
+                | "mp3"
+                | "wav"
+                | "m4a"
+                | "ogg"
+                | "flac"
+                | "mp4"
+                | "webm"
+                | "mov"
+                | "mkv"
+                | "zip"
+                | "rar"
+                | "7z"
+                | "docx"
+                | "xlsx"
+                | "pptx"
+                | "epub"
+        )
+    )
 }
 
 fn is_note_like_ext(path: &Path) -> bool {
@@ -4637,19 +4834,132 @@ fn is_note_like_ext(path: &Path) -> bool {
             .and_then(|e| e.to_str())
             .map(|s| s.to_ascii_lowercase())
             .as_deref(),
-        Some("md" | "markdown" | "mdx" | "txt" | "html" | "htm" | "canvas" | "base" | "yml" | "yaml")
+        Some(
+            "md"
+                | "markdown"
+                | "mdx"
+                | "txt"
+                | "html"
+                | "htm"
+                | "canvas"
+                | "base"
+                | "yml"
+                | "yaml"
+                | "css"
+        )
     )
 }
 
-pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResult, String> {
+fn normalize_extra_asset_dirs(extra_asset_dirs: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in extra_asset_dirs {
+        let cleaned = raw
+            .trim()
+            .replace('\\', "/")
+            .trim_start_matches("./")
+            .trim_matches('/')
+            .to_string();
+        if cleaned.is_empty() {
+            continue;
+        }
+        // Extract static directory segments from custom templates such as `./images/${filename}/`.
+        for seg in cleaned.split('/') {
+            let s = seg.trim();
+            if s.is_empty() || s == "." || s == ".." || s.contains("${") || s.contains(':') {
+                continue;
+            }
+            let lower = s.to_lowercase();
+            if !out.iter().any(|x| x == &lower) {
+                out.push(lower);
+            }
+        }
+    }
+    out
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AssetLocationMatch {
+    /// Dedicated SoloMD / Typora / user-configured attachment dir (`_assets`, `*.assets`, or extra_asset_dirs)
+    Dedicated(String),
+    /// Common Obsidian / Markdown attachment dir (`assets`, `attachments`, `images`, `img`, `media`, `附件`, `图片`...)
+    Common(String),
+}
+
+fn match_asset_dir_component(rel: &Path, extra_dirs_lower: &[String]) -> Option<AssetLocationMatch> {
+    let parent = rel.parent()?;
+    for comp in parent.components() {
+        let std::path::Component::Normal(os) = comp else {
+            continue;
+        };
+        let seg = os.to_string_lossy();
+        let seg_lower = seg.to_lowercase();
+        if seg_lower == "_assets"
+            || (seg_lower.ends_with(".assets") && seg_lower.len() > ".assets".len())
+            || extra_dirs_lower.iter().any(|d| d == &seg_lower)
+        {
+            return Some(AssetLocationMatch::Dedicated(seg.into_owned()));
+        }
+        if matches!(
+            seg_lower.as_str(),
+            "assets"
+                | "attachments"
+                | "attachment"
+                | "images"
+                | "img"
+                | "media"
+                | "pics"
+                | "pictures"
+                | "附件"
+                | "图片"
+        ) {
+            return Some(AssetLocationMatch::Common(seg.into_owned()));
+        }
+    }
+    None
+}
+
+fn classify_asset_candidate(
+    rel: &Path,
+    extra_dirs_lower: &[String],
+    include_workspace_images: bool,
+) -> Option<String> {
+    if is_note_like_ext(rel) {
+        return None;
+    }
+    match match_asset_dir_component(rel, extra_dirs_lower) {
+        Some(AssetLocationMatch::Dedicated(dir_name)) => Some(dir_name),
+        Some(AssetLocationMatch::Common(dir_name)) => {
+            if is_common_attachment_ext(rel) {
+                Some(dir_name)
+            } else {
+                None
+            }
+        }
+        None => {
+            if include_workspace_images && is_image_ext(rel) {
+                Some(".".to_string())
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub fn scan_unused_assets_with_options(
+    workspace: &str,
+    extra_asset_dirs: &[String],
+    include_workspace_images: bool,
+) -> Result<UnusedAssetsScanResult, String> {
     let ws = PathBuf::from(workspace.trim());
     if !ws.is_dir() {
         return Err("工作区目录不存在".into());
     }
     let ws_canon = fs::canonicalize(&ws).unwrap_or(ws);
+    let extra_dirs_lower = normalize_extra_asset_dirs(extra_asset_dirs);
 
     let mut asset_candidates: Vec<UnusedAssetEntry> = Vec::new();
     let mut note_paths: Vec<PathBuf> = Vec::new();
+    let mut scanned_dirs_set: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
     for entry in walkdir::WalkDir::new(&ws_canon)
         .follow_links(false)
@@ -4679,7 +4989,14 @@ pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResul
         if name.starts_with('.') {
             continue;
         }
-        if path_has_assets_component(rel) {
+        if is_note_like_ext(entry.path()) {
+            note_paths.push(entry.path().to_path_buf());
+            continue;
+        }
+        if let Some(bucket) =
+            classify_asset_candidate(rel, &extra_dirs_lower, include_workspace_images)
+        {
+            scanned_dirs_set.insert(bucket.clone());
             let meta = entry.metadata().ok();
             let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
             let modified_ms = meta
@@ -4692,31 +5009,33 @@ pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResul
                 name,
                 size,
                 modified_ms,
+                is_image: is_image_ext(entry.path()),
+                bucket,
             });
-        } else if is_note_like_ext(entry.path()) {
-            note_paths.push(entry.path().to_path_buf());
         }
     }
 
     let scanned_assets = asset_candidates.len();
     let scanned_notes = note_paths.len();
+    let scanned_dirs: Vec<String> = scanned_dirs_set.into_iter().collect();
     if asset_candidates.is_empty() {
         return Ok(UnusedAssetsScanResult {
             scanned_assets: 0,
             scanned_notes,
             unused: Vec::new(),
             total_unused_bytes: 0,
+            scanned_dirs,
         });
     }
 
     // Build a single lowercase reference corpus from both raw and percent-decoded note contents
-    // so `![alt](_assets/foo%20bar.png)`, `![alt](_assets/foo bar.png)`, `![[foo bar.png]]`,
-    // and HTML `<img src="...">` are all recognized with zero false positives.
+    // (with `\` normalized to `/`) so `![alt](_assets/foo%20bar.png)`, `![alt](assets\foo.png)`,
+    // `![[foo bar.png]]`, frontmatter covers, and HTML `<img src="...">` are all recognized.
     let mut corpus = String::new();
     for np in &note_paths {
         if let Ok(bytes) = fs::read(np) {
             let text = String::from_utf8_lossy(&bytes);
-            let lower_raw = text.to_lowercase();
+            let lower_raw = text.to_lowercase().replace('\\', "/");
             corpus.push_str(&lower_raw);
             corpus.push('\n');
             if lower_raw.contains('%') {
@@ -4735,7 +5054,11 @@ pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResul
         })
         .collect();
 
-    unused.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms).then_with(|| a.rel_path.cmp(&b.rel_path)));
+    unused.sort_by(|a, b| {
+        b.modified_ms
+            .cmp(&a.modified_ms)
+            .then_with(|| a.rel_path.cmp(&b.rel_path))
+    });
     let total_unused_bytes: u64 = unused.iter().map(|u| u.size).sum();
 
     Ok(UnusedAssetsScanResult {
@@ -4743,18 +5066,27 @@ pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResul
         scanned_notes,
         unused,
         total_unused_bytes,
+        scanned_dirs,
     })
 }
 
-pub fn cleanup_unused_assets_inner(
+#[allow(dead_code)]
+pub fn scan_unused_assets_inner(workspace: &str) -> Result<UnusedAssetsScanResult, String> {
+    scan_unused_assets_with_options(workspace, &[], false)
+}
+
+pub fn cleanup_unused_assets_with_options(
     workspace: &str,
     rel_paths: &[String],
+    extra_asset_dirs: &[String],
+    allow_workspace_images: bool,
 ) -> Result<CleanupAssetsResult, String> {
     let ws = PathBuf::from(workspace.trim());
     if !ws.is_dir() {
         return Err("工作区目录不存在".into());
     }
     let ws_canon = fs::canonicalize(&ws).map_err(|e| format!("无法访问工作区: {e}"))?;
+    let extra_dirs_lower = normalize_extra_asset_dirs(extra_asset_dirs);
 
     let mut deleted = Vec::new();
     let mut failed = Vec::new();
@@ -4765,10 +5097,12 @@ pub fn cleanup_unused_assets_inner(
         let rel = Path::new(&clean);
         if clean.is_empty()
             || rel.is_absolute()
-            || rel.components().any(|c| matches!(c, std::path::Component::ParentDir))
-            || !path_has_assets_component(rel)
+            || rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+            || classify_asset_candidate(rel, &extra_dirs_lower, allow_workspace_images).is_none()
         {
-            failed.push(format!("{clean}: 非法附件路径（仅允许清理 _assets 目录内文件）"));
+            failed.push(format!("{clean}: 非法附件路径（仅允许清理受保护附件目录内文件或孤立图片）"));
             continue;
         }
         let target = ws_canon.join(rel);
@@ -4804,21 +5138,43 @@ pub fn cleanup_unused_assets_inner(
     })
 }
 
+#[allow(dead_code)]
+pub fn cleanup_unused_assets_inner(
+    workspace: &str,
+    rel_paths: &[String],
+) -> Result<CleanupAssetsResult, String> {
+    cleanup_unused_assets_with_options(workspace, rel_paths, &[], false)
+}
+
 #[tauri::command]
-pub async fn scan_unused_assets(workspace: String) -> Result<UnusedAssetsScanResult, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_unused_assets_inner(&workspace))
-        .await
-        .map_err(|e| format!("join: {e}"))?
+pub async fn scan_unused_assets(
+    workspace: String,
+    extra_asset_dirs: Option<Vec<String>>,
+    include_workspace_images: Option<bool>,
+) -> Result<UnusedAssetsScanResult, String> {
+    let extra = extra_asset_dirs.unwrap_or_default();
+    let include_loose = include_workspace_images.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_unused_assets_with_options(&workspace, &extra, include_loose)
+    })
+    .await
+    .map_err(|e| format!("join: {e}"))?
 }
 
 #[tauri::command]
 pub async fn cleanup_unused_assets(
     workspace: String,
     rel_paths: Vec<String>,
+    extra_asset_dirs: Option<Vec<String>>,
+    allow_workspace_images: Option<bool>,
 ) -> Result<CleanupAssetsResult, String> {
-    tauri::async_runtime::spawn_blocking(move || cleanup_unused_assets_inner(&workspace, &rel_paths))
-        .await
-        .map_err(|e| format!("join: {e}"))?
+    let extra = extra_asset_dirs.unwrap_or_default();
+    let allow_loose = allow_workspace_images.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        cleanup_unused_assets_with_options(&workspace, &rel_paths, &extra, allow_loose)
+    })
+    .await
+    .map_err(|e| format!("join: {e}"))?
 }
 
 // ============================================================================
@@ -5772,36 +6128,53 @@ mod v523_regression_tests {
     fn discussion_816_windows_msi_and_portable_update_scripts_support_auto_relaunch_toggle() {
         let msi_on = build_windows_msi_update_script(
             4242,
-            r"C:\Temp\SoloMD_5.5.2_x64.msi",
-            r"C:\Users\me\AppData\Local\SoloMD\SoloMD.exe",
+            r"C:\Users\张三\AppData\Local\Temp\SoloMD_5.5.3_x64.msi",
+            r"D:\软件\solomd\已安装\SoloMD.exe",
             true,
         );
-        assert!(msi_on.contains("set \"PID=4242\""));
-        assert!(msi_on.contains("msiexec /i \"C:\\Temp\\SoloMD_5.5.2_x64.msi\""));
-        assert!(msi_on.contains("if \"%MSI_RC%\"==\"0\" goto :relaunch"));
-        assert!(msi_on.contains("if \"%MSI_RC%\"==\"3010\" goto :relaunch"));
-        assert!(msi_on.contains("start \"\" \"C:\\Users\\me\\AppData\\Local\\SoloMD\\SoloMD.exe\""));
-        assert!(msi_on.contains("%LOCALAPPDATA%\\SoloMD\\SoloMD.exe"));
-        assert!(msi_on.contains("%ProgramFiles%\\SoloMD\\SoloMD.exe"));
+        assert!(msi_on.contains("Wait-Process -Id 4242"));
+        assert!(msi_on.contains(r"$msi = 'C:\Users\张三\AppData\Local\Temp\SoloMD_5.5.3_x64.msi'"));
+        assert!(msi_on.contains(r"$targetExe = 'D:\软件\solomd\已安装\SoloMD.exe'"));
+        assert!(msi_on.contains("Start-Process -FilePath 'msiexec.exe'"));
+        assert!(msi_on.contains("$p.ExitCode -eq 0 -or $p.ExitCode -eq 3010"));
+        assert!(msi_on.contains(r"HKLM:\Software\zhitong\SoloMD"));
+        assert!(msi_on.contains(r"SoloMD\SoloMD.exe"));
+        assert!(msi_on.contains("Test-Path -LiteralPath $cand -PathType Leaf"));
+
+        // EncodedCommand round-trips Chinese paths cleanly via UTF-16LE Base64
+        let encoded = encode_windows_powershell_script(&msi_on);
+        use base64::Engine as _;
+        let decoded_bytes = base64::engine::general_purpose::STANDARD
+            .decode(&encoded)
+            .unwrap();
+        let utf16_units: Vec<u16> = decoded_bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let decoded = String::from_utf16(&utf16_units).unwrap();
+        assert_eq!(decoded, msi_on);
 
         let msi_off = build_windows_msi_update_script(
             4242,
-            r"C:\Temp\SoloMD_5.5.2_x64.msi",
-            r"C:\Users\me\AppData\Local\SoloMD\SoloMD.exe",
+            r"C:\Temp\SoloMD_5.5.3_x64.msi",
+            r"D:\软件\solomd\已安装\SoloMD.exe",
             false,
         );
-        assert!(!msi_off.contains(":relaunch"));
-        assert!(msi_off.contains("msiexec /i \"C:\\Temp\\SoloMD_5.5.2_x64.msi\""));
+        assert!(!msi_off.contains("$p.ExitCode"));
+        assert!(msi_off.contains("Start-Process -FilePath 'msiexec.exe'"));
 
         let port_on = build_windows_portable_update_script(
             9001,
-            r"C:\Temp\stage",
-            r"D:\SoloMD",
-            r"D:\SoloMD\SoloMD.exe",
-            r"C:\Temp\SoloMD.zip",
+            r"C:\Users\张三\Temp\stage",
+            r"D:\软件\SoloMD 便携版",
+            r"D:\软件\SoloMD 便携版\SoloMD.exe",
+            r"C:\Users\张三\Temp\SoloMD.zip",
             true,
         );
-        assert!(port_on.contains("start \"\" \"D:\\SoloMD\\SoloMD.exe\""));
+        assert!(port_on.contains("Wait-Process -Id 9001"));
+        assert!(port_on.contains(r"$targetExe = 'D:\软件\SoloMD 便携版\SoloMD.exe'"));
+        assert!(port_on.contains("Copy-Item -LiteralPath $srcExe -Destination $targetExe -Force"));
+        assert!(port_on.contains("Start-Process -FilePath $targetExe"));
 
         let port_off = build_windows_portable_update_script(
             9001,
@@ -5811,7 +6184,93 @@ mod v523_regression_tests {
             r"C:\Temp\SoloMD.zip",
             false,
         );
-        assert!(!port_off.contains("start \"\" \"D:\\SoloMD\\SoloMD.exe\""));
+        assert!(!port_off.contains("Start-Process -FilePath $targetExe"));
+
+        // Curly apostrophe in path falls back to Base64 UTF-8 expression safely
+        let curly = ps_string_expr("D:\\User\u{2019}s Notes\\SoloMD.exe");
+        assert!(curly.contains("FromBase64String"));
+    }
+
+    #[test]
+    fn custom_directory_windows_msi_is_not_misdetected_as_portable() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // 1. Custom Chinese MSI directory without `data/` or portable README -> NOT portable
+        let custom_msi = dir.path().join("软件").join("solomd").join("已安装");
+        fs::create_dir_all(&custom_msi).unwrap();
+        let custom_exe = custom_msi.join("SoloMD.exe");
+        fs::write(&custom_exe, b"exe").unwrap();
+        assert!(
+            !is_windows_portable_install(
+                &custom_exe,
+                Some(r"C:\Program Files"),
+                Some(r"C:\Program Files (x86)"),
+                Some(r"C:\Users\u\AppData\Local"),
+            ),
+            "custom-path MSI install without portable markers must NOT be treated as portable"
+        );
+
+        // 2. Registered MSI InstallDir still wins even if an earlier buggy portable update dropped README.txt
+        let poisoned_msi = dir.path().join("CustomMsiWithStrayReadme");
+        fs::create_dir_all(&poisoned_msi).unwrap();
+        let poisoned_exe = poisoned_msi.join("SoloMD.exe");
+        fs::write(&poisoned_exe, b"exe").unwrap();
+        fs::write(
+            poisoned_msi.join("README.txt"),
+            "SoloMD 5.5.2 — portable build (x64)",
+        )
+        .unwrap();
+        assert!(
+            !is_windows_portable_install_with_registry(
+                &poisoned_exe,
+                Some(r"C:\Program Files"),
+                Some(r"C:\Program Files (x86)"),
+                Some(r"C:\Users\u\AppData\Local"),
+                &[poisoned_msi.to_string_lossy().into_owned()],
+            ),
+            "registered MSI InstallDir must override stray portable README.txt"
+        );
+
+        // 3. MSI bundled resources (`resources/dicts` or `icons/file_icon.ico`) also override stray README.txt
+        let msi_resources = dir.path().join("CustomMsiWithResources");
+        fs::create_dir_all(msi_resources.join("resources").join("dicts")).unwrap();
+        let res_exe = msi_resources.join("SoloMD.exe");
+        fs::write(&res_exe, b"exe").unwrap();
+        fs::write(
+            msi_resources.join("README.txt"),
+            "SoloMD 5.5.2 — portable build (x64)",
+        )
+        .unwrap();
+        assert!(
+            !is_windows_portable_install(
+                &res_exe,
+                Some(r"C:\Program Files"),
+                Some(r"C:\Program Files (x86)"),
+                Some(r"C:\Users\u\AppData\Local"),
+            ),
+            "MSI bundled resources must prevent false portable classification"
+        );
+
+        // 4. Genuine portable zip (README.txt with "portable build", no MSI resources, not registered) -> portable
+        let genuine_portable = dir.path().join("SoloMD_5.5.3_x64-portable");
+        fs::create_dir_all(&genuine_portable).unwrap();
+        let portable_exe = genuine_portable.join("SoloMD.exe");
+        fs::write(&portable_exe, b"exe").unwrap();
+        fs::write(
+            genuine_portable.join("README.txt"),
+            "SoloMD 5.5.3 — portable build (x64)\nJust run SoloMD.exe.",
+        )
+        .unwrap();
+        assert!(
+            is_windows_portable_install_with_registry(
+                &portable_exe,
+                Some(r"C:\Program Files"),
+                Some(r"C:\Program Files (x86)"),
+                Some(r"C:\Users\u\AppData\Local"),
+                &[r"C:\Program Files\SoloMD".to_string()],
+            ),
+            "genuine portable zip with README.txt must still be detected as portable"
+        );
     }
 
     #[test]
@@ -5857,6 +6316,85 @@ mod v523_regression_tests {
         assert!(ws.join("note.md").exists(), "notes must never be deleted");
         assert!(!ws.join("_assets/orphan_old.png").exists());
         assert!(ws.join("_assets/used_img.png").exists());
+    }
+
+    #[test]
+    fn unused_assets_upgraded_scans_per_file_obsidian_custom_and_loose_images_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        fs::create_dir_all(ws.join("guide.assets")).unwrap();
+        fs::create_dir_all(ws.join("attachments")).unwrap();
+        fs::create_dir_all(ws.join("assets")).unwrap();
+        fs::create_dir_all(ws.join("my_uploads/note1")).unwrap();
+
+        // per-file *.assets/
+        fs::write(ws.join("guide.assets/used_perfile.png"), b"pf1").unwrap();
+        fs::write(ws.join("guide.assets/orphan_perfile.webp"), b"pf2").unwrap();
+        // Obsidian common dirs (`attachments/`, `assets/`) — note & code files inside must NEVER be flagged!
+        fs::write(ws.join("attachments/win_used.png"), b"att1").unwrap();
+        fs::write(ws.join("attachments/orphan_att.jpg"), b"att2").unwrap();
+        fs::write(ws.join("assets/keep_note.md"), "# Keep me\n").unwrap();
+        fs::write(ws.join("assets/script.js"), "console.log('keep');\n").unwrap();
+        // Custom template folder `./my_uploads/${filename}/`
+        fs::write(ws.join("my_uploads/note1/orphan_custom.png"), b"cust1").unwrap();
+        // Loose images sitting next to markdown notes
+        fs::write(ws.join("loose_used.png"), b"l1").unwrap();
+        fs::write(ws.join("loose_orphan.png"), b"l2").unwrap();
+
+        fs::write(
+            ws.join("guide.md"),
+            "![pf](guide.assets/used_perfile.png)\n![w](attachments\\win_used.png)\n![l](./loose_used.png)\n",
+        )
+        .unwrap();
+
+        let ws_str = ws.to_string_lossy().to_string();
+        let extra = vec!["./my_uploads/${filename}/".to_string()];
+
+        // 1) Default mode (include_workspace_images = false): scans *.assets, attachments, custom dir, NOT loose images
+        let scan_default = scan_unused_assets_with_options(&ws_str, &extra, false).unwrap();
+        let rels_default: Vec<&str> = scan_default
+            .unused
+            .iter()
+            .map(|u| u.rel_path.as_str())
+            .collect();
+        assert!(rels_default.contains(&"guide.assets/orphan_perfile.webp"));
+        assert!(rels_default.contains(&"attachments/orphan_att.jpg"));
+        assert!(rels_default.contains(&"my_uploads/note1/orphan_custom.png"));
+        assert!(!rels_default.contains(&"loose_orphan.png"));
+        assert!(!rels_default.contains(&"assets/keep_note.md"));
+        assert!(!rels_default.contains(&"assets/script.js"));
+        assert!(!rels_default.contains(&"attachments/win_used.png"));
+
+        // 2) With include_workspace_images = true: also finds loose_orphan.png (but protects loose_used.png & notes)
+        let scan_loose = scan_unused_assets_with_options(&ws_str, &extra, true).unwrap();
+        let rels_loose: Vec<&str> = scan_loose
+            .unused
+            .iter()
+            .map(|u| u.rel_path.as_str())
+            .collect();
+        assert!(rels_loose.contains(&"loose_orphan.png"));
+        assert!(!rels_loose.contains(&"loose_used.png"));
+        assert!(scan_loose.unused.iter().find(|u| u.rel_path == "loose_orphan.png").unwrap().is_image);
+
+        // 3) Cleanup deletes approved orphans across custom/per-file/loose and still refuses notes & code files
+        let cleanup = cleanup_unused_assets_with_options(
+            &ws_str,
+            &[
+                "guide.assets/orphan_perfile.webp".into(),
+                "my_uploads/note1/orphan_custom.png".into(),
+                "loose_orphan.png".into(),
+                "assets/keep_note.md".into(),
+                "assets/script.js".into(),
+            ],
+            &extra,
+            true,
+        )
+        .unwrap();
+        assert_eq!(cleanup.deleted.len(), 3);
+        assert_eq!(cleanup.failed.len(), 2);
+        assert!(ws.join("assets/keep_note.md").exists());
+        assert!(ws.join("assets/script.js").exists());
+        assert!(!ws.join("loose_orphan.png").exists());
     }
 
     #[test]

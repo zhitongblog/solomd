@@ -3,6 +3,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { bindMermaidInteractions, renderMermaidCached } from '../lib/mermaid-lazy';
 import { mermaidThemeFor } from '../lib/themes';
 import { openRenderedLink } from '../lib/link-open';
+import { findNearestAnchorLine } from '../lib/external-reload-scroll';
 import { renderMarkdown, extractImageRoot } from '../lib/markdown';
 import { togglePreviewTask } from '../lib/preview-task-toggle';
 import { useRenderDepsVersion } from '../composables/useRenderDepsVersion';
@@ -711,16 +712,89 @@ watch(
   },
 );
 
+// #820 — Capture the user's current reading anchor in Reading/Preview mode
+// right before `v-html` swaps on an external/AI file reload, then restore to
+// the nearest matching block instead of letting the scroll container jump to 0.
+let pendingSourceReloadAnchor: {
+  tabId: string | undefined;
+  scrollTop: number;
+  line: number;
+  text: string;
+  offsetTop: number;
+} | null = null;
+
+function capturePreviewReadingAnchor() {
+  const article = host.value;
+  const container = article?.parentElement as HTMLElement | null;
+  if (!article || !container || container.scrollTop <= 2) return null;
+  const cTop = container.getBoundingClientRect().top;
+  const nodes = article.querySelectorAll<HTMLElement>('[data-source-line]');
+  let best: HTMLElement | null = null;
+  let bestTop = -Infinity;
+  for (const el of nodes) {
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= cTop) continue;
+    if (r.top <= cTop + 12) {
+      if (r.top > bestTop) {
+        best = el;
+        bestTop = r.top;
+      }
+    } else if (!best) {
+      best = el;
+      bestTop = r.top;
+      break;
+    }
+  }
+  const line = best ? Number(best.getAttribute('data-source-line') || 1) : 1;
+  const text = best ? (best.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  const offsetTop = best ? Math.max(0, best.getBoundingClientRect().top - cTop) : TOP_GAP;
+  return {
+    tabId: props.tabId,
+    scrollTop: container.scrollTop,
+    line: Number.isFinite(line) && line > 0 ? line : 1,
+    text,
+    offsetTop,
+  };
+}
+
+function restorePreviewReadingAnchor(
+  anchor: NonNullable<typeof pendingSourceReloadAnchor>,
+) {
+  const container = host.value?.parentElement as HTMLElement | null;
+  if (!container || props.tabId !== anchor.tabId) return;
+  const lines = (props.source || '').replace(/\r\n?/g, '\n').split('\n');
+  const targetLine = findNearestAnchorLine(lines, anchor.line, anchor.text);
+  if (!scrollToSourceLineQuiet(targetLine, anchor.offsetTop)) {
+    container.scrollTop = anchor.scrollTop;
+  }
+}
+
+watch(
+  () => props.source,
+  (next, prev) => {
+    if (next === prev || restoringTabScroll) return;
+    pendingSourceReloadAnchor = capturePreviewReadingAnchor();
+  },
+  { flush: 'pre' },
+);
+
 watch(html, async () => {
   // A re-render (incl. our own math write-back) invalidates popup geometry.
   mathEdit.value = null;
   const activeTabId = props.tabId;
+  const reloadAnchor = pendingSourceReloadAnchor;
+  pendingSourceReloadAnchor = null;
   await nextTick();
   if (activeTabId && restoringTabScroll) {
     restoreTabScroll(activeTabId);
+  } else if (reloadAnchor && reloadAnchor.tabId === activeTabId) {
+    restorePreviewReadingAnchor(reloadAnchor);
   }
   processPlantuml();
   await processMermaid();
+  if (reloadAnchor && reloadAnchor.tabId === activeTabId && !userScrolledDuringRender) {
+    restorePreviewReadingAnchor(reloadAnchor);
+  }
   await processWhiteboards();
   attachImageOverlayHandlers();
   attachCodeCopyButtons();

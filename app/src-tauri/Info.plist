@@ -42,5 +42,33 @@
 	-->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+
+	<!-- #822 — Shared MDZip UTI (org.mdzip.mdz) imported so Apple platforms treat .mdz as one type across apps. -->
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.mdzip.mdz</string>
+			<key>UTTypeDescription</key>
+			<string>MDZip Document</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>mdz</string>
+				</array>
+				<key>public.mime-type</key>
+				<array>
+					<string>application/vnd.mdzip+zip</string>
+					<string>application/vnd.mdzip</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

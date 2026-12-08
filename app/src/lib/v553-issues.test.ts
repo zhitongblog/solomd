@@ -1,0 +1,253 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ONE_SHOT_SORT_MODES, oneShotSortedNames, type SortableEntry } from './tree-sort.ts';
+import { computeMinimalTextChange, findNearestAnchorLine } from './external-reload-scroll.ts';
+import { countMarkdownHeadings, parsePngLogicalWidth, withPdfToc } from './pdf-options.ts';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const appSrc = resolve(__dirname, '..');
+
+describe('#817, #818 & #821 — Sync move/rename conflict reconciliation, shard listall, and live-dir rename guard', () => {
+  it('wires blocked-push manifest guard, listall shard capture, folder-rename order snapshot, and live-dir guard', () => {
+    const syncRs = readFileSync(resolve(appSrc, '../src-tauri/src/webdav_sync.rs'), 'utf8');
+    const treeVue = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+
+    // #817 / #818 — 0-upload conflict-blocked push must never clobber cloud manifest or local_base
+    assert.match(syncRs, /if !conflict_blocked\.is_empty\(\) && uploaded == 0 && remote_deleted_count == 0/);
+    // #817 / #818 — listall must capture per-device shard manifests too
+    assert.match(syncRs, /shard_metas_from_listall/);
+    // #817 / #818 — record_push_renames disambiguates identical-SHA files without target collision
+    assert.match(syncRs, /used_targets/);
+    // #817 — unique same-leaf cross-dir move fallback in find_remote_rename_target
+    assert.match(syncRs, /leaf_matches\.len\(\) == 1/);
+    // #818 — FileTree snapshots manual child order and awaits saveManualOrder before workspace-mutated
+    assert.match(treeVue, /renamedNodeBefore\?\.children\?\.length/);
+    assert.match(treeVue, /await saveManualOrder\(\);/);
+    // #821 — check_remote_updates_under_path checks remote_dir_still_live & filters stale local_base
+    assert.match(syncRs, /let remote_dir_still_live =/);
+    assert.match(syncRs, /live_local_base[\s\S]*?\.retain\(/);
+  });
+});
+
+describe('#819 — One-shot 1-level folder sort in FileTree context menu', () => {
+  it('sorts direct children by name, created, and modified while keeping folders before files', () => {
+    const entries: SortableEntry[] = [
+      { name: 'note-10.md', is_dir: false, created: 300, modified: 100 },
+      { name: 'note-2.md', is_dir: false, created: 100, modified: 500 },
+      { name: 'note-1.md', is_dir: false, created: 200, modified: 200 },
+      { name: 'sub-b', is_dir: true, created: 200, modified: 100 },
+      { name: 'sub-a', is_dir: true, created: 100, modified: 400 },
+    ];
+
+    assert.deepEqual(ONE_SHOT_SORT_MODES, [
+      'name-asc',
+      'name-desc',
+      'created-asc',
+      'created-desc',
+      'modified-desc',
+    ]);
+    assert.deepEqual(oneShotSortedNames(entries, 'name-asc'), [
+      'sub-a',
+      'sub-b',
+      'note-1.md',
+      'note-2.md',
+      'note-10.md',
+    ]);
+    assert.deepEqual(oneShotSortedNames(entries, 'name-desc'), [
+      'sub-b',
+      'sub-a',
+      'note-10.md',
+      'note-2.md',
+      'note-1.md',
+    ]);
+    assert.deepEqual(oneShotSortedNames(entries, 'created-asc'), [
+      'sub-a',
+      'sub-b',
+      'note-2.md',
+      'note-1.md',
+      'note-10.md',
+    ]);
+    assert.deepEqual(oneShotSortedNames(entries, 'modified-desc'), [
+      'sub-a',
+      'sub-b',
+      'note-2.md',
+      'note-1.md',
+      'note-10.md',
+    ]);
+  });
+
+  it('wires 1-level non-recursive Sort submenu in FileTree.vue without changing global sortMode', () => {
+    const treeVue = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+    assert.match(treeVue, /async function sortFolderDirectChildrenOnce/);
+    assert.match(treeVue, /ONE_SHOT_SORT_MODES/);
+    assert.match(treeVue, /ftree__ctx-submenu/);
+    assert.match(treeVue, /data-accesskey="S"/);
+  });
+});
+
+describe('#820 — Preserve scroll position & reading anchor on AI / external document reload', () => {
+  it('computes minimal diff slices without touching unmodified regions', () => {
+    assert.equal(computeMinimalTextChange('hello', 'hello'), null);
+
+    const prev = '# Title\n\nIntro paragraph.\n\n## Section 2\nBody here.\n';
+    const next = '# Title\n\nIntro paragraph (revised by AI).\n\n## Section 2\nBody here.\n';
+    const change = computeMinimalTextChange(prev, next);
+    assert.ok(change);
+    const applied = prev.slice(0, change.from) + change.insert + prev.slice(change.to);
+    assert.equal(applied, next);
+    // Prefix includes `# Title\n\nIntro paragraph` and suffix preserves `\n\n## Section 2\nBody here.\n`
+    assert.ok(change.from >= 20, `expected common prefix preserved, got from=${change.from}`);
+    assert.ok(change.to <= prev.indexOf('## Section 2'), `expected suffix preserved, got to=${change.to}`);
+  });
+
+  it('locates shifted or lightly edited anchor lines near the previous reading position', () => {
+    const lines = [
+      '# Doc',
+      'AI inserted line 1',
+      'AI inserted line 2',
+      'AI inserted line 3',
+      '## Chapter 3: Architecture',
+      'Detailed paragraph about sync engine.',
+      'Closing thoughts.',
+    ];
+    // Anchor shifted down by 3 lines due to AI insertions above
+    assert.equal(findNearestAnchorLine(lines, 2, '## Chapter 3: Architecture'), 5);
+    // Lightly edited paragraph still matches by prefix
+    assert.equal(
+      findNearestAnchorLine(lines, 6, 'Detailed paragraph about sync engine and shards.'),
+      6,
+    );
+    // Completely rewritten line falls back to clamped target line rather than jumping to line 1
+    assert.equal(findNearestAnchorLine(lines, 5, 'Completely unrelated old sentence'), 5);
+  });
+
+  it('wires minimal-diff & reading-anchor scroll restoration in Editor.vue and Preview.vue', () => {
+    const editorVue = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    const previewVue = readFileSync(resolve(appSrc, 'components/Preview.vue'), 'utf8');
+    assert.match(editorVue, /computeMinimalTextChange\(currentDoc, normalized\)/);
+    assert.match(editorVue, /findNearestAnchorLine\(/);
+    assert.match(editorVue, /prevLiveHostScroll/);
+    assert.match(editorVue, /prevTextareaScroll/);
+    assert.match(previewVue, /capturePreviewReadingAnchor/);
+    assert.match(previewVue, /restorePreviewReadingAnchor/);
+  });
+});
+
+describe('Windows updater — custom-path MSI detection & Chinese/Unicode path support', () => {
+  it('avoids false portable detection on custom MSI paths and uses UTF-16LE PowerShell -EncodedCommand', () => {
+    const commandsRs = readFileSync(resolve(appSrc, '../src-tauri/src/commands.rs'), 'utf8');
+    assert.match(commandsRs, /fn is_windows_portable_install_with_registry/);
+    assert.match(commandsRs, /fn windows_registered_install_dirs/);
+    assert.match(commandsRs, /fn encode_windows_powershell_script/);
+    assert.match(commandsRs, /fn spawn_windows_powershell_helper/);
+    assert.match(commandsRs, /"-EncodedCommand"/);
+    assert.match(commandsRs, /Test-Path -LiteralPath/);
+    assert.match(commandsRs, /Copy-Item -LiteralPath/);
+    assert.match(commandsRs, /custom_directory_windows_msi_is_not_misdetected_as_portable/);
+  });
+});
+
+describe('Upgraded Unused Images & Attachments Cleaner — multi-dir scan, thumbnails & fast entry points', () => {
+  it('wires custom/Obsidian/loose-image scanning, thumbnails, File menu, FileTree context menu, Writing settings, and zh command title', () => {
+    const modalVue = readFileSync(resolve(appSrc, 'components/UnusedAssetsModal.vue'), 'utf8');
+    const appMenuTs = readFileSync(resolve(appSrc, 'lib/app-menu.ts'), 'utf8');
+    const treeVue = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+    const settingsVue = readFileSync(resolve(appSrc, 'components/SettingsPanel.vue'), 'utf8');
+    const zhTs = readFileSync(resolve(appSrc, 'i18n/zh.ts'), 'utf8');
+    const commandsRs = readFileSync(resolve(appSrc, '../src-tauri/src/commands.rs'), 'utf8');
+
+    assert.match(modalVue, /extraAssetDirs/);
+    assert.match(modalVue, /includeWorkspaceImages/);
+    assert.match(modalVue, /allowWorkspaceImages/);
+    assert.match(modalVue, /convertFileSrc/);
+    assert.match(modalVue, /unused-assets-lightbox/);
+    assert.match(appMenuTs, /item\('workspace\.cleanUnusedAssets'/);
+    assert.match(treeVue, /openUnusedAssetsCleanup/);
+    assert.match(settingsVue, /<section data-cat="writing">[\s\S]*?openUnusedAssetsModal/);
+    assert.match(zhTs, /cleanUnusedAssets:\s*"清理未引用的图片与附件…"/);
+    assert.match(commandsRs, /fn scan_unused_assets_with_options/);
+    assert.match(commandsRs, /unused_assets_upgraded_scans_per_file_obsidian_custom_and_loose_images_safely/);
+  });
+});
+
+describe('SettingsPanel — always-visible app version & quick check-update in nav footer + Advanced', () => {
+  it('fetches app version via getVersion() and renders it in the left nav footer and Advanced update card', () => {
+    const settingsVue = readFileSync(resolve(appSrc, 'components/SettingsPanel.vue'), 'utf8');
+    assert.match(settingsVue, /import \{ getVersion \} from '@tauri-apps\/api\/app';/);
+    assert.match(settingsVue, /class="settings__nav-version-row"/);
+    assert.match(settingsVue, /SoloMD v\{\{ appVersion \}\}/);
+    assert.match(settingsVue, /当前版本：SoloMD v\$\{appVersion\}/);
+  });
+});
+
+describe('#822 — MDZip producer.application preservation, symlink preservation & Apple org.mdzip.mdz UTI', () => {
+  it('wires symlink notice in useFiles.ts and declares org.mdzip.mdz across tauri.conf.json, Info.plist, and ios-project-overlay.yml', () => {
+    const useFilesTs = readFileSync(resolve(appSrc, 'composables/useFiles.ts'), 'utf8');
+    const tauriConf = readFileSync(resolve(appSrc, '../src-tauri/tauri.conf.json'), 'utf8');
+    const infoPlist = readFileSync(resolve(appSrc, '../src-tauri/Info.plist'), 'utf8');
+    const iosOverlay = readFileSync(resolve(appSrc, '../src-tauri/ios-project-overlay.yml'), 'utf8');
+
+    assert.match(useFilesTs, /symlink_count/);
+    assert.match(tauriConf, /"contentTypes":\s*\[\s*"org\.mdzip\.mdz"\s*\]/);
+    assert.match(infoPlist, /<key>UTImportedTypeDeclarations<\/key>[\s\S]*?<string>org\.mdzip\.mdz<\/string>/);
+    assert.match(iosOverlay, /UTImportedTypeDeclarations:[\s\S]*?UTTypeIdentifier:\s*org\.mdzip\.mdz/);
+    assert.match(iosOverlay, /CFBundleTypeName:\s*MDZip Document[\s\S]*?-\s*org\.mdzip\.mdz/);
+  });
+});
+
+describe('#823 — Compact PDF export for single-heading notes & Retina 144 DPI PNG screenshots', () => {
+  it('skips auto-inserting a full-page TOC for 0 or 1 heading notes while keeping it for 2+ headings or explicit [TOC]', () => {
+    const singleHeading = [
+      '## 满填充透明背景二维码生成',
+      '',
+      '前几天项目上线的时候发现一个问题。',
+      '',
+      '![qr](./qr.png)',
+    ].join('\n');
+    assert.equal(countMarkdownHeadings(singleHeading), 1);
+    assert.equal(withPdfToc(singleHeading), singleHeading);
+
+    // Headings inside fenced code blocks must not inflate the heading count
+    const oneHeadingPlusCode = '# Only Real Title\n\n```md\n## Not A Heading\n### Also Code\n```\n';
+    assert.equal(countMarkdownHeadings(oneHeadingPlusCode), 1);
+    assert.equal(withPdfToc(oneHeadingPlusCode), oneHeadingPlusCode);
+
+    // Explicit [TOC] is always preserved even on a 1-heading note
+    const explicitToc = '[TOC]\n\n# Single\n';
+    assert.equal(withPdfToc(explicitToc), explicitToc);
+
+    // Multi-section notes (2+ headings) still get auto [TOC]
+    const multiSection = '# Guide\n\n## Setup\n\n## Usage\n';
+    assert.equal(countMarkdownHeadings(multiSection), 3);
+    assert.ok(withPdfToc(multiSection).startsWith('[TOC]\n\n'));
+  });
+
+  it('computes logical CSS width from HiDPI PNG pHYs chunk (144 DPI macOS Retina -> 2x scale)', () => {
+    // Build a minimal PNG header (signature + IHDR 614x718 + pHYs 5669 px/m = 144 DPI)
+    const buf = new Uint8Array(8 + 25 + 21);
+    buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    const dv = new DataView(buf.buffer);
+    // IHDR chunk at offset 8 (len=13, type='IHDR', width=614, height=718)
+    dv.setUint32(8, 13, false);
+    buf.set([0x49, 0x48, 0x44, 0x52], 12);
+    dv.setUint32(16, 614, false);
+    dv.setUint32(20, 718, false);
+    // pHYs chunk at offset 33 (len=9, type='pHYs', ppuX=5669, ppuY=5669, unit=1)
+    dv.setUint32(33, 9, false);
+    buf.set([0x70, 0x48, 0x59, 0x73], 37);
+    dv.setUint32(41, 5669, false);
+    dv.setUint32(45, 5669, false);
+    buf[49] = 1;
+
+    assert.equal(parsePngLogicalWidth(buf), 307);
+    const dataUrl = `data:image/png;base64,${Buffer.from(buf).toString('base64')}`;
+    assert.equal(parsePngLogicalWidth(dataUrl), 307);
+
+    // Standard 72 DPI (2835 px/m) should NOT be scaled
+    dv.setUint32(41, 2835, false);
+    assert.equal(parsePngLogicalWidth(buf), null);
+  });
+});

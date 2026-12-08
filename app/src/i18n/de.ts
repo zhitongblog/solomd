@@ -2461,6 +2461,9 @@ export const de: I18n = {
       startLast: "Schreibsitzung starten",
       open: "Schreibsitzung (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

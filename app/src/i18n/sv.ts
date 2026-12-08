@@ -2478,6 +2478,9 @@ export const sv: I18n = {
       startLast: "Starta skrivpass",
       open: "Skrivpass (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

@@ -35,6 +35,7 @@ pub struct MdzExtractResult {
     pub md_path: String,
     pub entry_point: String,
     pub title: Option<String>,
+    pub symlink_count: usize,
 }
 
 /// Format current UTC timestamp as RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`) without extra crates.
@@ -136,6 +137,7 @@ fn is_valid_semver(s: &str) -> bool {
 struct ValidatedZipSummary {
     file_indices: HashMap<String, usize>,
     ordered_files: Vec<(String, usize)>,
+    symlink_indices: Vec<usize>,
 }
 
 /// Inspect archive headers for ZIP bombs, overlapping entries, unsupported compression,
@@ -153,6 +155,7 @@ fn validate_archive_structure<R: Read + std::io::Seek>(
     let mut data_spans: Vec<(u64, u64, String)> = Vec::new();
     let mut file_indices: HashMap<String, usize> = HashMap::new();
     let mut ordered_files: Vec<(String, usize)> = Vec::new();
+    let mut symlink_indices: Vec<usize> = Vec::new();
     let mut dir_paths: HashSet<String> = HashSet::new();
     let mut declared_total: u64 = 0;
 
@@ -176,8 +179,10 @@ fn validate_archive_structure<R: Read + std::io::Seek>(
             continue;
         }
 
-        // Security: skip symbolic links completely without following or creating them
+        // Security: skip symbolic links during extraction without following or creating
+        // them on disk, but remember their indices so in-place saves preserve them (#822).
         if is_symlink {
+            symlink_indices.push(idx);
             continue;
         }
 
@@ -262,6 +267,7 @@ fn validate_archive_structure<R: Read + std::io::Seek>(
     Ok(ValidatedZipSummary {
         file_indices,
         ordered_files,
+        symlink_indices,
     })
 }
 
@@ -485,6 +491,7 @@ pub fn extract_mdz_inner(archive_path: &str, output_dir: &str) -> Result<MdzExtr
         md_path: md_path.to_string_lossy().into_owned(),
         entry_point,
         title,
+        symlink_count: summary.symlink_indices.len(),
     })
 }
 
@@ -548,12 +555,17 @@ fn build_updated_manifest(
     modified_map.insert("when".into(), Value::String(now));
     root.insert("modified".into(), Value::Object(modified_map));
 
-    // Update `producer.application`, preserving any other keys under `producer` (e.g. `core`)
+    // Update `producer.application`, preserving any other keys under `producer`
+    // (e.g. `core`) AND any unknown fields inside `producer.application`
+    // (e.g. `x-build`, `type`) per MDZip spec §14.1 / P-004 (#822).
     let mut producer_map = root
         .remove("producer")
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
-    let mut app_map = Map::new();
+    let mut app_map = producer_map
+        .remove("application")
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
     app_map.insert("name".into(), Value::String("SoloMD".into()));
     app_map.insert("version".into(), Value::String(env!("CARGO_PKG_VERSION").into()));
     app_map.insert("url".into(), Value::String("https://solomd.app".into()));
@@ -637,9 +649,10 @@ pub fn update_mdz_inner(
     let src_path = source_archive_path.unwrap_or(output_path);
     let has_existing = Path::new(src_path).is_file();
 
-    // Load untouched entries & existing manifest from the source `.mdz` archive (if present)
+    // Load untouched entries, symlink entries & existing manifest from the source `.mdz` archive (if present)
     let mut existing_manifest: Option<Value> = None;
     let mut preserved_entries: Vec<(String, Vec<u8>, CompressionMethod)> = Vec::new();
+    let mut preserved_symlinks: Vec<(String, String)> = Vec::new();
 
     // Normalize extra_files map: archive_rel -> abs_disk_path
     let mut extra_map: HashMap<String, String> = HashMap::new();
@@ -684,6 +697,23 @@ pub fn update_mdz_inner(
             let bytes = read_entry_bounded(&mut archive, *idx, rel_path, &mut total_read)?;
             preserved_entries.push((rel_path.clone(), bytes, comp));
         }
+
+        // #822 — Preserve symbolic link entries as links without ever following or
+        // extracting them on disk (MDZip spec §14.1, check P-008).
+        for idx in &summary.symlink_indices {
+            let mut entry = archive
+                .by_index(*idx)
+                .map_err(|e| format!("read symlink entry failed: {e}"))?;
+            let name = entry.name().to_string();
+            let mut target = String::new();
+            (&mut entry)
+                .take(4096)
+                .read_to_string(&mut target)
+                .map_err(|e| format!("read symlink target failed: {e}"))?;
+            if name != "manifest.json" && name != ep_norm && !extra_map.contains_key(&name) {
+                preserved_symlinks.push((name, target));
+            }
+        }
     }
 
     let manifest_val = build_updated_manifest(existing_manifest, &ep_norm, title_hint, !has_existing);
@@ -721,6 +751,12 @@ pub fn update_mdz_inner(
                 .map_err(|e| format!("zip preserved {rel} failed: {e}"))?;
             zip.write_all(bytes)
                 .map_err(|e| format!("write preserved {rel} failed: {e}"))?;
+        }
+
+        // 3b. Preserved symbolic link entries written back as links (#822)
+        for (name, target) in &preserved_symlinks {
+            zip.add_symlink(name, target, SimpleFileOptions::default())
+                .map_err(|e| format!("copy symlink entry {name} failed: {e}"))?;
         }
 
         // 4. New or updated extra files (e.g. pasted images under `assets/`)
@@ -1038,5 +1074,104 @@ mod tests {
         assert_eq!(r3.entry_point, "index.md");
         assert_eq!(r3.title.as_deref(), Some("Exported Note"));
         assert_eq!(fs::read(w3.join("assets/diagram.png")).unwrap(), b"png-bytes");
+    }
+
+    #[test]
+    fn issue_822_preserves_producer_application_fields_and_symlink_entries_on_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // 1. P-004: Unknown fields inside `producer.application` (`x-build`, `type`) survive save
+        let rt_path = dir.path().join("round-trip.mdz");
+        let orig_manifest = serde_json::json!({
+            "spec": { "version": "1.2.0" },
+            "mode": "document",
+            "entryPoint": "index.md",
+            "producer": {
+                "core": { "name": "mdz-cli", "version": "1.0.0" },
+                "application": {
+                    "name": "OtherApp",
+                    "version": "2.0.0",
+                    "type": "google-voice-exporter",
+                    "x-build": { "channel": "test", "number": 42 }
+                }
+            }
+        });
+        create_zip(
+            &rt_path,
+            &[
+                ("manifest.json", orig_manifest.to_string().as_bytes(), None, CompressionMethod::Deflated),
+                ("index.md", b"# Hello\n", None, CompressionMethod::Deflated),
+            ],
+        );
+        update_mdz_inner(
+            &rt_path.to_string_lossy(),
+            None,
+            "index.md",
+            "# Hello\n\nEdited in SoloMD.\n",
+            &[],
+            None,
+        )
+        .unwrap();
+
+        let saved_file = fs::File::open(&rt_path).unwrap();
+        let mut saved_zip = ZipArchive::new(saved_file).unwrap();
+        let mut m_text = String::new();
+        saved_zip.by_name("manifest.json").unwrap().read_to_string(&mut m_text).unwrap();
+        let saved_manifest: Value = serde_json::from_str(&m_text).unwrap();
+        assert_eq!(saved_manifest["producer"]["application"]["name"], "SoloMD");
+        assert_eq!(saved_manifest["producer"]["application"]["url"], "https://solomd.app");
+        assert_eq!(saved_manifest["producer"]["application"]["type"], "google-voice-exporter");
+        assert_eq!(saved_manifest["producer"]["application"]["x-build"]["channel"], "test");
+        assert_eq!(saved_manifest["producer"]["application"]["x-build"]["number"], 42);
+        assert_eq!(saved_manifest["producer"]["core"]["name"], "mdz-cli");
+
+        // 2. P-008: Symlink entries are never extracted on open, reported in symlink_count,
+        //    and preserved back as real symlink ZIP entries with identical targets on save
+        let sym_path = dir.path().join("symlink-entries.mdz");
+        {
+            let f = fs::File::create(&sym_path).unwrap();
+            let mut z = ZipWriter::new(f);
+            z.start_file("index.md", SimpleFileOptions::default().compression_method(CompressionMethod::Deflated))
+                .unwrap();
+            z.write_all(b"# Doc with links\n").unwrap();
+            z.add_symlink("shortcut.md", "index.md", SimpleFileOptions::default()).unwrap();
+            z.add_symlink("linked", "assets/img.png", SimpleFileOptions::default()).unwrap();
+            z.add_symlink("escape.md", "../../etc/passwd", SimpleFileOptions::default()).unwrap();
+            z.finish().unwrap();
+        }
+
+        let work = dir.path().join("work-sym");
+        let extracted = extract_mdz_inner(&sym_path.to_string_lossy(), &work.to_string_lossy()).unwrap();
+        assert_eq!(extracted.symlink_count, 3);
+        assert!(!work.join("shortcut.md").exists());
+        assert!(!work.join("linked").exists());
+        assert!(!work.join("escape.md").exists());
+
+        update_mdz_inner(
+            &sym_path.to_string_lossy(),
+            None,
+            "index.md",
+            "# Doc with links\n\nUpdated line.\n",
+            &[],
+            None,
+        )
+        .unwrap();
+
+        let reopened_file = fs::File::open(&sym_path).unwrap();
+        let mut reopened_zip = ZipArchive::new(reopened_file).unwrap();
+        for (name, expected_target) in [
+            ("shortcut.md", "index.md"),
+            ("linked", "assets/img.png"),
+            ("escape.md", "../../etc/passwd"),
+        ] {
+            let mut entry = reopened_zip.by_name(name).expect("symlink entry must be preserved");
+            assert!(
+                entry.is_symlink() || is_unix_symlink(entry.unix_mode()),
+                "entry '{name}' must remain a symlink, not a regular file"
+            );
+            let mut actual_target = String::new();
+            entry.read_to_string(&mut actual_target).unwrap();
+            assert_eq!(actual_target, expected_target);
+        }
     }
 }

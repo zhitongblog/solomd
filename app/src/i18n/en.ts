@@ -2490,6 +2490,9 @@ export const en = {
       startLast: "Start Writing Session (Zen)",
       open: "Writing Session (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
@@ -2620,15 +2623,15 @@ export const en = {
   },
   unusedAssets: {
     title: 'Clean Up Unused Images & Attachments',
-    subtitle: 'Scan _assets/ folders for files no longer referenced by any note (manual trigger avoids breaking undo)',
+    subtitle: 'Scan _assets, *.assets, custom & common attachment folders (assets, attachments, images…) for unreferenced files with thumbnail preview',
     openBtn: 'Scan & Clean…',
-    scanning: 'Scanning workspace notes and _assets/ folders…',
-    noWorkspace: 'Open a local workspace folder before scanning.',
+    scanning: 'Scanning workspace notes and attachment folders…',
+    noWorkspace: 'Open a local workspace folder or save the active note before scanning.',
     summary: 'Scanned {notes} notes and {assets} assets — found {unused} unused files ({size})',
     selectAll: 'Select All',
     deselectAll: 'Deselect All',
     rescan: 'Rescan',
-    empty: 'All clean! No unreferenced files found under _assets/.',
+    empty: 'All clean! No unreferenced images or attachments found in the scanned folders.',
     syncHint: 'Selected files move to your OS Recycle Bin / Trash and propagate deletions on the next cloud sync.',
     close: 'Close',
     cleaning: 'Cleaning…',

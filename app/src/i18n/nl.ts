@@ -2478,6 +2478,9 @@ export const nl: I18n = {
       startLast: "Schrijfsessie starten",
       open: "Schrijfsessie (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

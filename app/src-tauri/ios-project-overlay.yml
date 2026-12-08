@@ -111,6 +111,11 @@ merge:
               LSHandlerRank: Alternate
               LSItemContentTypes:
                 - public.plain-text
+            - CFBundleTypeName: MDZip Document
+              CFBundleTypeRole: Editor
+              LSHandlerRank: Alternate
+              LSItemContentTypes:
+                - org.mdzip.mdz
 
           # Our own UTI, as a fallback for the system public.markdown that
           # only exists from iOS 17. Conforms to public.plain-text so other
@@ -125,6 +130,17 @@ merge:
               UTTypeTagSpecification:
                 public.filename-extension: [md, markdown, mdown, mkd]
                 public.mime-type: [text/markdown, text/x-markdown]
+
+          # #822 — Shared MDZip UTI (imported, not exported) so iOS Files offers SoloMD for .mdz files.
+          UTImportedTypeDeclarations:
+            - UTTypeIdentifier: org.mdzip.mdz
+              UTTypeDescription: MDZip Document
+              UTTypeConformsTo:
+                - public.zip-archive
+                - public.data
+              UTTypeTagSpecification:
+                public.filename-extension: [mdz]
+                public.mime-type: [application/vnd.mdzip+zip, application/vnd.mdzip]
 
       settings:
         base:

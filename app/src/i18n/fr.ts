@@ -2461,6 +2461,9 @@ export const fr: I18n = {
       startLast: "Démarrer une session d’écriture",
       open: "Session d’écriture (Pomodoro)…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

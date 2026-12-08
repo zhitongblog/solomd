@@ -195,6 +195,7 @@ export function buildAppMenu(ctx: MenuContext): TopMenu[] {
     item('file.import', t('menubar.importDocs')),
     item('image.uploadLocalImages', t('menubar.uploadLocalImages')),
     item('image.consolidateLocalImages', t('imageConsolidate.menuLabel')),
+    item('workspace.cleanUnusedAssets', t('unusedAssets.title')),
     {
       type: 'submenu',
       id: 'export',

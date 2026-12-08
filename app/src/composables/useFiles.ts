@@ -590,6 +590,16 @@ export function useFiles() {
             archivePath: path,
             outputDir: workDir,
           });
+          const symlinkCount = (extracted as { symlink_count?: number }).symlink_count ?? 0;
+          if (symlinkCount > 0) {
+            const isZh = (settings.language || '').startsWith('zh');
+            toasts.info(
+              isZh
+                ? `此 .mdz 归档包含 ${symlinkCount} 个符号链接。出于安全考虑 SoloMD 不会打开它们，但保存时将原样保留。`
+                : `This archive contains ${symlinkCount} symbolic link${symlinkCount === 1 ? '' : 's'}. SoloMD doesn't open them, and keeps them intact when saving.`,
+              7000,
+            );
+          }
           textpackSourcePath = path;
           textpackDisplayName = fileName;
           textpackWorkDir = workDir;

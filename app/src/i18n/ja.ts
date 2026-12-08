@@ -2461,6 +2461,9 @@ export const ja: I18n = {
       startLast: "執筆セッションを開始",
       open: "執筆セッション（ポモドーロ）…",
     },
+    workspace: {
+      cleanUnusedAssets: "Clean Up Unused Images & Attachments…",
+    },
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {

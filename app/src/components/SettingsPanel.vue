@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useAppMenu } from '../composables/useAppMenu';
-import { ref, computed, watch, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { getVersion } from '@tauri-apps/api/app';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { shortcutLabel } from '../lib/keybindings';
 import { invoke } from '@tauri-apps/api/core';
 import { useSettingsStore } from '../stores/settings';
@@ -420,6 +422,29 @@ const activeCategoryLabelKey = computed(
 
 // Shared with Help → Check for Updates (composables/useUpdateCheck.ts).
 const { checking: checkingUpdate, manualCheckUpdate } = useUpdateCheck();
+const appVersion = ref('');
+onMounted(() => {
+  void getVersion()
+    .then((v) => {
+      appVersion.value = v;
+    })
+    .catch(() => {});
+});
+async function copyAppVersion() {
+  if (!appVersion.value) return;
+  const text = `v${appVersion.value}`;
+  try {
+    await writeText(text);
+    toasts.success(isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+  } catch {
+    try {
+      await navigator.clipboard?.writeText(text);
+      toasts.success(isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+    } catch {
+      /* ignore */
+    }
+  }
+}
 
 const settingDefault = ref(false);
 
@@ -1251,6 +1276,26 @@ function onSelectPdfFont(v: string) {
                 }}
               </span>
             </button>
+            <div v-if="appVersion" class="settings__nav-version-row">
+              <button
+                type="button"
+                class="settings__nav-version"
+                :title="isZhLocale ? '点击复制版本号' : 'Click to copy version'"
+                @click="copyAppVersion"
+              >
+                SoloMD v{{ appVersion }}
+              </button>
+              <button
+                v-if="!isMobilePlatform && !masBuild"
+                type="button"
+                class="settings__nav-update-btn"
+                :disabled="checkingUpdate"
+                :title="t('settings.checkUpdate')"
+                @click="manualCheckUpdate"
+              >
+                {{ checkingUpdate ? '…' : (isZhLocale ? '检查更新' : 'Update') }}
+              </button>
+            </div>
           </div>
         </nav>
       <div
@@ -2934,6 +2979,22 @@ function onSelectPdfFont(v: string) {
           <p class="setting-hint">{{ t('settings.attachmentCustomPathHint') }}</p>
         </section>
 
+        <section data-cat="writing">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+            <div>
+              <strong>{{ t('unusedAssets.title') }}</strong>
+              <p class="setting-hint" style="margin:2px 0 0;">{{ t('unusedAssets.subtitle') }}</p>
+            </div>
+            <button
+              type="button"
+              class="btn"
+              @click="openUnusedAssetsModal"
+            >
+              {{ t('unusedAssets.openBtn') }}
+            </button>
+          </div>
+        </section>
+
         <!-- 图床 / image upload (external image hosting) — like Typora / MarkText.
              Instead of (or alongside) copying a pasted image locally, upload it
              to an image host and insert the returned URL. -->
@@ -3493,6 +3554,9 @@ function onSelectPdfFont(v: string) {
         </section>
 
         <section v-if="!isMobilePlatform && !masBuild" data-cat="advanced">
+          <div v-if="appVersion" class="setting-hint" style="margin-top: 0; margin-bottom: 8px; font-weight: 500;">
+            {{ isZhLocale ? `当前版本：SoloMD v${appVersion}` : `Current version: SoloMD v${appVersion}` }}
+          </div>
           <label>
             <input type="checkbox" :checked="settings.autoCheckUpdate" @change="settings.toggleAutoCheckUpdate()" />
             {{ t('settings.autoCheckUpdate') }}
@@ -3799,6 +3863,49 @@ function onSelectPdfFont(v: string) {
 .settings__nav-supporter--active {
   background: color-mix(in srgb, #f59e0b 12%, var(--fill-1));
   border-color: color-mix(in srgb, #f59e0b 35%, transparent);
+}
+.settings__nav-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 2px 4px 0;
+}
+.settings__nav-version {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-3);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settings__nav-version:hover {
+  color: var(--text-1, var(--text));
+  background: var(--fill-1);
+}
+.settings__nav-update-btn {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--accent-text, var(--accent));
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.settings__nav-update-btn:hover:not(:disabled) {
+  background: var(--fill-1);
+  text-decoration: underline;
+}
+.settings__nav-update-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .settings__supporter-guide {
   display: flex;

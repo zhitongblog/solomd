@@ -72,7 +72,7 @@ const find = (menus: TopMenu[], id: string) =>
 /** Palette commands (useCommands) the menus added for coverage. */
 const PALETTE_MENU_IDS = [
   // File
-  'capture.quick', 'daily.openYesterday', 'daily.openTomorrow', 'image.uploadLocalImages', 'image.consolidateLocalImages',
+  'capture.quick', 'daily.openYesterday', 'daily.openTomorrow', 'image.uploadLocalImages', 'image.consolidateLocalImages', 'workspace.cleanUnusedAssets',
   'export.epub', 'export.odt', 'export.latex', 'export.rtf', 'export.pandocCustom',
   'export.copyPlain', 'export.copyImage', 'inbox.open', 'inbox.organizeAndAdvance',
   'sync.pullNow', 'sync.pushNow', 'sync.copyShareLink', 'note.copyGitUrl',

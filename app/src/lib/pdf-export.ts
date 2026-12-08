@@ -16,7 +16,7 @@ import { renderMermaidCached } from './mermaid-lazy';
 import { sanitizeModernColors } from './export-colors';
 import { renderMarkdown, extractImageRoot } from './markdown';
 import { loadRenderDeps } from './render-deps';
-import { withPdfToc, type ResolvedPdfOptions } from './pdf-options';
+import { applyRetinaPdfImageSizing, withPdfToc, type ResolvedPdfOptions } from './pdf-options';
 import { inlineLocalImages, rewriteImageUrls, rewriteLinkUrls } from './image-resolve';
 import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { blobToPng, loadImageBlob } from './image-clipboard';
@@ -300,8 +300,12 @@ const PDF_CSS = `
   }
   .pdf-page img {
     max-width: 100%;
+    height: auto;
+    max-height: 820px;
     border-radius: 6px;
-    margin: 1.1em 0;
+    margin: 0.9em 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
   }
   .pdf-page .mermaid-block {
     display: flex;
@@ -1039,6 +1043,10 @@ export async function capturePdfRaster(
     // cross-origin image when the host sends CORS headers, and most image
     // hosts don't — "导出为 pdf 图片，部分信息也丢失了".
     await inlineRemoteImages(page);
+    // #823 — Scale HiDPI/Retina inlined PNG screenshots (e.g. macOS 144 DPI)
+    // to their logical CSS width so they stay compact and don't trigger blank
+    // page breaks before images.
+    applyRetinaPdfImageSizing(page);
     // #566 / #572 — Decorate any `[TOC]` block with dotted leaders, page-number
     // slots, centered borderless document title H1, and a page break after a leading TOC.
     const defaultTocTitle = /[\u4e00-\u9fff]/.test(`${title} ${preparedSource.slice(0, 400)}`)
