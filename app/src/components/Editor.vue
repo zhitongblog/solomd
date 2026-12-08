@@ -7334,6 +7334,19 @@ watch(
   },
 );
 
+// #814 — When an untitled tab is saved or a note is moved/renamed, re-evaluate
+// Live Edit image widgets so relative paths like `![text](./xxx.png)` resolve
+// immediately against the new `props.tab.filePath`.
+watch(
+  () => props.tab.filePath,
+  () => {
+    if (!usePlainWindowsEditor && view) {
+      view.dispatch({ effects: richCompartment.reconfigure(richExtensionsFor(props.tab)) });
+    }
+    void processPlainLiveRenderedBlocks();
+  },
+);
+
 // v2.3 / #512 / #516: switching into / out of `liveEdit` swaps the rich extension
 // bundle only when switching between actual editor modes ('liveEdit' | 'edit' | 'split').
 // Entering 'preview' or 'reading' flushes pending edits and snapshots the caret/scroll

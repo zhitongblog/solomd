@@ -349,7 +349,8 @@ md.inline.ruler.before('link', 'wikilink', (state, silent) => {
         heading = target.slice(hash + 1).trim() || null;
         target = target.slice(0, hash).trim();
       }
-      const display = alias || (heading ? `${target}#${heading}` : target);
+      const display = alias || (heading ? (target ? `${target}#${heading}` : `#${heading}`) : target);
+      if (!target && !heading) return false;
       const tokOpen = state.push('wikilink_open', 'a', 1);
       tokOpen.attrSet('class', 'md-wikilink');
       tokOpen.attrSet('href', '#');
@@ -364,6 +365,42 @@ md.inline.ruler.before('link', 'wikilink', (state, silent) => {
     i++;
   }
   return false;
+});
+
+// ---- Obsidian block IDs `^block-id` at end of line (#825) ------------------
+// Recognizes trailing `^my-id` (preceded by start-of-line or whitespace, with
+// only optional trailing whitespace until end-of-line/paragraph) so it renders
+// as a clean anchor span (`id="block-my-id" data-block-id="my-id"`) without
+// interfering with inline `^sup^` superscripts.
+md.inline.ruler.before('emphasis', 'obsidian_block_id', (state, silent) => {
+  const start = state.pos;
+  const max = state.posMax;
+  const src = state.src;
+  if (src.charCodeAt(start) !== 0x5e /* ^ */) return false;
+  if (start > 0) {
+    const prev = src.charCodeAt(start - 1);
+    if (prev !== 0x20 && prev !== 0x09 && prev !== 0x0a) return false;
+  }
+  const rest = src.slice(start + 1, max);
+  const m = /^([a-zA-Z0-9_-]+)[ \t]*(?=\r?\n|$)/.exec(rest);
+  if (!m) return false;
+  // Never steal `^sup^` if another `^` immediately follows the token.
+  const id = m[1];
+  const consumed = 1 + m[0].length;
+  if (start + consumed < max && src.charCodeAt(start + consumed) === 0x5e) {
+    return false;
+  }
+  if (!silent) {
+    const open = state.push('block_id_open', 'span', 1);
+    open.attrSet('class', 'md-block-id');
+    open.attrSet('id', `block-${id}`);
+    open.attrSet('data-block-id', id);
+    const txt = state.push('text', '', 0);
+    txt.content = `^${id}`;
+    state.push('block_id_close', 'span', -1);
+  }
+  state.pos = start + consumed;
+  return true;
 });
 
 // ---- Superscript `^sup^` and Subscript `~sub~` (#284) -----------------------

@@ -29,27 +29,25 @@ import type {
 } from '@codemirror/autocomplete';
 import type { Extension } from '@codemirror/state';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
+import { isAbsoluteLocalPath, parseWikilinkTarget } from './obsidian-wikilinks';
 
 const WIKILINK_RE = /\[\[([^\[\]\n]+?)\]\]/g;
 
 function parseInner(inner: string): { target: string; alias?: string; heading?: string } {
-  let target = inner.trim();
-  let alias: string | undefined;
-  let heading: string | undefined;
-  const pipeIdx = target.indexOf('|');
-  if (pipeIdx >= 0) {
-    alias = target.slice(pipeIdx + 1).trim() || undefined;
-    target = target.slice(0, pipeIdx).trim();
-  }
-  const hashIdx = target.indexOf('#');
-  if (hashIdx >= 0) {
-    heading = target.slice(hashIdx + 1).trim() || undefined;
-    target = target.slice(0, hashIdx).trim();
-  }
-  return { target, alias, heading };
+  const parsed = parseWikilinkTarget(inner);
+  return {
+    target: parsed.target,
+    alias: parsed.alias,
+    heading: parsed.heading,
+  };
 }
 
-function isResolved(target: string): boolean {
+function isResolved(target: string, heading?: string): boolean {
+  // #825 — Same-file anchors (`[[#Heading]]`, `[[#^blockid]]`) and explicit
+  // absolute local paths (`[[C:/.../note.md]]`, `[[/Users/.../note.md]]`) are
+  // always treated as valid clickable links rather than missing workspace notes.
+  if (!target.trim()) return Boolean(heading);
+  if (isAbsoluteLocalPath(target)) return true;
   const t = target.trim().toLowerCase();
   if (!t) return false;
   try {
@@ -119,10 +117,17 @@ const wikilinkMatcher = new MatchDecorator({
   decoration: (m) => {
     const inner = m[1] || '';
     const parsed = parseInner(inner);
-    const display = parsed.alias || (parsed.heading ? `${parsed.target}#${parsed.heading}` : parsed.target);
-    const resolved = isResolved(parsed.target);
+    const fullTarget = parsed.heading
+      ? parsed.target
+        ? `${parsed.target}#${parsed.heading}`
+        : `#${parsed.heading}`
+      : parsed.target;
+    const display =
+      parsed.alias ||
+      (parsed.heading ? (parsed.target ? `${parsed.target}#${parsed.heading}` : `#${parsed.heading}`) : parsed.target);
+    const resolved = isResolved(parsed.target, parsed.heading);
     return Decoration.replace({
-      widget: new WikilinkWidget(parsed.target, resolved, display),
+      widget: new WikilinkWidget(fullTarget, resolved, display),
     });
   },
 });
@@ -154,9 +159,14 @@ const wikilinkPlugin = ViewPlugin.fromClass(WikilinkPluginValue, {
       if (!(e.metaKey || e.ctrlKey)) return false;
       const inner = link.getAttribute('data-wikilink') || '';
       if (!inner) return false;
+      const parsed = parseInner(inner);
       e.preventDefault();
       // Defer resolution to App.vue (it has access to the files composable).
-      window.dispatchEvent(new CustomEvent('solomd:wiki-open', { detail: { target: inner } }));
+      window.dispatchEvent(
+        new CustomEvent('solomd:wiki-open', {
+          detail: { target: parsed.target, heading: parsed.heading },
+        }),
+      );
       return true;
     },
   },

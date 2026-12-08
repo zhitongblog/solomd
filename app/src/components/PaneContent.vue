@@ -12,6 +12,7 @@ import type { Tab } from '../types';
 import { isWindowsEditorRuntime, shouldUsePlainWindowsEditor } from '../lib/platform';
 import { createLaunchCursorRestore } from '../lib/launch-cursor-restore';
 import { extractOutline, slugify } from '../lib/markdown';
+import { findBlockIdLine } from '../lib/obsidian-wikilinks';
 import {
   previewScrollMemory,
   tabCaretMemory,
@@ -767,6 +768,16 @@ function onOutlineGotoEvent(e: Event) {
 
 /** #667 — Resolve `#anchor` intra-document heading/footnote links across
  *  Live Edit, Source, Split, and Preview modes. */
+function pulseHighlightElement(el: Element | null) {
+  if (!(el instanceof HTMLElement)) return;
+  el.classList.remove('md-jump-highlight');
+  void el.offsetWidth;
+  el.classList.add('md-jump-highlight');
+  window.setTimeout(() => {
+    el.classList.remove('md-jump-highlight');
+  }, 1800);
+}
+
 function onAnchorGotoEvent(e: Event) {
   const detail = (e as CustomEvent).detail ?? {};
   const targetPaneId = typeof detail.paneId === 'string' && detail.paneId ? detail.paneId : null;
@@ -774,6 +785,7 @@ function onAnchorGotoEvent(e: Event) {
   if (!props.tab) return;
   const raw = String(detail.anchor ?? '').trim();
   if (!raw) return;
+  const shouldHighlight = Boolean(detail.highlight);
   let decoded = raw;
   try {
     decoded = decodeURIComponent(raw);
@@ -782,6 +794,31 @@ function onAnchorGotoEvent(e: Event) {
   }
   const targetSlug = slugify(decoded);
   const targetLower = decoded.trim().toLowerCase();
+  const root = contentEl.value;
+
+  // #825 — Obsidian block reference (`^blockid`): jump to the line carrying `^blockid`
+  // and highlight the target block in Preview / Live Edit.
+  if (decoded.startsWith('^') && decoded.length > 1) {
+    const blockId = decoded.slice(1).trim();
+    const blockLine = findBlockIdLine(props.tab.content || '', blockId);
+    if (blockLine) {
+      gotoLine(blockLine);
+      if (root) {
+        const marker =
+          root.querySelector(`[data-block-id="${CSS.escape(blockId)}"]`) ??
+          root.querySelector(`[id="block-${CSS.escape(blockId)}"]`);
+        const blockEl =
+          marker?.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6, tr, div[data-source-line]') ??
+          marker ??
+          root.querySelector(`[data-source-line="${blockLine}"]`);
+        if (blockEl) {
+          blockEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          pulseHighlightElement(blockEl);
+        }
+      }
+      return;
+    }
+  }
 
   // 1. Try matching a heading in the current Markdown document via extractOutline.
   const headings = extractOutline(props.tab.content || '');
@@ -790,17 +827,23 @@ function onAnchorGotoEvent(e: Event) {
     headings.find((h) => h.text.trim().toLowerCase() === targetLower);
   if (matched) {
     gotoLine(matched.line);
+    if (shouldHighlight && root) {
+      const headingEl =
+        root.querySelector(`[id="${CSS.escape(matched.slug)}"]`) ??
+        root.querySelector(`[data-source-line="${matched.line}"]`);
+      pulseHighlightElement(headingEl);
+    }
     return;
   }
 
   // 2. Fallback for footnotes (`#fn1`) or custom `<a id="...">` in Preview DOM.
-  const root = contentEl.value;
   if (root) {
     for (const cand of [raw, decoded, targetSlug]) {
       if (!cand) continue;
       const el = root.querySelector(`[id="${CSS.escape(cand)}"]`);
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (shouldHighlight) pulseHighlightElement(el);
         return;
       }
     }

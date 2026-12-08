@@ -94,10 +94,22 @@
              an existing copy) leaves `Installed` set, so the box stayed
              ticked while Finish did nothing at all. Silent installs never
              reach ExitDialog, so the checkbox remains the only way to reach
-             this action from the UI. -->
+             this action from the UI.
+             #826 — Launch via `[WindowsFolder]explorer.exe` instead of a raw
+             `FileKey="Path"` Type 18 EXE action: direct `msiexec -> SoloMD.exe`
+             spawns inherit msiexec's working directory, elevation token, and
+             job object and silently fail to open on many Windows 10 hosts
+             (e.g. UAC / elevated launcher / security hooks). Delegating to
+             explorer.exe hands the launch to the user's desktop shell,
+             de-elevates cleanly to medium integrity, and detaches from
+             msiexec's lifecycle. -->
         <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.LaunchApp)" />
         <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1"/>
-        <CustomAction Id="LaunchApplication" Impersonate="yes" FileKey="Path" ExeCommand="[LAUNCHAPPARGS]" Return="asyncNoWait" />
+        <CustomAction Id="LaunchApplication"
+                      Directory="INSTALLDIR"
+                      ExeCommand='"[WindowsFolder]explorer.exe" "[!Path]"'
+                      Impersonate="yes"
+                      Return="asyncNoWait" />
 
         <UI>
             <!-- Launch app checkbox. Order 1 runs the action before WixUI's
@@ -392,7 +404,7 @@
         {{/if}}
 
         <InstallExecuteSequence>
-          <Custom Action="LaunchApplication" After="InstallFinalize">AUTOLAUNCHAPP AND NOT Installed</Custom>
+          <Custom Action="LaunchApplication" After="InstallFinalize">AUTOLAUNCHAPP AND NOT REMOVE</Custom>
         </InstallExecuteSequence>
 
         <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLDIR]" After="CostFinalize"/>

@@ -3268,9 +3268,35 @@ function onSelectPdfFont(v: string) {
             type="text"
             :value="settings.dailyNotesFormat"
             @input="settings.setDailyNotesFormat(($event.target as HTMLInputElement).value)"
-            placeholder="YYYY-MM-DD.md"
+            placeholder="YYYY/MM/YYYY-MM-DD.md"
             class="settings__field"
           />
+          <div class="settings__preset-chips">
+            <button
+              type="button"
+              class="settings__preset-chip"
+              :class="{ 'is-active': settings.dailyNotesFormat === 'YYYY/MM/YYYY-MM-DD.md' }"
+              @click="settings.setDailyNotesFormat('YYYY/MM/YYYY-MM-DD.md')"
+            >
+              {{ lang === 'zh' ? '按年/月归类（YYYY/MM/YYYY-MM-DD.md）' : 'Year/Month (YYYY/MM/YYYY-MM-DD.md)' }}
+            </button>
+            <button
+              type="button"
+              class="settings__preset-chip"
+              :class="{ 'is-active': settings.dailyNotesFormat === 'YYYY/YYYY-MM-DD.md' }"
+              @click="settings.setDailyNotesFormat('YYYY/YYYY-MM-DD.md')"
+            >
+              {{ lang === 'zh' ? '按年归类（YYYY/YYYY-MM-DD.md）' : 'Year (YYYY/YYYY-MM-DD.md)' }}
+            </button>
+            <button
+              type="button"
+              class="settings__preset-chip"
+              :class="{ 'is-active': settings.dailyNotesFormat === 'YYYY-MM-DD.md' }"
+              @click="settings.setDailyNotesFormat('YYYY-MM-DD.md')"
+            >
+              {{ lang === 'zh' ? '平铺目录（YYYY-MM-DD.md）' : 'Flat (YYYY-MM-DD.md)' }}
+            </button>
+          </div>
         </section>
 
         <div data-cat="export"><CitationPickerSettings /></div>
@@ -4829,5 +4855,31 @@ input[type='range']:disabled {
   letter-spacing: 0.01em;
   user-select: text;
   white-space: nowrap;
+}
+.ds-modal.settings-modal .settings__preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ds-modal.settings-modal .settings__preset-chip {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, var(--bg));
+  color: var(--text-2);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.ds-modal.settings-modal .settings__preset-chip:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.ds-modal.settings-modal .settings__preset-chip.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 600;
 }
 </style>

@@ -20,6 +20,7 @@ import { useTabsStore } from '../stores/tabs';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import { hasGitBackend } from '../lib/platform';
+import { requestSyncConflictGuard } from '../lib/conflict-warning';
 
 export function useGithubSync() {
   const sync = useGithubSyncStore();
@@ -97,15 +98,27 @@ export function useGithubSync() {
     pushConflictPromptActive = true;
     try {
       const isZh = settings.language === 'zh';
-      const promptMsg = isZh
-        ? `${msg}\n\n是否立即从云端同步下载并处理冲突？`
-        : `${msg}\n\nPull from cloud now to merge conflicts?`;
-      const ok = await tauriConfirm(promptMsg, {
+      const question = isZh
+        ? '是否立即从云端同步下载并处理冲突？'
+        : 'Pull from cloud now to merge conflicts?';
+      const guarded = await requestSyncConflictGuard({
         title: isZh ? '同步冲突保护' : 'Sync Conflict Protection',
-        kind: 'warning',
+        rawMessage: msg,
+        question,
         okLabel: isZh ? '立即同步下载' : 'Pull Now',
         cancelLabel: isZh ? '稍后处理' : 'Later',
-      }).catch(() => window.confirm(promptMsg));
+        isZh,
+      });
+      const promptMsg = `${msg}\n\n${question}`;
+      const ok =
+        guarded !== null
+          ? guarded
+          : await tauriConfirm(promptMsg, {
+              title: isZh ? '同步冲突保护' : 'Sync Conflict Protection',
+              kind: 'warning',
+              okLabel: isZh ? '立即同步下载' : 'Pull Now',
+              cancelLabel: isZh ? '稍后处理' : 'Later',
+            }).catch(() => window.confirm(promptMsg));
       if (ok) {
         await pullAllEnabledSyncs();
       }

@@ -37,6 +37,8 @@ const AgentPanel = defineAsyncComponent(() => import('./components/AgentPanel.vu
 import RsSplitter from './components/RsSplitter.vue';
 import RsIcon from './components/Icons.vue';
 const SyncConflictModal = defineAsyncComponent(() => import('./components/SyncConflictModal.vue'));
+import SyncConflictGuardModal from './components/SyncConflictGuardModal.vue';
+import { isAbsoluteLocalPath, parseWikilinkTarget } from './lib/obsidian-wikilinks';
 const UnusedAssetsModal = defineAsyncComponent(() => import('./components/UnusedAssetsModal.vue'));
 import { useAutoCommit } from './composables/useAutoCommit';
 import { useGithubSync } from './composables/useGithubSync';
@@ -1998,10 +2000,62 @@ function onCloseTypeLens() { typeLensOpen.value = false; }
 function onOpenView() { viewOpen.value = true; basesOpen.value = false; typeLensOpen.value = false; }
 function onCloseView() { viewOpen.value = false; }
 
+function scheduleAnchorJumpAfterOpen(anchor?: string) {
+  const clean = (anchor || '').trim();
+  if (!clean) return;
+  const fire = () => {
+    window.dispatchEvent(
+      new CustomEvent('solomd:anchor-goto', {
+        detail: { anchor: clean, highlight: true },
+      }),
+    );
+  };
+  nextTick(() => {
+    window.requestAnimationFrame(() => {
+      fire();
+      window.setTimeout(fire, 120);
+    });
+  });
+}
+
 async function onWikiOpen(e: Event) {
   const detail = (e as CustomEvent).detail || {};
-  const target: string = detail.target || '';
-  if (!target) return;
+  const rawTarget: string = detail.target || '';
+  const explicitHeading: string | undefined =
+    typeof detail.heading === 'string' && detail.heading.trim() ? detail.heading.trim() : undefined;
+  const parsed = parseWikilinkTarget(rawTarget);
+  const target = parsed.target;
+  const heading = explicitHeading || parsed.heading;
+
+  // #825 — Same-file heading or block reference (`[[#Heading]]`, `[[#^blockid]]`).
+  if (!target) {
+    if (heading) {
+      window.dispatchEvent(
+        new CustomEvent('solomd:anchor-goto', {
+          detail: { anchor: heading, highlight: true },
+        }),
+      );
+    }
+    return;
+  }
+
+  // #825 — Local absolute filesystem path (`[[C:/.../note.md#^blockid]]`,
+  // `[[/Users/.../note.md]]`), including standalone `.md` files outside the workspace.
+  if (isAbsoluteLocalPath(target)) {
+    const candidates = /\.[a-z0-9]+$/i.test(target) ? [target] : [`${target}.md`, target];
+    for (const cand of candidates) {
+      try {
+        await files.openPath(cand, { bypassNewWindow: true });
+        scheduleAnchorJumpAfterOpen(heading);
+        return;
+      } catch {
+        // try next candidate
+      }
+    }
+    console.warn('[wiki-open] absolute openPath failed:', target);
+    return;
+  }
+
   // #116 — a path-like target (`./sub/foo.md`, `../notes/bar.md`, `dir/x.md`)
   // is a RELATIVE reference, not a bare wiki stem. Resolve it against the
   // active file's directory and open directly — the same logic Preview.vue
@@ -2018,18 +2072,25 @@ async function onWikiOpen(e: Event) {
       // "./sub/foo.md" → "sub/foo.md"; "../notes/bar.md" is kept so the
       // filesystem normalizes dir + "../…" itself.
       const cleaned = target.startsWith('./') ? target.slice(2) : target;
-      try {
-        await files.openPath(dir + cleaned, { bypassNewWindow: true });
-        return;
-      } catch (err) {
-        console.warn('[wiki-open] relative openPath failed:', dir + cleaned, err);
-        // fall through to stem resolution as a best effort
+      const relCandidates = /\.[a-z0-9]+$/i.test(cleaned)
+        ? [dir + cleaned]
+        : [dir + cleaned + '.md', dir + cleaned];
+      for (const cand of relCandidates) {
+        try {
+          await files.openPath(cand, { bypassNewWindow: true });
+          scheduleAnchorJumpAfterOpen(heading);
+          return;
+        } catch (err) {
+          console.warn('[wiki-open] relative openPath failed:', cand, err);
+          // fall through to stem resolution as a best effort
+        }
       }
     }
   }
   const path = await workspaceIndex.resolve(target);
   if (path) {
     await files.openPath(path, { bypassNewWindow: true });
+    scheduleAnchorJumpAfterOpen(heading);
   } else {
     // #278 — the index can miss a folder-style target (a file created since
     // the last scan, or a path the scanner normalized differently). Try it
@@ -2043,6 +2104,7 @@ async function onWikiOpen(e: Event) {
       for (const cand of candidates) {
         try {
           await files.openPath(cand, { bypassNewWindow: true });
+          scheduleAnchorJumpAfterOpen(heading);
           return;
         } catch {
           // try the next candidate
@@ -3113,6 +3175,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <component :is="AboutDialogC" v-if="AboutDialogC" :open="aboutLazyOpen" @close="aboutOpen = false" />
     <component :is="AgentSetupWizardC" v-if="!IS_APP_STORE_BUILD && AgentSetupWizardC" :open="wizardLazyOpen" @close="wizardOpen = false" />
     <SyncConflictModal v-if="syncConflictOpen" v-model="syncConflictOpen" />
+    <SyncConflictGuardModal />
     <UnusedAssetsModal v-if="unusedAssetsOpen" v-model="unusedAssetsOpen" />
     <UnsavedDialog
       :open="unsavedOpen"

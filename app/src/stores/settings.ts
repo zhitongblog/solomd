@@ -1029,7 +1029,7 @@ function defaults(): Settings {
     spellcheckEnabled: false,
     dailyNotesEnabled: true,
     dailyNotesFolder: 'Daily',
-    dailyNotesFormat: 'YYYY-MM-DD.md',
+    dailyNotesFormat: 'YYYY/MM/YYYY-MM-DD.md',
     dailyNotesTemplate: '',
     autoUpdateLinksOnRename: true,
     showTagsPanel: true,

@@ -34,13 +34,13 @@ async function reload() {
   }
   loading.value = true;
   try {
-    refs.value = await idx.backlinksFor(activeStem.value);
+    refs.value = await idx.backlinksFor(activeStem.value, tabs.activeTab?.filePath ?? null);
   } finally {
     loading.value = false;
   }
 }
 
-watch(activeStem, () => {
+watch([activeStem, () => tabs.activeTab?.filePath], () => {
   reload();
 });
 

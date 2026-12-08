@@ -1466,3 +1466,27 @@ body.solomd-printing--dark {
   background-color: color-mix(in srgb, var(--accent) 38%, transparent);
   color: inherit;
 }
+
+/* #825 — Obsidian ^blockid anchor pill & brief jump highlight pulse */
+.md-block-id {
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+  color: var(--text-3);
+  opacity: 0.62;
+  user-select: text;
+}
+.md-jump-highlight {
+  animation: solomd-jump-pulse 1.8s ease-out;
+  border-radius: 4px;
+}
+@keyframes solomd-jump-pulse {
+  0% {
+    background-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: none;
+  }
+}

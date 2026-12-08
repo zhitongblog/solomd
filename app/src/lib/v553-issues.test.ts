@@ -6,6 +6,20 @@ import { fileURLToPath } from 'node:url';
 import { ONE_SHOT_SORT_MODES, oneShotSortedNames, type SortableEntry } from './tree-sort.ts';
 import { computeMinimalTextChange, findNearestAnchorLine } from './external-reload-scroll.ts';
 import { countMarkdownHeadings, parsePngLogicalWidth, withPdfToc } from './pdf-options.ts';
+import { loadLocalImageDataUrl, normalizePath, resolveImagePath, resolveImageSrc } from './image-resolve.ts';
+import {
+  DEFAULT_DAILY_NOTES_FORMAT,
+  dailyNoteLeafStem,
+  formatDailyFilename,
+} from './daily-notes.ts';
+import { parseConflictWarningMessage } from './conflict-warning.ts';
+import {
+  extractBlockIds,
+  findBlockIdLine,
+  isAbsoluteLocalPath,
+  parseWikilinkTarget,
+} from './obsidian-wikilinks.ts';
+import { renderMarkdown } from './markdown.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appSrc = resolve(__dirname, '..');
@@ -286,5 +300,131 @@ describe('#824 — Unified daily app log filename & local lifecycle/operation lo
     assert.match(updateCheck, /开始下载新版本 v/);
     assert.match(updateCheck, /下载完成/);
     assert.match(fileTree, /改名准备：/);
+  });
+});
+
+describe('#814 — Hardened local image rendering on Windows', () => {
+  it('strips Windows extended-length verbatim path prefixes and reuses cached IPC data URLs', async () => {
+    assert.equal(normalizePath('\\\\?\\D:\\notes\\./xxx.png'), 'D:/notes/xxx.png');
+    assert.equal(normalizePath('\\\\?\\UNC\\fileserver\\share\\docs\\./xxx.png'), '//fileserver/share/docs/xxx.png');
+    assert.equal(
+      resolveImagePath('./xxx.png', null, '\\\\?\\C:\\Users\\demo\\notes\\post.md'),
+      'C:/Users/demo/notes/xxx.png',
+    );
+
+    const pngPath = 'C:/Users/demo/notes/cached-814.png';
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const dataUrl = await loadLocalImageDataUrl(pngPath, async (p) => (p === pngPath ? pngBytes : null));
+    assert.equal(dataUrl, 'data:image/png;base64,iVBORw==');
+    assert.equal(
+      resolveImageSrc('./cached-814.png', null, 'C:\\Users\\demo\\notes\\post.md'),
+      'data:image/png;base64,iVBORw==',
+    );
+  });
+
+  it('binds onerror before setting img.src in live blocks and refreshes Live Edit on tab.filePath changes', () => {
+    const liveBlocks = readFileSync(resolve(appSrc, 'lib/cm-live-blocks.ts'), 'utf8');
+    const editorVue = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+
+    const onerrorIdx = liveBlocks.indexOf('img.onerror = handleImageError;');
+    const setSrcIdx = liveBlocks.indexOf('img.src = this.src;');
+    assert.ok(onerrorIdx > 0 && setSrcIdx > onerrorIdx, 'img.onerror must be bound before img.src');
+    assert.match(liveBlocks, /else if \(img\.complete && img\.naturalWidth === 0\)/);
+    assert.match(editorVue, /watch\(\s*\(\) => props\.tab\.filePath,/);
+  });
+});
+
+describe('#830 — Daily notes organized into two-level YYYY/MM folders', () => {
+  it('defaults to YYYY/MM/YYYY-MM-DD.md with zero-padded month and extracts leaf wikilink stem', () => {
+    assert.equal(DEFAULT_DAILY_NOTES_FORMAT, 'YYYY/MM/YYYY-MM-DD.md');
+    const feb = new Date(2026, 1, 5); // 2026-02-05
+    const oct = new Date(2026, 9, 21); // 2026-10-21
+    const febPath = formatDailyFilename(feb, DEFAULT_DAILY_NOTES_FORMAT);
+    const octPath = formatDailyFilename(oct, DEFAULT_DAILY_NOTES_FORMAT);
+    assert.equal(febPath, '2026/02/2026-02-05.md');
+    assert.equal(octPath, '2026/10/2026-10-21.md');
+    assert.ok(febPath < octPath, 'two-digit month must sort February before October');
+    assert.equal(dailyNoteLeafStem(febPath), '2026-02-05');
+  });
+});
+
+describe('#829 — Structured SyncConflictGuardModal & Conflict Fix Confirmation dialog', () => {
+  it('parses bulleted conflict reasons, multi-file newer-cloud lists, and rename guards into 2-column rows', () => {
+    const bulletMsg =
+      '检测到多端并发修改，已阻止覆盖或产生双份重复文件：\n' +
+      '• 冲突类型：同名文件冲突｜云端已存在其他设备新建的「01 测试文件夹/02 同步目录-2/同步测试文件_2_2.md」，已阻止覆盖\n' +
+      '请先执行「从网盘下载」合并冲突后再上传';
+    const parsed1 = parseConflictWarningMessage(bulletMsg, true);
+    assert.match(parsed1.headline, /检测到多端并发修改/);
+    assert.match(parsed1.advice, /先执行同步下载/);
+    assert.equal(parsed1.items.length, 1);
+    assert.equal(parsed1.items[0].reason, '同名文件冲突');
+    assert.equal(parsed1.items[0].path, '01 测试文件夹/02 同步目录-2/同步测试文件_2_2.md');
+
+    const newerMsg =
+      '检测到多端并发修改，已阻止覆盖云端较新版本：a.md、dir/b.md。请先执行「从网盘下载」合并冲突后再上传（其余 2 个无冲突文件已正常上传）';
+    const parsed2 = parseConflictWarningMessage(newerMsg, true);
+    assert.equal(parsed2.items.length, 2);
+    assert.equal(parsed2.items[0].path, 'a.md');
+    assert.equal(parsed2.items[1].path, 'dir/b.md');
+    assert.equal(parsed2.footerNote, '其余 2 个无冲突文件已正常上传');
+
+    const guardModal = readFileSync(resolve(appSrc, 'components/SyncConflictGuardModal.vue'), 'utf8');
+    const conflictModal = readFileSync(resolve(appSrc, 'components/SyncConflictModal.vue'), 'utf8');
+    assert.match(guardModal, /冲突原因/);
+    assert.match(guardModal, /文件\(夹\)路径/);
+    assert.match(conflictModal, /同步冲突修复确认/);
+    assert.match(conflictModal, /新内容写入：/);
+  });
+});
+
+describe('#825 — Obsidian ^blockid anchors, [[note#^blockid]], [[note#heading]], and absolute-path wikilinks', () => {
+  it('parses workspace & absolute-path wikilinks with headings/block IDs and finds ^blockid lines outside code fences', () => {
+    const p1 = parseWikilinkTarget('note#^my-id|Custom');
+    assert.deepEqual(p1, {
+      target: 'note',
+      heading: '^my-id',
+      blockId: 'my-id',
+      alias: 'Custom',
+      isAbsolutePath: false,
+    });
+
+    const p2 = parseWikilinkTarget('C:/Users/me/notes/note.md#^blk-2');
+    assert.equal(p2.isAbsolutePath, true);
+    assert.equal(p2.target, 'C:/Users/me/notes/note.md');
+    assert.equal(p2.blockId, 'blk-2');
+
+    const p3 = parseWikilinkTarget('/Users/me/notes/note.md#Section One');
+    assert.equal(p3.isAbsolutePath, true);
+    assert.equal(p3.target, '/Users/me/notes/note.md');
+    assert.equal(p3.heading, 'Section One');
+
+    assert.equal(isAbsoluteLocalPath('C:\\Users\\me\\a.md'), true);
+    assert.equal(isAbsoluteLocalPath('folder/note'), false);
+
+    const md = [
+      '# Title',
+      '```md',
+      'ignored line ^fake-id',
+      '```',
+      'Target paragraph text ^my-id',
+      '- Bullet item ^list-1',
+    ].join('\n');
+    const blocks = extractBlockIds(md);
+    assert.deepEqual(
+      blocks.map((b) => [b.id, b.line]),
+      [
+        ['my-id', 5],
+        ['list-1', 6],
+      ],
+    );
+    assert.equal(findBlockIdLine(md, '^my-id'), 5);
+    assert.equal(findBlockIdLine(md, 'fake-id'), null);
+
+    const rendered = renderMarkdown('Paragraph ^my-id\n\nSee [[note#^my-id]] and 2^10^');
+    assert.match(rendered, /data-block-id="my-id"/);
+    assert.match(rendered, /data-wikilink-target="note"/);
+    assert.match(rendered, /data-wikilink-heading="\^my-id"/);
+    assert.match(rendered, /<sup>10<\/sup>/);
   });
 });

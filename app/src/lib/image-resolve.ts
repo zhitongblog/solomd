@@ -22,6 +22,14 @@ import {
 export function normalizePath(p: string): string {
   if (!p) return p;
   let s = p.replace(/\\/g, '/');
+  // #814 — Strip Windows extended-length verbatim path prefixes (`\\?\C:\...`
+  // or `\\?\UNC\server\share\...`) so `convertFileSrc` and `read_binary_file`
+  // receive standard Windows drive / UNC paths instead of broken `//?/C:/...`.
+  if (/^\/\/\?\/UNC\//i.test(s)) {
+    s = '//' + s.slice('//?/UNC/'.length);
+  } else if (/^\/\/\?\/[a-zA-Z]:\//.test(s)) {
+    s = s.slice('//?/'.length);
+  }
   if (s.startsWith('saf:')) {
     const rest = s.slice(4);
     const colonIdx = rest.indexOf(':');
@@ -433,6 +441,8 @@ export function resolveImageSrc(
   if (resolved.startsWith('saf:')) {
     return safImageDataUrlCache.get(resolved) ?? TRANSPARENT_PIXEL;
   }
+  const cachedLocal = localImageDataUrlCache.get(resolved);
+  if (cachedLocal) return cachedLocal;
   try {
     return convertFileSrc(resolved);
   } catch {
@@ -457,6 +467,10 @@ export function resolveImageSrcWithMeta(
       src: safImageDataUrlCache.get(localPath) ?? TRANSPARENT_PIXEL,
       localPath,
     };
+  }
+  const cachedLocal = localImageDataUrlCache.get(localPath);
+  if (cachedLocal) {
+    return { src: cachedLocal, localPath };
   }
   try {
     return { src: convertFileSrc(localPath), localPath };

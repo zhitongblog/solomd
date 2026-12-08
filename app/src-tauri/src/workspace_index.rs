@@ -204,14 +204,106 @@ pub fn workspace_index_files() -> Result<Vec<IndexEntry>, String> {
     Ok(v)
 }
 
+/// #825 — True when a wikilink target is an explicit local absolute path
+/// (`C:/...`, `C:\...`, `\\server\...`, `/Users/...`, or `file:///...`).
+fn is_absolute_local_wikilink_path(raw: &str) -> bool {
+    let s = raw.trim();
+    if s.is_empty() {
+        return false;
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower.starts_with("file://") {
+        return true;
+    }
+    let bytes = s.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\')
+    {
+        return true;
+    }
+    if s.starts_with(r"\\") && s.len() > 2 {
+        return true;
+    }
+    s.starts_with('/') && !s.starts_with("//")
+}
+
+/// Normalize a filesystem or wikilink path for case-insensitive cross-platform comparison.
+fn normalize_wikilink_path_cmp(raw: &str) -> String {
+    let mut s = raw.trim().replace('\\', "/");
+    if let Some(rest) = s.strip_prefix("file:///").or_else(|| s.strip_prefix("FILE:///")) {
+        s = if rest.len() >= 2 && rest.as_bytes()[0].is_ascii_alphabetic() && rest.as_bytes()[1] == b':' {
+            rest.to_string()
+        } else {
+            format!("/{rest}")
+        };
+    }
+    if let Some(rest) = s.strip_prefix("//?/") {
+        s = rest.to_string();
+    }
+    while s.ends_with('/') && s.len() > 1 {
+        s.pop();
+    }
+    s.to_lowercase()
+}
+
+/// #825 — Match a wikilink target against either a bare stem (`target_lc`) or a
+/// full file path (`target_path`, including standalone `.md` files outside the workspace).
+fn wikilink_matches_target(
+    link_target: &str,
+    target_lc: &str,
+    target_path_cmp: Option<&str>,
+) -> bool {
+    let lt = link_target.trim();
+    if lt.is_empty() {
+        return false;
+    }
+    let lt_lc = lt.to_lowercase();
+    if !target_lc.is_empty() && lt_lc == target_lc {
+        return true;
+    }
+    let lt_norm = normalize_wikilink_path_cmp(lt);
+    let lt_no_ext = lt_norm.strip_suffix(".md").unwrap_or(&lt_norm);
+    if !target_lc.is_empty() && !is_absolute_local_wikilink_path(lt) {
+        let target_no_ext = target_lc.strip_suffix(".md").unwrap_or(target_lc);
+        if lt_no_ext == target_no_ext {
+            return true;
+        }
+    }
+    if let Some(tp) = target_path_cmp {
+        let tp_no_ext = tp.strip_suffix(".md").unwrap_or(tp);
+        if is_absolute_local_wikilink_path(lt) {
+            return lt_norm == tp || lt_no_ext == tp_no_ext;
+        }
+        // Vault-relative folder path like `[[folder/note]]` or `[[folder/note.md]]`
+        if lt_norm.contains('/') {
+            if tp.ends_with(&format!("/{lt_norm}"))
+                || tp.ends_with(&format!("/{lt_no_ext}.md"))
+                || tp_no_ext.ends_with(&format!("/{lt_no_ext}"))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[tauri::command]
-pub fn workspace_index_backlinks(target: String) -> Result<Vec<BacklinkRef>, String> {
+pub fn workspace_index_backlinks(
+    target: String,
+    target_path: Option<String>,
+) -> Result<Vec<BacklinkRef>, String> {
     let s = STATE.read().map_err(|e| e.to_string())?;
-    let target_lc = target.to_lowercase();
+    let target_lc = target.trim().to_lowercase();
+    let target_path_cmp = target_path
+        .as_deref()
+        .map(normalize_wikilink_path_cmp)
+        .filter(|p| !p.is_empty());
     let mut out: Vec<BacklinkRef> = Vec::new();
     for entry in s.entries.values() {
         for link in &entry.wikilinks {
-            if link.target.to_lowercase() == target_lc {
+            if wikilink_matches_target(&link.target, &target_lc, target_path_cmp.as_deref()) {
                 let context = read_context(&PathBuf::from(&entry.path), link.line);
                 out.push(BacklinkRef {
                     from_path: entry.path.clone(),
@@ -351,11 +443,42 @@ pub fn workspace_index_tags() -> Result<Vec<TagCount>, String> {
 
 #[tauri::command]
 pub fn workspace_index_resolve(name: String) -> Result<Option<String>, String> {
-    let s = STATE.read().map_err(|e| e.to_string())?;
-    let needle = name.trim();
+    // #825 — Strip optional `|alias` and `#heading` / `#^blockid` fragments so
+    // callers passing raw wikilink targets resolve cleanly.
+    let without_alias = name.split('|').next().unwrap_or(&name);
+    let needle = without_alias.split('#').next().unwrap_or(without_alias).trim();
     if needle.is_empty() {
         return Ok(None);
     }
+    // #825 — Explicit local absolute filesystem path (workspace or external `.md`).
+    if is_absolute_local_wikilink_path(needle) {
+        let mut raw_abs = needle.to_string();
+        if let Some(rest) = raw_abs
+            .strip_prefix("file:///")
+            .or_else(|| raw_abs.strip_prefix("FILE:///"))
+        {
+            raw_abs = if rest.len() >= 2
+                && rest.as_bytes()[0].is_ascii_alphabetic()
+                && rest.as_bytes()[1] == b':'
+            {
+                rest.to_string()
+            } else {
+                format!("/{rest}")
+            };
+        }
+        let direct = PathBuf::from(&raw_abs);
+        if direct.is_file() {
+            return Ok(Some(direct.to_string_lossy().into_owned()));
+        }
+        if !raw_abs.to_ascii_lowercase().ends_with(".md") {
+            let with_md = PathBuf::from(format!("{raw_abs}.md"));
+            if with_md.is_file() {
+                return Ok(Some(with_md.to_string_lossy().into_owned()));
+            }
+        }
+        return Ok(None);
+    }
+    let s = STATE.read().map_err(|e| e.to_string())?;
     let needle_lc = needle.to_lowercase();
     // 1. Exact stem match (case-insensitive)
     for entry in s.entries.values() {
@@ -1589,7 +1712,7 @@ mod wikilink_line_tests {
 
 #[cfg(test)]
 mod task_scan_tests {
-    use super::extract_tasks;
+    use super::*;
 
     #[test]
     fn finds_open_and_done_items_with_file_line_numbers() {
@@ -1634,5 +1757,47 @@ mod task_scan_tests {
     fn keeps_priority_and_due_tokens_for_the_frontend_to_parse() {
         let tasks = extract_tasks("- [ ] ship it ⏫ 📅 2026-09-10\n");
         assert_eq!(tasks[0].text, "ship it ⏫ 📅 2026-09-10");
+    }
+
+    #[test]
+    fn issue_825_extracts_block_ref_and_absolute_path_wikilinks_and_matches_backlinks() {
+        let body = "See [[note#^my-id]] and [[C:/Users/me/notes/ext.md#^blk-2]] and [[/Users/me/notes/mac.md#Heading]].\n";
+        let links = extract_wikilinks(body, 0);
+        assert_eq!(links.len(), 3);
+        assert_eq!(links[0].target, "note");
+        assert_eq!(links[0].heading.as_deref(), Some("^my-id"));
+        assert_eq!(links[1].target, "C:/Users/me/notes/ext.md");
+        assert_eq!(links[1].heading.as_deref(), Some("^blk-2"));
+        assert_eq!(links[2].target, "/Users/me/notes/mac.md");
+        assert_eq!(links[2].heading.as_deref(), Some("Heading"));
+
+        assert!(is_absolute_local_wikilink_path(r"C:/Users/me/notes/ext.md"));
+        assert!(is_absolute_local_wikilink_path(r"D:\notes\ext.md"));
+        assert!(is_absolute_local_wikilink_path("/Users/me/notes/mac.md"));
+        assert!(!is_absolute_local_wikilink_path("folder/note"));
+
+        // Backlink matching for external absolute-path note referenced with backslashes or forward slashes
+        assert!(wikilink_matches_target(
+            "C:/Users/me/notes/ext.md",
+            "ext",
+            Some(&normalize_wikilink_path_cmp(r"C:\Users\me\notes\ext.md")),
+        ));
+        assert!(wikilink_matches_target(
+            "/Users/me/notes/mac.md",
+            "mac",
+            Some(&normalize_wikilink_path_cmp("/Users/me/notes/mac.md")),
+        ));
+        // Does NOT falsely match a different absolute file that happens to share the same stem
+        assert!(!wikilink_matches_target(
+            "C:/Other/ext.md",
+            "ext",
+            Some(&normalize_wikilink_path_cmp(r"C:\Users\me\notes\ext.md")),
+        ));
+        // Still matches workspace folder-relative wikilinks
+        assert!(wikilink_matches_target(
+            "sub/note",
+            "note",
+            Some(&normalize_wikilink_path_cmp("C:/vault/sub/note.md")),
+        ));
     }
 }

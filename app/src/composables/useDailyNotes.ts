@@ -26,7 +26,9 @@ import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import {
+  DEFAULT_DAILY_NOTES_FORMAT,
   formatDailyFilename,
+  dailyNoteLeafStem,
   applyTemplate,
   defaultDailyTemplate,
 } from '../lib/daily-notes';
@@ -41,7 +43,7 @@ import {
 } from '../lib/saf-fs';
 
 const DEFAULT_FOLDER = 'Daily';
-const DEFAULT_FORMAT = 'YYYY-MM-DD.md';
+const DEFAULT_FORMAT = DEFAULT_DAILY_NOTES_FORMAT;
 
 interface DailySettings {
   dailyNotesFolder: string;
@@ -68,14 +70,17 @@ function readDailySettings(): DailySettings {
 
 function joinPath(...parts: string[]): string {
   // `sep()` is a string accessor on @tauri-apps/api/path. On macOS/Linux it's
-  // '/', on Windows '\\'. We strip leading/trailing separators on inner parts
-  // so user-typed `Daily/` or `/Daily` both work.
+  // '/', on Windows '\\'. Normalize inner `/` segments too so formats like
+  // `YYYY/MM/YYYY-MM-DD.md` (#830) never produce mixed separators on Windows.
   const s = sep();
   return parts
     .filter((p) => !!p)
     .map((p, i) => {
-      if (i === 0) return p.replace(/[/\\]+$/g, '');
-      return p.replace(/^[/\\]+/g, '').replace(/[/\\]+$/g, '');
+      const cleaned =
+        i === 0
+          ? p.replace(/[/\\]+$/g, '')
+          : p.replace(/^[/\\]+/g, '').replace(/[/\\]+$/g, '');
+      return i === 0 ? cleaned : cleaned.replace(/[/\\]+/g, s);
     })
     .join(s);
 }
@@ -84,10 +89,6 @@ function shiftDate(date: Date, days: number): Date {
   const d = new Date(date.getTime());
   d.setDate(d.getDate() + days);
   return d;
-}
-
-function stem(filename: string): string {
-  return filename.replace(/\.[^.]+$/, '');
 }
 
 async function fileExists(path: string): Promise<boolean> {
@@ -135,8 +136,12 @@ export function useDailyNotes() {
     const tmpl = cfg.dailyNotesTemplate.trim()
       ? cfg.dailyNotesTemplate
       : defaultDailyTemplate(lang.value === 'zh' ? 'zh' : 'en');
-    const prevStem = stem(formatDailyFilename(shiftDate(date, -1), cfg.dailyNotesFormat));
-    const nextStem = stem(formatDailyFilename(shiftDate(date, 1), cfg.dailyNotesFormat));
+    const prevStem = dailyNoteLeafStem(
+      formatDailyFilename(shiftDate(date, -1), cfg.dailyNotesFormat),
+    );
+    const nextStem = dailyNoteLeafStem(
+      formatDailyFilename(shiftDate(date, 1), cfg.dailyNotesFormat),
+    );
     const body = applyTemplate(tmpl, date, prevStem, nextStem);
 
     // #502 — Android SAF vault support: create the daily notes subfolder (and
@@ -174,6 +179,21 @@ export function useDailyNotes() {
     if (await fileExists(fullPath)) {
       await files.openPath(fullPath, { bypassNewWindow: true });
       return;
+    }
+
+    // #830 — Compatibility fallback: if using nested `YYYY/MM/...` folders and
+    // a legacy flat note already exists directly under `<dailyNotesFolder>/`,
+    // open it instead of creating a duplicate for the same date.
+    const normalizedRel = filename.replace(/\\/g, '/');
+    if (normalizedRel.includes('/')) {
+      const legacyLeaf = normalizedRel.split('/').pop() || '';
+      if (legacyLeaf) {
+        const legacyPath = joinPath(resolved.folder, legacyLeaf);
+        if (legacyPath !== fullPath && (await fileExists(legacyPath))) {
+          await files.openPath(legacyPath, { bypassNewWindow: true });
+          return;
+        }
+      }
     }
 
     try {

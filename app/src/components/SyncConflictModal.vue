@@ -388,7 +388,34 @@ function closeOpenConflictTab(conflictRel: string) {
   }
 }
 
-async function resolve(strategy: 'keep_base' | 'use_conflict' | 'manual_merge') {
+type ResolveStrategy = 'keep_base' | 'use_conflict' | 'manual_merge';
+interface PendingResolveConfirm {
+  strategy: ResolveStrategy;
+  entry: SyncConflictEntry;
+  resolvePromise: (accepted: boolean) => void;
+}
+const pendingResolveConfirm = ref<PendingResolveConfirm | null>(null);
+
+function finishResolveConfirm(accepted: boolean) {
+  const cur = pendingResolveConfirm.value;
+  if (!cur) return;
+  pendingResolveConfirm.value = null;
+  cur.resolvePromise(accepted);
+}
+
+function askResolveConfirmInModal(
+  strategy: ResolveStrategy,
+  entry: SyncConflictEntry,
+): Promise<boolean> {
+  if (pendingResolveConfirm.value) {
+    pendingResolveConfirm.value.resolvePromise(false);
+  }
+  return new Promise<boolean>((resolvePromise) => {
+    pendingResolveConfirm.value = { strategy, entry, resolvePromise };
+  });
+}
+
+async function resolve(strategy: ResolveStrategy) {
   const entry = selectedEntry.value;
   if (!folder.value || !entry || resolving.value) return;
   const confirmMsg = zh.value
@@ -404,12 +431,18 @@ async function resolve(strategy: 'keep_base' | 'use_conflict' | 'manual_merge') 
         : `Save merged content to "${entry.base_rel}" and delete conflict copy "${entry.conflict_rel}"?`;
   let ok = false;
   try {
-    ok = await tauriConfirm(confirmMsg, {
-      title: zh.value ? '确认解决同步冲突' : 'Confirm Conflict Resolution',
-      kind: 'warning',
-    });
+    // #829 — Use structured in-app confirmation modal with clear write/delete
+    // visual hierarchy; keep tauriConfirm fallback if modal cannot mount.
+    ok = await askResolveConfirmInModal(strategy, entry);
   } catch {
-    ok = window.confirm(confirmMsg);
+    try {
+      ok = await tauriConfirm(confirmMsg, {
+        title: zh.value ? '确认解决同步冲突' : 'Confirm Conflict Resolution',
+        kind: 'warning',
+      });
+    } catch {
+      ok = window.confirm(confirmMsg);
+    }
   }
   if (!ok) return;
   resolving.value = true;
@@ -805,6 +838,67 @@ watch(
         </section>
       </div>
     </div>
+
+    <!-- #829 — Structured in-app Conflict Fix Confirmation dialog -->
+    <DsModal
+      v-if="pendingResolveConfirm"
+      :model-value="true"
+      width="560px"
+      @update:model-value="(v) => { if (!v) finishResolveConfirm(false); }"
+    >
+      <template #header>
+        <div class="scm-confirm__header">
+          <span class="scm-confirm__warn-icon" aria-hidden="true">⚠</span>
+          <span>{{ zh ? '同步冲突修复确认' : 'Confirm Conflict Resolution' }}</span>
+        </div>
+      </template>
+      <div class="scm-confirm__body">
+        <div class="scm-confirm__banner">
+          {{ zh ? '操作确认！' : 'Confirm Action' }}
+        </div>
+        <div class="scm-confirm__card">
+          <div class="scm-confirm__section">
+            <div class="scm-confirm__label scm-confirm__label--keep">
+              {{
+                pendingResolveConfirm.strategy === 'keep_base'
+                  ? zh ? '保留工作副本：' : 'Keep working copy:'
+                  : pendingResolveConfirm.strategy === 'use_conflict'
+                    ? zh ? '覆盖工作副本：' : 'Overwrite working copy:'
+                    : zh ? '新内容写入：' : 'Write merged content to:'
+              }}
+            </div>
+            <div class="scm-confirm__path scm-confirm__path--keep">
+              {{ pendingResolveConfirm.entry.base_rel }}
+            </div>
+          </div>
+          <div class="scm-confirm__section">
+            <div class="scm-confirm__label scm-confirm__label--delete">
+              {{
+                pendingResolveConfirm.strategy === 'use_conflict'
+                  ? zh ? '采用并删除冲突副本：' : 'Apply & remove conflict copy:'
+                  : zh ? '删除：' : 'Delete:'
+              }}
+            </div>
+            <div class="scm-confirm__path scm-confirm__path--delete">
+              {{ pendingResolveConfirm.entry.conflict_rel }}
+            </div>
+          </div>
+          <p v-if="pendingResolveConfirm.strategy === 'use_conflict'" class="scm-confirm__hint">
+            {{ zh ? '提示：覆盖前原工作副本将自动保存为历史快照。' : 'Note: A version snapshot of the current working copy will be saved first.' }}
+          </p>
+        </div>
+      </div>
+      <template #footer>
+        <div class="scm-confirm__footer">
+          <DsButton variant="primary" size="sm" @click="finishResolveConfirm(true)">
+            {{ zh ? '确定' : 'Confirm' }}
+          </DsButton>
+          <DsButton variant="ghost" size="sm" @click="finishResolveConfirm(false)">
+            {{ zh ? '取消' : 'Cancel' }}
+          </DsButton>
+        </div>
+      </template>
+    </DsModal>
   </DsModal>
 </template>
 
@@ -1196,6 +1290,88 @@ watch(
 .scm__inline-add {
   background: rgba(34, 197, 94, 0.32);
   border-radius: 2px;
+}
+/* #829 — Structured conflict resolution confirmation dialog */
+.scm-confirm__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.scm-confirm__warn-icon {
+  color: #d97706;
+  font-size: 16px;
+}
+.scm-confirm__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.scm-confirm__banner {
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #16a34a 18%, var(--bg));
+  border: 1px solid color-mix(in srgb, #16a34a 34%, transparent);
+  color: #dc2626;
+  font-size: 14px;
+  font-weight: 700;
+}
+:global([data-theme='dark']) .scm-confirm__banner {
+  color: #fca5a5;
+}
+.scm-confirm__card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, var(--bg));
+}
+.scm-confirm__section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.scm-confirm__label {
+  font-size: 13px;
+  font-weight: 700;
+}
+.scm-confirm__label--keep {
+  color: var(--text);
+}
+.scm-confirm__label--delete {
+  color: #dc2626;
+}
+.scm-confirm__path {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  word-break: break-all;
+  user-select: text;
+}
+.scm-confirm__path--keep {
+  color: #1d4ed8;
+}
+.scm-confirm__path--delete {
+  color: #dc2626;
+}
+:global([data-theme='dark']) .scm-confirm__label--delete,
+:global([data-theme='dark']) .scm-confirm__path--delete {
+  color: #f87171;
+}
+:global([data-theme='dark']) .scm-confirm__path--keep {
+  color: #60a5fa;
+}
+.scm-confirm__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.scm-confirm__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>
 

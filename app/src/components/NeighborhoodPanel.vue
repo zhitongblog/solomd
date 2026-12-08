@@ -155,7 +155,7 @@ async function reloadBacklinks() {
   loadingBacklinks.value = true;
   const stem = focalStem.value;
   try {
-    const all = await idx.backlinksFor(stem);
+    const all = await idx.backlinksFor(stem, focalPath.value ?? null);
     const seen = new Set<string>();
     const filtered = all.filter((b) => {
       if (b.from_path === focalPath.value) return false;

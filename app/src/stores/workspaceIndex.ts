@@ -171,9 +171,12 @@ export const useWorkspaceIndexStore = defineStore('workspaceIndex', {
       }
     },
 
-    async backlinksFor(target: string): Promise<BacklinkRef[]> {
+    async backlinksFor(target: string, targetPath?: string | null): Promise<BacklinkRef[]> {
       try {
-        return await invoke<BacklinkRef[]>('workspace_index_backlinks', { target });
+        return await invoke<BacklinkRef[]>('workspace_index_backlinks', {
+          target,
+          targetPath: targetPath ?? null,
+        });
       } catch {
         return [];
       }

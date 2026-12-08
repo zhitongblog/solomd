@@ -55,6 +55,13 @@ function isoWeek(date: Date): number {
 }
 
 /**
+ * Default daily notes path format (#830): organized by two-level `YYYY/MM/`
+ * folders with zero-padded 2-digit month (`01`–`12`) so directories sort
+ * chronologically without `10` appearing before `02`.
+ */
+export const DEFAULT_DAILY_NOTES_FORMAT = 'YYYY/MM/YYYY-MM-DD.md';
+
+/**
  * Substitute filename tokens. Order matters: `dddd` must run before `ddd` so
  * the longer token isn't shadowed; same for `YYYY`/`YY` etc.
  */
@@ -70,6 +77,16 @@ export function formatDailyFilename(date: Date, format: string): string {
     .replace(/DD/g, dd)
     .replace(/dddd/g, fullDow)
     .replace(/ddd/g, shortDow);
+}
+
+/**
+ * Extract the leaf note stem (no parent folders, no extension) from a formatted
+ * daily path such as `2026/12/2026-12-08.md` → `2026-12-08`, so `{{previous}}`
+ * and `{{next}}` emit clean `[[2026-12-07]]` wikilinks.
+ */
+export function dailyNoteLeafStem(formattedPath: string): string {
+  const leaf = formattedPath.replace(/\\/g, '/').split('/').pop() ?? formattedPath;
+  return leaf.replace(/\.[^.]+$/, '');
 }
 
 /**

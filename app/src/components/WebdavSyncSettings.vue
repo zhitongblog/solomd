@@ -8,6 +8,7 @@ import { useSettingsStore } from '../stores/settings';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
+import { requestSyncConflictGuard } from '../lib/conflict-warning';
 
 export type SyncSubTab = 'git' | 'vaults' | 'cloud_api' | 'local_vault' | 'webdav' | 'history';
 
@@ -84,9 +85,19 @@ async function confirmPushConflict(msg: string): Promise<boolean> {
     return false;
   }
   const isZh = settings.language === 'zh';
-  const promptMsg = isZh
-    ? `${msg}\n\n是否立即从云端同步下载并处理冲突？`
-    : `${msg}\n\nPull from cloud now to sync latest changes / merge conflicts?`;
+  const question = isZh
+    ? '是否立即从云端同步下载并处理冲突？'
+    : 'Pull from cloud now to sync latest changes / merge conflicts?';
+  const guarded = await requestSyncConflictGuard({
+    title: isZh ? '同步冲突保护' : 'Sync Conflict Protection',
+    rawMessage: msg,
+    question,
+    okLabel: isZh ? '立即同步下载' : 'Pull Now',
+    cancelLabel: isZh ? '稍后处理' : 'Later',
+    isZh,
+  });
+  if (guarded !== null) return guarded;
+  const promptMsg = `${msg}\n\n${question}`;
   return confirmDialog(promptMsg, {
     title: isZh ? '同步冲突保护' : 'Sync Conflict Protection',
     kind: 'warning',

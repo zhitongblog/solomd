@@ -1316,8 +1316,45 @@ fn record_push_renames(
     out
 }
 
-/// #786 / #787 — Reconcile local files that disappeared from `remote_manifest` during pull:
-/// - Unmodified locally (`local_sha == prev_entry.sha256`): snapshot + remove + prune empty dirs.
+/// #827 — True when a remote file encountered during directory listing is NOT
+/// present in `manifest.files`, yet is explicitly covered by a file tombstone
+/// or a deleted ancestor directory tombstone in `manifest`. Skipping these
+/// stale/orphan cloud objects prevents pull from resurrecting already-deleted
+/// files onto local disk without recording them in `local_base`.
+pub fn is_tombstoned_orphan_in_manifest(manifest: &SyncFolderManifest, local_rel: &str) -> bool {
+    let clean_rel = local_rel.replace('\\', "/");
+    let clean_rel = clean_rel.trim_matches('/');
+    if clean_rel.is_empty() || manifest.files.contains_key(clean_rel) {
+        return false;
+    }
+    if manifest.tombstones.contains_key(clean_rel) {
+        return true;
+    }
+    if !manifest.dir_tombstones.is_empty() {
+        let mut ancestors = std::collections::BTreeSet::new();
+        push_ancestor_dirs(clean_rel, &mut ancestors);
+        for anc in ancestors {
+            if manifest.dir_tombstones.contains_key(&anc) {
+                let is_active_dir = manifest
+                    .dirs
+                    .iter()
+                    .any(|d| d.replace('\\', "/").trim_matches('/') == anc)
+                    || manifest
+                        .files
+                        .keys()
+                        .any(|k| k.starts_with(&format!("{anc}/")));
+                if !is_active_dir {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// #786 / #787 / #827 — Reconcile local files that disappeared from `remote_manifest` during pull:
+/// - Unmodified locally (`local_sha == prev_entry.sha256`, or matching a
+///   `remote_manifest.tombstones` entry's `deleted_sha256`): snapshot + remove + prune empty dirs.
 /// - Modified locally AND renamed on remote (`find_remote_rename_target == Some(new_rel)`):
 ///   snapshot + write a conflict copy linked to `new_rel` so `SyncConflictModal` opens for
 ///   side-by-side merge, then remove the stale `old_rel` and empty parent dir -> ZERO dual-live
@@ -1331,25 +1368,124 @@ pub fn reconcile_remotely_deleted_local_files(
     max_versions: usize,
     channel: &str,
 ) -> (usize, usize) {
-    let Some(base) = local_base else {
-        return (0, 0);
-    };
     let mut removed = 0usize;
     let mut rename_conflicts = 0usize;
     let mut candidate_dirs: Vec<PathBuf> = Vec::new();
-    for (local_rel, prev_entry) in &base.files {
-        if remote_manifest.files.contains_key(local_rel) {
+    let mut handled_rels: HashSet<String> = HashSet::new();
+    if let Some(base) = local_base {
+        for (local_rel, prev_entry) in &base.files {
+            if remote_manifest.files.contains_key(local_rel) {
+                continue;
+            }
+            handled_rels.insert(local_rel.clone());
+            let local_path = workspace.join(local_rel);
+            if !local_path.is_file() {
+                continue;
+            }
+            let Ok(existing_bytes) = std::fs::read(&local_path) else {
+                continue;
+            };
+            let local_sha = sha256_hex(&existing_bytes);
+            if local_sha == prev_entry.sha256 {
+                let _ = save_local_version_snapshot(
+                    workspace,
+                    local_rel,
+                    &existing_bytes,
+                    "远程已移走/删除，拉取清理前自动备份",
+                    max_versions,
+                );
+                if std::fs::remove_file(&local_path).is_ok() {
+                    removed += 1;
+                    append_sync_log(
+                        channel,
+                        "pull",
+                        &format!("远程已移走/删除，已清理本地旧文件: {local_rel}"),
+                    );
+                    if let Some(parent) = local_path.parent() {
+                        candidate_dirs.push(parent.to_path_buf());
+                    }
+                }
+            } else if let Some(new_rel) =
+                find_remote_rename_target(local_rel, prev_entry, remote_manifest, base)
+            {
+                let new_target = workspace.join(&new_rel);
+                if new_target.is_file() {
+                    let _ = save_local_version_snapshot(
+                        workspace,
+                        &new_rel,
+                        &existing_bytes,
+                        &format!("多端更名冲突备份 (本地原路径: {local_rel})"),
+                        max_versions,
+                    );
+                    let old_leaf = Path::new(local_rel)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(local_rel);
+                    let conflict_written = write_conflict_copy_file(
+                        workspace,
+                        &new_rel,
+                        &existing_bytes,
+                        &format!("原-{old_leaf}"),
+                    );
+                    let removed_old = std::fs::remove_file(&local_path).is_ok();
+                    if removed_old {
+                        removed += 1;
+                        if let Some(parent) = local_path.parent() {
+                            candidate_dirs.push(parent.to_path_buf());
+                        }
+                    }
+                    // #817 / #818 — Always count the conflict once the conflict copy is written
+                    // so SyncConflictModal opens reliably even if removing the old file hits a
+                    // transient Windows handle lock.
+                    if conflict_written.is_some() || removed_old {
+                        rename_conflicts += 1;
+                        append_sync_log(
+                            channel,
+                            "pull",
+                            &format!(
+                                "🔄 远程已将「{local_rel}」更名/移动为「{new_rel}」，已将本地修改转为「{new_rel}」的冲突副本并清理旧路径（避免多活）"
+                            ),
+                        );
+                    }
+                } else {
+                    append_sync_log(
+                        channel,
+                        "pull",
+                        &format!("远程已更名为 {new_rel} 但目标文件尚未就绪，暂保留本地修改文件: {local_rel}"),
+                    );
+                }
+            } else {
+                append_sync_log(
+                    channel,
+                    "pull",
+                    &format!("远程已删除但本地存在未同步修改，已保留本地文件: {local_rel}"),
+                );
+            }
+        }
+    }
+
+    // #827 — Also reconcile local residue covered by `remote_manifest.tombstones`
+    // even when those paths were missing from `local_base.files` (e.g. after
+    // multi-device renames, shard merges, or previously resurrected cloud orphans).
+    // Require exact SHA-256 match with `tomb.deleted_sha256` so genuinely new or
+    // locally modified files are never deleted.
+    for (local_rel, tomb) in &remote_manifest.tombstones {
+        if handled_rels.contains(local_rel)
+            || remote_manifest.files.contains_key(local_rel)
+            || tomb.deleted_sha256.is_empty()
+        {
             continue;
         }
-        let local_path = workspace.join(local_rel);
+        let Ok(local_path) = resolve_safe_workspace_rel(workspace, local_rel) else {
+            continue;
+        };
         if !local_path.is_file() {
             continue;
         }
         let Ok(existing_bytes) = std::fs::read(&local_path) else {
             continue;
         };
-        let local_sha = sha256_hex(&existing_bytes);
-        if local_sha == prev_entry.sha256 {
+        if sha256_hex(&existing_bytes) == tomb.deleted_sha256 {
             let _ = save_local_version_snapshot(
                 workspace,
                 local_rel,
@@ -1368,61 +1504,6 @@ pub fn reconcile_remotely_deleted_local_files(
                     candidate_dirs.push(parent.to_path_buf());
                 }
             }
-        } else if let Some(new_rel) =
-            find_remote_rename_target(local_rel, prev_entry, remote_manifest, base)
-        {
-            let new_target = workspace.join(&new_rel);
-            if new_target.is_file() {
-                let _ = save_local_version_snapshot(
-                    workspace,
-                    &new_rel,
-                    &existing_bytes,
-                    &format!("多端更名冲突备份 (本地原路径: {local_rel})"),
-                    max_versions,
-                );
-                let old_leaf = Path::new(local_rel)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(local_rel);
-                let conflict_written = write_conflict_copy_file(
-                    workspace,
-                    &new_rel,
-                    &existing_bytes,
-                    &format!("原-{old_leaf}"),
-                );
-                let removed_old = std::fs::remove_file(&local_path).is_ok();
-                if removed_old {
-                    removed += 1;
-                    if let Some(parent) = local_path.parent() {
-                        candidate_dirs.push(parent.to_path_buf());
-                    }
-                }
-                // #817 / #818 — Always count the conflict once the conflict copy is written
-                // so SyncConflictModal opens reliably even if removing the old file hits a
-                // transient Windows handle lock.
-                if conflict_written.is_some() || removed_old {
-                    rename_conflicts += 1;
-                    append_sync_log(
-                        channel,
-                        "pull",
-                        &format!(
-                            "🔄 远程已将「{local_rel}」更名/移动为「{new_rel}」，已将本地修改转为「{new_rel}」的冲突副本并清理旧路径（避免多活）"
-                        ),
-                    );
-                }
-            } else {
-                append_sync_log(
-                    channel,
-                    "pull",
-                    &format!("远程已更名为 {new_rel} 但目标文件尚未就绪，暂保留本地修改文件: {local_rel}"),
-                );
-            }
-        } else {
-            append_sync_log(
-                channel,
-                "pull",
-                &format!("远程已删除但本地存在未同步修改，已保留本地文件: {local_rel}"),
-            );
         }
     }
     // Prune now-empty ancestor directories strictly inside `workspace` (deepest first).
@@ -1574,9 +1655,10 @@ pub fn sync_local_dirs_from_manifest(
         }
     }
 
-    // 2. Remove now-empty directories that existed in `local_base` and were deleted remotely
+    // 2. Remove now-empty directories that existed in `local_base` or are explicitly
+    //    tombstoned in `remote_manifest.dir_tombstones` and no longer active remotely (#827).
+    let mut candidates: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     if let Some(base) = local_base {
-        let mut candidates: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for d in &base.dirs {
             let clean = d.replace('\\', "/");
             let clean = clean.trim_matches('/');
@@ -1593,6 +1675,15 @@ pub fn sync_local_dirs_from_manifest(
                 }
             }
         }
+    }
+    for d in remote_manifest.dir_tombstones.keys() {
+        let clean = d.replace('\\', "/");
+        let clean = clean.trim_matches('/');
+        if !clean.is_empty() && !remote_active_dirs.contains(clean) {
+            candidates.insert(clean.to_string());
+        }
+    }
+    if !candidates.is_empty() {
         let mut sorted: Vec<String> = candidates.into_iter().collect();
         sorted.sort_by(|a, b| {
             b.matches('/')
@@ -5314,6 +5405,14 @@ pub async fn webdav_pull_workspace(
                     let stripped = child_rel.strip_suffix(".enc").unwrap_or(&child_rel);
                     unmap_categorized_rel_path(stripped, cat_files)
                 };
+                if manifest_entry.is_none() {
+                    if let Some(ref fm) = folder_manifest {
+                        if is_tombstoned_orphan_in_manifest(fm, &local_rel) {
+                            skipped += 1;
+                            continue;
+                        }
+                    }
+                }
                 let local_target = ws_path.join(&local_rel);
                 if !should_sync_file(&local_target) {
                     continue;
@@ -6155,10 +6254,17 @@ pub fn cloud_vault_pull_options_inner(
         .unwrap_or_default();
 
     for (idx, (rem_rel_no_enc, file_path)) in vault_files.into_iter().enumerate() {
-        let local_rel = remote_to_local
-            .get(&rem_rel_no_enc)
-            .cloned()
+        let mapped_local = remote_to_local.get(&rem_rel_no_enc).cloned();
+        let local_rel = mapped_local
+            .clone()
             .unwrap_or_else(|| unmap_categorized_rel_path(&rem_rel_no_enc, categorize_files));
+        if mapped_local.is_none() {
+            if let Some(ref fm) = folder_manifest {
+                if is_tombstoned_orphan_in_manifest(fm, &local_rel) {
+                    continue;
+                }
+            }
+        }
 
         let local_target = workspace.join(&local_rel);
         if !should_sync_file(&local_target) {
@@ -9403,6 +9509,16 @@ async fn baidu_pull_folder(
                 let stripped = rel_from_ws.strip_suffix(".enc").unwrap_or(rel_from_ws);
                 unmap_categorized_rel_path(stripped, categorize_files)
             };
+            // #827 — Never re-download stale cloud objects that are already
+            // deleted/tombstoned in the authoritative remote manifest.
+            if manifest_entry.is_none() {
+                if let Some(ref fm) = manifest_opt {
+                    if is_tombstoned_orphan_in_manifest(fm, &local_rel) {
+                        skipped += 1;
+                        continue;
+                    }
+                }
+            }
 
             let local_target = workspace.join(&local_rel);
             if !should_sync_file(&local_target) {
@@ -15909,5 +16025,102 @@ mod tests {
             !res.remote_removed_or_renamed && !res.has_remote_updates,
             "live directory must NOT be falsely flagged as removed/moved: {res:?}"
         );
+    }
+
+    #[test]
+    fn issue_827_tombstoned_orphans_are_skipped_and_deleted_folder_residue_is_cleaned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc_b = tmp.path();
+        let dir_rel = "01 测试文件夹/04 笔记同步测试/02 同步目录-2";
+        let dir_abs = pc_b.join(dir_rel);
+        std::fs::create_dir_all(&dir_abs).unwrap();
+
+        let body_1 = b"note 2-1 content";
+        let body_7 = b"note 2-7 content";
+        let body_mod = b"note 2-8 locally modified by PC B";
+        let body_8_orig = b"note 2-8 original content";
+
+        let rel_1 = format!("{dir_rel}/同步测试文件_2-1.md");
+        let rel_7 = format!("{dir_rel}/同步测试文件_2-7.md");
+        let rel_8 = format!("{dir_rel}/同步测试文件_2-8.md");
+        std::fs::write(pc_b.join(&rel_1), body_1).unwrap();
+        std::fs::write(pc_b.join(&rel_7), body_7).unwrap();
+        std::fs::write(pc_b.join(&rel_8), body_mod).unwrap();
+
+        // Simulate PC B's local_base only tracking 2-7 (2-1 and 2-8 were missing
+        // from base.files after earlier multi-device renames / orphan downloads).
+        let mut base = SyncFolderManifest::default();
+        base.dirs.push(dir_rel.to_string());
+        base.files.insert(
+            rel_7.clone(),
+            SyncFileManifestEntry {
+                local_rel: rel_7.clone(),
+                remote_rel: format!("{rel_7}.enc"),
+                sha256: sha256_hex(body_7),
+                size: body_7.len() as u64,
+                updated_at: 100,
+                encrypted: true,
+                client_id: Some("ws_A".to_string()),
+                rev: 2,
+                prev_sha256: None,
+            },
+        );
+
+        // PC A deleted the entire folder and pushed manifest with tombstones & dir_tombstone.
+        let mut remote = SyncFolderManifest::default();
+        remote.tombstones.insert(
+            rel_1.clone(),
+            ManifestTombstone {
+                deleted_at: 200,
+                deleted_sha256: sha256_hex(body_1),
+                deleted_rev: 3,
+                client_id: Some("ws_A".to_string()),
+            },
+        );
+        remote.tombstones.insert(
+            rel_7.clone(),
+            ManifestTombstone {
+                deleted_at: 200,
+                deleted_sha256: sha256_hex(body_7),
+                deleted_rev: 3,
+                client_id: Some("ws_A".to_string()),
+            },
+        );
+        remote.tombstones.insert(
+            rel_8.clone(),
+            ManifestTombstone {
+                deleted_at: 200,
+                deleted_sha256: sha256_hex(body_8_orig),
+                deleted_rev: 3,
+                client_id: Some("ws_A".to_string()),
+            },
+        );
+        remote.dir_tombstones.insert(dir_rel.to_string(), 200);
+
+        // 1. Stale cloud objects under tombstoned file or tombstoned dir must be skipped on pull.
+        assert!(is_tombstoned_orphan_in_manifest(&remote, &rel_1));
+        assert!(is_tombstoned_orphan_in_manifest(
+            &remote,
+            &format!("{dir_rel}/never-tracked-orphan.md")
+        ));
+        assert!(!is_tombstoned_orphan_in_manifest(&remote, "other/active.md"));
+
+        // 2. Reconcile cleans both base-tracked 2-7 AND tombstone-matched 2-1,
+        //    while preserving locally modified 2-8.
+        let (removed, conflicts) =
+            reconcile_remotely_deleted_local_files(pc_b, &remote, Some(&base), 10, "cloud_api");
+        assert_eq!(removed, 2);
+        assert_eq!(conflicts, 0);
+        assert!(!pc_b.join(&rel_1).exists(), "tombstone-matched 2-1 must be deleted");
+        assert!(!pc_b.join(&rel_7).exists(), "base-tracked 2-7 must be deleted");
+        assert!(pc_b.join(&rel_8).exists(), "locally modified 2-8 must be preserved");
+        assert!(dir_abs.is_dir(), "non-empty dir must remain while modified file exists");
+
+        // 3. Once no modified file remains, sync_local_dirs_from_manifest removes the
+        //    empty tombstoned directory even when local_base is None.
+        std::fs::remove_file(pc_b.join(&rel_8)).unwrap();
+        let (_, removed_dirs) = sync_local_dirs_from_manifest(pc_b, &remote, None, "cloud_api");
+        assert_eq!(removed_dirs, 1);
+        assert!(!dir_abs.exists(), "empty tombstoned folder must be removed");
     }
 }

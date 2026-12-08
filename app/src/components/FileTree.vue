@@ -43,6 +43,7 @@ import MoveToDialog from './MoveToDialog.vue';
 import Icon from './Icons.vue';
 import { DsButton, DsModal } from '../ui';
 import { parentDirOf, setTreeSelection } from '../lib/new-file-target';
+import { requestSyncConflictGuard } from '../lib/conflict-warning';
 import {
   dragPath,
   dragPaths,
@@ -2117,15 +2118,28 @@ async function checkRemoteBeforeRename(originalPath: string, isDir: boolean): Pr
       : isZh
         ? '云端原文件已有其他设备的更新或已被更名，无法直接改名！请先执行同步下载后再重命名。'
         : 'Another device updated or renamed this file on the cloud. Pull first before renaming.');
-  const promptMsg = isZh
-    ? `${detail}\n\n是否立即从云端同步下载最新内容？`
-    : `${detail}\n\nPull latest changes from cloud now?`;
-  const shouldPull = await tauriConfirm(promptMsg, {
+  const question = isZh
+    ? '是否立即从云端同步下载最新内容？'
+    : 'Pull latest changes from cloud now?';
+  const guarded = await requestSyncConflictGuard({
     title: isZh ? '多端同步改名保护' : 'Sync Rename Conflict Guard',
-    kind: 'warning',
+    rawMessage: detail,
+    question,
     okLabel: isZh ? '立即同步下载' : 'Pull Now',
     cancelLabel: isZh ? '取消改名' : 'Cancel Rename',
-  }).catch(() => window.confirm(promptMsg));
+    isZh,
+    targetPath: originalPath,
+  });
+  const promptMsg = `${detail}\n\n${question}`;
+  const shouldPull =
+    guarded !== null
+      ? guarded
+      : await tauriConfirm(promptMsg, {
+          title: isZh ? '多端同步改名保护' : 'Sync Rename Conflict Guard',
+          kind: 'warning',
+          okLabel: isZh ? '立即同步下载' : 'Pull Now',
+          cancelLabel: isZh ? '取消改名' : 'Cancel Rename',
+        }).catch(() => window.confirm(promptMsg));
   if (shouldPull) {
     window.dispatchEvent(new CustomEvent('solomd:trigger-sync-pull'));
   }

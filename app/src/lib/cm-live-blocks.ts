@@ -816,14 +816,13 @@ class ImageWidget extends WidgetType {
     if (this.fallbackLocalPaths.length > 0) {
       img.dataset.solomdFallbackPaths = JSON.stringify(this.fallbackLocalPaths);
     }
-    img.src = this.src;
     let fallbackIdx = 0;
     let ipcAttempted = false;
     const showBrokenCaption = () => {
       wrap.classList.add('cm-live-block--broken');
       wrap.textContent = `🖼 ${this.cleanAlt || this.src}`;
     };
-    img.onerror = () => {
+    const handleImageError = () => {
       // #768 — Try Obsidian vault-root-relative / note-dir fallback URLs first.
       while (fallbackIdx < this.fallbackSrcs.length) {
         const nextUrl = this.fallbackSrcs[fallbackIdx++];
@@ -850,10 +849,16 @@ class ImageWidget extends WidgetType {
       }
       showBrokenCaption();
     };
+    // #814 — Bind `onerror` BEFORE assigning `img.src` so synchronous/cached load
+    // failures in WebView2 never miss the fallback chain.
+    img.onerror = handleImageError;
+    img.src = this.src;
     wrap.appendChild(img);
     // For SAF paths, immediately hydrate from cache/IPC instead of waiting for asset:// error.
     if (this.localPath?.startsWith('saf:')) {
       installSvgImageFallbacks(wrap);
+    } else if (img.complete && img.naturalWidth === 0) {
+      handleImageError();
     }
     trackImageHeights(wrap);
     if (!this.inline) {

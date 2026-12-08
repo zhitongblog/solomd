@@ -4483,24 +4483,39 @@ fn windows_powershell_exe() -> std::path::PathBuf {
 fn spawn_windows_powershell_helper(script: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
     let encoded = encode_windows_powershell_script(script);
-    std::process::Command::new(windows_powershell_exe())
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-WindowStyle",
-            "Hidden",
-            "-EncodedCommand",
-            &encoded,
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
+    let ps_exe = windows_powershell_exe();
+    let args = [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-WindowStyle",
+        "Hidden",
+        "-EncodedCommand",
+        &encoded,
+    ];
+    // #826 — Detach into its own process group (and break away from any parent
+    // Job Object when permitted) so calling `app.exit(0)` right after spawning
+    // can never terminate the update/relaunch helper mid-flight.
+    std::process::Command::new(&ps_exe)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB)
         .spawn()
+        .or_else(|_| {
+            std::process::Command::new(&ps_exe)
+                .args(args)
+                .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+                .spawn()
+        })
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
 
-/// Discussion #816 / Unicode-path fix — Build a PowerShell helper script
+/// Discussion #816 / #826 / Unicode-path fix — Build a PowerShell helper script
 /// (launched via `-EncodedCommand` UTF-16LE so Chinese/non-ASCII paths in both
 /// the install directory and `%TEMP%` are never mangled by `cmd.exe`'s OEM/GBK
 /// codepage) that swaps a portable installation in place after `pid` exits and
@@ -4520,7 +4535,11 @@ fn build_windows_portable_update_script(
     let zip_expr = ps_string_expr(zip_str);
     let relaunch_block = if auto_relaunch {
         "if (Test-Path -LiteralPath $targetExe -PathType Leaf) {\n\
-         \x20 Start-Process -FilePath $targetExe\n\
+         \x20 Start-Process -FilePath $targetExe -WorkingDirectory $exeDir\n\
+         \x20 Start-Sleep -Milliseconds 1500\n\
+         \x20 if (-not (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue)) {\n\
+         \x20   Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $targetExe + '\"')\n\
+         \x20 }\n\
          }\n"
     } else {
         ""
@@ -4553,7 +4572,7 @@ fn build_windows_portable_update_script(
     )
 }
 
-/// Discussion #816 / Unicode-path fix — Build a PowerShell helper script
+/// Discussion #816 / #826 / Unicode-path fix — Build a PowerShell helper script
 /// (launched via `-EncodedCommand` UTF-16LE so Chinese/non-ASCII paths in both
 /// the install directory and `%TEMP%` are never mangled by `cmd.exe`'s OEM/GBK
 /// codepage) that waits for `pid` to exit, runs `msiexec.exe /i` synchronously,
@@ -4583,21 +4602,29 @@ fn build_windows_msi_update_script(
          Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
          $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $msi + '\"') -Wait -PassThru\n\
          if ($p -and ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010)) {{\n\
-         \x20 $candidates = @()\n\
-         \x20 if (-not [string]::IsNullOrWhiteSpace($targetExe)) {{ $candidates += $targetExe }}\n\
-         \x20 foreach ($regPath in @('HKLM:\\Software\\zhitong\\SoloMD', 'HKCU:\\Software\\zhitong\\SoloMD')) {{\n\
-         \x20   $regDir = (Get-ItemProperty -Path $regPath -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir\n\
-         \x20   if (-not [string]::IsNullOrWhiteSpace($regDir)) {{\n\
-         \x20     $candidates += (Join-Path $regDir.Trim('\"') 'SoloMD.exe')\n\
+         \x20 Start-Sleep -Milliseconds 1200\n\
+         \x20 if (-not (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue)) {{\n\
+         \x20   $candidates = @()\n\
+         \x20   foreach ($regPath in @('HKLM:\\Software\\zhitong\\SoloMD', 'HKCU:\\Software\\zhitong\\SoloMD')) {{\n\
+         \x20     $regDir = (Get-ItemProperty -Path $regPath -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir\n\
+         \x20     if (-not [string]::IsNullOrWhiteSpace($regDir)) {{\n\
+         \x20       $candidates += (Join-Path $regDir.Trim('\"') 'SoloMD.exe')\n\
+         \x20     }}\n\
          \x20   }}\n\
-         \x20 }}\n\
-         \x20 if ($env:LOCALAPPDATA) {{ $candidates += (Join-Path $env:LOCALAPPDATA 'SoloMD\\SoloMD.exe') }}\n\
-         \x20 if ($env:ProgramFiles) {{ $candidates += (Join-Path $env:ProgramFiles 'SoloMD\\SoloMD.exe') }}\n\
-         \x20 if (${{env:ProgramFiles(x86)}}) {{ $candidates += (Join-Path ${{env:ProgramFiles(x86)}} 'SoloMD\\SoloMD.exe') }}\n\
-         \x20 foreach ($cand in $candidates) {{\n\
-         \x20   if (Test-Path -LiteralPath $cand -PathType Leaf) {{\n\
-         \x20     Start-Process -FilePath $cand\n\
-         \x20     break\n\
+         \x20   if (-not [string]::IsNullOrWhiteSpace($targetExe)) {{ $candidates += $targetExe }}\n\
+         \x20   if ($env:ProgramFiles) {{ $candidates += (Join-Path $env:ProgramFiles 'SoloMD\\SoloMD.exe') }}\n\
+         \x20   if (${{env:ProgramFiles(x86)}}) {{ $candidates += (Join-Path ${{env:ProgramFiles(x86)}} 'SoloMD\\SoloMD.exe') }}\n\
+         \x20   if ($env:LOCALAPPDATA) {{ $candidates += (Join-Path $env:LOCALAPPDATA 'SoloMD\\SoloMD.exe') }}\n\
+         \x20   foreach ($cand in $candidates) {{\n\
+         \x20     if (Test-Path -LiteralPath $cand -PathType Leaf) {{\n\
+         \x20       $candDir = Split-Path -Parent $cand\n\
+         \x20       Start-Process -FilePath $cand -WorkingDirectory $candDir\n\
+         \x20       Start-Sleep -Milliseconds 1500\n\
+         \x20       if (-not (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue)) {{\n\
+         \x20         Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $cand + '\"')\n\
+         \x20       }}\n\
+         \x20       break\n\
+         \x20     }}\n\
          \x20   }}\n\
          \x20 }}\n\
          }}\n"
@@ -6372,6 +6399,18 @@ mod v523_regression_tests {
         assert!(msi_on.contains(r"HKLM:\Software\zhitong\SoloMD"));
         assert!(msi_on.contains(r"SoloMD\SoloMD.exe"));
         assert!(msi_on.contains("Test-Path -LiteralPath $cand -PathType Leaf"));
+        assert!(msi_on.contains("Get-Process -Name 'SoloMD'"));
+        assert!(msi_on.contains("-WorkingDirectory $candDir"));
+        assert!(msi_on.contains("Start-Process -FilePath 'explorer.exe'"));
+        // HKLM InstallDir must be prioritized before stale $targetExe (#826)
+        assert!(
+            msi_on.find(r"HKLM:\Software\zhitong\SoloMD").unwrap()
+                < msi_on.find("$candidates += $targetExe").unwrap()
+        );
+
+        let wxs = include_str!("../wix/main.wxs");
+        assert!(wxs.contains(r#""[WindowsFolder]explorer.exe" "[!Path]""#));
+        assert!(wxs.contains("AUTOLAUNCHAPP AND NOT REMOVE"));
 
         // EncodedCommand round-trips Chinese paths cleanly via UTF-16LE Base64
         let encoded = encode_windows_powershell_script(&msi_on);
