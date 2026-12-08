@@ -251,3 +251,39 @@ describe('#823 — Compact PDF export for single-heading notes & Retina 144 DPI 
     assert.equal(parsePngLogicalWidth(buf), null);
   });
 });
+
+describe('#824 — Unified daily app log filename & local lifecycle/operation logging', () => {
+  it('removes _sync_ from daily log filename, registers append_app_log, and logs startup/network/update/rename/move/delete/save events', () => {
+    const syncRs = readFileSync(resolve(appSrc, '../src-tauri/src/webdav_sync.rs'), 'utf8');
+    const commandsRs = readFileSync(resolve(appSrc, '../src-tauri/src/commands.rs'), 'utf8');
+    const libRs = readFileSync(resolve(appSrc, '../src-tauri/src/lib.rs'), 'utf8');
+    const runnerRs = readFileSync(resolve(appSrc, '../src-tauri/src/runner.rs'), 'utf8');
+    const appVue = readFileSync(resolve(appSrc, 'App.vue'), 'utf8');
+    const updateCheck = readFileSync(resolve(appSrc, 'composables/useUpdateCheck.ts'), 'utf8');
+    const fileTree = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+
+    assert.match(syncRs, /format!\("solomd\(\{dev_id\}\)_\{date_key\}\.log"\)/);
+    assert.match(syncRs, /pub fn append_app_log\(/);
+    assert.match(syncRs, /SoloMD开始启动/);
+    assert.match(syncRs, /改名冲突查询：/);
+    assert.match(syncRs, /冲突原因：/);
+    assert.match(libRs, /webdav_sync::append_app_log/);
+    assert.match(runnerRs, /webdav_sync::append_app_log/);
+
+    assert.match(commandsRs, /文件保存：/);
+    assert.match(commandsRs, /改名成功：/);
+    assert.match(commandsRs, /移动：`/);
+    assert.match(commandsRs, /删除文件：/);
+    assert.match(commandsRs, /删除文件夹：/);
+    assert.match(commandsRs, /文件夹连带删除文件：/);
+
+    assert.match(appVue, /SoloMD启动就绪/);
+    assert.match(appVue, /网络中断/);
+    assert.match(appVue, /网络连接恢复/);
+    assert.match(updateCheck, /检查更新\.\.\./);
+    assert.match(updateCheck, /发现新版本 v/);
+    assert.match(updateCheck, /开始下载新版本 v/);
+    assert.match(updateCheck, /下载完成/);
+    assert.match(fileTree, /改名准备：/);
+  });
+});

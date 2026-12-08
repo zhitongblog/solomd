@@ -460,6 +460,7 @@ pub fn run() {
             webdav_sync::sync_restore_file_version,
             webdav_sync::sync_prune_file_versions,
             webdav_sync::sync_get_log_dir,
+            webdav_sync::append_app_log,
             webdav_sync::sync_export_logs_to_desktop,
             webdav_sync::sync_list_conflicts,
             webdav_sync::sync_diff_conflict,

@@ -3,6 +3,7 @@ import { computed, h as hEdit, nextTick, onBeforeUnmount, onMounted, provide, re
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { revealInFileManager } from '../lib/reveal-in-file-manager';
+import { appendLocalLog } from '../lib/app-log';
 import { openPath } from '@tauri-apps/plugin-opener';
 import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import { useWorkspaceStore } from '../stores/workspace';
@@ -2178,9 +2179,14 @@ async function commitEdit() {
       if (target === e.original) {
         return;
       }
+      const kindZh = e.isDir ? '文件夹' : '文件';
+      const fromDisp = rootRelative(e.original) || e.original;
+      const toDisp = rootRelative(target) || target;
+      appendLocalLog(`${kindZh}改名准备：${fromDisp} ➜ ${toDisp}`);
       // #786 / #787 — Verify cloud has no unpulled edits/renames on this file or folder first
       const safeToRename = await checkRemoteBeforeRename(e.original, Boolean(e.isDir));
       if (!safeToRename) {
+        appendLocalLog(`${kindZh}改名已取消（远端存在冲突）：${fromDisp} ➜ ${toDisp}`);
         return;
       }
       await pendingDeletes.flushUnder(target);

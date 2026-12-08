@@ -404,11 +404,23 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn is_internal_log_noise_path(path: &str) -> bool {
+    let norm = path.replace('\\', "/").to_ascii_lowercase();
+    norm.contains("/.solomd-sync/")
+        || norm.contains("/.solomd-versions/")
+        || norm.contains("/.solomd/session")
+        || norm.contains("/.solomd-save-")
+        || norm.contains("/solomd-textpack/")
+}
+
 pub fn write_file_inner(path: String, content: String, encoding: String) -> Result<(), String> {
     let bytes = encode_for_disk(&content, &encoding)?;
     atomic_write_bytes(Path::new(&path), &bytes)?;
 
     super::watcher::mark_self_write(&path);
+    if !is_internal_log_noise_path(&path) {
+        super::webdav_sync::append_local_log(&format!("文件保存：{path}"));
+    }
 
     Ok(())
 }
@@ -1768,22 +1780,91 @@ pub fn fs_delete_inner(path: String) -> Result<(), String> {
     if !p.exists() {
         return Ok(()); // idempotent — already gone is fine
     }
+    let is_dir = p.is_dir();
+    let dir_name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.clone());
+    // #824 — Snapshot child files before deleting a folder so the unified log
+    // records every cascaded file deletion alongside the folder delete event.
+    let mut cascaded_files: Vec<String> = Vec::new();
+    let mut cascaded_overflow: usize = 0;
+    const MAX_LOGGED_CASCADE: usize = 200;
+    if is_dir && !is_internal_log_noise_path(&path) {
+        for entry in walkdir::WalkDir::new(p)
+            .follow_links(false)
+            .into_iter()
+            .filter_entry(|e| {
+                if e.depth() == 0 {
+                    return true;
+                }
+                if e.file_type().is_dir() {
+                    let n = e.file_name().to_string_lossy();
+                    if matches!(n.as_ref(), ".git" | ".solomd" | ".solomd-sync" | ".solomd-versions") {
+                        return false;
+                    }
+                }
+                true
+            })
+            .flatten()
+        {
+            if entry.file_type().is_file() {
+                if let Ok(rel) = entry.path().strip_prefix(p) {
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    if cascaded_files.len() < MAX_LOGGED_CASCADE {
+                        cascaded_files.push(format!("{dir_name}/{rel_str}"));
+                    } else {
+                        cascaded_overflow += 1;
+                    }
+                }
+            }
+        }
+        cascaded_files.sort();
+    }
+
     // #112 — on desktop, deleting moves to the OS trash (Finder 废纸篓 /
     // Windows recycle bin / XDG trash) so a mis-click is recoverable; a user
     // permanently lost a file to the old unlink behavior. Fall back to the
     // permanent path only if the trash service errors (e.g. a filesystem
     // without trash support), so delete still works everywhere.
+    let mut deleted_ok = false;
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if trash::delete(p).is_ok() {
-            return Ok(());
+            deleted_ok = true;
         }
     }
-    if p.is_dir() {
-        fs::remove_dir_all(p).map_err(|e| format!("delete dir failed: {e}"))
-    } else {
-        fs::remove_file(p).map_err(|e| format!("delete file failed: {e}"))
+    if !deleted_ok {
+        let res = if is_dir {
+            fs::remove_dir_all(p).map_err(|e| format!("delete dir failed: {e}"))
+        } else {
+            fs::remove_file(p).map_err(|e| format!("delete file failed: {e}"))
+        };
+        if let Err(err) = res {
+            if !is_internal_log_noise_path(&path) {
+                let kind = if is_dir { "文件夹" } else { "文件" };
+                super::webdav_sync::append_local_log(&format!("删除{kind}失败：{path}（{err}）"));
+            }
+            return Err(err);
+        }
     }
+
+    if !is_internal_log_noise_path(&path) {
+        if is_dir {
+            super::webdav_sync::append_local_log(&format!("删除文件夹：{path}"));
+            for child in &cascaded_files {
+                super::webdav_sync::append_local_log(&format!("文件夹连带删除文件：{child}"));
+            }
+            if cascaded_overflow > 0 {
+                super::webdav_sync::append_local_log(&format!(
+                    "文件夹连带删除文件：… 其余 {cascaded_overflow} 个文件"
+                ));
+            }
+        } else {
+            super::webdav_sync::append_local_log(&format!("删除文件：{path}"));
+        }
+    }
+    Ok(())
 }
 
 /// Does this path exist and is it a directory?
@@ -2036,15 +2117,41 @@ pub fn fs_rename_with_workspace(
 ) -> Result<Vec<String>, String> {
     let from_p = Path::new(&from);
     let to_p = Path::new(&to);
+    let is_dir = from_p.is_dir();
+    let kind_zh = if is_dir { "文件夹" } else { "文件" };
+    let same_parent = from_p.parent() == to_p.parent();
+    let display_rel = |p: &Path| -> String {
+        if let Some(ws) = workspace_root.as_deref().filter(|s| !s.is_empty()) {
+            if let Ok(r) = p.strip_prefix(Path::new(ws)) {
+                return r.to_string_lossy().replace('\\', "/");
+            }
+        }
+        p.to_string_lossy().replace('\\', "/")
+    };
+    let from_disp = display_rel(from_p);
+    let to_disp = display_rel(to_p);
+    let log_rename_err = |err: &str| {
+        if !is_internal_log_noise_path(&from) {
+            let op_zh = if same_parent { "改名" } else { "移动" };
+            super::webdav_sync::append_local_log(&format!(
+                "{kind_zh}{op_zh}失败：{from_disp} ➜ {to_disp}（{err}）"
+            ));
+        }
+    };
+
     if !from_p.exists() {
-        return Err(format!("source missing: {from}"));
+        let err = format!("source missing: {from}");
+        log_rename_err(&err);
+        return Err(err);
     }
     let case_only_rename = from_p != to_p
         && from_p
             .to_string_lossy()
             .eq_ignore_ascii_case(&to_p.to_string_lossy());
     if to_p.exists() && !case_only_rename {
-        return Err(format!("target already exists: {to}"));
+        let err = format!("target already exists: {to}");
+        log_rename_err(&err);
+        return Err(err);
     }
 
     // v4.3.5 — per-file `.assets/` follow-along. Only applies to markdown files
@@ -2071,13 +2178,48 @@ pub fn fs_rename_with_workspace(
                 .map(|d| d.as_nanos())
                 .unwrap_or(0)
         ));
-        fs::rename(from_p, &tmp).map_err(|e| format!("rename failed: {e}"))?;
+        if let Err(e) = fs::rename(from_p, &tmp) {
+            let err = format!("rename failed: {e}");
+            log_rename_err(&err);
+            return Err(err);
+        }
         if let Err(e) = fs::rename(&tmp, to_p) {
             let _ = fs::rename(&tmp, from_p);
-            return Err(format!("rename failed: {e}"));
+            let err = format!("rename failed: {e}");
+            log_rename_err(&err);
+            return Err(err);
         }
-    } else {
-        fs::rename(from_p, to_p).map_err(|e| format!("rename failed: {e}"))?;
+    } else if let Err(e) = fs::rename(from_p, to_p) {
+        let err = format!("rename failed: {e}");
+        log_rename_err(&err);
+        return Err(err);
+    }
+
+    // #824 — Record local rename / move completion in the unified daily log.
+    if !is_internal_log_noise_path(&from) {
+        if same_parent {
+            super::webdav_sync::append_local_log(&format!(
+                "{kind_zh}改名成功：{from_disp} ➜ {to_disp}"
+            ));
+        } else {
+            let item_name = from_p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| from_disp.clone());
+            let old_parent = from_p
+                .parent()
+                .map(display_rel)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "根目录".to_string());
+            let new_parent = to_p
+                .parent()
+                .map(display_rel)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "根目录".to_string());
+            super::webdav_sync::append_local_log(&format!(
+                "{kind_zh}{item_name}移动：`{old_parent}` ➜ `{new_parent}`"
+            ));
+        }
     }
 
     let mut extra_pairs: Vec<(Vec<String>, Vec<String>)> = Vec::new();

@@ -20,12 +20,15 @@ static SYNC_LOG_LOCK: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
 const SYNC_LOG_RETENTION_DAYS: i64 = 30;
 
-/// #636 — Initialize the global sync AppHandle (and optional portable-mode app_data_dir)
-/// once at app startup so sync logs from GitHub/conflict resolution are never dropped.
+/// #636 / #824 — Initialize the global sync AppHandle (and optional portable-mode app_data_dir)
+/// once at app startup so sync and local operation logs are never dropped, and record startup.
 pub fn init_sync_app_handle(app: &tauri::AppHandle, data_dir_override: Option<PathBuf>) {
-    let _ = SYNC_APP_HANDLE.set(app.clone());
     if let Some(dir) = data_dir_override {
         let _ = SYNC_DATA_DIR_OVERRIDE.set(dir);
+    }
+    let first_init = SYNC_APP_HANDLE.set(app.clone()).is_ok();
+    if first_init {
+        append_local_log(&format!("SoloMD开始启动 (v{})", env!("CARGO_PKG_VERSION")));
     }
 }
 
@@ -81,9 +84,18 @@ fn prune_old_sync_logs(log_dir: &Path, today: chrono::NaiveDate) {
             .strip_prefix("sync-")
             .and_then(|s| s.strip_suffix(".log"))
             .or_else(|| {
-                // #707 — `solomd(<uuid>)_sync_YYYY-MM-DD.log`
+                // #707 — legacy `solomd(<uuid>)_sync_YYYY-MM-DD.log`
                 name.find("_sync_")
                     .and_then(|idx| name[idx + 6..].strip_suffix(".log"))
+            })
+            .or_else(|| {
+                // #824 — unified `solomd(<uuid>)_YYYY-MM-DD.log`
+                if name.starts_with("solomd(") {
+                    name.find(")_")
+                        .and_then(|idx| name[idx + 2..].strip_suffix(".log"))
+                } else {
+                    None
+                }
             });
         if let Some(date_str) = date_str_opt {
             if let Ok(d) = chrono::NaiveDate::parse_from_str(date_str, "%Y-%m-%d") {
@@ -95,8 +107,24 @@ fn prune_old_sync_logs(log_dir: &Path, today: chrono::NaiveDate) {
     }
 }
 
-/// #636 / #707 — Append one timestamped line (tagged with the local device ID) to
-/// `<app_data_dir>/logs/solomd(<short_uuid>)_sync_YYYY-MM-DD.log`
+/// #824 — Build the daily unified log filename `solomd(<short_uuid>)_YYYY-MM-DD.log`.
+fn format_daily_log_filename(dev_id: &str, date_key: &str) -> String {
+    format!("solomd({dev_id})_{date_key}.log")
+}
+
+/// #824 — Format one log line. When `direction` is empty, emit `[channel]` (e.g.
+/// `[local]`, `[cloud_api]`); otherwise emit `[channel/direction]`.
+fn format_app_log_line(ts: &str, dev_id: &str, channel: &str, direction: &str, message: &str) -> String {
+    let clean = message.replace('\r', " ").replace('\n', " ");
+    if direction.is_empty() {
+        format!("[{ts}] [{dev_id}] [{channel}] {clean}")
+    } else {
+        format!("[{ts}] [{dev_id}] [{channel}/{direction}] {clean}")
+    }
+}
+
+/// #636 / #707 / #824 — Append one timestamped line (tagged with the local device ID) to
+/// `<app_data_dir>/logs/solomd(<short_uuid>)_YYYY-MM-DD.log`
 /// and prune daily log files older than 30 days once per day.
 pub fn append_sync_log(channel: &str, direction: &str, message: &str) {
     let Some(app) = SYNC_APP_HANDLE.get() else {
@@ -117,15 +145,41 @@ pub fn append_sync_log(channel: &str, direction: &str, message: &str) {
         prune_old_sync_logs(&log_dir, now.date_naive());
         *last_pruned = Some(date_key.clone());
     }
-    let log_file = log_dir.join(format!("solomd({dev_id})_sync_{date_key}.log"));
+    let log_file = log_dir.join(format_daily_log_filename(dev_id, &date_key));
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&log_file)
     {
-        let clean = message.replace('\r', " ").replace('\n', " ");
-        let _ = writeln!(f, "[{ts}] [{dev_id}] [{channel}/{direction}] {clean}");
+        let line = format_app_log_line(&ts, dev_id, channel, direction, message);
+        let _ = writeln!(f, "{line}");
     }
+}
+
+/// #824 — Convenience wrapper for local app lifecycle & file-operation logs (`[local]`).
+pub fn append_local_log(message: &str) {
+    append_sync_log("local", "", message);
+}
+
+/// #824 — Frontend bridge for writing local app lifecycle, network, update, and
+/// pre-rename diagnostic events into the unified daily log file.
+#[tauri::command]
+pub fn append_app_log(
+    app: tauri::AppHandle,
+    category: Option<String>,
+    message: String,
+) {
+    set_sync_app_handle(&app);
+    let trimmed = message.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let cat = category
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("local");
+    append_sync_log(cat, "", trimmed);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -13180,6 +13234,13 @@ pub async fn sync_check_remote_updates_for_path(
     let auto_sub = auto_workspace_subdir.unwrap_or(true);
     let remote_dir = remote_path.unwrap_or_else(|| "/SoloMD".to_string());
     let b = backend.trim().to_ascii_lowercase();
+    let target_kind_zh = if is_dir { "文件夹" } else { "文件" };
+    let log_channel = if b.is_empty() { "cloud_api" } else { b.as_str() };
+    append_sync_log(
+        log_channel,
+        "",
+        &format!("{target_kind_zh}改名冲突查询：{rel_path}"),
+    );
 
     // Cap total pre-rename network check to 4 seconds so a slow/offline network
     // or expired token never stalls local file/folder renaming (push-time conflict
@@ -13374,6 +13435,11 @@ pub async fn sync_check_remote_updates_for_path(
     .flatten();
 
     let Some(remote) = remote_manifest else {
+        append_sync_log(
+            log_channel,
+            "",
+            &format!("{target_kind_zh}改名冲突查询跳过：{rel_path}（未获取到远端清单或查询超时）"),
+        );
         return Ok(RemotePathFreshnessResult::default());
     };
     // #821 — Filter out stale `local_base` entries that no longer exist on local disk
@@ -13383,13 +13449,39 @@ pub async fn sync_check_remote_updates_for_path(
     live_local_base
         .files
         .retain(|rel, _| ws.join(rel).is_file());
-    Ok(check_remote_updates_under_path(
+    let res = check_remote_updates_under_path(
         &remote,
         &live_local_base,
         &rel_path,
         is_dir,
         &this_client_id,
-    ))
+    );
+    if res.has_remote_updates || res.remote_removed_or_renamed {
+        let reason_tag = if res.remote_removed_or_renamed {
+            if is_dir {
+                "文件夹已删除或已移动"
+            } else {
+                "文件已删除或已移动"
+            }
+        } else if is_dir {
+            "文件夹内文件已更新或新增"
+        } else {
+            "文件已更新"
+        };
+        let detail = if res.message.is_empty() {
+            reason_tag.to_string()
+        } else {
+            format!("{reason_tag}（{}）", res.message)
+        };
+        append_sync_log(log_channel, "", &format!("冲突原因：{detail}"));
+    } else {
+        append_sync_log(
+            log_channel,
+            "",
+            &format!("{target_kind_zh}改名冲突查询通过：{rel_path}（无远端冲突）"),
+        );
+    }
+    Ok(res)
 }
 
 // ---------------------------------------------------------------------------
@@ -14115,16 +14207,36 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let old_new_fmt = tmp.path().join("solomd(12345678)_sync_2025-01-01.log");
         let fresh_new_fmt = tmp.path().join("solomd(12345678)_sync_2026-11-25.log");
+        let old_unified_fmt = tmp.path().join("solomd(12345678)_2025-01-01.log");
+        let fresh_unified_fmt = tmp.path().join("solomd(12345678)_2026-11-25.log");
         let old_legacy = tmp.path().join("sync-2025-01-01.log");
         std::fs::write(&old_new_fmt, "old").unwrap();
         std::fs::write(&fresh_new_fmt, "fresh").unwrap();
+        std::fs::write(&old_unified_fmt, "old").unwrap();
+        std::fs::write(&fresh_unified_fmt, "fresh").unwrap();
         std::fs::write(&old_legacy, "old").unwrap();
 
         let today = chrono::NaiveDate::from_ymd_opt(2026, 11, 26).unwrap();
         prune_old_sync_logs(tmp.path(), today);
         assert!(!old_new_fmt.exists());
+        assert!(!old_unified_fmt.exists());
         assert!(!old_legacy.exists());
         assert!(fresh_new_fmt.exists());
+        assert!(fresh_unified_fmt.exists());
+
+        // #824 — Unified log filename omits `_sync_` and formats local vs sync tags cleanly
+        assert_eq!(
+            format_daily_log_filename("a9469acd", "2026-12-08"),
+            "solomd(a9469acd)_2026-12-08.log"
+        );
+        assert_eq!(
+            format_app_log_line("2026-12-08 08:02:00", "a9469acd", "local", "", "SoloMD开始启动"),
+            "[2026-12-08 08:02:00] [a9469acd] [local] SoloMD开始启动"
+        );
+        assert_eq!(
+            format_app_log_line("2026-12-08 08:02:02", "a9469acd", "cloud_api", "push", "开始同步"),
+            "[2026-12-08 08:02:02] [a9469acd] [cloud_api/push] 开始同步"
+        );
     }
 
     #[test]

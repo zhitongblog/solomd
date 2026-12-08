@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { checkForUpdate, downloadAndInstallUpdate } from '../lib/check-update';
+import { appendLocalLog } from '../lib/app-log';
 import {
   clearUpgradeRestorePending,
   markUpgradeRestorePending,
@@ -48,6 +49,7 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
   // Discussion #816 — Snapshot active tabs, cursor positions, and split-pane layout
   // BEFORE downloading/invoking the installer so a fast process exit can never race.
   flushAndPersistUpgradeSession(cleanVer);
+  appendLocalLog(`开始下载新版本 v${cleanVer}`);
 
   const initMsg = isZh
     ? `正在下载更新 v${cleanVer}…`
@@ -70,6 +72,7 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
 
   toasts.resolve(toastId);
   if (ok) {
+    appendLocalLog(`新版本 v${cleanVer} 下载完成`);
     // Re-flush in case the user typed while the installer was downloading.
     flushAndPersistUpgradeSession(cleanVer);
     const isPortable = ok === 'portable';
@@ -121,6 +124,7 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
       );
     }
   } else {
+    appendLocalLog(`新版本 v${cleanVer} 下载未完成或已取消`);
     clearUpgradeRestorePending();
   }
 }
@@ -185,18 +189,24 @@ export function useUpdateCheck() {
   async function manualCheckUpdate(): Promise<void> {
     if (checking.value) return;
     checking.value = true;
+    appendLocalLog('检查更新...');
     try {
       const r = await checkForUpdate();
       if (r.error) {
+        appendLocalLog('检查更新失败');
         // Both solomd.app proxy + GitHub/Gitee direct failed (offline / DNS / etc).
         // Don't lie to the user with "up to date" — show a real error.
         toasts.error(t('settings.updateCheckFailed'));
       } else if (r.hasUpdate && r.latest) {
+        const cleanVer = r.latest.replace(/^v/, '');
+        appendLocalLog(`发现新版本 v${cleanVer}`);
         await runDirectUpdateInstall(r.latest);
       } else {
+        appendLocalLog('检查更新完成：当前已是最新版本');
         toasts.info(t('settings.upToDate'));
       }
     } catch (e) {
+      appendLocalLog(`检查更新异常：${String(e)}`);
       toasts.error(String(e));
     } finally {
       checking.value = false;

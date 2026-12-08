@@ -2,6 +2,7 @@
 import { onMounted, onBeforeUnmount, ref, watch, watchEffect, computed, provide, nextTick, defineAsyncComponent } from 'vue';
 import { useLazyComponent } from './composables/useLazyComponent';
 import { macTitleBar, winTitleBar } from './lib/chrome';
+import { appendLocalLog } from './lib/app-log';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
@@ -1427,6 +1428,14 @@ function onDomMenuAction(e: Event) {
   if (id) dispatchMenuAction(id);
 }
 
+// #824 — Record network offline/online transitions in the unified daily log.
+function onNetworkOffline() {
+  appendLocalLog('网络中断');
+}
+function onNetworkOnline() {
+  appendLocalLog('网络连接恢复');
+}
+
 // Window size + position are persisted by tauri-plugin-window-state on the
 // Rust side. The plugin clamps restored coordinates to the current monitor
 // set, which prevents the "window is off-screen, only taskbar thumbnail
@@ -1890,6 +1899,8 @@ onMounted(async () => {
   // Windows unified title bar: the in-app menubar (Toolbar.vue) dispatches
   // the same action ids through a DOM event — no Tauri round-trip needed.
   window.addEventListener('solomd:menu-action', onDomMenuAction);
+  window.addEventListener('offline', onNetworkOffline);
+  window.addEventListener('online', onNetworkOnline);
 
   // Drag-drop file open
   try {
@@ -1924,6 +1935,9 @@ onMounted(async () => {
   // Auto-check for updates — once startup has settled; nobody waits on it,
   // and it shouldn't share the main thread with the first keystrokes.
   if (!isIOS() && settings.autoCheckUpdate) runWhenIdle(() => void checkForUpdatesNow());
+
+  // #824 — Mark UI boot ready in the unified daily log.
+  appendLocalLog('SoloMD启动就绪');
 });
 
 async function checkForUpdatesNow(): Promise<void> {
@@ -2121,6 +2135,8 @@ onBeforeUnmount(() => {
     unlistenMenu = null;
   }
   window.removeEventListener('solomd:menu-action', onDomMenuAction);
+  window.removeEventListener('offline', onNetworkOffline);
+  window.removeEventListener('online', onNetworkOnline);
   if (unlistenWindowDestroyed) {
     unlistenWindowDestroyed();
     unlistenWindowDestroyed = null;
