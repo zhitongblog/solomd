@@ -9,6 +9,7 @@ import { useI18n } from '../i18n';
 import { isMobile } from '../lib/platform';
 import { parentDirOf } from '../lib/new-file-target';
 import { revealInFileManager } from '../lib/reveal-in-file-manager';
+import { isSafPath } from '../lib/saf-fs';
 
 interface UnusedAssetEntry {
   relPath: string;
@@ -54,9 +55,11 @@ const brokenThumbs = ref<Set<string>>(new Set());
 
 /** Prefer the open workspace folder; if none is open, fall back to the active saved note's folder. */
 const folderPath = computed(() => {
-  if (workspace.currentFolder) return workspace.currentFolder;
+  if (workspace.currentFolder && !isSafPath(workspace.currentFolder)) {
+    return workspace.currentFolder;
+  }
   const activePath = tabs.activeTab?.filePath;
-  if (activePath) {
+  if (activePath && !isSafPath(activePath)) {
     const dir = parentDirOf(activePath);
     if (dir && !/^[A-Za-z]:$/.test(dir)) return dir;
   }

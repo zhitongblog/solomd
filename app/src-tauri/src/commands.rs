@@ -1827,13 +1827,16 @@ pub fn fs_delete_inner(path: String) -> Result<(), String> {
     // permanently lost a file to the old unlink behavior. Fall back to the
     // permanent path only if the trash service errors (e.g. a filesystem
     // without trash support), so delete still works everywhere.
-    let mut deleted_ok = false;
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        if trash::delete(p).is_ok() {
-            deleted_ok = true;
+    let deleted_ok = {
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            trash::delete(p).is_ok()
         }
-    }
+        #[cfg(any(target_os = "android", target_os = "ios"))]
+        {
+            false
+        }
+    };
     if !deleted_ok {
         let res = if is_dir {
             fs::remove_dir_all(p).map_err(|e| format!("delete dir failed: {e}"))
@@ -2109,6 +2112,52 @@ pub async fn fs_rename(
     .map_err(|e| format!("join: {e}"))?
 }
 
+fn display_rel_for_log(p: &Path, workspace_root: Option<&str>) -> String {
+    let p_norm = p.to_string_lossy().replace('\\', "/");
+    if let Some(ws) = workspace_root.map(str::trim).filter(|s| !s.is_empty()) {
+        let ws_norm = ws.replace('\\', "/").trim_end_matches('/').to_string();
+        if !ws_norm.is_empty() {
+            let prefix = format!("{ws_norm}/");
+            #[cfg(target_os = "windows")]
+            let matches_prefix = p_norm
+                .to_ascii_lowercase()
+                .starts_with(&prefix.to_ascii_lowercase());
+            #[cfg(not(target_os = "windows"))]
+            let matches_prefix = p_norm.starts_with(&prefix);
+            if matches_prefix {
+                return p_norm[prefix.len()..].to_string();
+            }
+            #[cfg(target_os = "windows")]
+            let exact_ws = p_norm.eq_ignore_ascii_case(&ws_norm);
+            #[cfg(not(target_os = "windows"))]
+            let exact_ws = p_norm == ws_norm;
+            if exact_ws {
+                return String::new();
+            }
+        }
+    }
+    p_norm
+}
+
+fn same_parent_dir(a: &Path, b: &Path) -> bool {
+    let pa = a
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string())
+        .unwrap_or_default();
+    let pb = b
+        .parent()
+        .map(|p| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_string())
+        .unwrap_or_default();
+    #[cfg(target_os = "windows")]
+    {
+        pa.eq_ignore_ascii_case(&pb)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        pa == pb
+    }
+}
+
 pub fn fs_rename_with_workspace(
     from: String,
     to: String,
@@ -2119,17 +2168,9 @@ pub fn fs_rename_with_workspace(
     let to_p = Path::new(&to);
     let is_dir = from_p.is_dir();
     let kind_zh = if is_dir { "文件夹" } else { "文件" };
-    let same_parent = from_p.parent() == to_p.parent();
-    let display_rel = |p: &Path| -> String {
-        if let Some(ws) = workspace_root.as_deref().filter(|s| !s.is_empty()) {
-            if let Ok(r) = p.strip_prefix(Path::new(ws)) {
-                return r.to_string_lossy().replace('\\', "/");
-            }
-        }
-        p.to_string_lossy().replace('\\', "/")
-    };
-    let from_disp = display_rel(from_p);
-    let to_disp = display_rel(to_p);
+    let same_parent = same_parent_dir(from_p, to_p);
+    let from_disp = display_rel_for_log(from_p, workspace_root.as_deref());
+    let to_disp = display_rel_for_log(to_p, workspace_root.as_deref());
     let log_rename_err = |err: &str| {
         if !is_internal_log_noise_path(&from) {
             let op_zh = if same_parent { "改名" } else { "移动" };
@@ -2208,12 +2249,12 @@ pub fn fs_rename_with_workspace(
                 .unwrap_or_else(|| from_disp.clone());
             let old_parent = from_p
                 .parent()
-                .map(display_rel)
+                .map(|p| display_rel_for_log(p, workspace_root.as_deref()))
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "根目录".to_string());
             let new_parent = to_p
                 .parent()
-                .map(display_rel)
+                .map(|p| display_rel_for_log(p, workspace_root.as_deref()))
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "根目录".to_string());
             super::webdav_sync::append_local_log(&format!(
@@ -2355,24 +2396,48 @@ pub fn fs_move_with_workspace(
 ) -> Result<Vec<String>, String> {
     let from_p = Path::new(&from);
     let to_p = Path::new(&to);
+    let is_dir = from_p.is_dir();
+    let kind_zh = if is_dir { "文件夹" } else { "文件" };
+    let from_disp = display_rel_for_log(from_p, workspace_root.as_deref());
+    let to_disp = display_rel_for_log(to_p, workspace_root.as_deref());
+    let log_move_err = |err: &str| {
+        if !is_internal_log_noise_path(&from) {
+            super::webdav_sync::append_local_log(&format!(
+                "{kind_zh}移动失败：{from_disp} ➜ {to_disp}（{err}）"
+            ));
+        }
+    };
     if !from_p.exists() {
-        return Err(format!("source missing: {from}"));
+        let err = format!("source missing: {from}");
+        log_move_err(&err);
+        return Err(err);
     }
-    let to_parent = to_p
-        .parent()
-        .ok_or_else(|| "destination has no parent folder".to_string())?;
+    let to_parent = match to_p.parent() {
+        Some(p) => p,
+        None => {
+            let err = "destination has no parent folder".to_string();
+            log_move_err(&err);
+            return Err(err);
+        }
+    };
     if !to_parent.is_dir() {
-        return Err(format!("destination folder missing: {}", to_parent.display()));
+        let err = format!("destination folder missing: {}", to_parent.display());
+        log_move_err(&err);
+        return Err(err);
     }
     if to_p.exists() {
-        return Err(format!("target already exists: {to}"));
+        let err = format!("target already exists: {to}");
+        log_move_err(&err);
+        return Err(err);
     }
     // Dropping a folder onto itself or onto one of its own descendants would
     // move a directory inside its own subtree. The OS refuses that with a
     // localized errno; catching it here lets the UI say something useful,
     // and lets the tree reject the drop before it ever starts.
-    if from_p.is_dir() && is_self_or_descendant(from_p, to_parent) {
-        return Err("a folder cannot be moved inside itself".to_string());
+    if is_dir && is_self_or_descendant(from_p, to_parent) {
+        let err = "a folder cannot be moved inside itself".to_string();
+        log_move_err(&err);
+        return Err(err);
     }
 
     // Same per-file `.assets/` follow-along as `fs_rename`. On a move the
@@ -2381,7 +2446,32 @@ pub fn fs_move_with_workspace(
     let from_assets = sibling_assets_dir(from_p);
     let to_assets = sibling_assets_dir(to_p);
 
-    move_tree(from_p, to_p)?;
+    if let Err(err) = move_tree(from_p, to_p) {
+        log_move_err(&err);
+        return Err(err);
+    }
+
+    // #824 — Record local file/folder move in the unified daily log.
+    if !is_internal_log_noise_path(&from) {
+        let item_name = from_p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| from_disp.clone());
+        let old_parent = from_p
+            .parent()
+            .map(|p| display_rel_for_log(p, workspace_root.as_deref()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "根目录".to_string());
+        let new_parent = display_rel_for_log(to_parent, workspace_root.as_deref());
+        let new_parent_disp = if new_parent.is_empty() {
+            "根目录".to_string()
+        } else {
+            new_parent
+        };
+        super::webdav_sync::append_local_log(&format!(
+            "{kind_zh}{item_name}移动：`{old_parent}` ➜ `{new_parent_disp}`"
+        ));
+    }
 
     let mut moved_roots: Vec<Vec<String>> = vec![abs_segments(from_p)];
     let mut extra_pairs: Vec<(Vec<String>, Vec<String>)> = Vec::new();

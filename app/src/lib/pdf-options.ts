@@ -578,10 +578,13 @@ function decodeBase64Prefix(b64: string, maxBytes: number): Uint8Array | null {
 export function parsePngLogicalWidth(input: string | Uint8Array): number | null {
   let bytes: Uint8Array | null = null;
   if (typeof input === 'string') {
-    const m = input.match(/^data:image\/png;base64,(.+)$/i);
-    if (!m) return null;
-    // IHDR + pHYs always appear before IDAT (typically within the first 4 KB).
-    bytes = decodeBase64Prefix(m[1], 16_384);
+    const prefix = 'data:image/png;base64,';
+    if (input.length <= prefix.length || input.slice(0, prefix.length).toLowerCase() !== prefix) {
+      return null;
+    }
+    // Slice only the leading base64 prefix (~64 KB decoded) without regex-copying
+    // multi-megabyte image payloads; covers even large embedded macOS ICC profiles before `pHYs`.
+    bytes = decodeBase64Prefix(input.slice(prefix.length, prefix.length + 90_000), 65_536);
   } else {
     bytes = input;
   }

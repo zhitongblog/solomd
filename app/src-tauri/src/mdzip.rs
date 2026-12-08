@@ -180,8 +180,18 @@ fn validate_archive_structure<R: Read + std::io::Seek>(
         }
 
         // Security: skip symbolic links during extraction without following or creating
-        // them on disk, but remember their indices so in-place saves preserve them (#822).
+        // them on disk, but validate compression/data-span overlap and remember their
+        // indices so in-place saves preserve them (#822).
         if is_symlink {
+            if !is_supported_compression(comp) {
+                return Err(format!(
+                    "ERR_UNSUPPORTED_COMPRESSION: symlink entry '{raw_name}' uses unsupported compression method {comp:?}"
+                ));
+            }
+            if compressed_size > 0 {
+                let data_end = data_start.saturating_add(compressed_size);
+                data_spans.push((data_start, data_end, raw_name));
+            }
             symlink_indices.push(idx);
             continue;
         }

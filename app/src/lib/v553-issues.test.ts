@@ -273,6 +273,7 @@ describe('#824 — Unified daily app log filename & local lifecycle/operation lo
     assert.match(commandsRs, /文件保存：/);
     assert.match(commandsRs, /改名成功：/);
     assert.match(commandsRs, /移动：`/);
+    assert.match(commandsRs, /pub fn fs_move_with_workspace[\s\S]*?移动：`/);
     assert.match(commandsRs, /删除文件：/);
     assert.match(commandsRs, /删除文件夹：/);
     assert.match(commandsRs, /文件夹连带删除文件：/);
