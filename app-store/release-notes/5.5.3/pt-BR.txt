@@ -1,0 +1,4 @@
+Novidades da v5.5.3:
+- Confiabilidade na sincronização, alertas de conflito legíveis e logs unificados (#817 / #818 / #821 / #824 / #827 / #829): correções de renomeação/exclusão de pastas, modal de conflito aprimorado e log diário solomd({dev_id})_YYYY-MM-DD.log.
+- Referências de bloco Obsidian, subpastas YYYY/MM e preservação de rolagem (#814 / #820 / #825 / #830): suporte a referências de bloco, notas diárias YYYY/MM e posição mantida após recarregamentos externos/IA.
+- Reforço no MDZip, PDF HiDPI e ordenação na árvore (#819 / #822 / #823): UTI Apple org.mdzip.mdz, escala HiDPI para imagens em PDF e submenu de ordenação por pasta.

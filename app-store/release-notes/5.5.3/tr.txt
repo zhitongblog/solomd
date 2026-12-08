@@ -1,0 +1,4 @@
+v5.5.3 Yenilikleri:
+- Bulut Eşzamanlama Güvenilirliği, Okunabilir Çakışma Uyarısı ve Birleşik Günlükler (#817 / #818 / #821 / #824 / #827 / #829): klasör yeniden adlandırma/silme hataları giderildi, çakışma penceresi iyileştirildi ve solomd({dev_id})_YYYY-MM-DD.log günlüğü birleştirildi.
+- Obsidian Blok Referansları, YYYY/MM Günlük Klasörleri ve Kaydırma Koruması (#814 / #820 / #825 / #830): blok referansları, YYYY/MM alt klasörleri ve dış/AI yenilemelerinde okuma konumunu koruma eklendi.
+- MDZip Güçlendirme, PDF HiDPI Ölçekleme ve Klasör Sıralama (#819 / #822 / #823): Apple UTI org.mdzip.mdz, PDF dışa aktarmada Retina ölçekleme ve dosya ağacı sıralama alt menüsü eklendi.

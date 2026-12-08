@@ -1,0 +1,4 @@
+Nyheter i v5.5.3:
+- Stabilare molnsynk, tydligare konfliktvarningar och samlade loggar (#817 / #818 / #821 / #824 / #827 / #829): fixar för mappnamnbyte/borttagning, förbättrad konfliktmodal och daglig logg solomd({dev_id})_YYYY-MM-DD.log.
+- Obsidian-blockreferenser, YYYY/MM-dagböcker och rullningsbevarande (#814 / #820 / #825 / #830): stöd för blockreferenser, YYYY/MM-undermappar och bevarad läsposition vid externa/AI-uppdateringar.
+- MDZip-förstärkning, PDF HiDPI-skalning och mappsortering (#819 / #822 / #823): Apple UTI org.mdzip.mdz, Retina-bildskalning i PDF-export och sorteringsundermeny i filträdet.

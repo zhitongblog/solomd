@@ -1,0 +1,4 @@
+Neu in v5.5.3:
+- Cloud-Sync-Stabilität, klarere Konflikthinweise & einheitliche Diagnose-Logs (#817 / #818 / #821 / #824 / #827 / #829): Korrekturen für Ordner-Umbenennungen, Löschrückstände und Baidu-Shards sowie einheitliche Tageslogs solomd({dev_id})_YYYY-MM-DD.log.
+- Obsidian-Blockreferenzen, YYYY/MM-Tagesnotizen & Scroll-Erhalt (#814 / #820 / #825 / #830): Unterstützung für Obsidian-Blockreferenzen, YYYY/MM-Unterordner bei Tagesnotizen und stabile Scroll-Position nach externen/KI-Änderungen.
+- MDZip-Härtung, PDF-HiDPI-Skalierung & Dateibaum-Sortierung (#819 / #822 / #823): Apple-UTI org.mdzip.mdz für .mdz, Retina-Bildskalierung beim PDF-Export und einstufiges Sortier-Untermenü im Dateibaum.

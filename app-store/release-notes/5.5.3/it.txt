@@ -1,0 +1,4 @@
+Novità in v5.5.3:
+- Affidabilità sync cloud, avvisi di conflitto più leggibili e log unificati (#817 / #818 / #821 / #824 / #827 / #829): risolti problemi su rinomina/eliminazione cartelle, finestra conflitti più chiara e log giornaliero solomd({dev_id})_YYYY-MM-DD.log.
+- Riferimenti blocco Obsidian, sottocartelle YYYY/MM e posizione scorrimento (#814 / #820 / #825 / #830): supporto riferimenti blocco, note giornaliere YYYY/MM e mantenimento posizione dopo ricaricamenti esterni/AI.
+- Sicurezza MDZip, PDF HiDPI e ordinamento albero file (#819 / #822 / #823): UTI Apple org.mdzip.mdz, ridimensionamento PNG HiDPI in PDF e sottomenu di ordinamento per cartella.

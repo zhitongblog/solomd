@@ -1,0 +1,4 @@
+Nowości w v5.5.3:
+- Stabilność synchronizacji, czytelniejsze alerty konfliktów i ujednolicone logi (#817 / #818 / #821 / #824 / #827 / #829): poprawki zmiany nazw i usuwania folderów, czytelniejsze okno konfliktu oraz dziennik solomd({dev_id})_YYYY-MM-DD.log.
+- Odwołania blokowe Obsidian, podkatalogi YYYY/MM i zachowanie przewijania (#814 / #820 / #825 / #830): obsługa odwołań blokowych, notatek dziennych YYYY/MM oraz zachowanie pozycji po przeładowaniu z zewnątrz/AI.
+- Wzmocnienie MDZip, skalowanie HiDPI w PDF i sortowanie (#819 / #822 / #823): Apple UTI org.mdzip.mdz, skalowanie zrzutów Retina w PDF oraz podmenu sortowania folderów.

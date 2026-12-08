@@ -1,0 +1,4 @@
+Nouveautés de la v5.5.3 :
+- Fiabilité de synchronisation, alertes de conflit lisibles et journaux unifiés (#817 / #818 / #821 / #824 / #827 / #829) : correctifs sur les renommages/suppressions cloud, fenêtre de conflit plus claire et journal unifié solomd({dev_id})_YYYY-MM-DD.log.
+- Références de bloc Obsidian, sous-dossiers YYYY/MM et maintien du défilement (#814 / #820 / #825 / #830) : prise en charge des références de bloc, notes quotidiennes YYYY/MM et maintien de la position de lecture après rechargement externe/IA.
+- Durcissement MDZip, PDF HiDPI et tri dans l'arborescence (#819 / #822 / #823) : UTI Apple org.mdzip.mdz, mise à l'échelle Retina dans l'export PDF et sous-menu de tri par dossier.

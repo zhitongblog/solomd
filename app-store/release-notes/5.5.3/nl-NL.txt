@@ -1,0 +1,4 @@
+Nieuw in v5.5.3:
+- Cloud-sync betrouwbaarheid, duidelijke conflictmeldingen en uniforme logs (#817 / #818 / #821 / #824 / #827 / #829): fixes voor map-hernoeming en verwijderrestanten, leesbaardere conflictwaarschuwing en solomd({dev_id})_YYYY-MM-DD.log.
+- Obsidian-blokverwijzingen, YYYY/MM-dagnotities en scrollbehoud (#814 / #820 / #825 / #830): ondersteuning voor blokverwijzingen, YYYY/MM-submappen en behoud van leespositie na externe/AI-updates.
+- MDZip-verbeteringen, PDF HiDPI-schaling en map-sortering (#819 / #822 / #823): Apple UTI org.mdzip.mdz, Retina-afbeeldingsschaling bij PDF-export en sorteersubmenu in de bestandsboom.

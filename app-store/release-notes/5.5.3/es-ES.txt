@@ -1,0 +1,4 @@
+Novedades en v5.5.3:
+- Estabilidad de sincronización, avisos de conflicto más claros y registros unificados (#817 / #818 / #821 / #824 / #827 / #829): mejoras en renombrado/borrado en la nube, modal de conflictos más legible y registro diario solomd({dev_id})_YYYY-MM-DD.log.
+- Referencias de bloque de Obsidian, subcarpetas YYYY/MM y posición de lectura (#814 / #820 / #825 / #830): soporte para referencias de bloque, notas diarias en YYYY/MM y conservación del desplazamiento tras recargas externas o de IA.
+- Mejoras en MDZip, PDF HiDPI y ordenación en árbol (#819 / #822 / #823): UTI org.mdzip.mdz para .mdz en macOS/iOS, escalado HiDPI en PDF y submenú de ordenación por carpeta.
