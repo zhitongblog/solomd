@@ -201,7 +201,7 @@ fn probe_address_connectable(addr: &str) -> bool {
         trimmed,
         gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
             | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
-        gio::DBusAuthObserver::NONE,
+        None::<&gio::DBusAuthObserver>,
         gio::Cancellable::NONE,
     )
     .is_ok()
