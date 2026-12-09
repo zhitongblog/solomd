@@ -1,0 +1,4 @@
+Neu in v5.5.4:
+- Einheitliche Sync-Wiederherstellung & Fast-Fail (#834 / #835): Geführte Wiederherstellung bei abgelaufenem OAuth, WebDAV/R2-Auth-Fehlern, Passwort-Abweichungen und fehlenden Vault-Ordnern inkl. Baidu-Fast-Fail und erweiterten Sync-Logs.
+- Konflikt-Dialog & Schutz gelöschter Ordner (#831 / #832 / #833): Vollständige scrollbare Konfliktdateiliste, Leertaste/Enter-Bestätigung und Schutz vor Wiederherstellung gelöschter Ordner.
+- Markdown-Rendering & PDF-Bildskalierung (#823 / #836): Korrekturen für ungeschlossene HTML-Blöcke, Live-Edit-Callouts, verschachtelte Codeblöcke in Zitaten sowie natürliche PDF-Bildskalierung.

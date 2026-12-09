@@ -1,0 +1,4 @@
+Novedades en v5.5.4:
+- Recuperación guiada de sincronización y fallo rápido (#834 / #835): recuperación unificada para OAuth expirado, errores de WebDAV/R2, contraseñas incorrectas y carpetas faltantes, con desbloqueo del 5% y nuevos registros.
+- Mejoras en conflictos y protección de carpetas eliminadas (#831 / #832 / #833): lista completa desplazable de archivos en conflicto, confirmación con Espacio/Enter y prevención de resurrección de carpetas borradas.
+- Renderizado Markdown y escala de imágenes PDF (#823 / #836): corrección de bloques HTML CommonMark sin cerrar, callouts en Live Edit, bloques de código en citas y escala natural en PDF.

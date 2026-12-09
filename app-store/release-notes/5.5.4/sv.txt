@@ -1,0 +1,4 @@
+Nyheter i v5.5.4:
+- Enhetlig återställning av synk-autentisering (#834 / #835): guidad återställning vid utgången OAuth, WebDAV/R2-fel, fel lösenfras och saknade mappar samt åtgärd för fastnad 5%-indikator.
+- Konfliktdialog & skydd för raderade mappar (#831 / #832 / #833): fullständig rullningsbar lista över konfliktfiler, Mellanslag/Enter-bekräftelse och skydd mot att raderade mappar återuppstår.
+- Markdown-rendering & PDF-bildskala (#823 / #836): fixar för ostängda HTML-block, Live Edit-callouts, kodblock i citat samt naturlig bildskala i PDF.

@@ -1,0 +1,4 @@
+Nowości w v5.5.4:
+- Ujednolicone odzyskiwanie autoryzacji synchronizacji (#834 / #835): prowadzone odzyskiwanie dla wygasłego OAuth, błędów WebDAV/R2, niezgodnego hasła i brakujących folderów oraz odblokowanie postępu 5%.
+- Okno konfliktów i ochrona usuniętych folderów (#831 / #832 / #833): pełna przewijana lista plików w konflikcie, potwierdzanie Spacją/Enterem i blokada przywracania usuniętych folderów.
+- Renderowanie Markdown i skala obrazów PDF (#823 / #836): poprawki niezamkniętych bloków HTML, calloutów Live Edit, bloków kodu w cytatach i naturalnej skali obrazów w PDF.

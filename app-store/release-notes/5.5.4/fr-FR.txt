@@ -1,0 +1,4 @@
+Nouveautés de la v5.5.4 :
+- Récupération guidée de synchronisation et échec rapide (#834 / #835) : récupération unifiée pour OAuth expiré, erreurs WebDAV/R2, mot de passe erroné et dossiers manquants, déblocage de la barre à 5 % et journaux enrichis.
+- Conflits et protection des dossiers supprimés (#831 / #832 / #833) : liste complète défilante des fichiers en conflit, confirmation Espace/Entrée et prévention de la réapparition des dossiers supprimés.
+- Rendu Markdown et échelle d'images PDF (#823 / #836) : correction des blocs HTML non fermés, callouts Live Edit, blocs de code dans les citations et échelle naturelle des images PDF.

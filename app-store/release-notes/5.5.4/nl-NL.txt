@@ -1,0 +1,4 @@
+Nieuw in v5.5.4:
+- Geünificeerd sync-herstel en fast-fail (#834 / #835): begeleide herstelstroom voor verlopen OAuth, WebDAV/R2-fouten, wachtwoord-mismatch en ontbrekende mappen, plus deblokkering van vastgelopen 5%-voortgang.
+- Conflictvenster & mapverwijderbescherming (#831 / #832 / #833): volledige scrollbare lijst met conflictbestanden, Spatie/Enter-bevestiging en bescherming tegen terugkerende verwijderde mappen.
+- Markdown-rendering & PDF-afbeeldingsschaal (#823 / #836): fixes voor ongesloten HTML-blokken, Live Edit-callouts, codeblokken in citaten en natuurlijke PDF-afbeeldingsschaal.

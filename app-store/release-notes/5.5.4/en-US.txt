@@ -1,0 +1,4 @@
+What's New in v5.5.4:
+- Unified Cloud Sync Auth Recovery & Fast-Fail (#834 / #835): added unified guided recovery for expired OAuth sessions, WebDAV/R2 auth errors, passphrase mismatches, and missing vault folders; fast-failed Baidu Netdisk errno=-6 expiry, unblocked stuck 5% sync progress UI, and added sync trigger/failure logs.
+- Conflict Modal UX & Deleted-Folder Protection (#831 / #832 / #833): displayed the full conflict file list with vertical scroll, added Space/Enter keyboard confirmation on conflict fix dialogs, and prevented deleted folders from resurrecting on partial pushes.
+- Markdown Rendering & PDF Image Scale (#823 / #836): fixed rendering of unclosed CommonMark HTML blocks, Live Edit callouts, and blockquote-nested fenced code blocks, and preserved natural image scale in PDF exports.

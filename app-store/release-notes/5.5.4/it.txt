@@ -1,0 +1,4 @@
+Novità in v5.5.4:
+- Ripristino guidato sincronizzazione e fast-fail (#834 / #835): ripristino unificato per OAuth scaduto, errori WebDAV/R2, passphrase errata e cartelle mancanti, sblocco della UI al 5% e nuovi log.
+- UX conflitti e protezione cartelle eliminate (#831 / #832 / #833): elenco completo scorrevole dei file in conflitto, conferma con Spazio/Invio e prevenzione del ripristino indesiderato di cartelle eliminate.
+- Rendering Markdown e scala immagini PDF (#823 / #836): corretti blocchi HTML CommonMark non chiusi, callout Live Edit, blocchi di codice nelle citazioni e scala naturale delle immagini in PDF.

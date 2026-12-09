@@ -1,0 +1,4 @@
+v5.5.4 Yenilikleri:
+- Birleşik Eşzamanlama Kimlik Kurtarma (#834 / #835): süresi dolan OAuth, WebDAV/R2 kimlik hataları, parola uyuşmazlığı ve eksik klasörler için rehberli kurtarma, %5 takılma düzeltmesi ve yeni günlükler.
+- Çakışma Penceresi ve Silinen Klasör Koruması (#831 / #832 / #833): kaydırılabilir tam çakışma dosya listesi, Boşluk/Enter onayı ve kısmi gönderimde silinen klasörlerin geri dönmesini engelleme.
+- Markdown İşleme ve PDF Görsel Ölçeği (#823 / #836): kapanmamış HTML blokları, Live Edit çağrı kutuları, alıntı içi kod blokları ve doğal PDF görsel ölçeği düzeltildi.

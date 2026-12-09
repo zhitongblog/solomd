@@ -1,0 +1,4 @@
+Novidades da v5.5.4:
+- Recuperação guiada de autenticação e falha rápida (#834 / #835): fluxo unificado para OAuth expirado, erros WebDAV/R2, senha incorreta e pastas ausentes, desbloqueando a UI travada em 5% e adicionando logs.
+- UX de conflitos e proteção de pastas excluídas (#831 / #832 / #833): lista completa rolável de arquivos em conflito, confirmação por Espaço/Enter e prevenção de ressurreição de pastas apagadas.
+- Renderização Markdown e escala de imagens PDF (#823 / #836): correção de blocos HTML não fechados, callouts no Live Edit, blocos de código em citações e escala natural em PDF.
