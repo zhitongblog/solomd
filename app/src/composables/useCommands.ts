@@ -11,8 +11,15 @@ import { useExport } from './useExport';
 import { useToastsStore } from '../stores/toasts';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { openNewWindow } from '../lib/new-window';
-import { open as openFileDialog } from '@tauri-apps/plugin-dialog';
+import { open as openFileDialog, confirm as confirmDialog } from '@tauri-apps/plugin-dialog';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import {
+  classifySyncAuthIssue,
+  clearSyncAuthIssue,
+  openSyncSettingsForIssue,
+  reportSyncAuthIssue,
+  type SyncIssueChannel,
+} from '../lib/sync-auth-guide';
 // opencc-js + pinyin-pro are dictionaries, not code; loading them at startup
 // cost every launch for a command most users never run.
 const loadChineseConvert = () => import('../lib/chinese-convert');
@@ -68,6 +75,32 @@ export function useCommands(): Command[] {
   const ws = useWorkspaceStore();
   const ghSync = useGithubSyncStore();
   const ghSyncOps = useGithubSync();
+
+  /** #835 — Guide users directly to the right Sync settings sub-tab on auth/passphrase/dir failures. */
+  async function guideManualSyncAuthError(
+    channel: SyncIssueChannel,
+    err: unknown,
+    provider?: string,
+  ): Promise<boolean> {
+    const issue = classifySyncAuthIssue(channel, err, provider);
+    if (!issue) return false;
+    reportSyncAuthIssue(issue);
+    const isZh = settings.language === 'zh';
+    const title = isZh ? issue.titleZh : issue.titleEn;
+    const body = isZh ? issue.detailZh : issue.detailEn;
+    const okLabel = isZh ? issue.actionLabelZh : issue.actionLabelEn;
+    const cancelLabel = isZh ? '稍后处理' : 'Later';
+    const goFix = await confirmDialog(body, {
+      title,
+      kind: 'warning',
+      okLabel,
+      cancelLabel,
+    }).catch(() => window.confirm(`${title}\n\n${body}`));
+    if (goFix) {
+      openSyncSettingsForIssue(issue);
+    }
+    return true;
+  }
 
   /** Heading folding runs inside the editor component; the focused pane picks
    *  the event up (same routing as find). */
@@ -912,13 +945,16 @@ export function useCommands(): Command[] {
             passphrase: settings.webdavPassphrase,
             triggerReason: '客户端手工执行同步上传',
           });
+          clearSyncAuthIssue('webdav');
           toasts.success(
             settings.language === 'zh'
               ? `WebDAV 上传完成（共上传 ${res.uploaded} 个文件）`
               : `WebDAV upload complete (${res.uploaded} files uploaded)`,
           );
         } catch (e) {
-          toasts.warning(`WebDAV: ${e}`);
+          if (!(await guideManualSyncAuthError('webdav', e))) {
+            toasts.warning(`WebDAV: ${e}`);
+          }
         }
       },
     },
@@ -951,6 +987,7 @@ export function useCommands(): Command[] {
             maxVersions: settings.syncMaxVersions,
             triggerReason: '客户端手工执行同步下载',
           });
+          clearSyncAuthIssue('webdav');
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(
@@ -963,7 +1000,9 @@ export function useCommands(): Command[] {
             window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
           }
         } catch (e) {
-          toasts.warning(`WebDAV: ${e}`);
+          if (!(await guideManualSyncAuthError('webdav', e))) {
+            toasts.warning(`WebDAV: ${e}`);
+          }
         }
       },
     },
@@ -1020,10 +1059,13 @@ export function useCommands(): Command[] {
             maxVersions: settings.syncMaxVersions,
             triggerReason: '客户端手工执行同步上传',
           });
+          clearSyncAuthIssue('cloud_api');
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
         } catch (e) {
-          toasts.warning(`Cloud API: ${e}`);
+          if (!(await guideManualSyncAuthError('cloud_api', e, settings.cloudApiProvider))) {
+            toasts.warning(`Cloud API: ${e}`);
+          }
         }
       },
     },
@@ -1074,6 +1116,7 @@ export function useCommands(): Command[] {
             maxVersions: settings.syncMaxVersions,
             triggerReason: '客户端手工执行同步下载',
           });
+          clearSyncAuthIssue('cloud_api');
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
@@ -1081,7 +1124,9 @@ export function useCommands(): Command[] {
             window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
           }
         } catch (e) {
-          toasts.warning(`Cloud API: ${e}`);
+          if (!(await guideManualSyncAuthError('cloud_api', e, settings.cloudApiProvider))) {
+            toasts.warning(`Cloud API: ${e}`);
+          }
         }
       },
     },
@@ -1115,10 +1160,13 @@ export function useCommands(): Command[] {
             maxVersions: settings.syncMaxVersions,
             triggerReason: '客户端手工执行同步上传',
           });
+          clearSyncAuthIssue('local_vault');
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
         } catch (e) {
-          toasts.warning(`Cloud Folder: ${e}`);
+          if (!(await guideManualSyncAuthError('local_vault', e))) {
+            toasts.warning(`Cloud Folder: ${e}`);
+          }
         }
       },
     },
@@ -1152,6 +1200,7 @@ export function useCommands(): Command[] {
             maxVersions: settings.syncMaxVersions,
             triggerReason: '客户端手工执行同步下载',
           });
+          clearSyncAuthIssue('local_vault');
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
@@ -1159,7 +1208,9 @@ export function useCommands(): Command[] {
             window.dispatchEvent(new CustomEvent('solomd:open-sync-conflicts'));
           }
         } catch (e) {
-          toasts.warning(`Cloud Folder: ${e}`);
+          if (!(await guideManualSyncAuthError('local_vault', e))) {
+            toasts.warning(`Cloud Folder: ${e}`);
+          }
         }
       },
     },

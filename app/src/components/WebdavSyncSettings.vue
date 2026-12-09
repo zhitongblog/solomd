@@ -9,6 +9,14 @@ import { useWorkspaceStore } from '../stores/workspace';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import { requestSyncConflictGuard } from '../lib/conflict-warning';
+import {
+  SYNC_AUTH_ISSUE_EVENT,
+  classifySyncAuthIssue,
+  clearSyncAuthIssue,
+  getActiveSyncAuthIssue,
+  reportSyncAuthIssue,
+  type SyncAuthGuideIssue,
+} from '../lib/sync-auth-guide';
 
 export type SyncSubTab = 'git' | 'vaults' | 'cloud_api' | 'local_vault' | 'webdav' | 'history';
 
@@ -33,6 +41,15 @@ const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
+
+// #835 — Track active auth / credential / passphrase / missing-folder issue for inline recovery banners
+const activeAuthIssue = ref<SyncAuthGuideIssue | null>(getActiveSyncAuthIssue());
+function onSyncAuthIssueUpdate(ev: Event) {
+  activeAuthIssue.value = (ev as CustomEvent<SyncAuthGuideIssue | null>).detail ?? null;
+}
+function dismissAuthIssue(channel: 'cloud_api' | 'webdav' | 'local_vault') {
+  clearSyncAuthIssue(channel);
+}
 
 const vaultSyncBusyId = ref('');
 
@@ -401,6 +418,8 @@ onMounted(async () => {
   } catch {
     unlistenSyncProgress = null;
   }
+  window.addEventListener(SYNC_AUTH_ISSUE_EVENT, onSyncAuthIssueUpdate as EventListener);
+  activeAuthIssue.value = getActiveSyncAuthIssue();
   try {
     detectedCloudDirs.value = await invoke<DetectedCloudDir[]>('cloud_vault_detect_local_dirs');
   } catch {
@@ -410,6 +429,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('solomd:snapshot-saved', handleSnapshotSavedForShard);
+  window.removeEventListener(SYNC_AUTH_ISSUE_EVENT, onSyncAuthIssueUpdate as EventListener);
   if (unlistenSyncProgress) {
     unlistenSyncProgress();
     unlistenSyncProgress = null;
@@ -419,6 +439,7 @@ onBeforeUnmount(() => {
 function applyDetectedCloudDir(dir: string) {
   settings.cloudVaultDir = dir;
   settings.persist();
+  clearSyncAuthIssue('local_vault');
   toasts.success(
     settings.language === 'zh'
       ? `已填入网盘专用目录：${dir}`
@@ -605,6 +626,7 @@ async function pollDeviceAuth() {
     if (res.status === 'ok' && res.access_token) {
       settings.cloudApiToken = res.access_token;
       settings.persist();
+      clearSyncAuthIssue('cloud_api');
       apiStatusKind.value = 'ok';
       apiDeviceCode.value = '';
       toasts.success(res.message);
@@ -688,6 +710,7 @@ async function pushCloudApi(repairMissing = false) {
     });
     apiStatusText.value = res.message;
     apiStatusKind.value = 'ok';
+    clearSyncAuthIssue('cloud_api');
     finishChannelProgress('cloud_api', true, `✅ ${res.message}`);
     toasts.success(res.message);
     if ((res.remote_updates_available ?? 0) > 0) {
@@ -698,6 +721,8 @@ async function pushCloudApi(repairMissing = false) {
     const msg = String((e as Error)?.message ?? e);
     apiStatusText.value = msg;
     apiStatusKind.value = 'err';
+    const authIssue = classifySyncAuthIssue('cloud_api', e, settings.cloudApiProvider);
+    if (authIssue) reportSyncAuthIssue(authIssue);
     finishChannelProgress('cloud_api', false, `❌ ${msg}`);
     toasts.error(msg);
     if (await confirmPushConflict(msg)) {
@@ -749,6 +774,7 @@ async function pullCloudApi() {
     });
     apiStatusText.value = res.message;
     apiStatusKind.value = 'ok';
+    clearSyncAuthIssue('cloud_api');
     finishChannelProgress('cloud_api', true, `✅ ${res.message}`);
     toasts.success(res.message);
     window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
@@ -760,6 +786,8 @@ async function pullCloudApi() {
     const msg = String((e as Error)?.message ?? e);
     apiStatusText.value = msg;
     apiStatusKind.value = 'err';
+    const authIssue = classifySyncAuthIssue('cloud_api', e, settings.cloudApiProvider);
+    if (authIssue) reportSyncAuthIssue(authIssue);
     finishChannelProgress('cloud_api', false, `❌ ${msg}`);
     toasts.error(msg);
   } finally {
@@ -770,6 +798,15 @@ async function pullCloudApi() {
 function saveConfig() {
   syncSharedPassphrase();
   settings.persist();
+  // #835 — Updating token/password/passphrase/folder clears stale recovery banners
+  // for the currently visible sync tab so the user gets immediate feedback.
+  if (
+    currentTab.value === 'cloud_api' ||
+    currentTab.value === 'webdav' ||
+    currentTab.value === 'local_vault'
+  ) {
+    clearSyncAuthIssue(currentTab.value);
+  }
 }
 
 function applyPreset(url: string) {
@@ -870,6 +907,7 @@ async function pushWorkspace(repairMissing = false) {
     });
     statusText.value = res.message;
     statusKind.value = 'ok';
+    clearSyncAuthIssue('webdav');
     finishChannelProgress('webdav', true, `✅ ${res.message}`);
     toasts.success(res.message);
     if ((res.remote_updates_available ?? 0) > 0) {
@@ -880,6 +918,8 @@ async function pushWorkspace(repairMissing = false) {
     const msg = String((e as Error)?.message ?? e);
     statusText.value = msg;
     statusKind.value = 'err';
+    const authIssue = classifySyncAuthIssue('webdav', e);
+    if (authIssue) reportSyncAuthIssue(authIssue);
     finishChannelProgress('webdav', false, `❌ ${msg}`);
     toasts.error(msg);
     if (await confirmPushConflict(msg)) {
@@ -924,6 +964,7 @@ async function pullWorkspace() {
     });
     statusText.value = res.message;
     statusKind.value = 'ok';
+    clearSyncAuthIssue('webdav');
     finishChannelProgress('webdav', true, `✅ ${res.message}`);
     toasts.success(res.message);
     window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
@@ -935,6 +976,8 @@ async function pullWorkspace() {
     const msg = String((e as Error)?.message ?? e);
     statusText.value = msg;
     statusKind.value = 'err';
+    const authIssue = classifySyncAuthIssue('webdav', e);
+    if (authIssue) reportSyncAuthIssue(authIssue);
     finishChannelProgress('webdav', false, `❌ ${msg}`);
     toasts.error(msg);
   } finally {
@@ -1023,6 +1066,7 @@ async function pushCloudVault(repairMissing = false) {
     });
     vaultStatusText.value = res.message;
     vaultStatusKind.value = 'ok';
+    clearSyncAuthIssue('local_vault');
     finishChannelProgress('local_vault', true, `✅ ${res.message}`);
     toasts.success(res.message);
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
@@ -1033,6 +1077,8 @@ async function pushCloudVault(repairMissing = false) {
     const msg = String((e as Error)?.message ?? e);
     vaultStatusText.value = msg;
     vaultStatusKind.value = 'err';
+    const authIssue = classifySyncAuthIssue('local_vault', e);
+    if (authIssue) reportSyncAuthIssue(authIssue);
     finishChannelProgress('local_vault', false, `❌ ${msg}`);
     toasts.error(msg);
     if (await confirmPushConflict(msg)) {
@@ -1074,6 +1120,7 @@ async function pullCloudVault() {
     });
     vaultStatusText.value = res.message;
     vaultStatusKind.value = 'ok';
+    clearSyncAuthIssue('local_vault');
     finishChannelProgress('local_vault', true, `✅ ${res.message}`);
     toasts.success(res.message);
     window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
@@ -1085,6 +1132,8 @@ async function pullCloudVault() {
     const msg = String((e as Error)?.message ?? e);
     vaultStatusText.value = msg;
     vaultStatusKind.value = 'err';
+    const authIssue = classifySyncAuthIssue('local_vault', e);
+    if (authIssue) reportSyncAuthIssue(authIssue);
     finishChannelProgress('local_vault', false, `❌ ${msg}`);
     toasts.error(msg);
   } finally {
@@ -1278,6 +1327,25 @@ async function pullCloudVault() {
       <h4 class="settings__heading">
         {{ settings.language === 'zh' ? 'WebDAV 同步' : 'WebDAV Sync' }}
       </h4>
+      <div
+        v-if="activeAuthIssue && activeAuthIssue.channel === 'webdav'"
+        class="webdav-sync__auth-guide"
+        role="alert"
+      >
+        <div class="webdav-sync__auth-guide-head">
+          <strong>⚠ {{ settings.language === 'zh' ? activeAuthIssue.titleZh : activeAuthIssue.titleEn }}</strong>
+          <button
+            type="button"
+            class="webdav-sync__auth-guide-dismiss"
+            @click="dismissAuthIssue('webdav')"
+          >
+            {{ settings.language === 'zh' ? '知道了' : 'Dismiss' }}
+          </button>
+        </div>
+        <p class="webdav-sync__auth-guide-desc">
+          {{ settings.language === 'zh' ? activeAuthIssue.detailZh : activeAuthIssue.detailEn }}
+        </p>
+      </div>
       <div class="webdav-sync__info-banner">
         <strong>{{ settings.language === 'zh' ? '说明：' : 'Note: ' }}</strong>
         {{
@@ -1621,6 +1689,25 @@ async function pullCloudVault() {
             : 'Personal Cloud Drive Local Sync Folder'
         }}
       </h4>
+      <div
+        v-if="activeAuthIssue && activeAuthIssue.channel === 'local_vault'"
+        class="webdav-sync__auth-guide"
+        role="alert"
+      >
+        <div class="webdav-sync__auth-guide-head">
+          <strong>⚠ {{ settings.language === 'zh' ? activeAuthIssue.titleZh : activeAuthIssue.titleEn }}</strong>
+          <button
+            type="button"
+            class="webdav-sync__auth-guide-dismiss"
+            @click="dismissAuthIssue('local_vault')"
+          >
+            {{ settings.language === 'zh' ? '知道了' : 'Dismiss' }}
+          </button>
+        </div>
+        <p class="webdav-sync__auth-guide-desc">
+          {{ settings.language === 'zh' ? activeAuthIssue.detailZh : activeAuthIssue.detailEn }}
+        </p>
+      </div>
       <div class="webdav-sync__info-banner">
         <strong>{{ settings.language === 'zh' ? '说明：' : 'Note: ' }}</strong>
         {{
@@ -1904,6 +1991,41 @@ async function pullCloudVault() {
             : 'Direct Cloud Drive & Object Storage API'
         }}
       </h4>
+      <div
+        v-if="activeAuthIssue && activeAuthIssue.channel === 'cloud_api'"
+        class="webdav-sync__auth-guide"
+        role="alert"
+      >
+        <div class="webdav-sync__auth-guide-head">
+          <strong>⚠ {{ settings.language === 'zh' ? activeAuthIssue.titleZh : activeAuthIssue.titleEn }}</strong>
+          <button
+            type="button"
+            class="webdav-sync__auth-guide-dismiss"
+            @click="dismissAuthIssue('cloud_api')"
+          >
+            {{ settings.language === 'zh' ? '知道了' : 'Dismiss' }}
+          </button>
+        </div>
+        <p class="webdav-sync__auth-guide-desc">
+          {{ settings.language === 'zh' ? activeAuthIssue.detailZh : activeAuthIssue.detailEn }}
+        </p>
+        <div
+          v-if="activeAuthIssue.kind === 'oauth_expired' && settings.cloudApiProvider !== 'r2'"
+          class="webdav-sync__auth-guide-actions"
+        >
+          <button
+            type="button"
+            class="settings__btn-primary"
+            @click="openQuickBrowserAuth"
+          >
+            {{
+              settings.language === 'zh'
+                ? '🚀 立即重新授权登录'
+                : '🚀 Re-authorize in Browser Now'
+            }}
+          </button>
+        </div>
+      </div>
       <div class="webdav-sync__info-banner">
         <strong>{{ settings.language === 'zh' ? '说明：' : 'Note: ' }}</strong>
         {{
@@ -2734,5 +2856,49 @@ async function pullCloudVault() {
 }
 .webdav-sync__shard-count {
   opacity: 0.85;
+}
+.webdav-sync__auth-guide {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, #d97706 48%, transparent);
+  background: color-mix(in srgb, #f59e0b 12%, var(--bg));
+  color: var(--text);
+}
+.webdav-sync__auth-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: #b45309;
+}
+:root[data-theme-family='dark'] .webdav-sync__auth-guide-head {
+  color: #fbbf24;
+}
+.webdav-sync__auth-guide-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-2, var(--text));
+}
+.webdav-sync__auth-guide-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.webdav-sync__auth-guide-dismiss {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.webdav-sync__auth-guide-dismiss:hover {
+  color: var(--text);
 }
 </style>

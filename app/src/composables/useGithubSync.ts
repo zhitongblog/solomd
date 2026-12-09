@@ -21,6 +21,15 @@ import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import { hasGitBackend } from '../lib/platform';
 import { requestSyncConflictGuard } from '../lib/conflict-warning';
+import {
+  classifySyncAuthIssue,
+  clearSyncAuthIssue,
+  hasPromptedSyncAuthIssue,
+  markSyncAuthIssuePrompted,
+  openSyncSettingsForIssue,
+  reportSyncAuthIssue,
+  type SyncIssueChannel,
+} from '../lib/sync-auth-guide';
 
 export function useGithubSync() {
   const sync = useGithubSyncStore();
@@ -67,21 +76,41 @@ export function useGithubSync() {
   let pendingConflictUploadNotify = false;
   // #834 — Track why the next auto-push was queued so sync logs record exact trigger causes.
   let pendingPushTriggerReason = '自动同步上传';
-  // #835 — Debounce background auth-expired warnings so users see them without toast spam.
-  let lastAuthWarningAt = 0;
+  // #835 — Prevent overlapping guided re-auth dialogs across simultaneous push/pull triggers.
+  let authGuideDialogActive = false;
 
-  function isCloudAuthError(err: unknown): boolean {
-    const msg = String((err as Error)?.message ?? err ?? '');
-    return /errno=-6|errno=110|errno=111|Invalid Bduss|授权已过期|重新授权登录|HTTP 401|\b401\b/i.test(msg);
-  }
-
-  function warnBackgroundAuthError(label: string, err: unknown): void {
-    if (!isCloudAuthError(err)) return;
-    const now = Date.now();
-    if (now - lastAuthWarningAt < 10 * 60_000) return;
-    lastAuthWarningAt = now;
-    const msg = String((err as Error)?.message ?? err ?? '');
-    toasts.warning(`${label}: ${msg}`, 8000);
+  async function handleSyncAuthIssue(
+    channel: SyncIssueChannel,
+    err: unknown,
+    provider?: string,
+  ): Promise<boolean> {
+    const issue = classifySyncAuthIssue(channel, err, provider);
+    if (!issue) return false;
+    reportSyncAuthIssue(issue);
+    if (authGuideDialogActive || hasPromptedSyncAuthIssue(issue.key)) {
+      return true;
+    }
+    markSyncAuthIssuePrompted(issue.key);
+    authGuideDialogActive = true;
+    try {
+      const isZh = settings.language === 'zh';
+      const title = isZh ? issue.titleZh : issue.titleEn;
+      const body = isZh ? issue.detailZh : issue.detailEn;
+      const okLabel = isZh ? issue.actionLabelZh : issue.actionLabelEn;
+      const cancelLabel = isZh ? '稍后处理' : 'Later';
+      const goFix = await tauriConfirm(body, {
+        title,
+        kind: 'warning',
+        okLabel,
+        cancelLabel,
+      }).catch(() => window.confirm(`${title}\n\n${body}`));
+      if (goFix) {
+        openSyncSettingsForIssue(issue);
+      }
+    } finally {
+      authGuideDialogActive = false;
+    }
+    return true;
   }
 
   function formatMutationTriggerReason(source?: string): string {
@@ -137,9 +166,17 @@ export function useGithubSync() {
    * blocking confirmation dialog so the user cannot miss it and can pull
    * immediately to merge conflicts.
    */
-  async function handlePushConflictError(label: string, err: unknown): Promise<void> {
+  async function handlePushConflictError(
+    label: string,
+    err: unknown,
+    channel?: SyncIssueChannel,
+    provider?: string,
+  ): Promise<void> {
     const msg = String((err as Error)?.message ?? err);
     if (!msg.includes('检测到多端并发修改') && !/concurrent modification/i.test(msg)) {
+      if (channel && (await handleSyncAuthIssue(channel, err, provider))) {
+        return;
+      }
       toasts.warning(`${label}: ${msg}`);
       return;
     }
@@ -228,13 +265,14 @@ export function useGithubSync() {
           maxVersions: settings.syncMaxVersions,
           triggerReason,
         });
+        clearSyncAuthIssue('webdav');
         totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
           postPushPullNeeded = true;
         }
       } catch (e) {
         hadPushError = true;
-        await handlePushConflictError('WebDAV', e);
+        await handlePushConflictError('WebDAV', e, 'webdav');
       }
     }
 
@@ -255,13 +293,14 @@ export function useGithubSync() {
           maxVersions: settings.syncMaxVersions,
           triggerReason,
         });
+        clearSyncAuthIssue('local_vault');
         totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
           postPushPullNeeded = true;
         }
       } catch (e) {
         hadPushError = true;
-        await handlePushConflictError('Cloud Vault', e);
+        await handlePushConflictError('Cloud Vault', e, 'local_vault');
       }
     }
 
@@ -301,13 +340,14 @@ export function useGithubSync() {
           maxVersions: settings.syncMaxVersions,
           triggerReason,
         });
+        clearSyncAuthIssue('cloud_api');
         totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
           postPushPullNeeded = true;
         }
       } catch (e) {
         hadPushError = true;
-        await handlePushConflictError('Cloud API', e);
+        await handlePushConflictError('Cloud API', e, 'cloud_api', settings.cloudApiProvider);
       }
     }
 
@@ -482,10 +522,11 @@ export function useGithubSync() {
           maxVersions: settings.syncMaxVersions,
           triggerReason,
         });
+        clearSyncAuthIssue('webdav');
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
       } catch (e) {
-        warnBackgroundAuthError('WebDAV', e);
+        await handleSyncAuthIssue('webdav', e);
       }
     }
 
@@ -505,10 +546,11 @@ export function useGithubSync() {
           maxVersions: settings.syncMaxVersions,
           triggerReason,
         });
+        clearSyncAuthIssue('local_vault');
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
       } catch (e) {
-        warnBackgroundAuthError('Cloud Vault', e);
+        await handleSyncAuthIssue('local_vault', e);
       }
     }
 
@@ -546,10 +588,11 @@ export function useGithubSync() {
           maxVersions: settings.syncMaxVersions,
           triggerReason,
         });
+        clearSyncAuthIssue('cloud_api');
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
       } catch (e) {
-        warnBackgroundAuthError('Cloud API', e);
+        await handleSyncAuthIssue('cloud_api', e, settings.cloudApiProvider);
       }
     }
 

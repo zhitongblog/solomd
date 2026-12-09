@@ -14,6 +14,13 @@ import {
 } from './daily-notes.ts';
 import { parseConflictWarningMessage } from './conflict-warning.ts';
 import {
+  classifySyncAuthIssue,
+  clearSyncAuthIssue,
+  getActiveSyncAuthIssue,
+  reportSyncAuthIssue,
+  resetSyncAuthGuideStateForTests,
+} from './sync-auth-guide.ts';
+import {
   extractBlockIds,
   findBlockIdLine,
   isAbsoluteLocalPath,
@@ -312,11 +319,64 @@ describe('#834 & #835 — Sync trigger-reason/failure logging, Baidu errno=-6 fa
     assert.match(syncRs, /fn log_sync_trigger_reason\(/);
     assert.match(ghSyncTs, /文件保存触发自动上传/);
     assert.match(ghSyncTs, /客户端启动自动同步下载/);
-    assert.match(ghSyncTs, /warnBackgroundAuthError/);
+    assert.match(ghSyncTs, /handleSyncAuthIssue/);
     assert.match(commandsTs, /客户端手工执行同步上传/);
     assert.match(commandsTs, /客户端手工执行同步下载/);
     assert.match(settingsVue, /设置页手工执行同步上传/);
     assert.match(settingsVue, /设置页手工执行同步下载/);
+    assert.match(settingsVue, /webdav-sync__auth-guide/);
+    assert.match(statsPillVue, /stats-pill__auth-alert/);
+  });
+
+  it('classifies OAuth expiry, R2/WebDAV auth failure, passphrase mismatch, and missing vault dir accurately', () => {
+    resetSyncAuthGuideStateForTests();
+
+    const baidu = classifySyncAuthIssue(
+      'cloud_api',
+      '百度网盘授权已过期或失效（errno=-6 Invalid Bduss）',
+      'baidu',
+    );
+    assert.equal(baidu?.kind, 'oauth_expired');
+    assert.equal(baidu?.channel, 'cloud_api');
+    assert.match(baidu?.titleZh ?? '', /百度网盘授权已过期/);
+
+    const onedrive = classifySyncAuthIssue(
+      'cloud_api',
+      'OneDrive API error: InvalidAuthenticationToken (HTTP 401)',
+      'onedrive',
+    );
+    assert.equal(onedrive?.kind, 'oauth_expired');
+    assert.match(onedrive?.titleZh ?? '', /OneDrive授权已过期/);
+
+    const r2 = classifySyncAuthIssue('cloud_api', 'HTTP 403 InvalidAccessKeyId', 'r2');
+    assert.equal(r2?.kind, 'credentials_invalid');
+    assert.match(r2?.titleZh ?? '', /Cloudflare R2/);
+
+    const webdav = classifySyncAuthIssue('webdav', 'HTTP 401 Unauthorized', undefined);
+    assert.equal(webdav?.kind, 'credentials_invalid');
+    assert.equal(webdav?.channel, 'webdav');
+
+    const passErr = classifySyncAuthIssue('webdav', '解密失败：加密口令不匹配');
+    assert.equal(passErr?.kind, 'passphrase_mismatch');
+
+    const vaultDir = classifySyncAuthIssue('local_vault', '本地网盘同步目录不存在');
+    assert.equal(vaultDir?.kind, 'vault_dir_missing');
+
+    // Conflicts and transient network blips must NOT be misclassified as auth issues
+    assert.equal(
+      classifySyncAuthIssue('cloud_api', '检测到多端并发修改，为避免覆盖请先拉取', 'baidu'),
+      null,
+    );
+    assert.equal(classifySyncAuthIssue('cloud_api', 'error sending request: timed out', 'baidu'), null);
+
+    // State lifecycle: report -> active -> clear
+    assert.ok(baidu);
+    reportSyncAuthIssue(baidu);
+    assert.equal(getActiveSyncAuthIssue()?.key, baidu.key);
+    clearSyncAuthIssue('webdav');
+    assert.equal(getActiveSyncAuthIssue()?.key, baidu.key);
+    clearSyncAuthIssue('cloud_api');
+    assert.equal(getActiveSyncAuthIssue(), null);
   });
 });
 

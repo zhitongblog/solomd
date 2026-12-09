@@ -248,7 +248,8 @@ function onInsertTableConfirm(rows: number, cols: number, align: 'left' | 'cente
 // (e.g. the AI button → `integrations`), set this before opening; the
 // SettingsPanel watches it and switches activeCategory accordingly.
 const settingsInitialSection = ref<string | null>(null);
-function openSettingsAt(section: string | null = null) {
+const settingsInitialSyncBranch = ref<string | null>(null);
+function openSettingsAt(section: string | null = null, syncBranch: string | null = null) {
   // Every "AI isn't set up yet" path (toolbar AI, rewrite overlay, agent
   // panel) lands here with `integrations`. Until the wizard has been seen,
   // that first reach for AI gets the guided setup instead of a settings page.
@@ -257,6 +258,7 @@ function openSettingsAt(section: string | null = null) {
     return;
   }
   settingsInitialSection.value = section;
+  settingsInitialSyncBranch.value = syncBranch;
   settingsOpen.value = true;
 }
 const helpOpen = ref(false);
@@ -2119,10 +2121,11 @@ async function onWikiOpen(e: Event) {
   }
 }
 function onOpenSettingsEvent(e: Event) {
-  // Optional `detail.section` lets callers (toolbar AI button, RAG
-  // empty state, etc.) deep-link into a specific Settings category.
-  const section = (e as CustomEvent).detail?.section ?? null;
-  openSettingsAt(section);
+  // Optional `detail.section` & `detail.syncBranch` let callers (toolbar AI
+  // button, RAG empty state, sync auth recovery guide, etc.) deep-link straight
+  // into a specific Settings category and Sync sub-tab.
+  const detail = (e as CustomEvent<{ section?: string | null; syncBranch?: string | null }>).detail;
+  openSettingsAt(detail?.section ?? null, detail?.syncBranch ?? null);
 }
 function onOpenAgentWizard() {
   wizardOpen.value = true;
@@ -3161,7 +3164,8 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       v-if="SettingsPanelC"
       :open="settingsLazyOpen"
       :initial-section="settingsInitialSection"
-      @close="settingsOpen = false; settingsInitialSection = null; refreshAiHasKey()"
+      :initial-sync-branch="settingsInitialSyncBranch"
+      @close="settingsOpen = false; settingsInitialSection = null; settingsInitialSyncBranch = null; refreshAiHasKey()"
     />
     <component :is="MarkdownHelpC" v-if="MarkdownHelpC" :open="helpLazyOpen" :tab="helpTab" @close="helpOpen = false" />
     <component

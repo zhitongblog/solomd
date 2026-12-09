@@ -23,6 +23,12 @@ import { useGithubSyncStore } from '../stores/githubSync';
 import { cjkWordCount } from '../lib/chinese';
 import { computePdfPageBreaks } from '../lib/pdf-page-breaks';
 import { useInbox } from '../composables/useInbox';
+import {
+  SYNC_AUTH_ISSUE_EVENT,
+  getActiveSyncAuthIssue,
+  openSyncSettingsForIssue,
+  type SyncAuthGuideIssue,
+} from '../lib/sync-auth-guide';
 import { useI18n } from '../i18n';
 import Icon from './Icons.vue';
 import WritingGoals from './WritingGoals.vue';
@@ -51,6 +57,15 @@ const cloudSyncMessage = ref('');
 let cloudSyncClearTimer: ReturnType<typeof setTimeout> | null = null;
 let cloudSyncStaleTimer: ReturnType<typeof setTimeout> | null = null;
 let unlistenSyncProgress: (() => void) | null = null;
+// #835 — Persistent clickable alert chip when OAuth token / credentials / passphrase fail.
+const syncAuthIssue = ref<SyncAuthGuideIssue | null>(getActiveSyncAuthIssue());
+function onSyncAuthIssueEvent(ev: Event) {
+  syncAuthIssue.value = (ev as CustomEvent<SyncAuthGuideIssue | null>).detail ?? null;
+}
+function onOpenSyncAuthFix() {
+  if (!syncAuthIssue.value) return;
+  openSyncSettingsForIssue(syncAuthIssue.value);
+}
 
 const liveSyncLabel = computed(() => {
   const isZh = settings.language === 'zh';
@@ -195,6 +210,8 @@ const hidden = computed(() => settings.focusMode && !near.value && !open.value);
 onMounted(() => {
   document.addEventListener('pointerdown', onDocPointerDown, true);
   document.addEventListener('keydown', onKeydown, true);
+  window.addEventListener(SYNC_AUTH_ISSUE_EVENT, onSyncAuthIssueEvent as EventListener);
+  syncAuthIssue.value = getActiveSyncAuthIssue();
   if (settings.focusMode) attachNear(true);
   if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
     void import('@tauri-apps/api/event')
@@ -245,6 +262,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocPointerDown, true);
   document.removeEventListener('keydown', onKeydown, true);
+  window.removeEventListener(SYNC_AUTH_ISSUE_EVENT, onSyncAuthIssueEvent as EventListener);
   attachNear(false);
   if (raf) cancelAnimationFrame(raf);
   if (cloudSyncClearTimer) clearTimeout(cloudSyncClearTimer);
@@ -261,10 +279,10 @@ watch(
 
 <template>
   <div
-    v-if="tabs.activeTab || liveSyncLabel"
+    v-if="tabs.activeTab || liveSyncLabel || syncAuthIssue"
     ref="root"
     class="stats-pill"
-    :class="{ 'stats-pill--hidden': hidden && !liveSyncLabel, 'stats-pill--open': open }"
+    :class="{ 'stats-pill--hidden': hidden && !liveSyncLabel && !syncAuthIssue, 'stats-pill--open': open }"
     data-stats-pill
   >
     <div v-if="open" class="stats-pop" role="dialog" :aria-label="t('statsPill.title')">
@@ -347,12 +365,23 @@ watch(
         </button>
       </div>
     </div>
-    <button
-      class="stats-pill__btn"
-      :aria-expanded="open"
-      :aria-label="t('statsPill.title')"
-      @click="toggle"
-    >
+    <div class="stats-pill__row">
+      <button
+        v-if="syncAuthIssue"
+        type="button"
+        class="stats-pill__auth-alert"
+        :title="settings.language === 'zh' ? syncAuthIssue.detailZh : syncAuthIssue.detailEn"
+        @click="onOpenSyncAuthFix"
+      >
+        <span aria-hidden="true">⚠</span>
+        <span>{{ settings.language === 'zh' ? syncAuthIssue.pillLabelZh : syncAuthIssue.pillLabelEn }}</span>
+      </button>
+      <button
+        class="stats-pill__btn"
+        :aria-expanded="open"
+        :aria-label="t('statsPill.title')"
+        @click="toggle"
+      >
       <template v-if="liveSyncLabel">
         <span class="stats-pill__sync" :title="cloudSyncMessage || liveSyncLabel">
           <span class="stats-pill__sync-icon" :class="{ 'is-spinning': liveSyncSpinning }" aria-hidden="true">{{ liveSyncSpinning ? '↻' : '✓' }}</span>
@@ -380,7 +409,8 @@ watch(
         <span class="stats-pill__sep" aria-hidden="true">·</span>
         {{ t('statsPill.selectedShort', { n: fmt(selStats.total) }) }}
       </span>
-    </button>
+      </button>
+    </div>
   </div>
 </template>
 
@@ -398,6 +428,37 @@ watch(
 }
 .stats-pill--hidden {
   opacity: 0;
+}
+.stats-pill__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.stats-pill__auth-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, #d97706 48%, transparent);
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, #f59e0b 14%, var(--bg));
+  color: #b45309;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition: background var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
+}
+.stats-pill__auth-alert:hover {
+  background: color-mix(in srgb, #f59e0b 22%, var(--bg));
+  border-color: color-mix(in srgb, #d97706 72%, transparent);
+}
+:root[data-theme-family='dark'] .stats-pill__auth-alert {
+  color: #fbbf24;
+  background: color-mix(in srgb, #f59e0b 18%, var(--bg));
 }
 .stats-pill__btn {
   display: inline-flex;

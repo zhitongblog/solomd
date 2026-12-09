@@ -460,29 +460,46 @@ async function setAsDefault() {
   }
 }
 
-const props = defineProps<{ open: boolean; initialSection?: string | null }>();
+const props = defineProps<{
+  open: boolean;
+  initialSection?: string | null;
+  initialSyncBranch?: string | null;
+}>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
-// Deep-link support: callers (toolbar AI button, RAG empty state, etc.)
-// pass `initial-section` to land on a specific category instead of the
-// default `basics`. We watch open transitions to true rather than the
-// section value alone, because the parent leaves the section ref in place
-// after close — re-opening would otherwise jump back to the same anchor.
-// Every category, `keys` included — it was missing, so the shortcut sheet's
-// "change shortcuts" link opened Settings on Basics instead.
+// Deep-link support: callers (toolbar AI button, RAG empty state, sync auth
+// expiry guide, etc.) pass `initial-section` (and optionally `initial-sync-branch`)
+// to land directly on the target category and Sync sub-tab.
 const VALID_CATEGORIES = new Set<SettingsCategory>([
   'basics', 'writing', 'sync', 'integrations', 'export', 'keys', 'advanced',
 ]);
+const VALID_SYNC_BRANCHES = new Set<SyncSubTab>([
+  'git', 'vaults', 'cloud_api', 'local_vault', 'webdav', 'history',
+]);
+function applyInitialDeepLink() {
+  const target = props.initialSection;
+  if (target && VALID_CATEGORIES.has(target as SettingsCategory)) {
+    activeCategory.value = target as SettingsCategory;
+  }
+  const branch = props.initialSyncBranch;
+  if (branch && VALID_SYNC_BRANCHES.has(branch as SyncSubTab)) {
+    activeCategory.value = 'sync';
+    activeSyncBranch.value = branch as SyncSubTab;
+  }
+}
 watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return;
     // #812 — Ensure the Settings header Device ID matches backend sync log UUID.
     void useCloudSyncStore().ensureDeviceId().catch(() => {});
-    const target = props.initialSection;
-    if (target && VALID_CATEGORIES.has(target as SettingsCategory)) {
-      activeCategory.value = target as SettingsCategory;
-    }
+    applyInitialDeepLink();
+  },
+);
+watch(
+  () => [props.initialSection, props.initialSyncBranch] as const,
+  () => {
+    if (props.open) applyInitialDeepLink();
   },
 );
 
