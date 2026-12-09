@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { providerById } from './ai-providers.ts';
 
-test('MiniMax offers Flash first and M3 without changing the wire format or endpoint', () => {
+test('MiniMax offers Flash first, M4, and M3 without changing the wire format or endpoint', () => {
   const provider = providerById('minimax')!;
   assert.equal(provider.defaultModel, 'MiniMax-M3.1-Flash');
-  assert.equal(provider.modelHint, 'MiniMax-M3.1-Flash · MiniMax-M3');
+  assert.equal(provider.modelHint, 'MiniMax-M3.1-Flash · MiniMax-M4 · MiniMax-M3');
   assert.equal(provider.apiFormat, 'openai');
   assert.equal(provider.defaultBaseUrl, 'https://api.minimax.io/v1');
 });
