@@ -315,7 +315,7 @@ test('#775 & #777 FileTree emits workspace-mutated on move/rename/delete and use
   assert.match(syncSrc, /solomd:workspace-mutated/);
   assert.match(syncSrc, /remote_updates_available/);
   assert.match(syncSrc, /if \(postPushPullNeeded\)/);
-  assert.match(syncSrc, /await pullAllEnabledSyncs\(\)/);
+  assert.match(syncSrc, /await pullAllEnabledSyncs\(/);
 
   const settingsSrc = fs.readFileSync(path.join(SRC_ROOT, 'components', 'WebdavSyncSettings.vue'), 'utf8');
   assert.ok((settingsSrc.match(/remote_updates_available/g) ?? []).length >= 6, 'all 3 manual push handlers check remote_updates_available');

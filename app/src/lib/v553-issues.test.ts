@@ -292,6 +292,34 @@ describe('#833 — Prevent partial push before pull from resurrecting remotely d
   });
 });
 
+describe('#834 & #835 — Sync trigger-reason/failure logging, Baidu errno=-6 fast-fail & StatsPill watchdog', () => {
+  it('wires Baidu auth error fast-fail, BFS fallback deadline, trigger_reason & terminal failure progress across Rust and Vue', () => {
+    const syncRs = readFileSync(resolve(appSrc, '../src-tauri/src/webdav_sync.rs'), 'utf8');
+    const ghSyncTs = readFileSync(resolve(appSrc, 'composables/useGithubSync.ts'), 'utf8');
+    const commandsTs = readFileSync(resolve(appSrc, 'composables/useCommands.ts'), 'utf8');
+    const settingsVue = readFileSync(resolve(appSrc, 'components/WebdavSyncSettings.vue'), 'utf8');
+    const statsPillVue = readFileSync(resolve(appSrc, 'components/StatsPill.vue'), 'utf8');
+
+    // #835 — Baidu errno=-6/110/111 auth error fast-fail & BFS timeout
+    assert.match(syncRs, /fn baidu_auth_error_message\(errno:\s*i64/);
+    assert.match(syncRs, /BFS_FALLBACK_TIMEOUT_SECS/);
+    assert.match(syncRs, /fn finalize_sync_command_result\(/);
+    assert.match(syncRs, /issue_835_baidu_auth_error_detection_and_terminal_failure_logging/);
+    // #835 — StatsPill safety watchdog & failure label
+    assert.match(statsPillVue, /cloudSyncStaleTimer/);
+    assert.match(statsPillVue, /同步下载失败/);
+    // #834 — Trigger reason logged in Rust & passed by all frontend sync triggers
+    assert.match(syncRs, /fn log_sync_trigger_reason\(/);
+    assert.match(ghSyncTs, /文件保存触发自动上传/);
+    assert.match(ghSyncTs, /客户端启动自动同步下载/);
+    assert.match(ghSyncTs, /warnBackgroundAuthError/);
+    assert.match(commandsTs, /客户端手工执行同步上传/);
+    assert.match(commandsTs, /客户端手工执行同步下载/);
+    assert.match(settingsVue, /设置页手工执行同步上传/);
+    assert.match(settingsVue, /设置页手工执行同步下载/);
+  });
+});
+
 describe('#824 — Unified daily app log filename & local lifecycle/operation logging', () => {
   it('removes _sync_ from daily log filename, registers append_app_log, and logs startup/network/update/rename/move/delete/save events', () => {
     const syncRs = readFileSync(resolve(appSrc, '../src-tauri/src/webdav_sync.rs'), 'utf8');

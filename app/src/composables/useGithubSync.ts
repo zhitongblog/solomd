@@ -65,6 +65,55 @@ export function useGithubSync() {
   let pushTimer: ReturnType<typeof setTimeout> | null = null;
   // #810 — Surface an explicit confirmation toast when a conflict-resolution push uploads changes.
   let pendingConflictUploadNotify = false;
+  // #834 — Track why the next auto-push was queued so sync logs record exact trigger causes.
+  let pendingPushTriggerReason = '自动同步上传';
+  // #835 — Debounce background auth-expired warnings so users see them without toast spam.
+  let lastAuthWarningAt = 0;
+
+  function isCloudAuthError(err: unknown): boolean {
+    const msg = String((err as Error)?.message ?? err ?? '');
+    return /errno=-6|errno=110|errno=111|Invalid Bduss|授权已过期|重新授权登录|HTTP 401|\b401\b/i.test(msg);
+  }
+
+  function warnBackgroundAuthError(label: string, err: unknown): void {
+    if (!isCloudAuthError(err)) return;
+    const now = Date.now();
+    if (now - lastAuthWarningAt < 10 * 60_000) return;
+    lastAuthWarningAt = now;
+    const msg = String((err as Error)?.message ?? err ?? '');
+    toasts.warning(`${label}: ${msg}`, 8000);
+  }
+
+  function formatMutationTriggerReason(source?: string): string {
+    switch (source) {
+      case 'conflict-resolved':
+        return '冲突合并触发自动上传';
+      case 'rename-file':
+        return '文件改名触发自动上传';
+      case 'rename-dir':
+        return '文件夹改名触发自动上传';
+      case 'move-file':
+        return '文件移动触发自动上传';
+      case 'move-dir':
+        return '文件夹移动触发自动上传';
+      case 'move-batch':
+        return '批量移动触发自动上传';
+      case 'delete-file':
+        return '删除文件触发自动上传';
+      case 'delete-dir':
+        return '删除文件夹触发自动上传';
+      case 'delete-batch':
+        return '批量删除触发自动上传';
+      case 'tree-sort':
+        return '目录排序变更触发自动上传';
+      case 'file-create':
+        return '新建文件触发自动上传';
+      case 'clean-unused-assets':
+        return '清理未引用资源触发自动上传';
+      default:
+        return '工作区变动触发自动上传';
+    }
+  }
 
   async function refreshIfLinked(folder: string | null): Promise<void> {
     if (!folder) return;
@@ -120,7 +169,7 @@ export function useGithubSync() {
               cancelLabel: isZh ? '稍后处理' : 'Later',
             }).catch(() => window.confirm(promptMsg));
       if (ok) {
-        await pullAllEnabledSyncs();
+        await pullAllEnabledSyncs('推送冲突保护确认后立即同步下载');
       }
     } finally {
       pushConflictPromptActive = false;
@@ -136,7 +185,7 @@ export function useGithubSync() {
 
   async function pushIfWanted(
     targetFolderOverride?: string | null,
-    opts?: { forceAllConfigured?: boolean; notifyOnUpload?: boolean },
+    opts?: { forceAllConfigured?: boolean; notifyOnUpload?: boolean; triggerReason?: string },
   ): Promise<void> {
     const folder =
       targetFolderOverride ??
@@ -148,7 +197,9 @@ export function useGithubSync() {
       );
     const forceAll = Boolean(opts?.forceAllConfigured);
     const notifyOnUpload = Boolean(opts?.notifyOnUpload) || pendingConflictUploadNotify;
+    const triggerReason = opts?.triggerReason || pendingPushTriggerReason || '自动同步上传';
     pendingConflictUploadNotify = false;
+    pendingPushTriggerReason = '自动同步上传';
     if (!folder) return;
 
     let postPushPullNeeded = false;
@@ -175,6 +226,7 @@ export function useGithubSync() {
           autoWorkspaceSubdir: settings.webdavAutoSubdir,
           categorizeFiles: settings.webdavCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
+          triggerReason,
         });
         totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
@@ -201,6 +253,7 @@ export function useGithubSync() {
           autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
           categorizeFiles: settings.cloudVaultCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
+          triggerReason,
         });
         totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
@@ -246,6 +299,7 @@ export function useGithubSync() {
           autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
           categorizeFiles: settings.cloudApiCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
+          triggerReason,
         });
         totalCloudUploaded += res?.uploaded ?? 0;
         if ((res?.remote_updates_available ?? 0) > 0 && canAutoPostPushPull()) {
@@ -276,7 +330,7 @@ export function useGithubSync() {
     // to shrink the multi-device inconsistency window.
     if (postPushPullNeeded) {
       lastPostPushPullAt = Date.now();
-      await pullAllEnabledSyncs();
+      await pullAllEnabledSyncs('同步上传后检测变更自动下载');
     }
 
     if (!hasGitBackend()) return;
@@ -309,12 +363,13 @@ export function useGithubSync() {
         window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
       }).catch(() => {});
     }
+    pendingPushTriggerReason = '文件保存触发自动上传';
     if (pushTimer) clearTimeout(pushTimer);
     // 5s debounce: AutoGit has just committed; give the user a moment in
     // case they ⌘S three more times before going to lunch.
     pushTimer = setTimeout(() => {
       pushTimer = null;
-      void pushIfWanted(folder);
+      void pushIfWanted(folder, { triggerReason: pendingPushTriggerReason });
     }, 5000);
   }
 
@@ -339,10 +394,11 @@ export function useGithubSync() {
     if (isConflictResolved) {
       pendingConflictUploadNotify = true;
     }
+    pendingPushTriggerReason = formatMutationTriggerReason(detail?.source);
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(() => {
       pushTimer = null;
-      void pushIfWanted(folder);
+      void pushIfWanted(folder, { triggerReason: pendingPushTriggerReason });
     }, isConflictResolved ? 1000 : 1500);
   }
 
@@ -402,7 +458,7 @@ export function useGithubSync() {
    * on app startup and whenever the machine reconnects to the network so multi-device
    * edits stay in sync automatically.
    */
-  async function pullAllEnabledSyncs(): Promise<void> {
+  async function pullAllEnabledSyncs(triggerReason = '自动同步下载'): Promise<void> {
     const folder = workspace.currentFolder;
     if (!folder) return;
     let pulledAny = false;
@@ -424,11 +480,12 @@ export function useGithubSync() {
           autoWorkspaceSubdir: settings.webdavAutoSubdir,
           categorizeFiles: settings.webdavCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
+          triggerReason,
         });
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
-      } catch {
-        /* best-effort */
+      } catch (e) {
+        warnBackgroundAuthError('WebDAV', e);
       }
     }
 
@@ -446,11 +503,12 @@ export function useGithubSync() {
           autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
           categorizeFiles: settings.cloudVaultCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
+          triggerReason,
         });
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
-      } catch {
-        /* best-effort */
+      } catch (e) {
+        warnBackgroundAuthError('Cloud Vault', e);
       }
     }
 
@@ -486,11 +544,12 @@ export function useGithubSync() {
           autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
           categorizeFiles: settings.cloudApiCategorizeFiles,
           maxVersions: settings.syncMaxVersions,
+          triggerReason,
         });
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
-      } catch {
-        /* best-effort */
+      } catch (e) {
+        warnBackgroundAuthError('Cloud API', e);
       }
     }
 
@@ -506,15 +565,15 @@ export function useGithubSync() {
       startupPullTimer = null;
       if (startupPullDone || !workspace.currentFolder) return;
       startupPullDone = true;
-      void pullAllEnabledSyncs();
+      void pullAllEnabledSyncs('客户端启动自动同步下载');
     }, 2000);
   }
 
-  function onNetworkOnline(): void {
+  function onNetworkOnline(reason = '网络恢复后自动同步下载'): void {
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      void pullAllEnabledSyncs();
+      void pullAllEnabledSyncs(reason);
     }, 2500);
   }
 
@@ -534,17 +593,18 @@ export function useGithubSync() {
       lastHiddenAt = null;
       if (sleptMs >= 60_000 || now - lastHeartbeatAt >= 60_000) {
         lastHeartbeatAt = now;
-        onNetworkOnline();
+        onNetworkOnline('休眠唤醒后自动同步下载');
       }
     }
   }
 
-  function onTriggerSyncPull(): void {
-    void pullAllEnabledSyncs();
+  function onTriggerSyncPull(e?: Event): void {
+    const detail = (e as CustomEvent<{ reason?: string }> | undefined)?.detail;
+    void pullAllEnabledSyncs(detail?.reason || '客户端触发同步下载');
   }
 
   function onTriggerSyncPush(e?: Event): void {
-    const detail = (e as CustomEvent<{ workspace?: string }> | undefined)?.detail;
+    const detail = (e as CustomEvent<{ workspace?: string; source?: string }> | undefined)?.detail;
     const target = resolveSyncTargetFolder(
       undefined,
       detail?.workspace || workspace.currentFolder,
@@ -554,8 +614,14 @@ export function useGithubSync() {
     void pushIfWanted(target ?? detail?.workspace ?? workspace.currentFolder, {
       forceAllConfigured: true,
       notifyOnUpload: true,
+      triggerReason:
+        detail?.source === 'conflict-modal'
+          ? '冲突修复窗口手工触发同步上传'
+          : '客户端触发同步上传',
     });
   }
+
+  const onWindowOnline = () => onNetworkOnline('网络恢复后自动同步下载');
 
   function start(): void {
     if (listening) return;
@@ -563,9 +629,9 @@ export function useGithubSync() {
     lastHeartbeatAt = Date.now();
     window.addEventListener('solomd:saved', onSaved as EventListener);
     window.addEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
-    window.addEventListener('solomd:trigger-sync-pull', onTriggerSyncPull);
+    window.addEventListener('solomd:trigger-sync-pull', onTriggerSyncPull as EventListener);
     window.addEventListener('solomd:trigger-sync-push', onTriggerSyncPush as EventListener);
-    window.addEventListener('online', onNetworkOnline);
+    window.addEventListener('online', onWindowOnline);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
@@ -575,7 +641,7 @@ export function useGithubSync() {
       const gap = now - lastHeartbeatAt;
       lastHeartbeatAt = now;
       if (gap >= 60_000) {
-        onNetworkOnline();
+        onNetworkOnline('休眠唤醒后自动同步下载');
       }
     }, 30_000);
 
@@ -615,9 +681,9 @@ export function useGithubSync() {
     listening = false;
     window.removeEventListener('solomd:saved', onSaved as EventListener);
     window.removeEventListener('solomd:workspace-mutated', onWorkspaceMutated as EventListener);
-    window.removeEventListener('solomd:trigger-sync-pull', onTriggerSyncPull);
+    window.removeEventListener('solomd:trigger-sync-pull', onTriggerSyncPull as EventListener);
     window.removeEventListener('solomd:trigger-sync-push', onTriggerSyncPush as EventListener);
-    window.removeEventListener('online', onNetworkOnline);
+    window.removeEventListener('online', onWindowOnline);
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     }

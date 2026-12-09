@@ -684,13 +684,14 @@ async function pushCloudApi(repairMissing = false) {
       categorizeFiles: settings.cloudApiCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
       repairMissing: isRepair,
+      triggerReason: isRepair ? '设置页手工执行修复性上传' : '设置页手工执行同步上传',
     });
     apiStatusText.value = res.message;
     apiStatusKind.value = 'ok';
     finishChannelProgress('cloud_api', true, `✅ ${res.message}`);
     toasts.success(res.message);
     if ((res.remote_updates_available ?? 0) > 0) {
-      setTimeout(() => { void pullCloudApi(); }, 80);
+      setTimeout(() => { nextPullTriggerReason = '同步上传后检测变更自动下载'; void pullCloudApi(); }, 80);
     }
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
   } catch (e) {
@@ -701,12 +702,20 @@ async function pushCloudApi(repairMissing = false) {
     toasts.error(msg);
     if (await confirmPushConflict(msg)) {
       apiPushing.value = false;
+      nextPullTriggerReason = '推送冲突保护确认后立即同步下载';
       void pullCloudApi();
       return;
     }
   } finally {
     apiPushing.value = false;
   }
+}
+
+let nextPullTriggerReason: string | null = null;
+function consumePullTriggerReason(): string {
+  const r = nextPullTriggerReason || '设置页手工执行同步下载';
+  nextPullTriggerReason = null;
+  return r;
 }
 
 async function pullCloudApi() {
@@ -736,6 +745,7 @@ async function pullCloudApi() {
       autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
       categorizeFiles: settings.cloudApiCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
+      triggerReason: consumePullTriggerReason(),
     });
     apiStatusText.value = res.message;
     apiStatusKind.value = 'ok';
@@ -856,13 +866,14 @@ async function pushWorkspace(repairMissing = false) {
       categorizeFiles: settings.webdavCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
       repairMissing: isRepair,
+      triggerReason: isRepair ? '设置页手工执行修复性上传' : '设置页手工执行同步上传',
     });
     statusText.value = res.message;
     statusKind.value = 'ok';
     finishChannelProgress('webdav', true, `✅ ${res.message}`);
     toasts.success(res.message);
     if ((res.remote_updates_available ?? 0) > 0) {
-      setTimeout(() => { void pullWorkspace(); }, 80);
+      setTimeout(() => { nextPullTriggerReason = '同步上传后检测变更自动下载'; void pullWorkspace(); }, 80);
     }
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
   } catch (e) {
@@ -873,6 +884,7 @@ async function pushWorkspace(repairMissing = false) {
     toasts.error(msg);
     if (await confirmPushConflict(msg)) {
       pushing.value = false;
+      nextPullTriggerReason = '推送冲突保护确认后立即同步下载';
       void pullWorkspace();
       return;
     }
@@ -908,6 +920,7 @@ async function pullWorkspace() {
       autoWorkspaceSubdir: settings.webdavAutoSubdir,
       categorizeFiles: settings.webdavCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
+      triggerReason: consumePullTriggerReason(),
     });
     statusText.value = res.message;
     statusKind.value = 'ok';
@@ -1006,6 +1019,7 @@ async function pushCloudVault(repairMissing = false) {
       categorizeFiles: settings.cloudVaultCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
       repairMissing: isRepair,
+      triggerReason: isRepair ? '设置页手工执行修复性上传' : '设置页手工执行同步上传',
     });
     vaultStatusText.value = res.message;
     vaultStatusKind.value = 'ok';
@@ -1013,7 +1027,7 @@ async function pushCloudVault(repairMissing = false) {
     toasts.success(res.message);
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
     if ((res.remote_updates_available ?? 0) > 0) {
-      setTimeout(() => { void pullCloudVault(); }, 80);
+      setTimeout(() => { nextPullTriggerReason = '同步上传后检测变更自动下载'; void pullCloudVault(); }, 80);
     }
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
@@ -1023,6 +1037,7 @@ async function pushCloudVault(repairMissing = false) {
     toasts.error(msg);
     if (await confirmPushConflict(msg)) {
       vaultPushing.value = false;
+      nextPullTriggerReason = '推送冲突保护确认后立即同步下载';
       void pullCloudVault();
       return;
     }
@@ -1055,6 +1070,7 @@ async function pullCloudVault() {
       autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
       categorizeFiles: settings.cloudVaultCategorizeFiles,
       maxVersions: settings.syncMaxVersions,
+      triggerReason: consumePullTriggerReason(),
     });
     vaultStatusText.value = res.message;
     vaultStatusKind.value = 'ok';

@@ -49,6 +49,7 @@ const cloudSyncDir = ref<'push' | 'pull'>('pull');
 const cloudSyncPercent = ref(0);
 const cloudSyncMessage = ref('');
 let cloudSyncClearTimer: ReturnType<typeof setTimeout> | null = null;
+let cloudSyncStaleTimer: ReturnType<typeof setTimeout> | null = null;
 let unlistenSyncProgress: (() => void) | null = null;
 
 const liveSyncLabel = computed(() => {
@@ -56,6 +57,12 @@ const liveSyncLabel = computed(() => {
   if (cloudSyncBusy.value) {
     const pct = cloudSyncPercent.value > 0 && cloudSyncPercent.value < 100 ? ` ${cloudSyncPercent.value}%` : '';
     if (cloudSyncPercent.value >= 100) {
+      const isFailure = /❌|失败|failed/i.test(cloudSyncMessage.value);
+      if (isFailure) {
+        return isZh
+          ? (cloudSyncDir.value === 'pull' ? '同步下载失败' : '同步上传失败')
+          : (cloudSyncDir.value === 'pull' ? 'Sync download failed' : 'Sync upload failed');
+      }
       return isZh
         ? (cloudSyncDir.value === 'pull' ? '同步下载完成' : '同步上传完成')
         : (cloudSyncDir.value === 'pull' ? 'Sync downloaded' : 'Sync uploaded');
@@ -202,16 +209,29 @@ onMounted(() => {
               clearTimeout(cloudSyncClearTimer);
               cloudSyncClearTimer = null;
             }
+            if (cloudSyncStaleTimer) {
+              clearTimeout(cloudSyncStaleTimer);
+              cloudSyncStaleTimer = null;
+            }
             cloudSyncBusy.value = true;
             cloudSyncDir.value = p.direction === 'push' ? 'push' : 'pull';
             cloudSyncPercent.value = Math.max(0, Math.min(100, Math.round(p.percent ?? 0)));
             cloudSyncMessage.value = p.message || '';
             if (cloudSyncPercent.value >= 100) {
+              const clearDelay = /❌|失败|failed/i.test(cloudSyncMessage.value) ? 5000 : 2600;
               cloudSyncClearTimer = setTimeout(() => {
                 cloudSyncBusy.value = false;
                 cloudSyncMessage.value = '';
                 cloudSyncClearTimer = null;
-              }, 2600);
+              }, clearDelay);
+            } else {
+              // #835 — Safety watchdog so the status pill never stays frozen spinning
+              // at e.g. 5% if a backend sync task aborts without emitting a 100% event.
+              cloudSyncStaleTimer = setTimeout(() => {
+                cloudSyncBusy.value = false;
+                cloudSyncMessage.value = '';
+                cloudSyncStaleTimer = null;
+              }, 90_000);
             }
           },
         ),
@@ -228,6 +248,7 @@ onBeforeUnmount(() => {
   attachNear(false);
   if (raf) cancelAnimationFrame(raf);
   if (cloudSyncClearTimer) clearTimeout(cloudSyncClearTimer);
+  if (cloudSyncStaleTimer) clearTimeout(cloudSyncStaleTimer);
   unlistenSyncProgress?.();
   unlistenSyncProgress = null;
 });

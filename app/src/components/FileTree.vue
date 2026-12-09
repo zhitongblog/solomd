@@ -1157,7 +1157,7 @@ async function sortFolderDirectChildrenOnce(folderNode: Node | null, mode: OneSh
     }
     await saveManualOrder();
     window.dispatchEvent(
-      new CustomEvent('solomd:workspace-mutated', { detail: { path: orderPath() ?? folderPath } }),
+      new CustomEvent('solomd:workspace-mutated', { detail: { path: orderPath() ?? folderPath, source: 'tree-sort' } }),
     );
     const zh = settings.language?.startsWith('zh');
     const modeLabel = sortLabel(mode);
@@ -1400,7 +1400,7 @@ async function moveNode(from: string, destDir: string, isDir: boolean) {
   repointTabs(from, target, isDir);
   void refreshRewrittenTabs(updated, target);
   scheduleRefresh();
-  window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target } }));
+  window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target, source: isDir ? 'move-dir' : 'move-file' } }));
   toasts.push(
     t('explorer.moved', { name, dest: rootRelative(destDir) || rootLabel() }),
     'success',
@@ -1458,7 +1458,7 @@ async function moveNodesBatch(paths: string[], destDir: string) {
     void refreshRewrittenTabs(Array.from(allUpdated), movedEntries[0].to);
   }
   scheduleRefresh();
-  window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: movedEntries[0].to } }));
+  window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: movedEntries[0].to, source: 'move-batch' } }));
   const destLabel = rootRelative(destDir) || rootLabel();
   const msg = settings.language === 'zh'
     ? `已移动 ${movedEntries.length} 项到「${destLabel}」${failedCount > 0 ? `（${failedCount} 项跳过）` : ''}`
@@ -2141,7 +2141,7 @@ async function checkRemoteBeforeRename(originalPath: string, isDir: boolean): Pr
           cancelLabel: isZh ? '取消改名' : 'Cancel Rename',
         }).catch(() => window.confirm(promptMsg));
   if (shouldPull) {
-    window.dispatchEvent(new CustomEvent('solomd:trigger-sync-pull'));
+    window.dispatchEvent(new CustomEvent('solomd:trigger-sync-pull', { detail: { reason: '改名冲突提示后手工触发同步下载' } }));
   }
   return false;
 }
@@ -2259,7 +2259,7 @@ async function commitEdit() {
       repointTabs(e.original, target, true);
       await refreshTreePreservingExpansion({ from: e.original, to: target });
       void refreshRewrittenTabs(updated, target);
-      window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target } }));
+      window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target, source: e.isDir ? 'rename-dir' : 'rename-file' } }));
     }
   } catch (err) {
     toasts.error(String(err));
@@ -2692,7 +2692,7 @@ async function confirmDelete() {
       commit: async () => {
         const ok = await deleteSinglePath(node);
         if (ok) {
-          window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path } }));
+          window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path, source: node.is_dir ? 'delete-dir' : 'delete-file' } }));
         }
         scheduleRefresh();
       },
@@ -2715,7 +2715,7 @@ async function confirmDelete() {
     if (mutatedDispatched || committedPaths.length === 0) return;
     mutatedDispatched = true;
     window.dispatchEvent(
-      new CustomEvent('solomd:workspace-mutated', { detail: { path: committedPaths[0] } }),
+      new CustomEvent('solomd:workspace-mutated', { detail: { path: committedPaths[0], source: 'delete-batch' } }),
     );
   };
   for (const node of targets) {

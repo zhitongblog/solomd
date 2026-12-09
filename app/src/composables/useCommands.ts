@@ -910,6 +910,7 @@ export function useCommands(): Command[] {
             remotePath: settings.webdavRemotePath,
             encrypted: settings.webdavEncrypted,
             passphrase: settings.webdavPassphrase,
+            triggerReason: '客户端手工执行同步上传',
           });
           toasts.success(
             settings.language === 'zh'
@@ -948,6 +949,7 @@ export function useCommands(): Command[] {
             autoWorkspaceSubdir: settings.webdavAutoSubdir,
             categorizeFiles: settings.webdavCategorizeFiles,
             maxVersions: settings.syncMaxVersions,
+            triggerReason: '客户端手工执行同步下载',
           });
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
@@ -1016,6 +1018,7 @@ export function useCommands(): Command[] {
             autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
             categorizeFiles: settings.cloudApiCategorizeFiles,
             maxVersions: settings.syncMaxVersions,
+            triggerReason: '客户端手工执行同步上传',
           });
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
@@ -1069,6 +1072,7 @@ export function useCommands(): Command[] {
             autoWorkspaceSubdir: settings.cloudApiAutoSubdir,
             categorizeFiles: settings.cloudApiCategorizeFiles,
             maxVersions: settings.syncMaxVersions,
+            triggerReason: '客户端手工执行同步下载',
           });
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
@@ -1109,6 +1113,7 @@ export function useCommands(): Command[] {
             autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
             categorizeFiles: settings.cloudVaultCategorizeFiles,
             maxVersions: settings.syncMaxVersions,
+            triggerReason: '客户端手工执行同步上传',
           });
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
@@ -1145,6 +1150,7 @@ export function useCommands(): Command[] {
             autoWorkspaceSubdir: settings.cloudVaultAutoSubdir,
             categorizeFiles: settings.cloudVaultCategorizeFiles,
             maxVersions: settings.syncMaxVersions,
+            triggerReason: '客户端手工执行同步下载',
           });
           window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));

@@ -226,6 +226,58 @@ fn emit_sync_progress(
     }
 }
 
+/// #834 — Record why this sync push/pull was triggered at the start of the daily log.
+fn log_sync_trigger_reason(channel: &str, direction: &str, trigger_reason: Option<&str>) {
+    let reason = trigger_reason
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if direction == "pull" {
+            "客户端触发同步下载"
+        } else {
+            "客户端触发同步上传"
+        });
+    append_sync_log(channel, direction, &format!("触发原因：{reason}"));
+}
+
+/// #834 + #835 — Ensure every failed sync writes an explicit failure line to the daily
+/// log AND emits a terminal 100% progress event so UI progress indicators (`StatsPill`,
+/// `WebdavSyncSettings`) never remain stuck spinning at e.g. `5%` after an error.
+fn finalize_sync_command_result(
+    channel: &str,
+    direction: &str,
+    res: Result<WebdavSyncResult, String>,
+) -> Result<WebdavSyncResult, String> {
+    if let Err(ref err) = res {
+        let dir_zh = if direction == "pull" { "下载" } else { "上传" };
+        emit_sync_progress(
+            channel,
+            direction,
+            100,
+            100,
+            format!("❌ 同步{dir_zh}失败：{err}"),
+        );
+    }
+    res
+}
+
+/// #835 — Recognize Baidu Netdisk Open API authentication / token expiry errors
+/// (`errno=-6 Invalid Bduss`, `errno=110/111 Access token invalid/expired`, or HTTP 401)
+/// so sync fails fast with an actionable re-login message instead of falsely reporting
+/// "manifest not found", queuing all local files for re-upload, or falling back to slow BFS.
+pub(crate) fn baidu_auth_error_message(errno: i64, errmsg: &str) -> Option<String> {
+    if matches!(errno, -6 | 110 | 111) {
+        let detail = if errmsg.trim().is_empty() {
+            format!("errno={errno}")
+        } else {
+            format!("errno={errno} {}", errmsg.trim())
+        };
+        return Some(format!(
+            "百度网盘授权已过期或失效（{detail}），请在「设置 → 同步 → 网盘直连」中重新授权登录百度网盘"
+        ));
+    }
+    None
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WebdavSyncResult {
     pub uploaded: usize,
@@ -4828,11 +4880,45 @@ pub async fn webdav_push_workspace(
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
     repair_missing: Option<bool>,
+    trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
+    let res = webdav_push_workspace_inner(
+        workspace,
+        url,
+        username,
+        password,
+        remote_path,
+        encrypted,
+        passphrase,
+        auto_workspace_subdir,
+        categorize_files,
+        max_versions,
+        repair_missing,
+        trigger_reason,
+    )
+    .await;
+    finalize_sync_command_result("webdav", "push", res)
+}
+
+async fn webdav_push_workspace_inner(
+    workspace: String,
+    url: String,
+    username: String,
+    password: String,
+    remote_path: String,
+    encrypted: Option<bool>,
+    passphrase: Option<String>,
+    auto_workspace_subdir: Option<bool>,
+    categorize_files: Option<bool>,
+    max_versions: Option<usize>,
+    repair_missing: Option<bool>,
+    trigger_reason: Option<String>,
+) -> Result<WebdavSyncResult, String> {
     let ws_path = validate_workspace_dir(&workspace, "Open a workspace folder before syncing")?;
     let ws_lock = workspace_sync_mutex(&ws_path);
     let _sync_guard = ws_lock.lock().await;
+    log_sync_trigger_reason("webdav", "push", trigger_reason.as_deref());
     if url.trim().is_empty() {
         return Err("Configure WebDAV server URL in Settings › Sync first".into());
     }
@@ -5313,11 +5399,43 @@ pub async fn webdav_pull_workspace(
     auto_workspace_subdir: Option<bool>,
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
+    trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
+    let res = webdav_pull_workspace_inner(
+        workspace,
+        url,
+        username,
+        password,
+        remote_path,
+        encrypted,
+        passphrase,
+        auto_workspace_subdir,
+        categorize_files,
+        max_versions,
+        trigger_reason,
+    )
+    .await;
+    finalize_sync_command_result("webdav", "pull", res)
+}
+
+async fn webdav_pull_workspace_inner(
+    workspace: String,
+    url: String,
+    username: String,
+    password: String,
+    remote_path: String,
+    encrypted: Option<bool>,
+    passphrase: Option<String>,
+    auto_workspace_subdir: Option<bool>,
+    categorize_files: Option<bool>,
+    max_versions: Option<usize>,
+    trigger_reason: Option<String>,
+) -> Result<WebdavSyncResult, String> {
     let ws_path = validate_workspace_dir(&workspace, "Open a workspace folder before syncing")?;
     let ws_lock = workspace_sync_mutex(&ws_path);
     let _sync_guard = ws_lock.lock().await;
+    log_sync_trigger_reason("webdav", "pull", trigger_reason.as_deref());
     if url.trim().is_empty() {
         return Err("Configure WebDAV server URL in Settings › Sync first".into());
     }
@@ -6509,9 +6627,11 @@ pub async fn cloud_vault_push_workspace(
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
     repair_missing: Option<bool>,
+    trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    log_sync_trigger_reason("local_vault", "push", trigger_reason.as_deref());
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
         cloud_vault_push_full_options_inner(
             &ws,
@@ -6525,7 +6645,9 @@ pub async fn cloud_vault_push_workspace(
         )
     })
     .await
-    .map_err(|e| format!("join: {e}"))?
+    .map_err(|e| format!("join: {e}"))
+    .and_then(|inner| inner);
+    finalize_sync_command_result("local_vault", "push", res)
 }
 
 /// Sync notes & attachments from a local personal cloud drive directory (`vault_dir`)
@@ -6540,9 +6662,11 @@ pub async fn cloud_vault_pull_workspace(
     auto_workspace_subdir: Option<bool>,
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
+    trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
-    tauri::async_runtime::spawn_blocking(move || {
+    log_sync_trigger_reason("local_vault", "pull", trigger_reason.as_deref());
+    let res = tauri::async_runtime::spawn_blocking(move || {
         let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
         cloud_vault_pull_options_inner(
             &ws,
@@ -6555,7 +6679,9 @@ pub async fn cloud_vault_pull_workspace(
         )
     })
     .await
-    .map_err(|e| format!("join: {e}"))?
+    .map_err(|e| format!("join: {e}"))
+    .and_then(|inner| inner);
+    finalize_sync_command_result("local_vault", "pull", res)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -7069,6 +7195,10 @@ async fn baidu_download_bundle(
         .map_err(|e| format!("解析百度网盘文件列表失败: {e}"))?;
     let errno = list_json.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
     if errno != 0 {
+        let errmsg = list_json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+        if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+            return Err(auth_err);
+        }
         return Err(format!("百度网盘 API 返回错误码 errno={errno}: {list_json}"));
     }
     let items = list_json
@@ -7657,6 +7787,10 @@ async fn baidu_xpan_upload_file(
     let precreate_ms = t_pre.elapsed().as_millis();
     let pre_errno = pre_json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
     if pre_errno != 0 {
+        let errmsg = pre_json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+        if let Some(auth_err) = baidu_auth_error_message(pre_errno, errmsg) {
+            return Err(auth_err);
+        }
         return Err(format!(
             "百度网盘 precreate {full_remote_path} 失败 (errno={pre_errno}): {pre_json}"
         ));
@@ -8035,6 +8169,10 @@ async fn baidu_download_by_fsid_timed(
             .and_then(|v| v.as_str())
         else {
             let errno = meta_json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
+            let errmsg = meta_json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+                return Err(auth_err);
+            }
             last_err = format!("百度网盘未返回有效 dlink (errno={errno})");
             continue;
         };
@@ -8114,34 +8252,56 @@ async fn baidu_list_single_file_meta(
         .and_then(|item| extract_baidu_file_meta(item, &fallback_path))
 }
 
-/// #757 — List `manifest.json` plus all per-device `manifest_<client_id>.json` shards in one call.
+/// #757 + #835 — List `manifest.json` plus all per-device `manifest_<client_id>.json` shards
+/// in one call. Returns `Ok((None, vec![]))` ONLY when `.solomd-sync` genuinely does not exist
+/// yet (`errno=-9`) or is empty; returns `Err(...)` on auth expiry (`errno=-6/110/111`, HTTP 401)
+/// or transport/API errors so callers never misinterpret auth failure as an empty cloud vault.
 async fn baidu_list_all_manifest_metas(
     client: &reqwest::Client,
     token: &str,
     dir_path: &str,
-) -> (Option<BaiduRemoteFileMeta>, Vec<(String, BaiduRemoteFileMeta)>) {
+) -> Result<(Option<BaiduRemoteFileMeta>, Vec<(String, BaiduRemoteFileMeta)>), String> {
     let list_url = format!(
         "https://pan.baidu.com/rest/2.0/xpan/file?method=list&dir={}&access_token={}",
         percent_encode_segment(dir_path),
         percent_encode_segment(token)
     );
-    let Ok(resp) = client
+    let resp = client
         .get(&list_url)
         .header("User-Agent", "pan.baidu.com")
         .send()
         .await
-    else {
-        return (None, Vec::new());
-    };
+        .map_err(|e| sanitize_sync_error_message(&format!("连接百度网盘查询同步清单失败: {e}")))?;
     update_network_clock_from_response(&resp);
-    let Ok(json) = resp.json::<serde_json::Value>().await else {
-        return (None, Vec::new());
-    };
-    if json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1) != 0 {
-        return (None, Vec::new());
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
+    }
+    let json = resp
+        .json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("解析百度网盘同步清单目录响应失败 (HTTP {status}): {e}"))?;
+    let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
+    if errno != 0 {
+        let errmsg = json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+        if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+            return Err(auth_err);
+        }
+        // `errno = -9` means the `.solomd-sync` directory does not exist yet (fresh remote).
+        if errno == -9 {
+            return Ok((None, Vec::new()));
+        }
+        return Err(format!(
+            "查询百度网盘同步清单目录失败 (errno={errno}{})",
+            if errmsg.trim().is_empty() {
+                String::new()
+            } else {
+                format!(" {}", errmsg.trim())
+            }
+        ));
     }
     let Some(items) = json.get("list").and_then(|v| v.as_array()) else {
-        return (None, Vec::new());
+        return Ok((None, Vec::new()));
     };
     let mut main_meta = None;
     let mut shards = Vec::new();
@@ -8158,12 +8318,13 @@ async fn baidu_list_all_manifest_metas(
             }
         }
     }
-    (main_meta, shards)
+    Ok((main_meta, shards))
 }
 
-/// #750 + #757 — Fetch Baidu `manifest.json` + any newer per-device `manifest_<id>.json`
+/// #750 + #757 + #835 — Fetch Baidu `manifest.json` + any newer per-device `manifest_<id>.json`
 /// shards and merge them into a unified manifest. Preserves the zero-download metadata
-/// cache fast path when no shard is newer than the cached manifest.
+/// cache fast path when no shard is newer than the cached manifest, while propagating auth /
+/// transport errors instead of pretending the remote vault is empty.
 async fn baidu_fetch_manifest_smart(
     client: &reqwest::Client,
     token: &str,
@@ -8171,20 +8332,20 @@ async fn baidu_fetch_manifest_smart(
     meta_remote_dir: &str,
     prefetched_meta: Option<BaiduRemoteFileMeta>,
     prefetched_shards: Option<Vec<(String, BaiduRemoteFileMeta)>>,
-) -> BaiduManifestFetchReport {
+) -> Result<BaiduManifestFetchReport, String> {
     let mut list_ms = 0u128;
     let (meta, shard_metas) = match (prefetched_meta, prefetched_shards) {
         (Some(m), Some(shards)) => (Some(m), shards),
         (None, Some(shards)) if !shards.is_empty() => (None, shards),
         _ => {
             let t_list = std::time::Instant::now();
-            let found = baidu_list_all_manifest_metas(client, token, meta_remote_dir).await;
+            let found = baidu_list_all_manifest_metas(client, token, meta_remote_dir).await?;
             list_ms = t_list.elapsed().as_millis();
             found
         }
     };
     if meta.is_none() && shard_metas.is_empty() {
-        return BaiduManifestFetchReport {
+        return Ok(BaiduManifestFetchReport {
             manifest: None,
             list_ms,
             filemetas_ms: 0,
@@ -8192,7 +8353,7 @@ async fn baidu_fetch_manifest_smart(
             parse_ms: 0,
             bytes_len: 0,
             cache_hit: false,
-        };
+        });
     }
 
     // Fast path: if `manifest.json` hits metadata cache AND no other device's shard is newer
@@ -8242,7 +8403,7 @@ async fn baidu_fetch_manifest_smart(
             retried_with_fresh_shards = true;
             let t_retry_list = std::time::Instant::now();
             let (fresh_meta, fresh_shards) =
-                baidu_list_all_manifest_metas(client, token, meta_remote_dir).await;
+                baidu_list_all_manifest_metas(client, token, meta_remote_dir).await?;
             list_ms += t_retry_list.elapsed().as_millis();
             if let Some(ref fm) = fresh_meta {
                 if let Some(cached_manifest) = read_baidu_manifest_cache(workspace, fm) {
@@ -8344,7 +8505,7 @@ async fn baidu_fetch_manifest_smart(
         Some(report.manifest)
     };
 
-    BaiduManifestFetchReport {
+    Ok(BaiduManifestFetchReport {
         manifest: final_manifest,
         list_ms,
         filemetas_ms: total_filemetas_ms,
@@ -8352,7 +8513,7 @@ async fn baidu_fetch_manifest_smart(
         parse_ms: total_parse_ms,
         bytes_len: total_bytes,
         cache_hit: !any_downloaded && meta.is_some(),
-    }
+    })
 }
 
 fn format_baidu_manifest_timing_log(step_prefix: &str, report: &BaiduManifestFetchReport, total_ms: u128) -> String {
@@ -8430,6 +8591,10 @@ async fn baidu_list_live_remote_rels(
             return Ok(live);
         }
         if errno != 0 {
+            let errmsg = json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+                return Err(auth_err);
+            }
             listall_ok = false;
             break;
         }
@@ -8491,6 +8656,10 @@ async fn baidu_list_live_remote_rels(
             continue;
         }
         if errno != 0 {
+            let errmsg = json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+            if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+                return Err(auth_err);
+            }
             return Err(format!("百度网盘修复校验列举目录失败 (errno={errno})"));
         }
         let Some(items) = json.get("list").and_then(|v| v.as_array()) else {
@@ -8554,7 +8723,7 @@ async fn baidu_push_folder(
         "push",
         &format!("[1/5] 正在连接百度网盘并读取远程同步清单 ({manifest_remote_path})…"),
     );
-    let fetch_report = baidu_fetch_manifest_smart(client, token, workspace, &meta_remote_dir, None, None).await;
+    let fetch_report = baidu_fetch_manifest_smart(client, token, workspace, &meta_remote_dir, None, None).await?;
     append_sync_log(
         "cloud_api",
         "push",
@@ -9282,6 +9451,9 @@ async fn baidu_pull_folder(
                 }
             };
             let status = resp.status();
+            if status == reqwest::StatusCode::UNAUTHORIZED {
+                return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
+            }
             let json: serde_json::Value = match resp.json().await {
                 Ok(v) => v,
                 Err(e) => {
@@ -9296,6 +9468,9 @@ async fn baidu_pull_folder(
                     .get("errmsg")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
+                if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+                    return Err(auth_err);
+                }
                 listall_fail_reason = Some(format!("errno={errno} {errmsg}").trim().to_string());
                 ok = false;
                 break;
@@ -9387,7 +9562,7 @@ async fn baidu_pull_folder(
         manifest_meta_from_listall,
         prefetched_shards,
     )
-    .await;
+    .await?;
     append_sync_log(
         "cloud_api",
         "pull",
@@ -9437,11 +9612,18 @@ async fn baidu_pull_folder(
             ),
         );
         let t_bfs = std::time::Instant::now();
+        const BFS_FALLBACK_TIMEOUT_SECS: u64 = 90;
         let mut queue = vec![ws_remote_root.clone()];
         let mut visited = HashSet::new();
         const BFS_CONCURRENCY: usize = 4;
 
         while !queue.is_empty() {
+            if t_bfs.elapsed().as_secs() >= BFS_FALLBACK_TIMEOUT_SECS {
+                return Err(format!(
+                    "百度网盘目录遍历超时（超过 {BFS_FALLBACK_TIMEOUT_SECS} 秒，已扫描 {} 个目录），请检查网络或重新授权后重试",
+                    visited.len()
+                ));
+            }
             let mut batch: Vec<String> = Vec::with_capacity(BFS_CONCURRENCY);
             while batch.len() < BFS_CONCURRENCY {
                 let Some(cur_dir) = queue.pop() else {
@@ -9484,8 +9666,12 @@ async fn baidu_pull_folder(
                 let (cur_dir, list_json) = res?;
                 let errno = list_json.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
                 if errno != 0 {
-                    // If the dedicated workspace folder doesn't exist yet, try legacy bundle fallback
-                    if cur_dir == ws_remote_root {
+                    let errmsg = list_json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+                    if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
+                        return Err(auth_err);
+                    }
+                    // If the dedicated workspace folder doesn't exist yet (`errno=-9`), try legacy bundle fallback
+                    if cur_dir == ws_remote_root && errno == -9 {
                         if let Ok(bundle) = baidu_download_bundle(client, token, remote_dir).await {
                             let ws_buf = workspace.to_path_buf();
                             let pass_str = passphrase.to_string();
@@ -13042,8 +13228,41 @@ pub async fn cloud_api_push_workspace(
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
     repair_missing: Option<bool>,
+    trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
+    let res = cloud_api_push_workspace_inner(
+        workspace,
+        provider,
+        access_token,
+        remote_path,
+        passphrase,
+        sync_mode,
+        encrypted,
+        auto_workspace_subdir,
+        categorize_files,
+        max_versions,
+        repair_missing,
+        trigger_reason,
+    )
+    .await;
+    finalize_sync_command_result("cloud_api", "push", res)
+}
+
+async fn cloud_api_push_workspace_inner(
+    workspace: String,
+    provider: String,
+    access_token: String,
+    remote_path: String,
+    passphrase: String,
+    sync_mode: Option<String>,
+    encrypted: Option<bool>,
+    auto_workspace_subdir: Option<bool>,
+    categorize_files: Option<bool>,
+    max_versions: Option<usize>,
+    repair_missing: Option<bool>,
+    trigger_reason: Option<String>,
+) -> Result<WebdavSyncResult, String> {
     let prov = provider.trim().to_ascii_lowercase();
     let token = if prov == "r2" {
         access_token.trim().to_string()
@@ -13056,6 +13275,7 @@ pub async fn cloud_api_push_workspace(
     let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
     let ws_lock = workspace_sync_mutex(&ws);
     let _sync_guard = ws_lock.lock().await;
+    log_sync_trigger_reason("cloud_api", "push", trigger_reason.as_deref());
     emit_sync_progress(
         "cloud_api",
         "push",
@@ -13228,8 +13448,39 @@ pub async fn cloud_api_pull_workspace(
     auto_workspace_subdir: Option<bool>,
     categorize_files: Option<bool>,
     max_versions: Option<usize>,
+    trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
+    let res = cloud_api_pull_workspace_inner(
+        workspace,
+        provider,
+        access_token,
+        remote_path,
+        passphrase,
+        sync_mode,
+        encrypted,
+        auto_workspace_subdir,
+        categorize_files,
+        max_versions,
+        trigger_reason,
+    )
+    .await;
+    finalize_sync_command_result("cloud_api", "pull", res)
+}
+
+async fn cloud_api_pull_workspace_inner(
+    workspace: String,
+    provider: String,
+    access_token: String,
+    remote_path: String,
+    passphrase: String,
+    sync_mode: Option<String>,
+    encrypted: Option<bool>,
+    auto_workspace_subdir: Option<bool>,
+    categorize_files: Option<bool>,
+    max_versions: Option<usize>,
+    trigger_reason: Option<String>,
+) -> Result<WebdavSyncResult, String> {
     let prov = provider.trim().to_ascii_lowercase();
     let token = if prov == "r2" {
         access_token.trim().to_string()
@@ -13242,6 +13493,7 @@ pub async fn cloud_api_pull_workspace(
     let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
     let ws_lock = workspace_sync_mutex(&ws);
     let _sync_guard = ws_lock.lock().await;
+    log_sync_trigger_reason("cloud_api", "pull", trigger_reason.as_deref());
     emit_sync_progress(
         "cloud_api",
         "pull",
@@ -13526,7 +13778,8 @@ pub async fn sync_check_remote_updates_for_path(
                                     None,
                                 )
                                 .await
-                                .manifest
+                                .ok()
+                                .and_then(|r| r.manifest)
                             }
                             "onedrive" => {
                                 let ws_remote_root = resolve_remote_workspace_dir(
@@ -16386,5 +16639,22 @@ mod tests {
         let mut next_tombstones = merged_cloud.dir_tombstones.clone();
         reconcile_dir_tombstones_for_push(&mut next_tombstones, &merged_after_recreate, &[]);
         assert!(!next_tombstones.contains_key(dir_del));
+    }
+
+    #[test]
+    fn issue_835_baidu_auth_error_detection_and_terminal_failure_logging() {
+        // errno=-6 (Invalid Bduss), 110, 111 must map to clear re-auth guidance
+        let m6 = baidu_auth_error_message(-6, "Invalid Bduss").expect("-6 must be treated as auth error");
+        assert!(m6.contains("errno=-6 Invalid Bduss"));
+        assert!(m6.contains("重新授权登录百度网盘"));
+        assert!(baidu_auth_error_message(110, "").is_some());
+        assert!(baidu_auth_error_message(111, "Access token expired").is_some());
+        // -9 (dir not found) and 0 (success) must NOT be treated as auth errors
+        assert!(baidu_auth_error_message(-9, "file not exist").is_none());
+        assert!(baidu_auth_error_message(0, "").is_none());
+
+        // finalize_sync_command_result preserves Err while emitting terminal failure log/progress
+        let res = finalize_sync_command_result("cloud_api", "pull", Err(m6.clone()));
+        assert_eq!(res.unwrap_err(), m6);
     }
 }
