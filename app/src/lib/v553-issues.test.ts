@@ -428,3 +428,32 @@ describe('#825 — Obsidian ^blockid anchors, [[note#^blockid]], [[note#heading]
     assert.match(rendered, /<sup>10<\/sup>/);
   });
 });
+
+describe('#831 & #832 — Complete scrollable conflict file list & Space/Enter confirm shortcut', () => {
+  it('parses all 10+ conflicting files without truncation and handles repair/folder-update lists (#831)', () => {
+    const files = Array.from({ length: 10 }, (_, i) => `dir/file_${i + 1}.md`);
+    const msg = `检测到多端并发修改，已阻止覆盖云端较新版本：${files.join('、')}，共 10 个文件。请先执行「从网盘下载」合并冲突后再上传`;
+    const parsed = parseConflictWarningMessage(msg, true);
+    assert.equal(parsed.items.length, 10);
+    assert.deepEqual(
+      parsed.items.map((it) => it.path),
+      files,
+    );
+    assert.equal(parsed.footerNote, '共涉及 10 个冲突文件');
+
+    const repairMsg = `检测到云端存在其他设备的较新更新（${files.join('、')}，共 10 个文件），为避免冲突与覆盖风险，修复性上传已终止。`;
+    const parsedRepair = parseConflictWarningMessage(repairMsg, true);
+    assert.equal(parsedRepair.items.length, 10);
+
+    const guardModal = readFileSync(resolve(appSrc, 'components/SyncConflictGuardModal.vue'), 'utf8');
+    assert.match(guardModal, /overflow-y:\s*auto/);
+  });
+
+  it('autofocuses Confirm and supports Space/Enter confirmation in SyncConflictModal (#832)', () => {
+    const conflictModal = readFileSync(resolve(appSrc, 'components/SyncConflictModal.vue'), 'utf8');
+    assert.match(conflictModal, /onResolveConfirmKeyCapture/);
+    assert.match(conflictModal, /data-autofocus/);
+    assert.match(conflictModal, /data-scm-confirm-cancel/);
+    assert.match(conflictModal, /e\.key === ' '[\s\S]*?e\.code === 'Space'/);
+  });
+});

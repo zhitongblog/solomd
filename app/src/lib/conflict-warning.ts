@@ -129,12 +129,14 @@ export function parseConflictWarningMessage(
     }
   }
 
-  // 2. Inline list: `已阻止覆盖云端较新版本：<p1>、<p2>[ 等共 N 个文件]。`
+  // 2. Inline list: `已阻止覆盖云端较新版本：<p1>、<p2>[，共 N 个文件 | 等共 N 个文件]。`
   if (items.length === 0) {
     const newerMatch = /已阻止覆盖云端较新版本[：:]\s*([^。\n]+)/.exec(text);
     if (newerMatch) {
-      const rawList = newerMatch[1].replace(/\s*等共\s*\d+\s*个文件.*$/, '').trim();
-      const totalMatch = /等共\s*(\d+)\s*个文件/.exec(newerMatch[1]);
+      const rawList = newerMatch[1]
+        .replace(/\s*(?:等共|，共|,共|共)\s*\d+\s*个文件.*$/, '')
+        .trim();
+      const totalMatch = /(?:等共|，共|,共|共)\s*(\d+)\s*个文件/.exec(newerMatch[1]);
       for (const part of rawList.split(/[、,，]/)) {
         const p = cleanPathToken(part);
         if (p) {
@@ -152,11 +154,44 @@ export function parseConflictWarningMessage(
     }
   }
 
+  // 2b. Repair-upload blocked or folder-rename guard parenthesized file lists (#831):
+  //     `检测到云端存在其他设备的较新更新（a.md、b.md，共 2 个文件）`
+  //     `云端本目录「dir」下已有其他设备的文件更新（a.md、b.md，共 2 个文件）`
+  if (items.length === 0) {
+    const parenListMatch =
+      /(?:较新更新|文件更新)（([^）]+)）/.exec(text);
+    if (parenListMatch) {
+      const rawList = parenListMatch[1]
+        .replace(/\s*(?:等共|，共|,共|等)\s*\d+\s*个文件.*$/, '')
+        .trim();
+      const totalMatch = /(?:等共|，共|,共|等)\s*(\d+)\s*个文件/.exec(parenListMatch[1]);
+      const reason =
+        text.includes('改名') || text.includes('rename')
+          ? isZh
+            ? '云端已有更新'
+            : 'Updated in cloud'
+          : isZh
+            ? '云端版本较新'
+            : 'Newer cloud version';
+      for (const part of rawList.split(/[、,，]/)) {
+        const p = cleanPathToken(part);
+        if (p) {
+          items.push({ reason, path: p });
+        }
+      }
+      if (totalMatch && !footerNote) {
+        footerNote = isZh
+          ? `共涉及 ${totalMatch[1]} 个冲突文件`
+          : `${totalMatch[1]} conflicting files in total`;
+      }
+    }
+  }
+
   // 3. Rename guard or other single-item conflict messages
   if (items.length === 0) {
     const quoted = [...text.matchAll(/「([^」]+)」/g)]
       .map((m) => m[1].trim())
-      .filter((q) => q !== '从网盘下载' && q !== '立即同步下载');
+      .filter((q) => q !== '从网盘下载' && q !== '立即同步下载' && q !== '同步下载');
     const inferredReason = text.includes('改名') || text.includes('rename')
       ? isZh
         ? '云端已更新或更名'
@@ -178,6 +213,12 @@ export function parseConflictWarningMessage(
     } else if (text) {
       items.push({ reason: inferredReason, path: text });
     }
+  }
+
+  if (items.length > 1 && !footerNote) {
+    footerNote = isZh
+      ? `共涉及 ${items.length} 个冲突项`
+      : `${items.length} conflicting items in total`;
   }
 
   const isRenameGuard =

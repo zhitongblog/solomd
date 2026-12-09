@@ -2295,7 +2295,8 @@ pub fn detect_unpulled_remote_updates(
     check
 }
 
-/// #782 — Format a clear error message when Repair Upload is aborted by newer cloud updates.
+/// #782 / #831 — Format a clear error message when Repair Upload is aborted by
+/// newer cloud updates, listing every affected file (no `.take(5)` truncation).
 pub fn format_repair_upload_blocked_error(check: &RemoteUpdateCheck) -> String {
     let mut all: Vec<&str> = Vec::with_capacity(check.total());
     for p in &check.updated_paths {
@@ -2304,15 +2305,14 @@ pub fn format_repair_upload_blocked_error(check: &RemoteUpdateCheck) -> String {
     for p in &check.added_paths {
         all.push(p.as_str());
     }
-    let preview: Vec<&str> = all.iter().take(5).copied().collect();
-    let suffix = if all.len() > 5 {
-        format!(" 等共 {} 个文件", all.len())
+    let suffix = if all.len() > 1 {
+        format!("，共 {} 个文件", all.len())
     } else {
         String::new()
     };
     format!(
         "检测到云端存在其他设备的较新更新（{}{suffix}），为避免冲突与覆盖风险，修复性上传已终止。请先执行「从网盘下载」同步最新内容后再执行修复性上传。",
-        preview.join("、")
+        all.join("、")
     )
 }
 
@@ -2424,16 +2424,15 @@ pub fn check_remote_updates_under_path(
             .map(|s| s.as_str())
             .collect();
         changed.sort();
-        let preview: Vec<&str> = changed.iter().take(3).copied().collect();
-        let suffix = if changed.len() > 3 {
-            format!(" 等 {} 个文件", changed.len())
+        let suffix = if changed.len() > 1 {
+            format!("，共 {} 个文件", changed.len())
         } else {
             String::new()
         };
         res.message = if is_dir {
             format!(
                 "云端本目录「{clean}」下已有其他设备的文件更新（{}{suffix}），无法直接改名！请先执行「同步下载」后再重新改名。",
-                preview.join("、")
+                changed.join("、")
             )
         } else {
             format!(
@@ -2652,8 +2651,17 @@ fn format_push_conflict_error_detailed(
         String::new()
     };
     if !rename_conflicts.is_empty() {
+        // #831 — Include EVERY rename/same-name conflict and any additional
+        // blocked files (no `.take(4)` truncation) so the scrollable table in
+        // SyncConflictGuardModal displays the complete list.
         let mut lines: Vec<String> = Vec::new();
-        for rc in rename_conflicts.iter().take(4) {
+        let mut covered: HashSet<String> = HashSet::new();
+        for rc in rename_conflicts {
+            covered.insert(rc.old_path.clone());
+            covered.insert(rc.new_path.clone());
+            if !rc.affected_file.is_empty() {
+                covered.insert(rc.affected_file.clone());
+            }
             match rc.kind.as_str() {
                 "file_rename" => lines.push(format!(
                     "• 冲突类型：文件名修改｜原文件名：{} → 云端新文件名：{}",
@@ -2678,6 +2686,14 @@ fn format_push_conflict_error_detailed(
                 _ => {}
             }
         }
+        for blocked in conflict_blocked {
+            if !covered.contains(blocked) {
+                lines.push(format!(
+                    "• 冲突类型：云端版本较新｜云端「{}」已有其他设备的较新更新，已阻止覆盖",
+                    blocked
+                ));
+            }
+        }
         return format!(
             "检测到多端并发修改，已阻止覆盖或产生双份重复文件：\n{}\n请先执行「从网盘下载」合并冲突后再上传{uploaded_note}",
             lines.join("\n")
@@ -2686,13 +2702,12 @@ fn format_push_conflict_error_detailed(
     format_push_conflict_error(conflict_blocked, uploaded)
 }
 
-/// #706 — Format a clear error message when concurrent multi-device edits are
-/// detected during push, preventing this device from overwriting another device's
-/// newer cloud version before pulling.
+/// #706 / #831 — Format a clear error message when concurrent multi-device edits are
+/// detected during push, listing EVERY conflicting file (no `.take(5)` truncation)
+/// so the conflict guard table shows the full list with vertical scrolling.
 fn format_push_conflict_error(conflict_blocked: &[String], uploaded: usize) -> String {
-    let preview: Vec<&str> = conflict_blocked.iter().take(5).map(|s| s.as_str()).collect();
-    let suffix = if conflict_blocked.len() > 5 {
-        format!(" 等共 {} 个文件", conflict_blocked.len())
+    let suffix = if conflict_blocked.len() > 1 {
+        format!("，共 {} 个文件", conflict_blocked.len())
     } else {
         String::new()
     };
@@ -2703,7 +2718,7 @@ fn format_push_conflict_error(conflict_blocked: &[String], uploaded: usize) -> S
     };
     format!(
         "检测到多端并发修改，已阻止覆盖云端较新版本：{}{suffix}。请先执行「从网盘下载」合并冲突后再上传{uploaded_note}",
-        preview.join("、")
+        conflict_blocked.join("、")
     )
 }
 
@@ -16122,5 +16137,30 @@ mod tests {
         let (_, removed_dirs) = sync_local_dirs_from_manifest(pc_b, &remote, None, "cloud_api");
         assert_eq!(removed_dirs, 1);
         assert!(!dir_abs.exists(), "empty tombstoned folder must be removed");
+    }
+
+    #[test]
+    fn issue_831_conflict_error_lists_every_conflicting_file_without_truncation() {
+        let blocked: Vec<String> = (1..=10).map(|i| format!("dir/note_{i}.md")).collect();
+        let msg = format_push_conflict_error(&blocked, 0);
+        for f in &blocked {
+            assert!(msg.contains(f), "expected full list to contain {f}, got: {msg}");
+        }
+        assert!(msg.contains("共 10 个文件"));
+
+        let rename_conflicts: Vec<RenameConflictInfo> = (1..=6)
+            .map(|i| RenameConflictInfo {
+                kind: "same_name_create".to_string(),
+                old_path: format!("dir/same_{i}.md"),
+                new_path: format!("dir/same_{i}.md"),
+                affected_file: String::new(),
+            })
+            .collect();
+        let extra = vec!["dir/same_1.md".to_string(), "dir/extra_newer.md".to_string()];
+        let msg2 = format_push_conflict_error_detailed(&extra, &rename_conflicts, 0);
+        for i in 1..=6 {
+            assert!(msg2.contains(&format!("dir/same_{i}.md")));
+        }
+        assert!(msg2.contains("dir/extra_newer.md"));
     }
 }

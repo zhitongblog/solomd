@@ -161,7 +161,8 @@ onBeforeUnmount(() => {
 }
 .scg__table-wrap {
   max-height: 240px;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);

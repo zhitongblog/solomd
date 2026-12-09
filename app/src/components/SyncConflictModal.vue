@@ -8,7 +8,7 @@
  * `<<<<<<<<` diff-based merging anchored on the working copy, and confirms
  * before destructive resolution.
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
 import { openPath } from '@tauri-apps/plugin-opener';
@@ -517,6 +517,36 @@ async function openSnapshotDir() {
   }
 }
 
+function onResolveConfirmKeyCapture(e: KeyboardEvent) {
+  // #832 — While the "同步冲突修复确认" modal is open, Space or Enter confirms
+  // immediately (unless explicit focus is on Cancel or Close ×), while Esc cancels.
+  if (!pendingResolveConfirm.value) return;
+  if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const isConfirmKey =
+    e.key === 'Enter' ||
+    e.key === ' ' ||
+    e.code === 'Space' ||
+    e.code === 'NumpadEnter';
+  if (!isConfirmKey) return;
+  const active = document.activeElement as HTMLElement | null;
+  if (active?.closest('[data-scm-confirm-cancel], .ds-modal__close')) return;
+  e.preventDefault();
+  e.stopPropagation();
+  finishResolveConfirm(true);
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onResolveConfirmKeyCapture, true);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onResolveConfirmKeyCapture, true);
+  if (pendingResolveConfirm.value) {
+    finishResolveConfirm(false);
+  }
+});
+
 watch(
   () => props.modelValue,
   (open) => {
@@ -890,10 +920,21 @@ watch(
       </div>
       <template #footer>
         <div class="scm-confirm__footer">
-          <DsButton variant="primary" size="sm" @click="finishResolveConfirm(true)">
+          <DsButton
+            variant="primary"
+            size="sm"
+            data-autofocus
+            data-scm-confirm-ok
+            @click="finishResolveConfirm(true)"
+          >
             {{ zh ? '确定' : 'Confirm' }}
           </DsButton>
-          <DsButton variant="ghost" size="sm" @click="finishResolveConfirm(false)">
+          <DsButton
+            variant="ghost"
+            size="sm"
+            data-scm-confirm-cancel
+            @click="finishResolveConfirm(false)"
+          >
             {{ zh ? '取消' : 'Cancel' }}
           </DsButton>
         </div>
