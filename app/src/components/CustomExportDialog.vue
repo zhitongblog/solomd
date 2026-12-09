@@ -693,7 +693,7 @@ async function runCustomExport() {
                 :checked="settings.exportIncludeTocPage"
                 @change="settings.setExportIncludeTocPage(($event.target as HTMLInputElement).checked)"
               />
-              <span>{{ isZh ? '添加目录页（文档开头的目录含页码）' : 'Include Table of Contents page (leading TOC with page numbers)' }}</span>
+              <span>{{ isZh ? '添加目录页（PDF/Word/HTML 文档开头含页码目录）' : 'Include Table of Contents page (leading TOC with page numbers for PDF/Word/HTML)' }}</span>
             </label>
             <div class="custom-export__align-row" style="display:flex;align-items:center;gap:8px;margin-top:6px;">
               <span style="font-size:12px;color:var(--text-2);">{{ isZh ? '图片、图表与公式对齐' : 'Images, Diagrams & Math Alignment' }}</span>

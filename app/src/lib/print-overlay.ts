@@ -9,7 +9,6 @@
  */
 
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
-import { applyRetinaPdfImageSizing } from './pdf-options';
 
 export type PrintTheme = 'light' | 'dark' | 'follow';
 
@@ -133,8 +132,6 @@ export function mountPrintOverlay(
 
   const mounted = overlay;
   const content = mounted.querySelector<HTMLElement>('.solomd-print-content')!;
-  // #823 — Honor HiDPI/Retina PNG `pHYs` DPI in vector PDF/print output.
-  applyRetinaPdfImageSizing(content);
   return {
     overlay: mounted,
     content,

@@ -1566,30 +1566,74 @@ fn push_ancestor_dirs(rel: &str, out: &mut std::collections::BTreeSet<String>) {
     }
 }
 
-/// #760 — Compute merged workspace directory list for push, preserving directories
-/// created on other devices while propagating local directory deletions.
+/// #760 + #833 — Compute 3-way merged workspace directory list for push:
+/// - Preserves directories newly created on other devices (`in remote_dirs && !in local_base`).
+/// - Propagates local directory deletions (`in remote_dirs && !in local_dirs && in local_base`).
+/// - Prevents resurrecting directories already deleted on another device (`in local_dirs &&
+///   !in remote_dirs` when tracked in `local_base` against an existing remote manifest, or
+///   explicitly tombstoned in `remote_dir_tombstones` when `local_base` is absent), UNLESS
+///   `new_files_map` still contains a live file under that directory.
 /// Returns `(merged_dirs, locally_deleted_dirs_deepest_first)`.
 fn merge_synced_dirs_for_push(
     local_dirs: &[String],
     new_files_map: &BTreeMap<String, SyncFileManifestEntry>,
     remote_dirs: &[String],
-    local_base_dirs: Option<&[String]>,
+    remote_dir_tombstones: &BTreeMap<String, i64>,
+    remote_had_manifest: bool,
+    local_base: Option<&SyncFolderManifest>,
 ) -> (Vec<String>, Vec<String>) {
+    let mut remote_dir_set: HashSet<String> = HashSet::new();
+    for rem_dir in remote_dirs {
+        let clean = rem_dir.replace('\\', "/");
+        let clean = clean.trim_matches('/');
+        if !clean.is_empty() {
+            remote_dir_set.insert(clean.to_string());
+        }
+    }
+
+    let mut base_dir_set: HashSet<String> = HashSet::new();
+    if let Some(base) = local_base {
+        for bd in &base.dirs {
+            let clean = bd.replace('\\', "/");
+            let clean = clean.trim_matches('/');
+            if !clean.is_empty() {
+                base_dir_set.insert(clean.to_string());
+            }
+        }
+        let mut base_ancestors = std::collections::BTreeSet::new();
+        for rel in base.files.keys() {
+            push_ancestor_dirs(rel, &mut base_ancestors);
+        }
+        base_dir_set.extend(base_ancestors);
+    }
+
     let mut merged: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for d in local_dirs {
         let clean = d.replace('\\', "/");
         let clean = clean.trim_matches('/');
-        if !clean.is_empty() {
-            merged.insert(clean.to_string());
+        if clean.is_empty() {
+            continue;
         }
+        // #833 — Do NOT resurrect a directory that another device already deleted on the cloud
+        // while this device has not pulled yet. If `new_files_map` still contains a live file
+        // under `clean/`, `push_ancestor_dirs` below will automatically keep `clean` alive.
+        if !remote_dir_set.contains(clean) {
+            let deleted_remotely = if local_base.is_some() {
+                remote_had_manifest && base_dir_set.contains(clean)
+            } else {
+                remote_dir_tombstones.contains_key(clean)
+            };
+            if deleted_remotely {
+                continue;
+            }
+        }
+        merged.insert(clean.to_string());
+        push_ancestor_dirs(clean, &mut merged);
     }
     for rel in new_files_map.keys() {
         push_ancestor_dirs(rel, &mut merged);
     }
 
-    let base_dir_set: HashSet<&str> = local_base_dirs
-        .map(|v| v.iter().map(|s| s.as_str()).collect())
-        .unwrap_or_default();
     let mut locally_deleted: Vec<String> = Vec::new();
     for rem_dir in remote_dirs {
         let clean = rem_dir.replace('\\', "/");
@@ -1601,6 +1645,7 @@ fn merge_synced_dirs_for_push(
             locally_deleted.push(clean.to_string());
         } else {
             merged.insert(clean.to_string());
+            push_ancestor_dirs(clean, &mut merged);
         }
     }
 
@@ -4545,11 +4590,16 @@ fn record_safe_delete_tombstones(
     }
 }
 
-/// #757 (v5.5) — Record directory tombstones for directories intentionally deleted locally.
-fn record_deleted_dir_tombstones(
+/// #757 (v5.5) + #833 — Record directory tombstones for directories intentionally deleted locally,
+/// clear stale tombstones only for directories that are genuinely live in `merged_dirs`, and
+/// preserve tombstones for directories already deleted on other devices.
+fn reconcile_dir_tombstones_for_push(
     dir_tombstones: &mut BTreeMap<String, i64>,
+    merged_dirs: &[String],
     deleted_dirs: &[String],
 ) {
+    let live: HashSet<&str> = merged_dirs.iter().map(|s| s.as_str()).collect();
+    dir_tombstones.retain(|d, _| !live.contains(d.as_str()));
     let now = now_unix_secs();
     for d in deleted_dirs {
         dir_tombstones.insert(d.clone(), now);
@@ -5174,9 +5224,11 @@ pub async fn webdav_push_workspace(
         &local_dirs,
         &new_files_map,
         &folder_manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &folder_manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut folder_manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut folder_manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
 
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
@@ -6076,7 +6128,9 @@ pub fn cloud_vault_push_full_options_inner(
         &local_dirs,
         &new_files_map,
         &folder_manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &folder_manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
     // Remove deleted empty folders from the local cloud vault dir (deepest first).
     let mut dirs_to_rm = deleted_dirs.clone();
@@ -6087,7 +6141,7 @@ pub fn cloud_vault_push_full_options_inner(
             let _ = std::fs::remove_dir(&p);
         }
     }
-    record_deleted_dir_tombstones(&mut folder_manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut folder_manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
 
     let next_renames = record_push_renames(
         local_base.as_ref(),
@@ -8963,14 +9017,16 @@ async fn baidu_push_folder(
         }
     }
 
-    // [4/5] Merge directory tree (#760) & batch delete removed remote files/empty dirs
+    // [4/5] Merge directory tree (#760 + #833) & batch delete removed remote files/empty dirs
     let (merged_dirs, locally_deleted_dirs) = merge_synced_dirs_for_push(
         &local_dirs,
         &new_files_map,
         &old_manifest_dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut manifest.dir_tombstones, &locally_deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut manifest.dir_tombstones, &merged_dirs, &locally_deleted_dirs);
     for d in locally_deleted_dirs {
         candidate_stale_dirs.insert(d);
     }
@@ -9985,9 +10041,11 @@ async fn onedrive_push_folder(
         &local_dirs,
         &new_files_map,
         &manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
         &manifest,
@@ -10490,9 +10548,11 @@ async fn dropbox_push_folder(
         &local_dirs,
         &new_files_map,
         &manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
         &manifest,
@@ -10999,7 +11059,10 @@ async fn alipan_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    let remote_had_manifest = !manifest.files.is_empty()
+        || !manifest.dirs.is_empty()
+        || !manifest.tombstones.is_empty()
+        || !manifest.dir_tombstones.is_empty();
     if repair_missing && remote_had_manifest {
         let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
         if !check.is_empty() {
@@ -11171,9 +11234,11 @@ async fn alipan_push_folder(
         &local_dirs,
         &new_files_map,
         &manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
         &manifest,
@@ -11731,7 +11796,10 @@ async fn gdrive_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    let remote_had_manifest = !manifest.files.is_empty()
+        || !manifest.dirs.is_empty()
+        || !manifest.tombstones.is_empty()
+        || !manifest.dir_tombstones.is_empty();
     if repair_missing && remote_had_manifest {
         let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
         if !check.is_empty() {
@@ -11903,9 +11971,11 @@ async fn gdrive_push_folder(
         &local_dirs,
         &new_files_map,
         &manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
         &manifest,
@@ -12612,7 +12682,10 @@ async fn r2_push_folder(
     };
 
     let local_base = read_local_base_manifest(workspace);
-    let remote_had_manifest = !manifest.files.is_empty() || !manifest.dirs.is_empty();
+    let remote_had_manifest = !manifest.files.is_empty()
+        || !manifest.dirs.is_empty()
+        || !manifest.tombstones.is_empty()
+        || !manifest.dir_tombstones.is_empty();
     if repair_missing && remote_had_manifest {
         let check = detect_unpulled_remote_updates(Some(&manifest), local_base.as_ref(), &this_client_id);
         if !check.is_empty() {
@@ -12757,9 +12830,11 @@ async fn r2_push_folder(
         &local_dirs,
         &new_files_map,
         &manifest.dirs,
-        local_base.as_ref().map(|b| b.dirs.as_slice()),
+        &manifest.dir_tombstones,
+        remote_had_manifest,
+        local_base.as_ref(),
     );
-    record_deleted_dir_tombstones(&mut manifest.dir_tombstones, &deleted_dirs);
+    reconcile_dir_tombstones_for_push(&mut manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
         &manifest,
@@ -14755,7 +14830,14 @@ mod tests {
 
         let mut dirs_a = Vec::new();
         collect_local_dirs(pc_a, pc_a, &mut dirs_a);
-        let (merged_dirs, deleted_dirs) = merge_synced_dirs_for_push(&dirs_a, &BTreeMap::new(), &[], None);
+        let (merged_dirs, deleted_dirs) = merge_synced_dirs_for_push(
+            &dirs_a,
+            &BTreeMap::new(),
+            &[],
+            &BTreeMap::new(),
+            false,
+            None,
+        );
         assert!(deleted_dirs.is_empty());
         assert!(merged_dirs.contains(&"01 一级目录".to_string()));
         assert!(merged_dirs.contains(&"01 一级目录/01-1 空子目录".to_string()));
@@ -14792,7 +14874,9 @@ mod tests {
             &dirs_a2,
             &BTreeMap::new(),
             &remote_m1.dirs,
-            Some(&remote_m1.dirs),
+            &remote_m1.dir_tombstones,
+            true,
+            Some(&remote_m1),
         );
         assert_eq!(deleted_dirs2, vec!["02 空一级目录".to_string()]);
         assert!(!merged_dirs2.contains(&"02 空一级目录".to_string()));
@@ -15015,7 +15099,9 @@ mod tests {
             &["同步目录-2".into()],
             &new_files_map,
             &["同步目录2".into()],
-            Some(&local_base.dirs),
+            &BTreeMap::new(),
+            true,
+            Some(&local_base),
         );
         assert!(merged_dirs.contains(&"同步目录2".to_string()));
         assert!(merged_dirs.contains(&"同步目录-2".to_string()));
@@ -16162,5 +16248,143 @@ mod tests {
             assert!(msg2.contains(&format!("dir/same_{i}.md")));
         }
         assert!(msg2.contains("dir/extra_newer.md"));
+    }
+
+    #[test]
+    fn issue_833_partial_push_before_pull_must_not_resurrect_remotely_deleted_folder() {
+        // Reproduce #833:
+        // 1. Both PC A and PC B start synced with `01/02 同步目录2/2-3.md` and
+        //    `01/02 同步目录-2/2-9.md`.
+        // 2. PC A deletes `01/02 同步目录-2` (and `2-9.md`) and pushes shard A + manifest.json
+        //    with `dir_tombstones["01/02 同步目录-2"] = 1000`.
+        // 3. Before pulling, PC B modifies `2-3.md` and partially pushes (while `02 同步目录-2`
+        //    still exists locally on PC B's disk!).
+        // 4. PC B's push MUST NOT resurrect `01/02 同步目录-2` in `merged_dirs` or clear its
+        //    tombstone; when PC B subsequently pulls, `2-9.md` and empty `02 同步目录-2` are
+        //    cleanly removed and never recreated.
+        let tmp = tempfile::tempdir().unwrap();
+        let pc_b = tmp.path();
+        let dir_keep = "01/02 同步目录2";
+        let dir_del = "01/02 同步目录-2";
+        let rel_keep = format!("{dir_keep}/2-3.md");
+        let rel_del = format!("{dir_del}/2-9.md");
+        std::fs::create_dir_all(pc_b.join(dir_keep)).unwrap();
+        std::fs::create_dir_all(pc_b.join(dir_del)).unwrap();
+        std::fs::write(pc_b.join(&rel_keep), b"v2 from B").unwrap();
+        std::fs::write(pc_b.join(&rel_del), b"v1").unwrap();
+        let sha_del = sha256_hex(b"v1");
+        let sha_keep_v1 = sha256_hex(b"v1");
+        let sha_keep_v2 = sha256_hex(b"v2 from B");
+
+        let make_entry = |rel: &str, sha: &str, rev: u64, ts: i64, cid: &str| SyncFileManifestEntry {
+            local_rel: rel.to_string(),
+            remote_rel: rel.to_string(),
+            sha256: sha.to_string(),
+            size: 2,
+            updated_at: ts,
+            encrypted: false,
+            client_id: Some(cid.to_string()),
+            rev,
+            prev_sha256: None,
+        };
+
+        // Shared initial baseline on PC B before PC A deleted `02 同步目录-2`
+        let mut local_base = SyncFolderManifest::default();
+        local_base.version = 2;
+        local_base.updated_at = 900;
+        local_base.dirs = vec!["01".into(), dir_keep.into(), dir_del.into()];
+        local_base.files.insert(rel_keep.clone(), make_entry(&rel_keep, &sha_keep_v1, 1, 900, "ws_a"));
+        local_base.files.insert(rel_del.clone(), make_entry(&rel_del, &sha_del, 1, 900, "ws_a"));
+
+        // PC A deleted `01/02 同步目录-2` and pushed at t=1000
+        let mut shard_a = SyncFolderManifest::default();
+        shard_a.version = 2;
+        shard_a.updated_at = 1000;
+        shard_a.writer_client_id = Some("ws_a".into());
+        shard_a.dirs = vec!["01".into(), dir_keep.into()];
+        shard_a.files.insert(rel_keep.clone(), make_entry(&rel_keep, &sha_keep_v1, 1, 900, "ws_a"));
+        shard_a.tombstones.insert(
+            rel_del.clone(),
+            ManifestTombstone {
+                deleted_at: 1000,
+                deleted_sha256: sha_del.clone(),
+                deleted_rev: 2,
+                client_id: Some("ws_a".into()),
+            },
+        );
+        shard_a.dir_tombstones.insert(dir_del.into(), 1000);
+
+        // PC B pushes `2-3.md` at t=1100 while stale `01/02 同步目录-2` is still on PC B's disk
+        let mut local_dirs_b = Vec::new();
+        collect_local_dirs(pc_b, pc_b, &mut local_dirs_b);
+        assert!(local_dirs_b.contains(&dir_del.to_string()));
+
+        let mut new_files_map_b = BTreeMap::new();
+        new_files_map_b.insert(rel_keep.clone(), make_entry(&rel_keep, &sha_keep_v2, 2, 1100, "ws_b"));
+
+        let mut shard_b = shard_a.clone();
+        let (merged_dirs_b, locally_deleted_b) = merge_synced_dirs_for_push(
+            &local_dirs_b,
+            &new_files_map_b,
+            &shard_a.dirs,
+            &shard_a.dir_tombstones,
+            true,
+            Some(&local_base),
+        );
+        assert!(locally_deleted_b.is_empty());
+        assert!(
+            !merged_dirs_b.contains(&dir_del.to_string()),
+            "stale remotely-deleted folder must NOT be resurrected into merged_dirs: {:?}",
+            merged_dirs_b
+        );
+        assert!(merged_dirs_b.contains(&dir_keep.to_string()));
+
+        reconcile_dir_tombstones_for_push(&mut shard_b.dir_tombstones, &merged_dirs_b, &locally_deleted_b);
+        assert_eq!(
+            shard_b.dir_tombstones.get(dir_del),
+            Some(&1000),
+            "remote dir_tombstone must remain intact after PC B's partial push"
+        );
+        shard_b.updated_at = 1100;
+        shard_b.writer_client_id = Some("ws_b".into());
+        shard_b.files = new_files_map_b;
+        shard_b.dirs = merged_dirs_b;
+
+        // Merging shard A + shard B on subsequent Pull keeps `02 同步目录-2` deleted
+        let merged_cloud = merge_sharded_manifests(&[shard_a.clone(), shard_b.clone()]);
+        assert!(!merged_cloud.dirs.contains(&dir_del.to_string()));
+        assert_eq!(merged_cloud.dir_tombstones.get(dir_del), Some(&1000));
+
+        // PC B pulls: removes `2-9.md` and prunes `02 同步目录-2`, and sync_local_dirs does NOT recreate it
+        let (removed_files, conflicts) =
+            reconcile_remotely_deleted_local_files(pc_b, &merged_cloud, Some(&local_base), 10, "cloud_api");
+        assert_eq!(removed_files, 1);
+        assert_eq!(conflicts, 0);
+        let (created_dirs, _removed_dirs) =
+            sync_local_dirs_from_manifest(pc_b, &merged_cloud, Some(&local_base), "cloud_api");
+        assert_eq!(created_dirs, 0, "deleted folder must NOT be recreated by sync_local_dirs_from_manifest");
+        assert!(!pc_b.join(dir_del).exists(), "deleted folder must be completely gone on PC B");
+        assert!(pc_b.join(&rel_keep).is_file(), "kept folder and updated file must remain intact");
+
+        // Edge case: AFTER PC B has synced the deletion (so `dir_del` is no longer in `local_base`),
+        // intentionally recreating an empty folder with the same name IS synced and clears the tombstone.
+        let mut post_pull_base = merged_cloud.clone();
+        post_pull_base.dirs = vec!["01".into(), dir_keep.into()];
+        let recreated_local_dirs = vec!["01".into(), dir_keep.into(), dir_del.into()];
+        let (merged_after_recreate, _) = merge_synced_dirs_for_push(
+            &recreated_local_dirs,
+            &shard_b.files,
+            &merged_cloud.dirs,
+            &merged_cloud.dir_tombstones,
+            true,
+            Some(&post_pull_base),
+        );
+        assert!(
+            merged_after_recreate.contains(&dir_del.to_string()),
+            "intentionally recreating a previously deleted folder after pull must sync cleanly"
+        );
+        let mut next_tombstones = merged_cloud.dir_tombstones.clone();
+        reconcile_dir_tombstones_for_push(&mut next_tombstones, &merged_after_recreate, &[]);
+        assert!(!next_tombstones.contains_key(dir_del));
     }
 }

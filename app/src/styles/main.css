@@ -1083,9 +1083,11 @@ div.mermaidTooltip {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  /* #823 — Keep images proportional, bounded within a printed page height,
-   * and never sliced mid-image across pages. */
+  /* #823 — Keep images at natural size proportionally bounded within printable
+   * page width/height, without forcibly halving Retina screenshots or slicing
+   * images mid-page. */
   body.solomd-printing .solomd-print-content img {
+    width: auto;
     max-width: 100%;
     height: auto;
     max-height: 230mm;

@@ -264,6 +264,32 @@ describe('#823 — Compact PDF export for single-heading notes & Retina 144 DPI 
     dv.setUint32(41, 2835, false);
     assert.equal(parsePngLogicalWidth(buf), null);
   });
+
+  it('keeps PDF images at natural proportional scale (no forced Retina 50% downscaling) and syncs TOC toggle across Settings & Export Dialog', () => {
+    const printOverlayTs = readFileSync(resolve(appSrc, 'lib/print-overlay.ts'), 'utf8');
+    const pdfExportTs = readFileSync(resolve(appSrc, 'lib/pdf-export.ts'), 'utf8');
+    const mainCss = readFileSync(resolve(appSrc, 'styles/main.css'), 'utf8');
+    const settingsTs = readFileSync(resolve(appSrc, 'stores/settings.ts'), 'utf8');
+    const exportDialogVue = readFileSync(resolve(appSrc, 'components/CustomExportDialog.vue'), 'utf8');
+
+    // #823 follow-up — must NOT forcibly halve Retina PNGs in print/PDF output
+    assert.doesNotMatch(printOverlayTs, /applyRetinaPdfImageSizing\(/);
+    assert.doesNotMatch(pdfExportTs, /applyRetinaPdfImageSizing\(/);
+    // Keep proportional max-width / max-height / break-inside page-fit rules
+    assert.match(mainCss, /body\.solomd-printing \.solomd-print-content img[\s\S]*?width:\s*auto;[\s\S]*?max-height:\s*230mm;[\s\S]*?break-inside:\s*avoid;/);
+    // TOC option in Export Dialog & Settings PDF defaults stay bidirectionally synced
+    assert.match(settingsTs, /setPdfDefaults[\s\S]*?if \(typeof patch\.toc === 'boolean'\)[\s\S]*?this\.exportIncludeTocPage = this\.pdfDefaults\.toc;/);
+    assert.match(exportDialogVue, /settings\.setExportIncludeTocPage/);
+  });
+});
+
+describe('#833 — Prevent partial push before pull from resurrecting remotely deleted empty folders', () => {
+  it('wires 3-way directory merge and dir_tombstones reconciliation in webdav_sync.rs', () => {
+    const syncRs = readFileSync(resolve(appSrc, '../src-tauri/src/webdav_sync.rs'), 'utf8');
+    assert.match(syncRs, /fn merge_synced_dirs_for_push\([\s\S]*?remote_dir_tombstones:\s*&BTreeMap<String, i64>/);
+    assert.match(syncRs, /fn reconcile_dir_tombstones_for_push\(/);
+    assert.match(syncRs, /issue_833_partial_push_before_pull_must_not_resurrect_remotely_deleted_folder/);
+  });
 });
 
 describe('#824 — Unified daily app log filename & local lifecycle/operation logging', () => {

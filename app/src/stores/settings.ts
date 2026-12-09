@@ -1356,6 +1356,13 @@ function load(): Settings {
         merged.pdfDefaults = { ...merged.pdfDefaults, toc: true };
         merged.pdfTocDefaultOnMigrated = true;
       }
+      // #823 — Keep `exportIncludeTocPage` and `pdfDefaults.toc` aligned on load
+      // when only one of them was persisted by an older build.
+      if (typeof parsed.exportIncludeTocPage === 'boolean') {
+        merged.pdfDefaults = { ...merged.pdfDefaults, toc: parsed.exportIncludeTocPage };
+      } else {
+        merged.exportIncludeTocPage = merged.pdfDefaults.toc;
+      }
       if (!parsed.smartQuotesOptInMigrated) {
         merged.smartQuotes = false;
         merged.smartQuotesOptInMigrated = true;
@@ -2431,10 +2438,14 @@ export const useSettingsStore = defineStore('settings', {
      */
     setPdfDefaults(patch: Partial<PdfDefaults>) {
       this.pdfDefaults = mergePdfDefaults({ ...this.pdfDefaults, ...patch });
+      if (typeof patch.toc === 'boolean') {
+        this.exportIncludeTocPage = this.pdfDefaults.toc;
+      }
       this.persist();
     },
     resetPdfDefaults() {
       this.pdfDefaults = defaultPdfDefaults();
+      this.exportIncludeTocPage = this.pdfDefaults.toc;
       this.persist();
     },
     togglePomodoroShowControls() {
