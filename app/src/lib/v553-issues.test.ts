@@ -27,6 +27,7 @@ import {
   parseWikilinkTarget,
 } from './obsidian-wikilinks.ts';
 import { renderMarkdown } from './markdown.ts';
+import { findHtmlBlockEnd } from './html-live-render.ts';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const appSrc = resolve(__dirname, '..');
@@ -377,6 +378,47 @@ describe('#834 & #835 — Sync trigger-reason/failure logging, Baidu errno=-6 fa
     assert.equal(getActiveSyncAuthIssue()?.key, baidu.key);
     clearSyncAuthIssue('cloud_api');
     assert.equal(getActiveSyncAuthIssue(), null);
+  });
+});
+
+describe('#836 — Unclosed CommonMark Type-6 HTML blocks, GitHub callouts in Live Edit & blockquote-nested code blocks', () => {
+  it('recognizes unclosed styled/structured HTML blocks in Live Edit and auto-closes orphaned container tags in Preview', () => {
+    const bannerLines = [
+      `<div style='background: #113362; padding: 12px; display: table; width: 100%'>`,
+      ` <dt style="background: #4198C7; color: #FFFFFF; float: left;">Readme</dt>`,
+      ` <dt style="background: #307195; color: #FFFFFF; float: left;">>_Web Terminal</dt>`,
+      `  <dt style="color: #FFFFFF; float: right;"><b>参考答案</b></dt>`,
+      ``,
+      `1. 切换 kubernetes 集群`,
+    ];
+    assert.equal(findHtmlBlockEnd(bannerLines, 0), 3);
+    // Bare incomplete stub with plain text must still return null
+    assert.equal(findHtmlBlockEnd(['<div>', 'missing close'], 0), null);
+
+    const rendered = renderMarkdown(bannerLines.join('\n'));
+    const opens = (rendered.match(/<div\b/gi) ?? []).length;
+    const closes = (rendered.match(/<\/div>/gi) ?? []).length;
+    assert.equal(opens, closes, `expected balanced <div> tags, got ${opens} open vs ${closes} close`);
+    assert.match(rendered, /参考答案<\/b><\/dt>\s*<\/div><\/div><ol/);
+  });
+
+  it('drops stray empty <p></p> after callout marker in Preview and wires callouts + blockquote-nested fences in cm-live-render.ts', () => {
+    const calloutMd = [
+      '> [!tip]',
+      '>',
+      '> [Kubernetes 文档](https://kubernetes.io/zh-cn/docs/)',
+    ].join('\n');
+    const html = renderMarkdown(calloutMd);
+    assert.match(html, /class="md-callout md-callout--tip"/);
+    assert.doesNotMatch(html, /<p[^>]*><\/p>/);
+    assert.match(html, /Kubernetes 文档/);
+
+    const liveRenderTs = readFileSync(resolve(appSrc, 'lib/cm-live-render.ts'), 'utf8');
+    assert.match(liveRenderTs, /class CalloutLabelWidget extends WidgetType/);
+    assert.match(liveRenderTs, /cm-md-callout--tip/);
+    assert.match(liveRenderTs, /overlapsCalloutMarker/);
+    assert.match(liveRenderTs, /let inBlockquote =/);
+    assert.match(liveRenderTs, /\.cm-md-quote-line\.cm-md-fenced-line/);
   });
 });
 

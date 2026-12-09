@@ -148,6 +148,40 @@ function inlineHtmlMark(kind: LiveInlineHtmlKind, bgColor?: string, textColor?: 
 const lineClass = (cls: string) => Decoration.line({ class: cls });
 const quoteLine = lineClass('cm-md-quote-line');
 const fencedLine = lineClass('cm-md-fenced-line');
+const calloutLine = (kind: CalloutKind) =>
+  lineClass(`cm-md-quote-line cm-md-callout-line cm-md-callout--${kind}`);
+
+// #836 — GitHub/Obsidian callouts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`,
+// `> [!WARNING]`, `> [!CAUTION]`) rendered in Live Edit with the same visual
+// language as Preview's `.md-callout--*` and Typora.
+type CalloutKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
+const CALLOUT_HEADER_RE =
+  /^(\s*(?:>\s*)+)(\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\])(?:[ \t]+.*)?[ \t]*$/i;
+const CALLOUT_META: Record<CalloutKind, { icon: string; label: string }> = {
+  note: { icon: 'ℹ️', label: 'Note' },
+  tip: { icon: '💡', label: 'Tip' },
+  important: { icon: '❗', label: 'Important' },
+  warning: { icon: '⚠️', label: 'Warning' },
+  caution: { icon: '🛑', label: 'Caution' },
+};
+
+class CalloutLabelWidget extends WidgetType {
+  readonly kind: CalloutKind;
+  constructor(kind: CalloutKind) {
+    super();
+    this.kind = kind;
+  }
+  eq(other: CalloutLabelWidget) {
+    return other.kind === this.kind;
+  }
+  toDOM() {
+    const span = document.createElement('span');
+    span.className = `cm-md-callout-label cm-md-callout-label--${this.kind}`;
+    const meta = CALLOUT_META[this.kind];
+    span.textContent = `${meta.icon} ${meta.label}`;
+    return span;
+  }
+}
 // 5.0 §5 — quotes and code blocks are rounded cards. Each line paints its own
 // background, so the first and last line of a block carry the corners (and
 // the card's inner top/bottom padding). Line decorations on the same line
@@ -788,6 +822,15 @@ export function buildDecorations(
     'InlineCode',
     'Link',
   ]);
+  // #836 — Track `[!NOTE]`/`[!TIP]`/... header marker spans inside callouts so
+  // Lezer's `Link` / `LinkMark` rules never underline `!tip` as a broken link.
+  const calloutMarkerRanges: Array<{ from: number; to: number }> = [];
+  const overlapsCalloutMarker = (startPos: number, endPos: number): boolean => {
+    for (const r of calloutMarkerRanges) {
+      if (startPos < r.to && endPos > r.from) return true;
+    }
+    return false;
+  };
   const BLOCK_CONTAINERS = new Set([
     'Document',
     'Paragraph',
@@ -856,6 +899,9 @@ export function buildDecorations(
 
         // ---- Marker hiding (off-line only) ----
         if (HIDDEN_MARK_NODES.has(name)) {
+          if (name === 'LinkMark' && overlapsCalloutMarker(nFrom, nTo)) {
+            return;
+          }
           // #530 / #605 — Keep ` ```mermaid ` visible on the opening fence line next
           // to the `+`/`−` fold toggle button unless Pure WYSIWYG is on.
           const isMermaidHeaderMark =
@@ -973,23 +1019,43 @@ export function buildDecorations(
 
         // ---- Links ----
         if (name === 'Link' && nFrom < nTo) {
+          if (overlapsCalloutMarker(nFrom, nTo)) return;
           ranges.push(linkMark.range(nFrom, nTo));
           return;
         }
 
-        // ---- Blockquote line styling ----
+        // ---- Blockquote & GitHub/Obsidian Callout line styling (#836) ----
         if (name === 'Blockquote') {
           const startLine = view.state.doc.lineAt(nFrom).number;
           const endLine = view.state.doc.lineAt(
             Math.min(nTo, view.state.doc.length),
           ).number;
+          const firstLineObj = view.state.doc.line(startLine);
+          const calloutMatch = CALLOUT_HEADER_RE.exec(firstLineObj.text);
+          const calloutKind = calloutMatch
+            ? (calloutMatch[3].toLowerCase() as CalloutKind)
+            : null;
+          if (calloutMatch && calloutKind) {
+            const markerFrom = firstLineObj.from + calloutMatch[1].length;
+            const markerTo = markerFrom + calloutMatch[2].length;
+            calloutMarkerRanges.push({ from: markerFrom, to: markerTo });
+            const caretOnHeader = startLine >= fromLine && startLine <= toLine;
+            if (!showMarkers && !caretOnHeader) {
+              ranges.push(
+                Decoration.replace({
+                  widget: new CalloutLabelWidget(calloutKind),
+                }).range(markerFrom, markerTo),
+              );
+            }
+          }
           const loopStart = Math.max(startLine, firstVisibleLine);
           const loopEnd = Math.min(endLine, lastVisibleLine);
+          const lineDeco = calloutKind ? calloutLine(calloutKind) : quoteLine;
           for (let ln = loopStart; ln <= loopEnd; ln++) {
             const lineObj = view.state.doc.line(ln);
             if (!seenQuoteLines.has(lineObj.from)) {
               seenQuoteLines.add(lineObj.from);
-              ranges.push(quoteLine.range(lineObj.from));
+              ranges.push(lineDeco.range(lineObj.from));
               if (ln === startLine) ranges.push(blockFirstLine.range(lineObj.from));
               if (ln === endLine) ranges.push(blockLastLine.range(lineObj.from));
             }
@@ -1015,7 +1081,19 @@ export function buildDecorations(
           ) {
             return;
           }
-          const fenceIndentCols = isFenced ? Math.max(0, nFrom - firstLineObj.from) : 0;
+          let inBlockquote = seenQuoteLines.has(firstLineObj.from) || /^\s*>/.test(firstLineObj.text);
+          if (!inBlockquote) {
+            let anc = (node.node as unknown as MdSyntaxNode).parent;
+            while (anc) {
+              if (anc.name === 'Blockquote') {
+                inBlockquote = true;
+                break;
+              }
+              anc = anc.parent;
+            }
+          }
+          const fenceIndentCols =
+            isFenced && !inBlockquote ? Math.max(0, nFrom - firstLineObj.from) : 0;
           let fencedMarginLeft = '';
           if (fenceIndentCols > 0) {
             let indentEm = Math.min(8, fenceIndentCols * 0.58);
@@ -1062,7 +1140,7 @@ export function buildDecorations(
           const hasClosingFence =
             isFenced &&
             endLine > startLine &&
-            /^\s*(`{3,}|~{3,})\s*$/.test(view.state.doc.line(endLine).text);
+            /^\s*(?:>\s*)*(`{3,}|~{3,})\s*$/.test(view.state.doc.line(endLine).text);
           const bodyEnd = hasClosingFence ? endLine - 1 : endLine;
           const loopStart = Math.max(startLine, firstVisibleLine);
           const loopEnd = Math.min(endLine, lastVisibleLine);
@@ -1645,6 +1723,46 @@ const liveEditTheme = EditorView.theme({
     color: 'var(--md-quote, var(--text-2))',
     backgroundColor: 'var(--md-quote-bg, var(--bg-elev))',
     borderLeft: '3px solid var(--md-quote-border, var(--accent))',
+  },
+  // #836 — GitHub/Obsidian callouts in Live Edit (same palette as `.md-callout--*`)
+  '.cm-md-callout--note': {
+    borderLeftColor: '#316dca',
+    backgroundColor: 'color-mix(in srgb, #316dca 7%, var(--bg))',
+  },
+  '.cm-md-callout--tip': {
+    borderLeftColor: '#347d39',
+    backgroundColor: 'color-mix(in srgb, #347d39 7%, var(--bg))',
+  },
+  '.cm-md-callout--important': {
+    borderLeftColor: '#8256d0',
+    backgroundColor: 'color-mix(in srgb, #8256d0 7%, var(--bg))',
+  },
+  '.cm-md-callout--warning': {
+    borderLeftColor: '#a8750a',
+    backgroundColor: 'color-mix(in srgb, #a8750a 7%, var(--bg))',
+  },
+  '.cm-md-callout--caution': {
+    borderLeftColor: '#c93c37',
+    backgroundColor: 'color-mix(in srgb, #c93c37 7%, var(--bg))',
+  },
+  '.cm-md-callout-label': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    fontWeight: '600',
+    fontSize: '0.92em',
+    letterSpacing: '0.01em',
+  },
+  '.cm-md-callout-label--note': { color: '#316dca' },
+  '.cm-md-callout-label--tip': { color: '#347d39' },
+  '.cm-md-callout-label--important': { color: '#8256d0' },
+  '.cm-md-callout-label--warning': { color: '#a8750a' },
+  '.cm-md-callout-label--caution': { color: '#c93c37' },
+  // #836 — Code blocks nested inside blockquotes keep a straight continuous left quote bar
+  '.cm-md-quote-line.cm-md-fenced-line': {
+    paddingLeft: '24px',
+    backgroundColor: 'var(--md-code-bg, var(--bg-elev))',
+    borderRadius: '0',
   },
   // #285 — Definition list (`Term\n: Definition`) styling in Live Edit mode.
   '.cm-md-dt-line': {

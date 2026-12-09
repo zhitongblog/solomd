@@ -997,19 +997,45 @@ md.core.ruler.before('source_line_map', 'table_of_contents', (state) => {
 // sync anchors at all and the split panes drifted apart across those regions
 // (#203 双栏错位). Wrap the raw block in a neutral div carrying the line.
 const HTML_CONTAINER_TAG_RE = /<(\/?)(details|div|section|article|aside|figure|blockquote)\b[^>]*>/gi;
-function hasUnbalancedContainerHtml(html: string): boolean {
-  let depth = 0;
+function collectUnclosedContainerTags(html: string): { unclosed: string[]; hasStrayClose: boolean } {
+  const stack: string[] = [];
+  let hasStrayClose = false;
   HTML_CONTAINER_TAG_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = HTML_CONTAINER_TAG_RE.exec(html)) !== null) {
+    const tag = m[2].toLowerCase();
     if (m[1] === '/') {
-      depth -= 1;
-      if (depth < 0) return true;
-    } else {
-      depth += 1;
+      const pos = stack.lastIndexOf(tag);
+      if (pos >= 0) {
+        stack.splice(pos, 1);
+      } else {
+        hasStrayClose = true;
+      }
+    } else if (!/\/\s*>$/.test(m[0])) {
+      stack.push(tag);
     }
   }
-  return depth !== 0;
+  return { unclosed: stack, hasStrayClose };
+}
+
+function hasLaterClosingContainerTag(
+  tokens: readonly { type: string; content: string; children?: readonly { type: string; content: string }[] | null }[],
+  fromIdx: number,
+  tag: string,
+): boolean {
+  const closeRe = new RegExp(`</${tag}\\s*>`, 'i');
+  for (let j = fromIdx; j < tokens.length; j += 1) {
+    const t = tokens[j];
+    if ((t.type === 'html_block' || t.type === 'html_inline') && closeRe.test(t.content)) {
+      return true;
+    }
+    if (t.children) {
+      for (const ch of t.children) {
+        if (ch.type === 'html_inline' && closeRe.test(ch.content)) return true;
+      }
+    }
+  }
+  return false;
 }
 
 const defaultHtmlBlock = md.renderer.rules.html_block;
@@ -1019,15 +1045,28 @@ md.renderer.rules.html_block = function (tokens, idx, options, env, self) {
     : tokens[idx].content;
   const tok = tokens[idx];
   const line = tok.map && tok.map.length > 0 ? tok.map[0] + 1 : 0;
+  const { unclosed, hasStrayClose } = collectUnclosedContainerTags(html);
+
+  // #836 — Typora / CommonMark Type-6 blocks like `<div style='...'>\n <dt>...</dt>`
+  // often omit `</div>` and rely on the blank line to end the block. If NO matching
+  // closing tag exists anywhere later in the token stream, auto-close those orphaned
+  // container tags right here so they cannot swallow and re-style the rest of the document!
+  // Conversely, when a matching closing tag DOES exist later (e.g. `<details>...\n\n| tbl |\n\n</details>`,
+  // #500 T09-4), leave it unwrapped so the inner Markdown remains inside the container.
+  if (unclosed.length > 0 && !hasStrayClose) {
+    const anyPairedLater = unclosed.some((t) => hasLaterClosingContainerTag(tokens, idx + 1, t));
+    if (!anyPairedLater) {
+      const closingTags = [...unclosed]
+        .reverse()
+        .map((t) => `</${t}>`)
+        .join('');
+      const closedHtml = `${html}${closingTags}`;
+      return line ? `<div data-source-line="${line}">${closedHtml}</div>` : closedHtml;
+    }
+  }
+
   if (!line) return html;
-  // When a container HTML block (e.g. `<details><summary>...</summary>` followed
-  // by a blank line, a Markdown table, and `</details>`) is split across
-  // multiple tokens, wrapping the opening fragment in `<div data-source-line>`
-  // forces the browser/DOMPurify to auto-close `<details>` before `</div>`,
-  // pushing the inner `<table>` outside `<details>` (#500 T09-4). Stamp
-  // `data-source-line` onto the opening tag directly and leave closing
-  // fragments unwrapped.
-  if (hasUnbalancedContainerHtml(html)) {
+  if (unclosed.length > 0 || hasStrayClose) {
     if (/^\s*<\//.test(html)) return html;
     return html.replace(/^(\s*<[a-zA-Z][\w:-]*)/, `$1 data-source-line="${line}"`);
   }
@@ -1268,6 +1307,16 @@ md.core.ruler.after('inline', 'github_callouts', (state) => {
       // line break that followed it so the body starts flush.
       const next = inline.children[1];
       inline.children.splice(0, next && (next.type === 'softbreak' || next.type === 'hardbreak') ? 2 : 1);
+      // #836 — When a blank `>` line follows `> [!tip]`, stripping the marker leaves an
+      // empty `<p></p>` before the real body paragraph. Drop that empty paragraph trio.
+      const pClose = tokens[i + 3];
+      if (
+        inline.children.length === 0 &&
+        pClose &&
+        pClose.type === 'paragraph_close'
+      ) {
+        tokens.splice(i + 1, 3);
+      }
     }
   }
 });
