@@ -79,6 +79,7 @@ fn price_table() -> &'static [(&'static str, &'static str, f64, f64)] {
         ("doubao", "doubao-pro", 0.8, 2.0),
         ("volcengine", "doubao-pro", 0.8, 2.0),
         // ---- MiniMax ----------------------------------------------------
+        ("minimax", "minimax-m4", 0.80, 3.10),
         // Flash standard direct API rate; keep this before the M3 prefix.
         // https://platform.minimax.io/docs/pricing/overview#models/text
         ("minimax", "minimax-m3.1-flash", 0.15, 0.60),
@@ -111,6 +112,9 @@ mod tests {
 
     #[test]
     fn minimax_rates_and_cost_estimates() {
+        assert_eq!(rates_for("minimax", "MiniMax-M4"), (0.80, 3.10));
+        let cost = estimate_cost_usd("minimax", "MiniMax-M4", 1_000, 500);
+        assert!((cost - 0.00235).abs() < 1e-12, "got {cost}");
         assert_eq!(rates_for("minimax", "MiniMax-M3"), (0.3, 1.2));
         let cost = estimate_cost_usd("minimax", "MiniMax-M3", 1_000, 500);
         assert!((cost - 0.0009).abs() < 1e-12, "got {cost}");

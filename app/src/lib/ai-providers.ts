@@ -215,7 +215,7 @@ export const PROVIDERS: ProviderConfig[] = [
     // (https://api.minimaxi.com/v1) is reachable by overriding the base URL
     // in AI Settings — the proxy honors the per-provider base_url override.
     defaultBaseUrl: 'https://api.minimax.io/v1',
-    modelHint: 'MiniMax-M3.1-Flash · MiniMax-M3',
+    modelHint: 'MiniMax-M3.1-Flash · MiniMax-M4 · MiniMax-M3',
     signupUrl: 'https://platform.minimax.io/',
   },
   // ---- Aggregator (one key, hundreds of models) ---------------------
