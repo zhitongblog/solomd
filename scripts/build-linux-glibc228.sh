@@ -106,7 +106,10 @@ build_native() {
   # Wrapper passed to `tauri build --runner` so Tauri keeps the standard target
   # directory (`target/<triple>/release`) while cargo-zigbuild pins `.2.28`.
   RUNNER_WRAPPER="$(mktemp /tmp/solomd-zigbuild-runner.XXXXXX.sh)"
-  trap 'rm -f "$RUNNER_WRAPPER"' RETURN
+  # RETURN traps also fire when the *calling* function returns, where this
+  # `local` no longer exists; under `set -u` that was an unbound-variable
+  # failure that turned a successful build red (v5.5.5). Default it.
+  trap 'rm -f "${RUNNER_WRAPPER:-}"' RETURN
   cat > "$RUNNER_WRAPPER" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
