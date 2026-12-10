@@ -586,14 +586,116 @@ pub struct ModelProbe {
     pub error: Option<String>,
 }
 
-/// `GET {base}/models` against an OpenAI-compatible server and return the
-/// model ids it advertises. Used by the AI Settings connection pill for
-/// self-hosted servers (llama.cpp, LM Studio, vLLM, Ollama's /v1 shim);
-/// hosted providers use `ai_verify_key` instead, which checks the key.
+/// Drops a trailing version segment (`https://host/v1` → `https://host`) so a
+/// root-level probe can be tried as a fallback.
+fn strip_version_segment(base: &str) -> Option<String> {
+    let trimmed = base.trim_end_matches('/');
+    let (head, last) = trimmed.rsplit_once('/')?;
+    let last_l = last.to_ascii_lowercase();
+    let is_version = last_l.is_ascii()
+        && last_l.starts_with('v')
+        && last_l.len() <= 8
+        && last_l[1..].starts_with(|c: char| c.is_ascii_digit());
+    if is_version && !head.is_empty() {
+        Some(head.to_string())
+    } else {
+        None
+    }
+}
+
+/// Addresses to try when asking for the model list. Gateways disagree here:
+/// most accept `{base}/models`; some only expose `/models` at the root (a
+/// base that already ends in `/v1` then 404s); others use `{base}/model/list`.
+/// Every candidate is tried instead of betting on a single path.
+fn model_probe_candidates(base: &str) -> Vec<String> {
+    let b = base.trim_end_matches('/').to_string();
+    let mut out = vec![format!("{b}/models")];
+    if let Some(root) = strip_version_segment(&b) {
+        out.push(format!("{root}/models"));
+        out.push(format!("{root}/v1/models"));
+    }
+    out.push(format!("{b}/model/list"));
+    out.push(format!("{b}/models/list"));
+    out.dedup();
+    out
+}
+
+/// Pulls model ids out of the many JSON shapes gateways actually return:
+/// `{data:[{id}]}` (OpenAI), a bare array, `{models:[{name}]}`,
+/// `{result:[...]}`, `{data:{models:[...]}}` … Items may be plain strings or
+/// objects carrying `id` / `name` / `model` / `model_id`.
+fn extract_model_ids(v: &Value) -> Vec<String> {
+    fn ids_of(arr: &[Value]) -> Vec<String> {
+        arr.iter()
+            .filter_map(|m| {
+                m.get("id")
+                    .or_else(|| m.get("name"))
+                    .or_else(|| m.get("model"))
+                    .or_else(|| m.get("model_id"))
+                    .and_then(|x| x.as_str())
+                    .or_else(|| m.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            })
+            .collect()
+    }
+    fn looks_like_models(arr: &[Value]) -> bool {
+        arr.is_empty() || arr.iter().all(|m| m.is_object() || m.is_string())
+    }
+    fn walk(v: &Value, depth: usize, out: &mut Vec<String>) -> bool {
+        if depth > 4 {
+            return false;
+        }
+        if let Some(arr) = v.as_array() {
+            if !arr.is_empty() && looks_like_models(arr) {
+                let ids = ids_of(arr);
+                if !ids.is_empty() {
+                    out.extend(ids);
+                    return true;
+                }
+            }
+            for item in arr {
+                if walk(item, depth + 1, out) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if v.is_object() {
+            for key in [
+                "data",
+                "models",
+                "result",
+                "list",
+                "items",
+                "model_list",
+                "modelList",
+            ] {
+                if let Some(child) = v.get(key) {
+                    if walk(child, depth + 1, out) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+    let mut out = Vec::new();
+    walk(v, 0, &mut out);
+    // De-duplicate, keeping the gateway's order.
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|m| seen.insert(m.clone()));
+    out
+}
+
+/// Probes several `{base}/models`-style addresses and accepts the JSON shapes
+/// gateways actually return. The previous implementation only hit
+/// `{base}/models` and required `data[].id`, so relay / gateway services
+/// (corporate proxies, agnes, llm-all.pro …) failed with "no models" or
+/// "bad JSON" and the UI only showed a bare "verification failed".
 #[tauri::command]
 pub async fn ai_list_models(provider: String, base_url: Option<String>) -> ModelProbe {
     let base = openai_base(base_url.as_deref());
-    let url = format!("{base}/models");
     let key = read_key(&provider).unwrap_or_default();
 
     let client = match reqwest::Client::builder()
@@ -604,65 +706,85 @@ pub async fn ai_list_models(provider: String, base_url: Option<String>) -> Model
         Ok(c) => c,
         Err(e) => {
             return ModelProbe {
-                url,
+                url: format!("{base}/models"),
                 error: Some(e.to_string()),
                 ..Default::default()
             }
         }
     };
 
-    let resp = match with_provider_headers(with_optional_bearer(client.get(&url), &key), &provider, &base, "models").send().await {
-        Ok(r) => r,
-        Err(e) => {
-            return ModelProbe {
-                url,
-                error: Some(format!("{e}")),
-                ..Default::default()
+    let mut attempts: Vec<String> = Vec::new();
+    let mut empty_success: Option<String> = None;
+
+    for url in model_probe_candidates(&base) {
+        let resp = with_provider_headers(
+            with_optional_bearer(client.get(&url), &key),
+            &provider,
+            &base,
+            "models",
+        )
+        .send()
+        .await;
+        let resp = match resp {
+            Ok(r) => r,
+            Err(e) => {
+                attempts.push(format!("{url} → network error: {e}"));
+                continue;
             }
+        };
+        let status = resp.status();
+        if !status.is_success() {
+            let txt = resp.text().await.unwrap_or_default();
+            attempts.push(format!("{url} → HTTP {status}: {}", truncate(txt.trim(), 100)));
+            continue;
         }
-    };
-    let status = resp.status();
-    if !status.is_success() {
-        let txt = resp.text().await.unwrap_or_default();
+        let body = resp.text().await.unwrap_or_default();
+        let json: Value = match serde_json::from_str(&body) {
+            Ok(v) => v,
+            Err(_) => {
+                // Several gateways answer an unknown path with their HTML
+                // landing page and a 200; this used to be reported as
+                // "bad JSON", which told the user nothing actionable.
+                attempts.push(format!(
+                    "{url} → not JSON (likely the HTML landing page): {}",
+                    truncate(body.trim(), 60)
+                ));
+                continue;
+            }
+        };
+        let models = extract_model_ids(&json);
+        if !models.is_empty() {
+            return ModelProbe {
+                ok: true,
+                models,
+                url,
+                error: None,
+            };
+        }
+        attempts.push(format!("{url} → 200 but no model ids parsed"));
+        if empty_success.is_none() {
+            empty_success = Some(url);
+        }
+    }
+
+    // A reachable endpoint that lists zero models is still a valid answer —
+    // keep it `ok` so the panel reports "0 models" instead of a failure.
+    if let Some(url) = empty_success {
         return ModelProbe {
+            ok: true,
+            models: Vec::new(),
             url,
-            error: Some(format!("HTTP {status}: {}", truncate(&txt, 160))),
-            ..Default::default()
+            error: None,
         };
     }
-    let json: serde_json::Value = match resp.json().await {
-        Ok(v) => v,
-        Err(e) => {
-            return ModelProbe {
-                url,
-                error: Some(format!("bad JSON: {e}")),
-                ..Default::default()
-            }
-        }
-    };
-    // OpenAI shape is `{ "data": [ { "id": "..." } ] }`; a few forks answer
-    // with a bare array. Accept both.
-    let arr = json
-        .get("data")
-        .and_then(|d| d.as_array())
-        .or_else(|| json.as_array())
-        .cloned()
-        .unwrap_or_default();
-    let models = arr
-        .iter()
-        .filter_map(|m| {
-            m.get("id")
-                .and_then(|v| v.as_str())
-                .or_else(|| m.as_str())
-                .map(|s| s.to_string())
-        })
-        .collect::<Vec<_>>();
 
     ModelProbe {
-        ok: true,
-        models,
-        url,
-        error: None,
+        url: format!("{base}/models"),
+        error: Some(format!(
+            "no model list found — tried {}",
+            attempts.join(" | ")
+        )),
+        ..Default::default()
     }
 }
 
