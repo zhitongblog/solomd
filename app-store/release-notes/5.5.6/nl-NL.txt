@@ -1,0 +1,5 @@
+Nieuw in v5.5.6:
+- Live Edit-verbeteringen (#774 / #836 / #837): [TOC]-widget, Obsidian-notitie- en blokinbedding en Typora-achtig direct bewerken van codeblokken.
+- Sync-fixes bij maphernoeming (#839 / #843 / #845): monotone tombstone-revisies en conflicten per bestand.
+- GitHub CDN-upload en AI-gateways (#840 / #841 / #847): sjablonen voor map en bestandsnaam, Windows-systeemproxy en betere modeldetectie.
+- Venster, snippets en beveiliging (#838 / #842 / #846): geminimaliseerd venster wordt hersteld bij openen, JSON-import/export voor snippets, MiniMax-M4 en een Issue-beveiligingswachter.

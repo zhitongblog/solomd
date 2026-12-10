@@ -1,0 +1,5 @@
+v5.5.6 Yenilikleri:
+- Canlı Düzenleme iyileştirmeleri (#774 / #836 / #837): [TOC] bileşeni, Obsidian not ve blok gömmeleri ve Typora tarzı kod bloğu düzenleme.
+- Klasör yeniden adlandırma eşzamanlama düzeltmeleri (#839 / #843 / #845): monoton silme işareti sürümleri ve dosya bazlı çakışmalar.
+- GitHub CDN yükleme ve AI ağ geçitleri (#840 / #841 / #847): klasör ve dosya adı şablonları, Windows sistem proxy desteği ve daha uyumlu model algılama.
+- Pencere, kod parçacıkları ve güvenlik (#838 / #842 / #846): dosya açılırken simge durumundaki pencere geri yüklenir, JSON içe/dışa aktarma, MiniMax-M4 ve Issue güvenlik koruması.

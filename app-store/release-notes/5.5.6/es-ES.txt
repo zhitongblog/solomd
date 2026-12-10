@@ -1,0 +1,5 @@
+Novedades en v5.5.6:
+- Mejoras de edición en vivo (#774 / #836 / #837): widget [TOC], inserciones de notas y bloques de Obsidian y edición directa de bloques de código al estilo Typora.
+- Correcciones de sincronización al renombrar carpetas (#839 / #843 / #845): revisiones de lápida monótonas y conflictos por archivo.
+- Subida a GitHub CDN y pasarelas de IA (#840 / #841 / #847): plantillas de carpeta y nombre de archivo, proxy del sistema en Windows y sondeo de modelos más compatible.
+- Ventana, fragmentos y seguridad (#838 / #842 / #846): restaura ventanas minimizadas al abrir un archivo, importación/exportación JSON de fragmentos, MiniMax-M4 y un guardián de seguridad para Issues.

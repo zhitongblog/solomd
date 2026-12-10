@@ -1,0 +1,5 @@
+Nyheter i v5.5.6:
+- Förbättringar i Live Edit (#774 / #836 / #837): [TOC]-widget, Obsidian-anteckning- och blockinbäddningar samt direktredigering av kodblock i Typora-stil.
+- Synkfixar vid mappbyte (#839 / #843 / #845): monotona tombstone-revisioner och filbaserade konflikter.
+- GitHub CDN-uppladdning och AI-gateways (#840 / #841 / #847): mallar för mapp och filnamn, Windows systemproxy och bättre modellidentifiering.
+- Fönster, snippets och säkerhet (#838 / #842 / #846): minimerat fönster återställs vid öppning, JSON-import/export för snippets, MiniMax-M4 och en säkerhetsvakt för Issues.

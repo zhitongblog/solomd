@@ -1,0 +1,5 @@
+What's New in v5.5.6:
+- Live Edit upgrades (#774 / #836 / #837): [TOC] widget, Obsidian note and block embeds, and Typora-style in-place editing of fenced code blocks.
+- Folder-rename sync fixes (#839 / #843 / #845): monotonic tombstone revisions so repeated renames no longer block another device; renaming a folder on one device while editing the old path on another is handled as a per-file conflict.
+- GitHub CDN uploader & AI gateways (#840 / #841 / #847): custom save directory and filename templates, Windows system proxy for every AI client, and gateway model probes that work with non-standard endpoints.
+- Window, snippets & security (#838 / #842 / #846): double-clicking a Markdown file restores a minimized window, snippets JSON import/export, MiniMax-M4 support, and an automated Issue Security Guard against ClickFix comments.

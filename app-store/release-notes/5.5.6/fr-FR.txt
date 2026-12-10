@@ -1,0 +1,5 @@
+Nouveautés de la v5.5.6 :
+- Édition en direct améliorée (#774 / #836 / #837) : widget [TOC], intégrations de notes et blocs Obsidian et édition directe des blocs de code façon Typora.
+- Correctifs de synchronisation au renommage de dossier (#839 / #843 / #845) : révisions de tombstone monotones et conflits par fichier.
+- Envoi GitHub CDN et passerelles IA (#840 / #841 / #847) : modèles de dossier et de nom de fichier, proxy système Windows et sondage de modèles plus compatible.
+- Fenêtre, extraits et sécurité (#838 / #842 / #846) : restauration d'une fenêtre réduite à l'ouverture d'un fichier, import/export JSON des extraits, MiniMax-M4 et garde de sécurité des Issues.

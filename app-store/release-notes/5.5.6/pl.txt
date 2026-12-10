@@ -1,0 +1,5 @@
+Nowości w v5.5.6:
+- Ulepszenia Live Edit (#774 / #836 / #837): widżet [TOC], osadzanie notatek i bloków Obsidian oraz edycja bloków kodu w stylu Typora.
+- Poprawki synchronizacji przy zmianie nazwy folderu (#839 / #843 / #845): monotoniczne rewizje znaczników usunięcia i konflikty na poziomie pliku.
+- Wysyłanie na GitHub CDN i bramki AI (#840 / #841 / #847): szablony folderu i nazwy pliku, systemowy proxy Windows i lepsze wykrywanie modeli.
+- Okno, fragmenty i bezpieczeństwo (#838 / #842 / #846): przywracanie zminimalizowanego okna po otwarciu pliku, import/eksport JSON fragmentów, MiniMax-M4 i strażnik bezpieczeństwa Issues.

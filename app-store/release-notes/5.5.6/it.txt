@@ -1,0 +1,5 @@
+Novità in v5.5.6:
+- Miglioramenti Live Edit (#774 / #836 / #837): widget [TOC], incorporamenti di note e blocchi Obsidian e modifica diretta dei blocchi di codice in stile Typora.
+- Correzioni sync alla rinomina cartelle (#839 / #843 / #845): revisioni tombstone monotone e conflitti per singolo file.
+- Upload GitHub CDN e gateway IA (#840 / #841 / #847): modelli di cartella e nome file, proxy di sistema Windows e rilevamento modelli più compatibile.
+- Finestra, snippet e sicurezza (#838 / #842 / #846): ripristino della finestra minimizzata all'apertura di un file, import/export JSON degli snippet, MiniMax-M4 e guardia di sicurezza per le Issue.

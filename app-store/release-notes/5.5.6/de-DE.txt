@@ -1,0 +1,5 @@
+Neu in v5.5.6:
+- Live-Edit-Erweiterungen (#774 / #836 / #837): [TOC]-Widget, Obsidian-Notiz- und Blockeinbettungen sowie Typora-ähnliches direktes Bearbeiten von Codeblöcken.
+- Sync-Fixes bei Ordner-Umbenennung (#839 / #843 / #845): monotone Tombstone-Revisionen und Einzeldatei-Konflikte bei Umbenennung auf einem und Bearbeitung auf dem anderen Gerät.
+- GitHub-CDN-Upload & KI-Gateways (#840 / #841 / #847): eigene Speicherordner- und Dateinamenvorlagen, Windows-Systemproxy für alle KI-Clients, robustere Modellprüfung.
+- Fenster, Snippets & Sicherheit (#838 / #842 / #846): minimierte Fenster werden beim Öffnen wiederhergestellt, Snippet-JSON-Import/Export, MiniMax-M4 und ein Issue-Sicherheitswächter.
