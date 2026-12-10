@@ -462,10 +462,7 @@ pub async fn ai_verify_key(
             Err(e) => return Err(e),
         },
     };
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = ai_http_client(Duration::from_secs(15)).map_err(|e| e.to_string())?;
     match format.as_str() {
         "openai" => {
             let base = openai_base(base_url.as_deref());
@@ -596,16 +593,12 @@ pub async fn ai_list_models(provider: String, base_url: Option<String>) -> Model
     let url = format!("{base}/models");
     let key = read_key(&provider).unwrap_or_default();
 
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .connect_timeout(Duration::from_secs(6))
-        .build()
-    {
+    let client = match ai_http_client(Duration::from_secs(6)) {
         Ok(c) => c,
         Err(e) => {
             return ModelProbe {
                 url,
-                error: Some(e.to_string()),
+                error: Some(e),
                 ..Default::default()
             }
         }
@@ -1249,13 +1242,122 @@ fn build_user_message(req: &RewriteRequest) -> String {
     format!("{}\n\nText:\n{}", req.user, req.selection)
 }
 
-fn http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        // Generous timeout per request; streaming connections can be long.
-        .timeout(Duration::from_secs(180))
+/// Reads the Windows system proxy from the registry
+/// (`HKCU\...\Internet Settings`, the same values the "Proxy settings" page
+/// writes). reqwest only honours `HTTP(S)_PROXY` / `ALL_PROXY` environment
+/// variables, so users who turn the proxy on from Windows Settings (Clash,
+/// v2ray, corporate gateways) get **no** proxy here — every request goes
+/// direct and remote endpoints time out, which surfaces in the UI as
+/// "verification failed" / "no models".
+#[cfg(windows)]
+fn windows_system_proxy() -> Option<(String, Option<String>)> {
+    use winreg::enums::HKEY_CURRENT_USER;
+    use winreg::RegKey;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let key = hkcu
+        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings")
+        .ok()?;
+    let enabled: u32 = key.get_value("ProxyEnable").unwrap_or(0);
+    if enabled == 0 {
+        return None;
+    }
+    let server: String = key.get_value("ProxyServer").ok()?;
+    let server = server.trim().to_string();
+    if server.is_empty() {
+        return None;
+    }
+    // ProxyServer is either "host:port" or
+    // "http=host:port;https=host:port;ftp=..."
+    let pick = |scheme: &str| -> Option<String> {
+        server.split(';').find_map(|part| {
+            part.trim()
+                .strip_prefix(&format!("{scheme}="))
+                .map(|rest| rest.trim().to_string())
+        })
+    };
+    let raw = pick("https")
+        .or_else(|| pick("http"))
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            server
+                .split(';')
+                .map(|p| p.trim())
+                .find(|p| !p.is_empty() && !p.contains('='))
+                .unwrap_or("")
+                .to_string()
+        });
+    if raw.is_empty() {
+        return None;
+    }
+    let url = if raw.contains("://") {
+        raw
+    } else {
+        format!("http://{raw}")
+    };
+    let bypass: Option<String> = key.get_value("ProxyOverride").ok();
+    Some((url, bypass))
+}
+
+/// HTTP client that honours the environment proxies and, on Windows, the
+/// system proxy as well. Environment variables win; localhost always stays
+/// direct, and the system bypass list is merged into the no-proxy set.
+fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
         .connect_timeout(Duration::from_secs(20))
+        // Disable reqwest's implicit env-proxy so it is added exactly once
+        // below (otherwise env + explicit proxy stack into two hops).
+        .no_proxy();
+
+    let mut env_proxy: Option<String> = None;
+    for var in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ] {
+        if let Ok(v) = std::env::var(var) {
+            let v = v.trim().to_string();
+            if !v.is_empty() {
+                env_proxy = Some(v);
+                break;
+            }
+        }
+    }
+    #[cfg(windows)]
+    let sys = windows_system_proxy();
+    #[cfg(not(windows))]
+    let sys: Option<(String, Option<String>)> = None;
+
+    let chosen = env_proxy.or_else(|| sys.as_ref().map(|(u, _)| u.clone()));
+    if let Some(p) = chosen {
+        let mut proxy = reqwest::Proxy::all(&p).map_err(|e| format!("bad proxy {p}: {e}"))?;
+        let mut no = String::from("localhost,127.0.0.1,[::1],0.0.0.0");
+        if let Some((_, Some(bypass))) = sys.as_ref() {
+            for item in bypass.split(';') {
+                let item = item.trim();
+                if item.is_empty() || item == "<local>" {
+                    continue;
+                }
+                no.push(',');
+                no.push_str(item);
+            }
+        }
+        if let Some(np) = reqwest::NoProxy::from_string(&no) {
+            proxy = proxy.no_proxy(Some(np));
+        }
+        builder = builder.proxy(proxy);
+    }
+    builder
         .build()
         .map_err(|e| format!("http client init failed: {e}"))
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    // Generous timeout per request; streaming connections can be long.
+    ai_http_client(Duration::from_secs(180))
 }
 
 fn cancelled() -> String {
