@@ -5843,6 +5843,56 @@ pub async fn consolidate_note_images(
         .map_err(|e| format!("join: {e}"))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnippetsFilePayload {
+    pub path: String,
+    pub content: Option<String>,
+}
+
+fn snippets_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = super::portable::app_config_dir(app.path())
+        .map_err(|e| format!("resolve app config dir failed: {e}"))?;
+    Ok(dir.join("snippets.json"))
+}
+
+/// Read the mirrored `snippets.json` from SoloMD's config directory (portable
+/// `<exe>/data/config/snippets.json` or OS app config dir) so users can back up
+/// or copy snippets directly between machines without touching WebView storage.
+#[tauri::command]
+pub fn read_snippets_file(app: tauri::AppHandle) -> Result<SnippetsFilePayload, String> {
+    let path = snippets_file_path(&app)?;
+    let content = match fs::read_to_string(&path) {
+        Ok(s) => Some(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("read snippets.json failed: {e}")),
+    };
+    Ok(SnippetsFilePayload {
+        path: path.to_string_lossy().into_owned(),
+        content,
+    })
+}
+
+/// Atomically mirror user snippets to `snippets.json` in SoloMD's config dir.
+#[tauri::command]
+pub fn write_snippets_file(app: tauri::AppHandle, content: String) -> Result<String, String> {
+    let path = snippets_file_path(&app)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("create snippets config dir failed: {e}"))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content.as_bytes())
+        .map_err(|e| format!("write snippets temp file failed: {e}"))?;
+    if let Err(rename_err) = fs::rename(&tmp, &path) {
+        fs::write(&path, content.as_bytes())
+            .map_err(|e| format!("write snippets.json failed ({rename_err}): {e}"))?;
+        let _ = fs::remove_file(&tmp);
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod list_dir_times_tests {
     use super::*;

@@ -522,6 +522,8 @@ pub fn run() {
             commands::update_frontmatter_property,
             commands::delete_frontmatter_property,
             commands::convert_image_format,
+            commands::read_snippets_file,
+            commands::write_snippets_file,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

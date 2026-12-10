@@ -201,6 +201,188 @@ export function toInsertMarkdownPayload(expanded: ExpandedSnippet): string {
   );
 }
 
+export interface SnippetsExportEnvelope {
+  version: 1;
+  exportedAt: string;
+  snippets: SnippetItem[];
+}
+
+export function serializeSnippetsJson(items: SnippetItem[]): string {
+  const payload: SnippetsExportEnvelope = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    snippets: items.map((s) => ({
+      id: s.id,
+      name: s.name,
+      ...(s.category ? { category: s.category } : {}),
+      content: s.content,
+      updatedAt: s.updatedAt,
+    })),
+  };
+  return JSON.stringify(payload, null, 2) + '\n';
+}
+
+function normalizeSnippetCandidate(x: unknown, idx: number): SnippetItem | null {
+  if (!x || typeof x !== 'object') return null;
+  const rec = x as Record<string, unknown>;
+  const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+  const content = typeof rec.content === 'string' ? rec.content : '';
+  if (!name || !content) return null;
+  const rawId = typeof rec.id === 'string' ? rec.id.trim() : '';
+  const id = rawId || `snip-imp-${Date.now()}-${idx}`;
+  const rawCategory = typeof rec.category === 'string' ? rec.category.trim() : '';
+  const updatedAt =
+    typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt)
+      ? rec.updatedAt
+      : Date.now();
+  return {
+    id,
+    name,
+    ...(rawCategory ? { category: rawCategory } : {}),
+    content,
+    updatedAt,
+  };
+}
+
+/**
+ * Parse an exported snippets JSON file. Accepts either SoloMD's versioned
+ * envelope (`{ version: 1, snippets: [...] }`) or a bare `SnippetItem[]` array.
+ * Returns `null` if the JSON is invalid or does not contain a snippets array.
+ */
+export function parseImportedSnippetsJson(raw: string): SnippetItem[] | null {
+  try {
+    const parsed = JSON.parse(raw);
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as { snippets?: unknown }).snippets)
+        ? (parsed as { snippets: unknown[] }).snippets
+        : null;
+    if (!list) return null;
+    const out: SnippetItem[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = normalizeSnippetCandidate(list[i], i);
+      if (item) out.push(item);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+export function mergeImportedSnippets(
+  existing: SnippetItem[],
+  incoming: SnippetItem[],
+  mode: 'merge' | 'replace' = 'merge',
+): { items: SnippetItem[]; added: number; updated: number; skipped: number } {
+  if (mode === 'replace') {
+    const deduped: SnippetItem[] = [];
+    const seen = new Set<string>();
+    for (const s of incoming) {
+      if (seen.has(s.id)) continue;
+      seen.add(s.id);
+      deduped.push({ ...s });
+    }
+    return { items: deduped, added: deduped.length, updated: 0, skipped: 0 };
+  }
+
+  const next = existing.map((s) => ({ ...s }));
+  const byId = new Map<string, number>();
+  for (let i = 0; i < next.length; i++) byId.set(next[i].id, i);
+
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const item of incoming) {
+    const hitIdx = byId.get(item.id);
+    if (hitIdx !== undefined) {
+      const cur = next[hitIdx];
+      if (
+        cur.name === item.name &&
+        (cur.category || '') === (item.category || '') &&
+        cur.content === item.content
+      ) {
+        skipped += 1;
+      } else {
+        next[hitIdx] = { ...item, updatedAt: Math.max(cur.updatedAt || 0, item.updatedAt || Date.now()) };
+        updated += 1;
+      }
+      continue;
+    }
+    // Avoid duplicates when importing a snippet with a different id but identical name & content.
+    const dup = next.some(
+      (s) =>
+        s.name === item.name &&
+        (s.category || '') === (item.category || '') &&
+        s.content === item.content,
+    );
+    if (dup) {
+      skipped += 1;
+      continue;
+    }
+    next.push({ ...item });
+    byId.set(item.id, next.length - 1);
+    added += 1;
+  }
+
+  return { items: next, added, updated, skipped };
+}
+
+function saveSnippetsLocalOnly(items: SnippetItem[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    /* quota */
+  }
+}
+
+/** Mirror snippets to `<app_config_dir>/snippets.json` when running in Tauri. */
+export async function mirrorSnippetsToDisk(items: SnippetItem[]): Promise<string | null> {
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+    return null;
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<string>('write_snippets_file', {
+      content: serializeSnippetsJson(items),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Synchronize snippets with `<app_config_dir>/snippets.json` on panel mount:
+ * - If `snippets.json` exists on disk, load it (so copying `snippets.json` to a
+ *   new machine works out of the box) and update `localStorage`.
+ * - If `snippets.json` does not exist yet, migrate the current `localStorage`
+ *   snippets to disk automatically.
+ */
+export async function syncSnippetsWithDisk(
+  currentItems?: SnippetItem[],
+): Promise<{ items: SnippetItem[]; filePath: string | null; loadedFromDisk: boolean }> {
+  const fallback = currentItems ?? loadSnippets();
+  if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) {
+    return { items: fallback, filePath: null, loadedFromDisk: false };
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const res = await invoke<{ path: string; content: string | null }>('read_snippets_file');
+    if (res.content !== null) {
+      const parsed = parseImportedSnippetsJson(res.content);
+      if (parsed) {
+        saveSnippetsLocalOnly(parsed);
+        return { items: parsed, filePath: res.path, loadedFromDisk: true };
+      }
+    }
+    // First-time migration from localStorage → snippets.json
+    const writtenPath = await mirrorSnippetsToDisk(fallback);
+    return { items: fallback, filePath: writtenPath ?? res.path, loadedFromDisk: false };
+  } catch {
+    return { items: fallback, filePath: null, loadedFromDisk: false };
+  }
+}
+
 export function loadSnippets(): SnippetItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -219,11 +401,8 @@ export function loadSnippets(): SnippetItem[] {
 }
 
 export function saveSnippets(items: SnippetItem[]): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-  } catch {
-    /* quota */
-  }
+  saveSnippetsLocalOnly(items);
+  void mirrorSnippetsToDisk(items);
 }
 
 /** Move the most recently used snippet to index 0 (auto-pin recent). */

@@ -865,6 +865,8 @@ pub fn run_with(initial_file: Option<String>) {
             commands::update_frontmatter_property,
             commands::delete_frontmatter_property,
             commands::convert_image_format,
+            commands::read_snippets_file,
+            commands::write_snippets_file,
             spellcheck::spellcheck_init,
             spellcheck::spellcheck_check,
             spellcheck::spellcheck_suggest,
