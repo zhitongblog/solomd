@@ -258,15 +258,21 @@ export function computeAutoCloseFence(
   if (isInsideFenceBefore(docText.slice(0, lineStart))) return null;
 
   // If a matching closing fence already exists below (before any new opener),
-  // the block is already closed (e.g. user pressed Enter at the end of an
-  // existing block's opening line to insert a line at the top of the block).
+  // AND consuming it leaves the remainder balanced, the block is already closed
+  // (e.g. user pressed Enter at the end of an existing block's opening line to
+  // insert a line at the top of the block). If the bare ``` below actually
+  // opens an existing untagged code block (leaving an unmatched closing ```
+  // after it), still auto-close the new opener above it (#774).
   if (lineEndIdx !== -1) {
     const restLines = docText.slice(lineEndIdx + 1).split('\n');
-    for (const ln of restLines) {
-      const m = /^[ \t]*(`{3,})(.*)$/.exec(ln);
+    for (let idx = 0; idx < restLines.length; idx++) {
+      const m = /^[ \t]*(`{3,})(.*)$/.exec(restLines[idx]);
       if (!m) continue;
       if (m[2].trim() === '' && m[1].length >= marker.length) {
-        return null;
+        const afterCandidate = restLines.slice(idx + 1).join('\n');
+        if (!isInsideFenceBefore(afterCandidate)) {
+          return null;
+        }
       }
       break;
     }

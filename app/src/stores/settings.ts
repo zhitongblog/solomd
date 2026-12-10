@@ -791,6 +791,10 @@ interface Settings {
   ghImageBranch: string;
   ghImageToken: string;
   ghImagePathPrefix: string;
+  /** #847 — optional custom save directory template (e.g. `images/{y}/{m}/`). */
+  ghImageDirTemplate: string;
+  /** #847 — optional custom filename template (e.g. `{y}{m}{d}{h}{i}{s}{ms}-{origin}`). */
+  ghImageFilenameTemplate: string;
   ghImageCdn: 'raw' | 'jsdelivr';
   // v4.6 F6 — Inbox workflow. Master opt-out for the whole inbox surface
   // (file-tree row, status-bar pill, dedicated InboxView, ⌘E auto-advance).
@@ -1205,6 +1209,8 @@ function defaults(): Settings {
     ghImageBranch: 'main',
     ghImageToken: '',
     ghImagePathPrefix: 'images/',
+    ghImageDirTemplate: '',
+    ghImageFilenameTemplate: '',
     ghImageCdn: 'jsdelivr',
     inboxWorkflowEnabled: true,
     autoAdvanceInboxAfterOrganize: true,
@@ -2783,6 +2789,8 @@ export const useSettingsStore = defineStore('settings', {
           | 'ghImageBranch'
           | 'ghImageToken'
           | 'ghImagePathPrefix'
+          | 'ghImageDirTemplate'
+          | 'ghImageFilenameTemplate'
           | 'ghImageCdn'
         >
       >,
@@ -2792,7 +2800,8 @@ export const useSettingsStore = defineStore('settings', {
         'picgoEndpoint', 'imageUploadCommand', 'smmsToken',
         's3Endpoint', 's3Region', 's3Bucket', 's3AccessKeyId',
         's3SecretAccessKey', 's3PathPrefix', 's3CustomDomain', 's3UsePathStyle',
-        'ghImageRepo', 'ghImageBranch', 'ghImageToken', 'ghImagePathPrefix', 'ghImageCdn',
+        'ghImageRepo', 'ghImageBranch', 'ghImageToken', 'ghImagePathPrefix',
+        'ghImageDirTemplate', 'ghImageFilenameTemplate', 'ghImageCdn',
       ];
       for (const k of keys) {
         if (k in patch && (patch as any)[k] !== undefined) {

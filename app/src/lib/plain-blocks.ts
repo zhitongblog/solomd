@@ -159,10 +159,16 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     }
 
     if (kind === 'fence') {
-      const marker = line.text.trim().startsWith('~~~') ? '~~~' : '```';
+      const openMatch = /^[ \t]*(`{3,}|~{3,})/.exec(line.text);
+      const openChar = openMatch ? openMatch[1][0] : '`';
+      const openLen = openMatch ? openMatch[1].length : 3;
+      const isClosingFenceLine = (t: string): boolean => {
+        const m = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(t);
+        return Boolean(m && m[1][0] === openChar && m[1].length >= openLen);
+      };
       let j = i + 1;
       while (j < lines.length) {
-        if (lines[j].text.trim().startsWith(marker)) {
+        if (isClosingFenceLine(lines[j].text)) {
           j++;
           break;
         }

@@ -37,6 +37,8 @@ export interface ImageUploadSettings {
   ghImageBranch: string;
   ghImageToken: string;
   ghImagePathPrefix: string;
+  ghImageDirTemplate?: string;
+  ghImageFilenameTemplate?: string;
   ghImageCdn: 'raw' | 'jsdelivr';
 }
 
@@ -70,6 +72,169 @@ function normPrefix(p: string): string {
   const t = (p || '').replace(/^[/\\]+/, '').replace(/[\\]/g, '/').trim();
   if (!t) return '';
   return t.endsWith('/') ? t : t + '/';
+}
+
+/** #847 — Illegal characters for GitHub/URL path segments replaced with `-`. */
+const ILLEGAL_SEGMENT_CHARS = /[\\/:<>|"'*?$#&@()[\]^~\s\x00-\x1f]+/g;
+
+export function sanitizeImagePathSegment(raw: string): string {
+  return (raw || '')
+    .replace(ILLEGAL_SEGMENT_CHARS, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '');
+}
+
+function splitFilenameStemExt(filename: string): { origin: string; ext: string } {
+  const base = (filename || '').split(/[\\/]/).pop() || 'image';
+  const dot = base.lastIndexOf('.');
+  if (dot > 0 && dot < base.length - 1) {
+    return {
+      origin: base.slice(0, dot),
+      ext: base.slice(dot + 1).toLowerCase(),
+    };
+  }
+  return { origin: base, ext: '' };
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function pad3(n: number): string {
+  return String(n).padStart(3, '0');
+}
+
+function randomToken(len = 6): string {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  for (let i = 0; i < len; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}
+
+function buildTemplateVars(filename: string, now: Date, rand?: string): Record<string, string> {
+  const { origin, ext } = splitFilenameStemExt(filename);
+  const safeOrigin = sanitizeImagePathSegment(origin) || 'image';
+  const safeExt = sanitizeImagePathSegment(ext);
+  return {
+    y: String(now.getFullYear()),
+    m: pad2(now.getMonth() + 1),
+    d: pad2(now.getDate()),
+    h: pad2(now.getHours()),
+    i: pad2(now.getMinutes()),
+    s: pad2(now.getSeconds()),
+    ms: pad3(now.getMilliseconds()),
+    timestamp: String(now.getTime()),
+    origin: safeOrigin,
+    ext: safeExt,
+    rand: rand ?? randomToken(6),
+  };
+}
+
+function applyTemplateTokens(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(y|m|d|h|i|s|ms|timestamp|origin|ext|rand)\}/g, (_m, k: string) => vars[k] ?? '');
+}
+
+export interface GithubImageKeyOptions {
+  /** Optional directory template, e.g. `images/{y}/{m}/`. Falls back to `pathPrefix` when blank. */
+  dirTemplate?: string;
+  /** Legacy static prefix (`images/`), also supports placeholders when `dirTemplate` is blank. */
+  pathPrefix?: string;
+  /** Optional filename template, e.g. `{y}{m}{d}{h}{i}{s}{ms}-{origin}`. */
+  filenameTemplate?: string;
+  /** Original basename, e.g. `screenshot.png`. */
+  filename: string;
+  /** Injectable timestamp for deterministic preview & testing. */
+  now?: Date;
+  /** Injectable random token for deterministic preview & testing. */
+  rand?: string;
+}
+
+/**
+ * #847 — Render a GitHub repository object key from optional save-directory
+ * and filename templates (PicGo-compatible placeholders).
+ *
+ * When both `dirTemplate` and `filenameTemplate` are blank, preserves the
+ * existing `normPrefix(pathPrefix) + filename` behavior for 100% backward
+ * compatibility.
+ */
+export function formatGithubImageKey(opts: GithubImageKeyOptions): string {
+  const now = opts.now ?? new Date();
+  const vars = buildTemplateVars(opts.filename, now, opts.rand);
+
+  const rawDirTemplate = (opts.dirTemplate || '').trim();
+  const effectiveDirSource = rawDirTemplate || (opts.pathPrefix || '').trim();
+  let dirPrefix = '';
+  if (effectiveDirSource) {
+    const expandedDir = applyTemplateTokens(effectiveDirSource, vars);
+    const segments = expandedDir
+      .replace(/\\/g, '/')
+      .split('/')
+      .map((seg) => sanitizeImagePathSegment(seg))
+      .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+    if (segments.length > 0) {
+      dirPrefix = segments.join('/') + '/';
+    }
+  }
+
+  const rawNameTemplate = (opts.filenameTemplate || '').trim();
+  let finalFilename: string;
+  if (!rawNameTemplate) {
+    finalFilename = opts.filename;
+  } else {
+    const hasExplicitExtToken = rawNameTemplate.includes('{ext}');
+    const expandedName = applyTemplateTokens(rawNameTemplate, vars);
+    if (hasExplicitExtToken) {
+      // Split on last dot so the extension dot stays intact while stem & ext are sanitized.
+      const dot = expandedName.lastIndexOf('.');
+      if (dot > 0 && dot < expandedName.length - 1) {
+        const stem = sanitizeImagePathSegment(expandedName.slice(0, dot)) || 'image';
+        const extPart = sanitizeImagePathSegment(expandedName.slice(dot + 1));
+        finalFilename = extPart ? `${stem}.${extPart}` : stem;
+      } else {
+        finalFilename = sanitizeImagePathSegment(expandedName) || 'image';
+      }
+    } else {
+      const extSuffix = vars.ext ? `.${vars.ext}` : '';
+      const trimmedAlreadyHasExt =
+        extSuffix && expandedName.toLowerCase().endsWith(extSuffix.toLowerCase());
+      const rawStem = trimmedAlreadyHasExt
+        ? expandedName.slice(0, -extSuffix.length)
+        : expandedName;
+      const stem = sanitizeImagePathSegment(rawStem) || 'image';
+      finalFilename = `${stem}${extSuffix}`;
+    }
+  }
+
+  return dirPrefix + finalFilename;
+}
+
+/** Build a live preview of the repo key and final CDN URL for SettingsPanel (#847). */
+export function previewGithubImagePath(
+  s: Partial<ImageUploadSettings>,
+  sampleFilename = 'screenshot.png',
+  now = new Date(),
+): { key: string; url: string } {
+  const key = formatGithubImageKey({
+    dirTemplate: s.ghImageDirTemplate,
+    pathPrefix: s.ghImagePathPrefix,
+    filenameTemplate: s.ghImageFilenameTemplate,
+    filename: sampleFilename,
+    now,
+    rand: 'a1b2c3',
+  });
+  const repo = (s.ghImageRepo || '').trim().replace(/^\/+|\/+$/g, '') || 'owner/repo';
+  const branch = (s.ghImageBranch || 'main').trim() || 'main';
+  const encodedKey = key
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const url =
+    s.ghImageCdn === 'raw'
+      ? `https://raw.githubusercontent.com/${repo}/${branch}/${encodedKey}`
+      : `https://cdn.jsdelivr.net/gh/${repo}@${branch}/${encodedKey}`;
+  return { key, url };
 }
 
 /**
@@ -122,7 +287,12 @@ export function resolveUploader(
           repo: s.ghImageRepo.trim().replace(/^\/+|\/+$/g, ''),
           branch: (s.ghImageBranch || 'main').trim(),
           token: s.ghImageToken.trim(),
-          key: normPrefix(s.ghImagePathPrefix) + filename,
+          key: formatGithubImageKey({
+            dirTemplate: s.ghImageDirTemplate,
+            pathPrefix: s.ghImagePathPrefix,
+            filenameTemplate: s.ghImageFilenameTemplate,
+            filename,
+          }),
           cdn: s.ghImageCdn === 'raw' ? 'raw' : 'jsdelivr',
         },
         ...base,

@@ -661,10 +661,53 @@ async fn upload_s3(p: S3Params<'_>) -> Result<String, String> {
 // GitHub
 // ---------------------------------------------------------------------------
 
+/// #847 — Append a collision suffix (`-1`, `-2`, …) before the file extension
+/// of the final path segment when a target path already exists in the repo.
+fn with_collision_suffix(key: &str, attempt: usize) -> String {
+    if attempt == 0 {
+        return key.to_string();
+    }
+    let (dir, name) = match key.rsplit_once('/') {
+        Some((d, n)) => (Some(d), n),
+        None => (None, key),
+    };
+    let suffixed = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
+            format!("{stem}-{attempt}.{ext}")
+        }
+        _ => format!("{name}-{attempt}"),
+    };
+    match dir {
+        Some(d) if !d.is_empty() => format!("{d}/{suffixed}"),
+        _ => suffixed,
+    }
+}
+
+/// True when the GitHub Contents API rejected a PUT because a file already
+/// exists at the target path (422 missing `sha` / `already exists`, or 409).
+fn is_github_path_collision(status: reqwest::StatusCode, body_text: &str) -> bool {
+    if status == reqwest::StatusCode::CONFLICT {
+        return true;
+    }
+    if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+        let extracted = serde_json::from_str::<serde_json::Value>(body_text)
+            .ok()
+            .and_then(|j| j.get("message").and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| body_text.to_string());
+        let lower = extracted.to_ascii_lowercase();
+        return lower.contains("\"sha\"")
+            || lower.contains("sha wasn't supplied")
+            || lower.contains("already exists");
+    }
+    false
+}
+
 /// Upload a file into a GitHub repo via the contents API, returning the public
-/// URL served over raw.githubusercontent.com or jsDelivr. A 422 (path already
-/// exists) is surfaced as an error — the frontend mints unique keys so this is
-/// rare.
+/// URL served over raw.githubusercontent.com or jsDelivr.
+///
+/// #847 — When a custom filename template collides with an existing file in
+/// the repo (HTTP 422 missing `sha` / 409), automatically retries with `-1`,
+/// `-2`, … appended before the extension instead of overwriting or failing.
 async fn upload_github(
     repo: &str,
     branch: &str,
@@ -676,27 +719,46 @@ async fn upload_github(
     let bytes = std::fs::read(path).map_err(|e| format!("read file failed: {e}"))?;
     let content_b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
     let filename = basename(path);
+    let client = reqwest::Client::new();
 
-    let body = serde_json::json!({
-        "message": format!("Upload {filename} via SoloMD"),
-        "content": content_b64,
-        "branch": branch,
-    });
+    const MAX_COLLISION_RETRIES: usize = 20;
+    for attempt in 0..=MAX_COLLISION_RETRIES {
+        let candidate_key = with_collision_suffix(key, attempt);
+        let encoded_key = uri_encode(&candidate_key);
+        let body = serde_json::json!({
+            "message": format!("Upload {filename} via SoloMD"),
+            "content": content_b64,
+            "branch": branch,
+        });
 
-    let api_url = format!("https://api.github.com/repos/{repo}/contents/{key}");
-    let res = reqwest::Client::new()
-        .put(&api_url)
-        .header("Authorization", format!("Bearer {token}"))
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "SoloMD")
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("GitHub request failed: {e}"))?;
+        let api_url = format!("https://api.github.com/repos/{repo}/contents/{encoded_key}");
+        let res = client
+            .put(&api_url)
+            .header("Authorization", format!("Bearer {token}"))
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "SoloMD")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("GitHub request failed: {e}"))?;
 
-    let status = res.status();
-    if !status.is_success() {
+        let status = res.status();
+        if status.is_success() {
+            if cdn == "jsdelivr" {
+                return Ok(format!(
+                    "https://cdn.jsdelivr.net/gh/{repo}@{branch}/{encoded_key}"
+                ));
+            } else {
+                return Ok(format!(
+                    "https://raw.githubusercontent.com/{repo}/{branch}/{encoded_key}"
+                ));
+            }
+        }
+
         let text = res.text().await.unwrap_or_default();
+        if attempt < MAX_COLLISION_RETRIES && is_github_path_collision(status, &text) {
+            continue;
+        }
         let msg = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
             .and_then(|j| j.get("message").and_then(|v| v.as_str()).map(String::from))
@@ -704,11 +766,7 @@ async fn upload_github(
         return Err(format!("GitHub upload failed ({status}): {msg}"));
     }
 
-    if cdn == "jsdelivr" {
-        Ok(format!("https://cdn.jsdelivr.net/gh/{repo}@{branch}/{key}"))
-    } else {
-        Ok(format!("https://raw.githubusercontent.com/{repo}/{branch}/{key}"))
-    }
+    Err("GitHub upload failed: exceeded filename collision retry limit".into())
 }
 
 // ---------------------------------------------------------------------------
@@ -779,5 +837,46 @@ mod tests {
     #[test]
     fn refuses_compressed_svg() {
         assert!(reject_active_svg("/nope/whatever.svgz").is_err());
+    }
+
+    #[test]
+    fn collision_suffix_preserves_directories_and_extensions() {
+        assert_eq!(
+            with_collision_suffix("images/2026/12/shot.png", 0),
+            "images/2026/12/shot.png"
+        );
+        assert_eq!(
+            with_collision_suffix("images/2026/12/shot.png", 1),
+            "images/2026/12/shot-1.png"
+        );
+        assert_eq!(
+            with_collision_suffix("images/2026/12/shot.png", 2),
+            "images/2026/12/shot-2.png"
+        );
+        assert_eq!(
+            with_collision_suffix("images/v1.0/noext", 1),
+            "images/v1.0/noext-1"
+        );
+        assert_eq!(with_collision_suffix("photo.jpeg", 3), "photo-3.jpeg");
+    }
+
+    #[test]
+    fn detects_github_collision_responses_only() {
+        assert!(is_github_path_collision(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            r#"{"message":"Invalid request.\n\n\"sha\" wasn't supplied."}"#
+        ));
+        assert!(is_github_path_collision(
+            reqwest::StatusCode::CONFLICT,
+            r#"{"message":"conflict"}"#
+        ));
+        assert!(!is_github_path_collision(
+            reqwest::StatusCode::UNPROCESSABLE_ENTITY,
+            r#"{"message":"Branch not found"}"#
+        ));
+        assert!(!is_github_path_collision(
+            reqwest::StatusCode::UNAUTHORIZED,
+            r#"{"message":"Bad credentials"}"#
+        ));
     }
 }

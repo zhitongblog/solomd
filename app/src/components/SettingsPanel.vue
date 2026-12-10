@@ -16,6 +16,7 @@ import { themeOptions, themeFamily } from '../lib/themes';
 import { useI18n } from '../i18n';
 import { winTitleBar } from '../lib/chrome';
 import { quickCaptureError } from '../lib/quick-capture-status';
+import { previewGithubImagePath } from '../lib/image-upload';
 
 function openToolbarCustomize() {
   // #644 — Close Settings first so ToolbarCustomizeModal (same DsModal z-index,
@@ -28,6 +29,20 @@ function openUnusedAssetsModal() {
   emit('close');
   window.dispatchEvent(new CustomEvent('solomd:open-unused-assets'));
 }
+
+const ghImagePreview = computed(() =>
+  previewGithubImagePath(
+    {
+      ghImageRepo: settings.ghImageRepo,
+      ghImageBranch: settings.ghImageBranch,
+      ghImagePathPrefix: settings.ghImagePathPrefix,
+      ghImageDirTemplate: settings.ghImageDirTemplate,
+      ghImageFilenameTemplate: settings.ghImageFilenameTemplate,
+      ghImageCdn: settings.ghImageCdn,
+    },
+    'screenshot.png',
+  ),
+);
 import {
   activeKeyActions,
   combosFor,
@@ -3146,7 +3161,33 @@ function onSelectPdfFont(v: string) {
             </section>
             <section data-cat="writing">
               <label>{{ t('settings.ghImagePathPrefix') }}</label>
-              <input class="img-field" type="text" :value="settings.ghImagePathPrefix" @change="settings.setImageUpload({ ghImagePathPrefix: ($event.target as HTMLInputElement).value })" placeholder="images/" />
+              <input class="img-field" type="text" :value="settings.ghImagePathPrefix" @input="settings.setImageUpload({ ghImagePathPrefix: ($event.target as HTMLInputElement).value })" placeholder="images/" />
+            </section>
+            <section data-cat="writing">
+              <label>{{ t('settings.ghImageDirTemplate') }}</label>
+              <input
+                class="img-field"
+                type="text"
+                :value="settings.ghImageDirTemplate"
+                @input="settings.setImageUpload({ ghImageDirTemplate: ($event.target as HTMLInputElement).value })"
+                placeholder="images/{y}/{m}/"
+              />
+            </section>
+            <section data-cat="writing">
+              <label>{{ t('settings.ghImageFilenameTemplate') }}</label>
+              <input
+                class="img-field"
+                type="text"
+                :value="settings.ghImageFilenameTemplate"
+                @input="settings.setImageUpload({ ghImageFilenameTemplate: ($event.target as HTMLInputElement).value })"
+                placeholder="{y}{m}{d}{h}{i}{s}{ms}-{origin}"
+              />
+              <p class="setting-hint">{{ t('settings.ghImageTemplateHint') }}</p>
+              <div class="gh-template-preview">
+                <span class="gh-template-preview__label">{{ t('settings.ghImageTemplatePreview') }}</span>
+                <code class="gh-template-preview__code">{{ ghImagePreview.key }}</code>
+                <code class="gh-template-preview__url">{{ ghImagePreview.url }}</code>
+              </div>
             </section>
             <section data-cat="writing">
               <label>{{ t('settings.ghImageCdn') }}</label>
@@ -4898,5 +4939,31 @@ input[type='range']:disabled {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   font-weight: 600;
+}
+.ds-modal.settings-modal .gh-template-preview {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft, var(--bg-elev));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ds-modal.settings-modal .gh-template-preview__label {
+  font-size: 11px;
+  color: var(--text-faint, var(--text-3));
+}
+.ds-modal.settings-modal .gh-template-preview__code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  word-break: break-all;
+}
+.ds-modal.settings-modal .gh-template-preview__url {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint, var(--text-3));
+  word-break: break-all;
 }
 </style>
