@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "⚠️ 安全公告：警惕 Issue 区恶意 PowerShell/终端投毒评论 | Security Notice"
+    url: https://github.com/zhitongblog/solomd/issues/846
+    about: "官方仅认准 @zhitongblog (Owner)，切勿运行评论区不明 iex/irm/curl|sh 命令。Never run untrusted commands from comments."

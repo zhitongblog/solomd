@@ -1,6 +1,15 @@
 name: "📝 Feedback / 问题反馈"
 description: "Report a bug or suggest an improvement. 反馈问题或提出功能建议。"
 body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **⚠️ 安全提醒 / Security Warning（谨防 ClickFix 投毒木马）**
+        > - **认准官方维护者**：SoloMD 官方回复仅来自 **`@zhitongblog`**（评论右上角带有 **`Owner`** 标识）。
+        > - **绝不运行评论区不明脚本**：官方**永远不会**要求您在 PowerShell / 终端中粘贴执行外部脚本（如 `iex (irm ...)`、`Invoke-Expression`、`curl ... | sh` 等）来“清缓存”或“修复同步”。即使通过邮件通知收到类似“热心排障回复”，也**切勿复制运行**！
+        > - **仅从官方 Releases 下载更新**：详情见置顶安全公告 [#846](https://github.com/zhitongblog/solomd/issues/846)。
+        > - **English**: Official responses come only from **`@zhitongblog`** (`Owner`). **NEVER** run obfuscated PowerShell/terminal commands (such as `iex (irm ...)` or `curl | sh`) posted by third-party commenters or emailed to you. See [#846](https://github.com/zhitongblog/solomd/issues/846).
   - type: dropdown
     id: type
     attributes:
@@ -79,4 +88,6 @@ body:
       label: "Before submitting / 提交前"
       options:
         - label: "I searched existing issues and checked docs/roadmap.md. 我已搜索过已有 issue，并查看过 docs/roadmap.md。"
+          required: true
+        - label: "I understand official replies come only from @zhitongblog (Owner), and I will NEVER run untrusted PowerShell/shell commands (e.g. iex/irm) from issue comments. 我已知晓官方仅认准 @zhitongblog（Owner 标识），绝不运行评论区不明 PowerShell/终端投毒命令。"
           required: true

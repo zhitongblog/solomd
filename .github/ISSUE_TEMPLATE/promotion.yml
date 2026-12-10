@@ -6,6 +6,9 @@ body:
   - type: markdown
     attributes:
       value: |
+        > [!CAUTION]
+        > **⚠️ 安全提醒 / Security Warning**：官方回复仅认准 **`@zhitongblog`**（`Owner` 标识），绝不会要求您在 PowerShell/终端运行任何外部脚本（如 `iex (irm ...)`），谨防评论区投毒木马。详情见 [#846](https://github.com/zhitongblog/solomd/issues/846)。
+
         Thank you! Rules and what you get: https://solomd.app/promote · 规则与回报：https://solomd.app/zh/promote
         App store ratings/reviews and GitHub stars don't count (both platforms forbid rewarding them). 应用商店评分/评论和 GitHub Star 不计入（两边都禁止用好处换取）。
   - type: input
