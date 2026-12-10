@@ -9,6 +9,7 @@ import { useWorkspaceStore } from '../stores/workspace';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import { requestSyncConflictGuard } from '../lib/conflict-warning';
+import AppStoreMobileCard from './AppStoreMobileCard.vue';
 import {
   SYNC_AUTH_ISSUE_EVENT,
   classifySyncAuthIssue,
@@ -2580,6 +2581,8 @@ async function pullCloudVault() {
         </button>
       </div>
     </div>
+
+    <AppStoreMobileCard />
   </section>
 </template>
 
