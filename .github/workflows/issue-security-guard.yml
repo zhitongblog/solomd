@@ -1,0 +1,98 @@
+name: Issue Security Guard
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  guard-comment:
+    if: >-
+      github.event.comment.author_association != 'OWNER' &&
+      github.event.comment.author_association != 'MEMBER' &&
+      github.event.comment.author_association != 'COLLABORATOR' &&
+      github.event.comment.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Scan comment for ClickFix / remote-execution malware payloads
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const comment = context.payload.comment;
+            const issue = context.payload.issue;
+            const body = comment?.body || '';
+            const author = comment?.user?.login || 'unknown';
+
+            // Exempt official SoloMD install/update script references from remote-pipe checks.
+            const sanitized = body
+              .replace(/https?:\/\/(?:www\.)?solomd\.app\/[^\s)"'`]+/gi, 'OFFICIAL_SOLOMD_URL')
+              .replace(/https?:\/\/raw\.githubusercontent\.com\/zhitongblog\/solomd\/[^\s)"'`]+/gi, 'OFFICIAL_SOLOMD_URL');
+
+            const rules = [
+              {
+                name: 'PowerShell iex(irm/iwr) remote execution',
+                re: /\b(?:iex|Invoke-Expression)\s*\([\s\S]{0,160}\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest|Net\.WebClient|DownloadString|DownloadFile)\b/i,
+              },
+              {
+                name: 'PowerShell piped irm/iwr to iex',
+                re: /\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\b[\s\S]{0,160}\|\s*(?:iex|Invoke-Expression)\b/i,
+              },
+              {
+                name: 'PowerShell obfuscated string-format iex',
+                re: /\b(?:iex|Invoke-Expression)\b[\s\S]{0,120}-f\s*["'][^"']+["']/i,
+              },
+              {
+                name: 'PowerShell hidden/encoded command',
+                re: /\bpowershell(?:\.exe)?\b[^\n]{0,140}(?:-e(?:nc(?:odedcommand)?)?\s+[A-Za-z0-9+/=]{24,}|-w(?:indowstyle)?\s+hidden\b)/i,
+              },
+              {
+                name: 'Windows LOLBin remote dropper (mshta/certutil/bitsadmin)',
+                re: /\b(?:mshta(?:\.exe)?\s+(?:https?:|javascript:|vbscript:)|certutil(?:\.exe)?[^\n]{0,80}-urlcache|bitsadmin(?:\.exe)?[^\n]{0,80}\/transfer)\b/i,
+              },
+              {
+                name: 'External curl/wget piped to shell',
+                re: /\b(?:curl|wget)\b[^\n]{0,200}https?:\/\/[^\n]{0,200}\|\s*(?:sudo\s+)?(?:ba|z|da|a)?sh\b/i,
+              },
+              {
+                name: 'Base64 decoded piped to shell',
+                re: /\bbase64\s+(?:-d|--decode)\b[^\n]{0,80}\|\s*(?:sudo\s+)?(?:ba|z|da|a)?sh\b/i,
+              },
+            ];
+
+            const hit = rules.find((r) => r.re.test(sanitized));
+            if (!hit) {
+              core.info(`Comment #${comment.id} by @${author} passed security check.`);
+              return;
+            }
+
+            core.warning(
+              `Malicious payload detected in issue #${issue.number} comment #${comment.id} by @${author} (rule: ${hit.name}). Deleting comment.`,
+            );
+
+            await github.rest.issues.deleteComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: comment.id,
+            });
+
+            const reporter = issue?.user?.login;
+            const mention = reporter && reporter !== author ? ` @${reporter}` : '';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: issue.number,
+              body: [
+                `⚠️ **自动安全拦截提醒${mention}**`,
+                '',
+                `系统刚刚检测到非官方账号 \`${author}\` 在本 Issue 下发布疑似 **ClickFix / 远程命令执行投毒评论**（命中规则：\`${hit.name}\`），已第一时间自动删除。`,
+                '',
+                '- 如果您已通过 GitHub 邮件通知收到该评论，**请绝对不要复制或执行其中的任何 PowerShell / 终端命令**！',
+                '- SoloMD 官方回复仅认准仓库所有者 **`@zhitongblog`**（带有 `Owner` 标识），绝不会要求用户运行外部未知域名的脚本。详情见置顶安全公告 #846。',
+                '',
+                '---',
+                '',
+                `⚠️ **Automated Security Notice${mention}**: A comment from \`${author}\` containing a suspected remote-execution malware payload (\`${hit.name}\`) was automatically deleted. **Never run commands from untrusted commenters or email notifications.** Official replies come only from \`@zhitongblog\` (\`Owner\`). See #846.`,
+              ].join('\n'),
+            });
