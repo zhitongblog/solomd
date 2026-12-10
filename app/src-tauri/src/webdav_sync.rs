@@ -399,15 +399,23 @@ pub struct WorkspaceShardInfo {
 const SHARD_MANIFEST_MAX_KEEP: usize = 5;
 const SHARD_MANIFEST_STALE_SECS: i64 = 30 * 86_400;
 
-/// #757 (v5.5) — Compute next monotonic per-file logical revision and causal parent SHA-256.
+/// #757 (v5.5) + #839 + #845 — Compute next monotonic per-file logical revision and
+/// causal parent SHA-256. Must also exceed any existing deletion tombstone's `deleted_rev`
+/// (from both the merged remote manifest and `local_base`) so recreating or renaming a
+/// file/folder back to a previously tombstoned path produces a strictly higher revision
+/// that supersedes stale tombstones across all device shards.
 fn next_entry_revision(
     prev_remote: Option<&SyncFileManifestEntry>,
     base_entry: Option<&SyncFileManifestEntry>,
+    prev_tomb: Option<&ManifestTombstone>,
+    base_tomb: Option<&ManifestTombstone>,
 ) -> (u64, Option<String>) {
     let max_rev = prev_remote
         .map(|e| e.rev)
         .unwrap_or(0)
-        .max(base_entry.map(|e| e.rev).unwrap_or(0));
+        .max(base_entry.map(|e| e.rev).unwrap_or(0))
+        .max(prev_tomb.map(|t| t.deleted_rev).unwrap_or(0))
+        .max(base_tomb.map(|t| t.deleted_rev).unwrap_or(0));
     let parent_sha = prev_remote
         .map(|e| e.sha256.clone())
         .or_else(|| base_entry.map(|e| e.sha256.clone()))
@@ -440,6 +448,15 @@ fn tombstone_suppresses_entry(tomb: &ManifestTombstone, entry: &SyncFileManifest
     // If another device edited the file to DIFFERENT content (`entry.sha256 != deleted_sha256`)
     // never silently discard their new edits — preserve the modified version.
     if !tomb.deleted_sha256.is_empty() && tomb.deleted_sha256 != entry.sha256 {
+        return false;
+    }
+    // #845 — Backwards-healing guard for pre-fix v5.5.4 manifests where the SAME device
+    // renamed/recreated a path back after its own deletion and reset `entry.rev = 1`
+    // while its own monotonic clock proves `entry.updated_at > tomb.deleted_at`.
+    if tomb.client_id.is_some()
+        && tomb.client_id == entry.client_id
+        && entry.updated_at > tomb.deleted_at
+    {
         return false;
     }
     if tomb.deleted_rev > 0 || entry.rev > 0 {
@@ -2643,7 +2660,7 @@ pub fn analyze_push_rename_conflicts(
     local_renamed_blocked: &BTreeMap<String, String>,
 ) -> Vec<RenameConflictInfo> {
     let mut infos: Vec<RenameConflictInfo> = Vec::new();
-    let mut seen: HashSet<(String, String, String)> = HashSet::new();
+    let mut seen: HashSet<(String, String, String, String)> = HashSet::new();
 
     // Case A: Remote renamed a file or directory while local edited the old path
     if let Some(base) = local_base {
@@ -2658,7 +2675,16 @@ pub fn analyze_push_rename_conflicts(
                 find_remote_rename_target(rel, base_entry, remote_manifest, base)
             {
                 if let Some((old_dir, new_dir)) = infer_dir_rename_pair(rel, &new_rel) {
-                    let key = ("dir_rename".to_string(), old_dir.clone(), new_dir.clone());
+                    // #843 — Deduplicate per `(kind, old_dir, new_dir, affected_file)` so
+                    // when multiple files inside the renamed directory were edited locally,
+                    // EVERY affected file is classified as `dir_rename` instead of letting
+                    // the 2nd..Nth files fall through to a misleading "云端版本较新" row.
+                    let key = (
+                        "dir_rename".to_string(),
+                        old_dir.clone(),
+                        new_dir.clone(),
+                        rel.clone(),
+                    );
                     if seen.insert(key) {
                         infos.push(RenameConflictInfo {
                             kind: "dir_rename".to_string(),
@@ -2668,7 +2694,12 @@ pub fn analyze_push_rename_conflicts(
                         });
                     }
                 } else {
-                    let key = ("file_rename".to_string(), rel.clone(), new_rel.clone());
+                    let key = (
+                        "file_rename".to_string(),
+                        rel.clone(),
+                        new_rel.clone(),
+                        rel.clone(),
+                    );
                     if seen.insert(key) {
                         infos.push(RenameConflictInfo {
                             kind: "file_rename".to_string(),
@@ -2689,6 +2720,7 @@ pub fn analyze_push_rename_conflicts(
                 "remote_dir_updated".to_string(),
                 old_dir.clone(),
                 new_dir.clone(),
+                old_rel.clone(),
             );
             if seen.insert(key) {
                 infos.push(RenameConflictInfo {
@@ -2703,6 +2735,7 @@ pub fn analyze_push_rename_conflicts(
                 "remote_file_updated".to_string(),
                 old_rel.clone(),
                 new_rel.clone(),
+                old_rel.clone(),
             );
             if seen.insert(key) {
                 infos.push(RenameConflictInfo {
@@ -2720,7 +2753,12 @@ pub fn analyze_push_rename_conflicts(
         if remote_manifest.files.contains_key(rel)
             && local_base.is_none_or(|b| !b.files.contains_key(rel))
         {
-            let key = ("same_name_create".to_string(), rel.clone(), rel.clone());
+            let key = (
+                "same_name_create".to_string(),
+                rel.clone(),
+                rel.clone(),
+                rel.clone(),
+            );
             if seen.insert(key) {
                 infos.push(RenameConflictInfo {
                     kind: "same_name_create".to_string(),
@@ -4618,23 +4656,26 @@ pub async fn webdav_test_connection(
     Err(format!("WebDAV server returned HTTP {status}"))
 }
 
-/// #757 (v5.5) — Record file tombstones for entries removed by `SafeDelete` during push
-/// (present in `remote_files`, absent in `new_files_map`).
+/// #757 (v5.5) + #839 + #845 — Record file tombstones for entries removed by `SafeDelete`
+/// during push (present in `remote_files`, absent in `new_files_map`) and clear stale
+/// tombstones for paths that are genuinely live in `new_files_map`.
 fn record_safe_delete_tombstones(
     remote_files: &BTreeMap<String, SyncFileManifestEntry>,
     new_files_map: &BTreeMap<String, SyncFileManifestEntry>,
     tombstones: &mut BTreeMap<String, ManifestTombstone>,
     this_client_id: &str,
 ) {
+    tombstones.retain(|rel, _| !new_files_map.contains_key(rel));
     let now = now_unix_secs();
     for (rel, rem_entry) in remote_files {
         if !new_files_map.contains_key(rel) {
+            let prev_tomb_rev = tombstones.get(rel).map(|t| t.deleted_rev).unwrap_or(0);
             tombstones.insert(
                 rel.clone(),
                 ManifestTombstone {
                     deleted_at: now,
                     deleted_sha256: rem_entry.sha256.clone(),
-                    deleted_rev: rem_entry.rev + 1,
+                    deleted_rev: rem_entry.rev.max(prev_tomb_rev) + 1,
                     client_id: Some(this_client_id.to_string()),
                 },
             );
@@ -5263,6 +5304,8 @@ async fn webdav_push_workspace_inner(
         let (next_rev, prev_sha256) = next_entry_revision(
             folder_manifest.files.get(&rel),
             local_base.as_ref().and_then(|b| b.files.get(&rel)),
+            folder_manifest.tombstones.get(&rel),
+            local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
         );
         new_files_map.insert(
             rel.clone(),
@@ -5315,6 +5358,10 @@ async fn webdav_push_workspace_inner(
         local_base.as_ref(),
     );
     reconcile_dir_tombstones_for_push(&mut folder_manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
+    // #839 / #845 — Drop stale file tombstones for any path that is live in `new_files_map`.
+    folder_manifest
+        .tombstones
+        .retain(|rel, _| !new_files_map.contains_key(rel));
 
     let rename_conflicts = analyze_push_rename_conflicts(
         &conflict_blocked,
@@ -6166,6 +6213,8 @@ pub fn cloud_vault_push_full_options_inner(
             let (next_rev, prev_sha256) = next_entry_revision(
                 prev_entry,
                 local_base.as_ref().and_then(|b| b.files.get(&rel)),
+                folder_manifest.tombstones.get(&rel),
+                local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
             );
             new_files_map.insert(
                 rel.clone(),
@@ -6226,12 +6275,17 @@ pub fn cloud_vault_push_full_options_inner(
                     if stale.is_file() {
                         let _ = std::fs::remove_file(&stale);
                     }
+                    let prev_tomb_rev = folder_manifest
+                        .tombstones
+                        .get(rem_rel_key)
+                        .map(|t| t.deleted_rev)
+                        .unwrap_or(0);
                     folder_manifest.tombstones.insert(
                         rem_rel_key.clone(),
                         ManifestTombstone {
                             deleted_at: now_unix_secs(),
                             deleted_sha256: rem_entry.sha256.clone(),
-                            deleted_rev: rem_entry.rev + 1,
+                            deleted_rev: rem_entry.rev.max(prev_tomb_rev) + 1,
                             client_id: Some(this_client_id.clone()),
                         },
                     );
@@ -6260,6 +6314,10 @@ pub fn cloud_vault_push_full_options_inner(
         }
     }
     reconcile_dir_tombstones_for_push(&mut folder_manifest.dir_tombstones, &merged_dirs, &deleted_dirs);
+    // #839 / #845 — Drop stale file tombstones for any path that is live in `new_files_map`.
+    folder_manifest
+        .tombstones
+        .retain(|rel, _| !new_files_map.contains_key(rel));
 
     let next_renames = record_push_renames(
         local_base.as_ref(),
@@ -8990,12 +9048,17 @@ async fn baidu_push_folder(
                 &this_client_id,
             ) {
                 MissingLocalDisposition::SafeDelete => {
+                    let prev_tomb_rev = manifest
+                        .tombstones
+                        .get(rem_rel_key)
+                        .map(|t| t.deleted_rev)
+                        .unwrap_or(0);
                     new_tombstones.push((
                         rem_rel_key.clone(),
                         ManifestTombstone {
                             deleted_at: now_unix_secs(),
                             deleted_sha256: rem_entry.sha256.clone(),
-                            deleted_rev: rem_entry.rev + 1,
+                            deleted_rev: rem_entry.rev.max(prev_tomb_rev) + 1,
                             client_id: Some(this_client_id.clone()),
                         },
                     ));
@@ -9165,6 +9228,8 @@ async fn baidu_push_folder(
             let (next_rev, prev_sha256) = next_entry_revision(
                 manifest.files.get(&rel),
                 local_base.as_ref().and_then(|b| b.files.get(&rel)),
+                manifest.tombstones.get(&rel),
+                local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
             );
             entry.rev = next_rev;
             entry.prev_sha256 = prev_sha256;
@@ -9271,6 +9336,10 @@ async fn baidu_push_folder(
     for (rel, tomb) in new_tombstones {
         manifest.tombstones.insert(rel, tomb);
     }
+    // #839 / #845 — Drop stale file tombstones for paths that are live in `manifest.files`.
+    manifest
+        .tombstones
+        .retain(|rel, _| !manifest.files.contains_key(rel));
     manifest.writer_client_id = Some(this_client_id.clone());
 
     // #817 / #818 — CRITICAL: When a push uploaded 0 files, deleted 0 remote files,
@@ -10185,6 +10254,8 @@ async fn onedrive_push_folder(
         let (next_rev, prev_sha256) = next_entry_revision(
             manifest.files.get(&rel),
             local_base.as_ref().and_then(|b| b.files.get(&rel)),
+            manifest.tombstones.get(&rel),
+            local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
         );
         new_files_map.insert(
             rel.clone(),
@@ -10692,6 +10763,8 @@ async fn dropbox_push_folder(
         let (next_rev, prev_sha256) = next_entry_revision(
             manifest.files.get(&rel),
             local_base.as_ref().and_then(|b| b.files.get(&rel)),
+            manifest.tombstones.get(&rel),
+            local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
         );
         new_files_map.insert(
             rel.clone(),
@@ -11378,6 +11451,8 @@ async fn alipan_push_folder(
         let (next_rev, prev_sha256) = next_entry_revision(
             manifest.files.get(&rel),
             local_base.as_ref().and_then(|b| b.files.get(&rel)),
+            manifest.tombstones.get(&rel),
+            local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
         );
         new_files_map.insert(
             rel.clone(),
@@ -12115,6 +12190,8 @@ async fn gdrive_push_folder(
         let (next_rev, prev_sha256) = next_entry_revision(
             manifest.files.get(&rel),
             local_base.as_ref().and_then(|b| b.files.get(&rel)),
+            manifest.tombstones.get(&rel),
+            local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
         );
         new_files_map.insert(
             rel.clone(),
@@ -12974,6 +13051,8 @@ async fn r2_push_folder(
         let (next_rev, prev_sha256) = next_entry_revision(
             manifest.files.get(&rel),
             local_base.as_ref().and_then(|b| b.files.get(&rel)),
+            manifest.tombstones.get(&rel),
+            local_base.as_ref().and_then(|b| b.tombstones.get(&rel)),
         );
         new_files_map.insert(
             rel.clone(),
@@ -16656,5 +16735,191 @@ mod tests {
         // finalize_sync_command_result preserves Err while emitting terminal failure log/progress
         let res = finalize_sync_command_result("cloud_api", "pull", Err(m6.clone()));
         assert_eq!(res.unwrap_err(), m6);
+    }
+
+    #[test]
+    fn issue_839_and_845_monotonic_rev_and_tombstone_prune_on_folder_rename_back() {
+        let p_a = "01 测试文件夹/04 笔记同步测试/02 同步目录2/同步测试文件_2-3.md";
+        let p_b = "01 测试文件夹/04 笔记同步测试/02 同步目录-2/同步测试文件_2-3.md";
+
+        // Historical state: `02 同步目录2/2-3.md` was previously renamed away with deleted_rev = 3
+        let mut stale_shard_b = SyncFolderManifest {
+            version: 2,
+            updated_at: 1_796_872_965,
+            ..Default::default()
+        };
+        stale_shard_b.tombstones.insert(
+            p_a.into(),
+            ManifestTombstone {
+                deleted_at: 1_796_872_301,
+                deleted_sha256: "sha-2-3".into(),
+                deleted_rev: 3,
+                client_id: Some("ws_a954e".into()),
+            },
+        );
+        stale_shard_b.files.insert(
+            p_b.into(),
+            SyncFileManifestEntry {
+                local_rel: p_b.into(),
+                remote_rel: p_b.into(),
+                sha256: "sha-2-3".into(),
+                size: 120,
+                updated_at: 1_796_872_304,
+                encrypted: false,
+                client_id: Some("ws_a954e".into()),
+                rev: 1,
+                prev_sha256: None,
+            },
+        );
+
+        // PC A renames `02 同步目录-2` back to `02 同步目录2`:
+        // 1) next_entry_revision MUST exceed `deleted_rev = 3` -> rev = 4
+        let (next_rev, _) = next_entry_revision(
+            stale_shard_b.files.get(p_a),
+            None,
+            stale_shard_b.tombstones.get(p_a),
+            None,
+        );
+        assert_eq!(next_rev, 4, "resurrected file rev must strictly exceed old tombstone deleted_rev");
+
+        let mut new_files = BTreeMap::new();
+        new_files.insert(
+            p_a.into(),
+            SyncFileManifestEntry {
+                local_rel: p_a.into(),
+                remote_rel: p_a.into(),
+                sha256: "sha-2-3".into(),
+                size: 120,
+                updated_at: 1_796_878_319,
+                encrypted: false,
+                client_id: Some("ws_a954e".into()),
+                rev: next_rev,
+                prev_sha256: None,
+            },
+        );
+
+        // 2) record_safe_delete_tombstones clears the stale tombstone for live `p_a`
+        //    and records a monotonic tombstone for `p_b`
+        let mut next_tombstones = stale_shard_b.tombstones.clone();
+        record_safe_delete_tombstones(&stale_shard_b.files, &new_files, &mut next_tombstones, "ws_a954e");
+        assert!(
+            !next_tombstones.contains_key(p_a),
+            "pushed manifest must not retain stale tombstone for live resurrected path"
+        );
+        assert_eq!(next_tombstones.get(p_b).map(|t| t.deleted_rev), Some(2));
+
+        let shard_a = SyncFolderManifest {
+            version: 2,
+            updated_at: 1_796_878_323,
+            files: new_files,
+            tombstones: next_tombstones,
+            ..Default::default()
+        };
+
+        // 3) Merging PC A's new shard with PC B's stale shard (which still has deleted_rev = 3)
+        //    MUST keep `p_a` alive and prune the stale tombstone so PC B downloads all files
+        //    (#845) and PC A's subsequent edits never delete untouched siblings (#839)!
+        let merged = merge_sharded_manifests_detailed(&[shard_a, stale_shard_b]).manifest;
+        assert!(
+            merged.files.contains_key(p_a),
+            "resurrected file under renamed-back directory must survive shard merge"
+        );
+        assert!(!merged.tombstones.contains_key(p_a));
+        assert!(!merged.files.contains_key(p_b));
+    }
+
+    #[test]
+    fn issue_845_backwards_heal_same_client_legacy_tombstone() {
+        // Legacy v5.5.4 cloud manifest where same client_id wrote rev=1 after its own deleted_rev=2
+        let entry = SyncFileManifestEntry {
+            local_rel: "dir/a.md".into(),
+            remote_rel: "dir/a.md".into(),
+            sha256: "same-sha".into(),
+            size: 100,
+            updated_at: 1_796_878_318,
+            encrypted: false,
+            client_id: Some("ws_a954e".into()),
+            rev: 1,
+            prev_sha256: None,
+        };
+        let older_same_client_tomb = ManifestTombstone {
+            deleted_at: 1_796_878_242,
+            deleted_sha256: "same-sha".into(),
+            deleted_rev: 2,
+            client_id: Some("ws_a954e".into()),
+        };
+        assert!(
+            !tombstone_suppresses_entry(&older_same_client_tomb, &entry),
+            "same-client older tombstone must not suppress a newer resurrection from the same device"
+        );
+
+        // A genuinely newer deletion from the same client MUST still suppress the older entry
+        let newer_same_client_tomb = ManifestTombstone {
+            deleted_at: 1_796_878_500,
+            deleted_sha256: "same-sha".into(),
+            deleted_rev: 2,
+            client_id: Some("ws_a954e".into()),
+        };
+        assert!(tombstone_suppresses_entry(&newer_same_client_tomb, &entry));
+    }
+
+    #[test]
+    fn issue_843_all_edited_files_in_renamed_dir_report_dir_rename() {
+        let old1 = "01/02 同步目录2/同步测试文件_2-1.md";
+        let old2 = "01/02 同步目录2/同步测试文件_2-2.md";
+        let new1 = "01/02 同步目录-2/同步测试文件_2-1.md";
+        let new2 = "01/02 同步目录-2/同步测试文件_2-2.md";
+
+        let mut base = SyncFolderManifest::default();
+        for (rel, sha) in [(old1, "sha1"), (old2, "sha2")] {
+            base.files.insert(
+                rel.into(),
+                SyncFileManifestEntry {
+                    local_rel: rel.into(),
+                    remote_rel: rel.into(),
+                    sha256: sha.into(),
+                    size: 50,
+                    updated_at: 100,
+                    encrypted: false,
+                    client_id: Some("ws_a".into()),
+                    rev: 1,
+                    prev_sha256: None,
+                },
+            );
+        }
+
+        let mut remote = SyncFolderManifest::default();
+        for (rel, sha) in [(new1, "sha1"), (new2, "sha2")] {
+            remote.files.insert(
+                rel.into(),
+                SyncFileManifestEntry {
+                    local_rel: rel.into(),
+                    remote_rel: rel.into(),
+                    sha256: sha.into(),
+                    size: 50,
+                    updated_at: 200,
+                    encrypted: false,
+                    client_id: Some("ws_a".into()),
+                    rev: 1,
+                    prev_sha256: None,
+                },
+            );
+        }
+
+        let blocked = vec![old1.to_string(), old2.to_string()];
+        let infos = analyze_push_rename_conflicts(&blocked, &remote, Some(&base), &BTreeMap::new());
+        assert_eq!(infos.len(), 2, "both edited files under the renamed dir must be classified");
+        assert!(infos.iter().all(|i| i.kind == "dir_rename"));
+
+        let err = format_push_conflict_error_detailed(&blocked, &infos, 0);
+        assert_eq!(
+            err.matches("冲突类型：目录更名").count(),
+            2,
+            "both 2-1.md and 2-2.md must report 目录更名, got:\n{err}"
+        );
+        assert!(
+            !err.contains("冲突类型：云端版本较新"),
+            "second file must NOT fall through to 云端版本较新, got:\n{err}"
+        );
     }
 }

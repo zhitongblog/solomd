@@ -558,6 +558,52 @@ fn fit_main_window_once(win: &tauri::WebviewWindow) {
     }
 }
 
+/// #842 — Reliably restore a minimized/hidden main window and raise it to the
+/// foreground when a second instance opens a file (e.g. double-clicking a `.md`
+/// file in Linux/Deepin/Windows/macOS file managers while SoloMD is minimized).
+///
+/// `tauri_plugin_single_instance` runs its callback off the GTK main thread on
+/// Linux, and X11/Wayland window managers (e.g. Deepin `dde-kwin`, KDE KWin)
+/// can ignore off-thread or pre-map `unminimize()` / `set_focus()` calls while
+/// the window is still iconified. Running on the main thread with `show()` →
+/// `unminimize()` → GTK `deiconify()`/`present()` → `set_focus()` plus a short
+/// follow-up pass guarantees the window unminimizes and comes to the front.
+fn restore_and_focus_main_window(app: &tauri::AppHandle) {
+    fn raise_once(win: &tauri::WebviewWindow) {
+        let _ = win.show();
+        let _ = win.unminimize();
+        #[cfg(target_os = "linux")]
+        {
+            use gtk::prelude::GtkWindowExt;
+            if let Ok(gtk_win) = win.gtk_window() {
+                gtk_win.deiconify();
+                gtk_win.present();
+            }
+        }
+        let _ = win.set_focus();
+    }
+
+    let app_main = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app_main.get_webview_window(window_labels::MAIN_LABEL) {
+            raise_once(&win);
+        }
+    });
+
+    let app_delayed = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(90));
+        let app_for_main = app_delayed.clone();
+        let _ = app_delayed.run_on_main_thread(move || {
+            if let Some(win) = app_for_main.get_webview_window(window_labels::MAIN_LABEL) {
+                if win.is_minimized().unwrap_or(false) || !win.is_focused().unwrap_or(true) {
+                    raise_once(&win);
+                }
+            }
+        });
+    });
+}
+
 /// Re-fit the main window into its current monitor's work area before show.
 ///
 /// Two failure modes from `tauri-plugin-window-state` we have to defend
@@ -718,10 +764,8 @@ pub fn run_with(initial_file: Option<String>) {
                 .filter(|a| !a.is_empty() && !a.starts_with('-'))
                 .cloned()
                 .collect();
-            if let Some(win) = app.get_webview_window(window_labels::MAIN_LABEL) {
-                let _ = win.unminimize();
-                let _ = win.show();
-                let _ = win.set_focus();
+            if app.get_webview_window(window_labels::MAIN_LABEL).is_some() {
+                restore_and_focus_main_window(app);
                 for f in files {
                     let _ = app.emit("solomd://opened-file", f);
                 }
@@ -736,9 +780,8 @@ pub fn run_with(initial_file: Option<String>) {
             }
             let app = app.clone();
             std::thread::spawn(move || {
-                if let Some(win) = ensure_main_window(&app) {
-                    let _ = win.show();
-                    let _ = win.set_focus();
+                if ensure_main_window(&app).is_some() {
+                    restore_and_focus_main_window(&app);
                 }
             });
         },
@@ -1287,6 +1330,7 @@ pub fn run_with(initial_file: Option<String>) {
             // ---- macOS file open via double-click / Finder ----
             #[cfg(target_os = "macos")]
             RunEvent::Opened { urls } => {
+                restore_and_focus_main_window(&app_handle);
                 for url in urls {
                     let path = if url.scheme() == "file" {
                         url.to_file_path()
