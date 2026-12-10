@@ -114,7 +114,11 @@ class WikilinkWidget extends WidgetType {
 
 const wikilinkMatcher = new MatchDecorator({
   regexp: WIKILINK_RE,
-  decoration: (m) => {
+  decoration: (m, view, pos) => {
+    // #837 — Skip Obsidian embeds `![[...]]` (handled by ImageWidget for images
+    // and NoteEmbedWidget for Markdown notes/blocks) without using RegExp
+    // lookbehind (keeps Safari <16.4 compatibility per #770).
+    if (pos > 0 && view.state.sliceDoc(pos - 1, pos) === '!') return null;
     const inner = m[1] || '';
     const parsed = parseInner(inner);
     const fullTarget = parsed.heading

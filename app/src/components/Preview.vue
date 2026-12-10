@@ -20,6 +20,13 @@ import { useI18n } from '../i18n';
 import { useSettingsStore } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import { useWorkspaceStore } from '../stores/workspace';
+import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
+import {
+  expandNoteEmbedsInMarkdown,
+  loadNoteEmbed,
+  normalizeEmbedPathKey,
+  type EmbedIndexEntry,
+} from '../lib/note-embed';
 import PreviewSearch from './PreviewSearch.vue';
 import { applySearchMarksIn, clearSearchMarksIn } from '../lib/preview-search-hits';
 import { attachCodeCopyButtons as attachSharedCodeCopyButtons } from '../lib/code-copy';
@@ -55,6 +62,7 @@ const emit = defineEmits<{ (e: 'topline', line: number): void }>();
 const settings = useSettingsStore();
 const tabs = useTabsStore();
 const workspace = useWorkspaceStore();
+const workspaceIndex = useWorkspaceIndexStore();
 const { t } = useI18n();
 const host = ref<HTMLDivElement | null>(null);
 const scrollHostRef = ref<HTMLDivElement | null>(null);
@@ -212,6 +220,106 @@ const html = computed(() => {
     useRemoteCache: true,
   });
 });
+
+// #837 — Hydrate Obsidian note & block embeds (`![[Note]]`, `![[Note#^id]]`,
+// `![[Note#Heading]]`, `![[E:/.../Note.md]]`) emitted as `.md-note-embed`
+// placeholders by markdown-it. Runs before PlantUML/Mermaid/image/copy hooks
+// so diagrams, images, and code blocks inside embedded notes hydrate too.
+let noteEmbedRenderSeq = 0;
+
+async function processNoteEmbeds() {
+  if (!host.value) return;
+  const nodes = Array.from(
+    host.value.querySelectorAll<HTMLElement>('.md-note-embed[data-embed-raw]'),
+  );
+  if (nodes.length === 0) return;
+
+  const seq = ++noteEmbedRenderSeq;
+  const entries = workspaceIndex.entries as readonly EmbedIndexEntry[];
+  const visited = new Set<string>();
+  if (props.filePath) visited.add(normalizeEmbedPathKey(props.filePath));
+
+  for (const node of nodes) {
+    if (seq !== noteEmbedRenderSeq || !host.value || !node.isConnected) return;
+    const raw = node.dataset.embedRaw || '';
+    if (!raw) continue;
+
+    const loaded = await loadNoteEmbed(raw, {
+      currentFilePath: props.filePath,
+      currentContent: props.source,
+      entries,
+      visited,
+    });
+    if (seq !== noteEmbedRenderSeq || !host.value || !node.isConnected) return;
+
+    const card = document.createElement('div');
+    card.className = 'md-note-embed-card';
+
+    const header = document.createElement('div');
+    header.className = 'md-note-embed-card__header';
+    const titleLink = document.createElement('a');
+    titleLink.className = 'md-note-embed-card__title md-wikilink';
+    titleLink.href = '#';
+    titleLink.textContent = loaded.display;
+    if (node.dataset.embedTarget) titleLink.dataset.wikilinkTarget = node.dataset.embedTarget;
+    if (node.dataset.embedHeading) titleLink.dataset.wikilinkHeading = node.dataset.embedHeading;
+    header.appendChild(titleLink);
+    card.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'md-note-embed-card__body';
+
+    if (loaded.status === 'ok') {
+      const nextVisited = new Set(visited);
+      if (loaded.resolvedPath) nextVisited.add(normalizeEmbedPathKey(loaded.resolvedPath));
+      const expanded = await expandNoteEmbedsInMarkdown(loaded.markdown, {
+        currentFilePath: loaded.resolvedPath ?? props.filePath,
+        entries,
+        visited: nextVisited,
+        maxDepth: 4,
+      });
+      if (seq !== noteEmbedRenderSeq || !host.value || !node.isConnected) return;
+      const rendered = rewriteImageUrls(
+        renderMarkdown(expanded),
+        extractImageRoot(expanded),
+        loaded.resolvedPath ?? props.filePath,
+        { useRemoteCache: true },
+      );
+      body.innerHTML = rendered || '<div class="md-note-embed-card__notice">（空内容）</div>';
+      installSvgImageFallbacks(body);
+    } else {
+      card.classList.add('md-note-embed-card--missing');
+      const notice = document.createElement('div');
+      notice.className = 'md-note-embed-card__notice';
+      notice.textContent =
+        loaded.status === 'cycle'
+          ? `检测到循环嵌入：${loaded.display}`
+          : loaded.status === 'section-missing'
+            ? `未找到嵌入的章节或块：${loaded.display}`
+            : `未找到嵌入笔记：${loaded.display}`;
+      body.appendChild(notice);
+    }
+
+    card.appendChild(body);
+
+    // Promote standalone `<p><span class="md-note-embed">...</span></p>` to a
+    // block card so valid HTML structure and margins are preserved.
+    const parent = node.parentElement;
+    if (
+      parent &&
+      parent.tagName === 'P' &&
+      Array.from(parent.childNodes).every(
+        (ch) => ch === node || (ch.nodeType === Node.TEXT_NODE && !ch.textContent?.trim()),
+      )
+    ) {
+      const srcLine = parent.getAttribute('data-source-line');
+      if (srcLine) card.setAttribute('data-source-line', srcLine);
+      parent.replaceWith(card);
+    } else {
+      node.replaceWith(card);
+    }
+  }
+}
 
 // v4.10 issue #163 — render ```plantuml fences through the configured
 // PlantUML server. Opt-in (`plantumlEnabled`); when off the fence stays a
@@ -790,6 +898,7 @@ watch(html, async () => {
   } else if (reloadAnchor && reloadAnchor.tabId === activeTabId) {
     restorePreviewReadingAnchor(reloadAnchor);
   }
+  await processNoteEmbeds();
   processPlantuml();
   await processMermaid();
   if (reloadAnchor && reloadAnchor.tabId === activeTabId && !userScrolledDuringRender) {
@@ -811,6 +920,26 @@ watch(
     if (!host.value) return;
     host.value.innerHTML = html.value;
     await nextTick();
+    await processNoteEmbeds();
+    processPlantuml();
+    await processMermaid();
+    await processWhiteboards();
+    attachImageOverlayHandlers();
+    attachCodeCopyButtons();
+    enableTaskCheckboxes();
+  },
+);
+
+// #837 — If a workspace note embed rendered as missing before the workspace
+// index finished scanning at startup, re-hydrate once the index becomes ready.
+watch(
+  () => workspaceIndex.ready,
+  async (ready) => {
+    if (!ready || !host.value) return;
+    if (!host.value.querySelector('.md-note-embed-card--missing')) return;
+    host.value.innerHTML = html.value;
+    await nextTick();
+    await processNoteEmbeds();
     processPlantuml();
     await processMermaid();
     await processWhiteboards();
@@ -903,6 +1032,7 @@ onMounted(async () => {
   if (props.tabId && (previewScrollMemory.has(props.tabId) || tabTopLineMemory.has(props.tabId))) {
     restoreTabScroll(props.tabId);
   }
+  await processNoteEmbeds();
   processPlantuml();
   await processMermaid();
   await processWhiteboards();

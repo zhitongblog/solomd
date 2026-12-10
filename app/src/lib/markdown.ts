@@ -21,6 +21,7 @@ import {
   stripOutlineFormatting,
   type OutlineSegment,
 } from './html-live-render';
+import { parseNoteEmbed } from './note-embed';
 
 export { parseOutlineSegments, stripOutlineFormatting, type OutlineSegment };
 
@@ -564,6 +565,60 @@ md.inline.ruler.before('wikilink', 'image_extended', (state, silent) => {
   }
   state.pos += rawSegment.length;
   return true;
+});
+
+// ---- Obsidian note & block embeds (`![[Note]]`, `![[Note#^id]]`, `![[Note#Heading]]`, `![[E:/.../Note.md]]`) (#837) ----
+// Runs right after `image_extended` (which claims `![[pic.png]]` images) and before
+// `wikilink` so Markdown transclusions become `.md-note-embed` placeholders hydrated
+// by Preview.vue / NoteEmbedWidget / Export instead of rendering a literal `!` + link.
+md.inline.ruler.after('image_extended', 'note_embed', (state, silent) => {
+  const start = state.pos;
+  const src = state.src;
+  if (
+    src.charCodeAt(start) !== 0x21 /* ! */ ||
+    src.charCodeAt(start + 1) !== 0x5b /* [ */ ||
+    src.charCodeAt(start + 2) !== 0x5b /* [ */
+  ) {
+    return false;
+  }
+  const max = state.posMax;
+  let i = start + 3;
+  while (i < max - 1) {
+    const ch = src.charCodeAt(i);
+    if (ch === 0x0a) return false;
+    if (ch === 0x5b) return false;
+    if (ch === 0x5d && src.charCodeAt(i + 1) === 0x5d) {
+      const inner = src.slice(start + 3, i).trim();
+      const parsed = parseNoteEmbed(inner);
+      if (!parsed) return false;
+      if (silent) {
+        state.pos = i + 2;
+        return true;
+      }
+      const wrapOpen = state.push('note_embed_open', 'span', 1);
+      wrapOpen.attrSet('class', 'md-note-embed');
+      wrapOpen.attrSet('data-embed-raw', parsed.raw);
+      wrapOpen.attrSet('data-embed-target', parsed.target);
+      if (parsed.heading) wrapOpen.attrSet('data-embed-heading', parsed.heading);
+      if (parsed.blockId) wrapOpen.attrSet('data-embed-block-id', parsed.blockId);
+      if (parsed.alias) wrapOpen.attrSet('data-embed-alias', parsed.alias);
+
+      const linkOpen = state.push('wikilink_open', 'a', 1);
+      linkOpen.attrSet('class', 'md-wikilink md-note-embed__link');
+      linkOpen.attrSet('href', '#');
+      linkOpen.attrSet('data-wikilink-target', parsed.target);
+      if (parsed.heading) linkOpen.attrSet('data-wikilink-heading', parsed.heading);
+      const textTok = state.push('text', '', 0);
+      textTok.content = parsed.display;
+      state.push('wikilink_close', 'a', -1);
+
+      state.push('note_embed_close', 'span', -1);
+      state.pos = i + 2;
+      return true;
+    }
+    i++;
+  }
+  return false;
 });
 
 // ---- Image size syntax (`![alt|50%](url)` / `![alt|300](url)` / `![](url =300x200)`) (#446, #379) -------

@@ -443,7 +443,16 @@ import {
   resolveImageSrc,
   rewriteImageUrls,
 } from './image-resolve';
-import { renderMarkdown, extractImageRoot } from './markdown';
+import { renderMarkdown, extractImageRoot, extractOutline, type OutlineItem } from './markdown';
+import {
+  expandNoteEmbedsInMarkdown,
+  isNoteEmbedTarget,
+  loadNoteEmbed,
+  normalizeEmbedPathKey,
+  parseNoteEmbed,
+  type EmbedIndexEntry,
+  type ResolvedNoteEmbed,
+} from './note-embed';
 import { parseTable, type TableModel } from './markdown-table';
 import {
   HEADER_ROW,
@@ -2185,6 +2194,309 @@ class HtmlBlockWidget extends WidgetType {
   }
 }
 
+// ---------------------------------------------------------------------------
+// #836 — Live Edit `[TOC]` Table of Contents block widget.
+// Collapses standalone `[TOC]` lines into a clickable outline card while the
+// caret is outside; moving the caret onto the `[TOC]` line reveals raw `[TOC]`.
+// ---------------------------------------------------------------------------
+class TocBlockWidget extends WidgetType {
+  private readonly items: readonly OutlineItem[];
+  private readonly signature: string;
+
+  constructor(items: readonly OutlineItem[]) {
+    super();
+    this.items = items;
+    this.signature = items.map((h) => `${h.level}:${h.line}:${h.text}`).join('\n');
+  }
+
+  private get heightKey(): string {
+    return `toc:${fastWidgetHash(this.signature || 'empty')}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    if (remembered > 0) return remembered;
+    return Math.min(420, Math.max(56, this.items.length * 24 + 42));
+  }
+
+  eq(other: TocBlockWidget): boolean {
+    return other.signature === this.signature;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-live-block cm-live-block--toc';
+    wrap.contentEditable = 'false';
+
+    const header = document.createElement('div');
+    header.className = 'cm-live-toc__header';
+    header.textContent = 'TOC';
+    wrap.appendChild(header);
+
+    if (this.items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'cm-live-toc__empty';
+      empty.textContent = '(No headings)';
+      wrap.appendChild(empty);
+      observeWidgetHeight(this.heightKey, wrap);
+      return wrap;
+    }
+
+    const minLevel = this.items.reduce((m, h) => Math.min(m, h.level), 6);
+    const list = document.createElement('ul');
+    list.className = 'cm-live-toc__list';
+
+    for (const item of this.items) {
+      const li = document.createElement('li');
+      li.className = 'cm-live-toc__item';
+      li.style.paddingLeft = `${Math.max(0, item.level - minLevel) * 14}px`;
+
+      const link = document.createElement('a');
+      link.className = 'cm-live-toc__link';
+      link.href = `#${item.slug}`;
+      link.textContent = item.text;
+      link.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const targetLine = Math.max(1, Math.min(item.line, view.state.doc.lines));
+        const pos = view.state.doc.line(targetLine).from;
+        view.dispatch({
+          selection: { anchor: pos },
+          scrollIntoView: true,
+        });
+        view.focus();
+      });
+
+      li.appendChild(link);
+      list.appendChild(li);
+    }
+
+    wrap.appendChild(list);
+    observeWidgetHeight(this.heightKey, wrap);
+    return wrap;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
+  }
+
+  ignoreEvent(event: Event): boolean {
+    if (event.type === 'contextmenu') return true;
+    if (event instanceof MouseEvent && event.button === 2) return true;
+    return event.target instanceof Element && event.target.closest('a.cm-live-toc__link') !== null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// #837 — Live Edit Obsidian note & block embed widget (`![[Note]]`,
+// `![[Note#^id]]`, `![[Note#Heading]]`, `![[E:/.../Note.md]]`).
+// ---------------------------------------------------------------------------
+interface CachedEmbedRender {
+  status: ResolvedNoteEmbed['status'];
+  html: string;
+  resolvedPath: string | null;
+  display: string;
+  ts: number;
+}
+
+const NOTE_EMBED_CACHE_TTL_MS = 2500;
+const noteEmbedRenderCache = new Map<string, CachedEmbedRender>();
+
+async function readWorkspaceEmbedEntries(): Promise<readonly EmbedIndexEntry[]> {
+  try {
+    const mod = await import('../stores/workspaceIndex');
+    const store = mod.useWorkspaceIndexStore();
+    return store.entries as readonly EmbedIndexEntry[];
+  } catch {
+    return [];
+  }
+}
+
+function formatEmbedNotice(status: ResolvedNoteEmbed['status'], display: string): string {
+  if (status === 'cycle') return `检测到循环嵌入：${display}`;
+  if (status === 'section-missing') return `未找到嵌入的章节或块：${display}`;
+  return `未找到嵌入笔记：${display}`;
+}
+
+class NoteEmbedWidget extends WidgetType {
+  private readonly deps = renderDepsVersion();
+  private readonly raw: string;
+  private readonly filePath?: string;
+
+  constructor(raw: string, filePath?: string) {
+    super();
+    this.raw = raw.trim();
+    this.filePath = filePath;
+  }
+
+  private get cacheKey(): string {
+    return `${this.raw}|${this.filePath ?? ''}|${this.deps}`;
+  }
+
+  private get heightKey(): string {
+    return `embed:${fastWidgetHash(this.cacheKey)}`;
+  }
+
+  get estimatedHeight(): number {
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 96;
+  }
+
+  eq(other: NoteEmbedWidget): boolean {
+    return (
+      other.raw === this.raw &&
+      other.filePath === this.filePath &&
+      other.deps === this.deps
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const parsed = parseNoteEmbed(this.raw);
+    const display = parsed?.display || this.raw;
+
+    const card = document.createElement('div');
+    card.className = 'cm-live-block cm-live-block--note-embed md-note-embed-card';
+    card.contentEditable = 'false';
+
+    const header = document.createElement('div');
+    header.className = 'md-note-embed-card__header';
+
+    const titleLink = document.createElement('a');
+    titleLink.className = 'md-note-embed-card__title md-wikilink';
+    titleLink.href = '#';
+    titleLink.textContent = display;
+    if (parsed?.target) titleLink.dataset.wikilinkTarget = parsed.target;
+    if (parsed?.heading) titleLink.dataset.wikilinkHeading = parsed.heading;
+    titleLink.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    titleLink.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (parsed) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:wiki-open', {
+            detail: { target: parsed.target, heading: parsed.heading },
+          }),
+        );
+      }
+    });
+    header.appendChild(titleLink);
+    card.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'md-note-embed-card__body';
+    card.appendChild(body);
+
+    let resolvedSourcePath: string | null = this.filePath ?? null;
+
+    const applyResult = (res: CachedEmbedRender) => {
+      resolvedSourcePath = res.resolvedPath ?? this.filePath ?? null;
+      card.classList.toggle('md-note-embed-card--missing', res.status !== 'ok');
+      if (res.status === 'ok') {
+        body.innerHTML = res.html || '<div class="md-note-embed-card__notice">（空内容）</div>';
+        installSvgImageFallbacks(body);
+        trackImageHeights(body);
+      } else {
+        body.innerHTML = '';
+        const notice = document.createElement('div');
+        notice.className = 'md-note-embed-card__notice';
+        notice.textContent = formatEmbedNotice(res.status, res.display);
+        body.appendChild(notice);
+      }
+      scheduleMeasure();
+    };
+
+    body.addEventListener('mousedown', (e) => {
+      if (e.target instanceof Element && e.target.closest('a')) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    });
+    body.addEventListener('click', (e) => {
+      const anchor = e.target instanceof Element ? e.target.closest('a') : null;
+      if (anchor instanceof HTMLAnchorElement) {
+        openRenderedLink(anchor, e, resolvedSourcePath ?? undefined);
+      }
+    });
+
+    const isSameFile = Boolean(parsed && !parsed.target);
+    const cached = !isSameFile ? noteEmbedRenderCache.get(this.cacheKey) : undefined;
+    if (cached && Date.now() - cached.ts < NOTE_EMBED_CACHE_TTL_MS) {
+      applyResult(cached);
+    } else {
+      const loading = document.createElement('div');
+      loading.className = 'md-note-embed-card__notice';
+      loading.textContent = '正在加载嵌入内容…';
+      body.appendChild(loading);
+
+      const currentDocContent = isSameFile ? view.state.doc.toString() : undefined;
+      void (async () => {
+        const entries = await readWorkspaceEmbedEntries();
+        const visited = new Set<string>();
+        if (this.filePath) visited.add(normalizeEmbedPathKey(this.filePath));
+
+        const loaded = await loadNoteEmbed(this.raw, {
+          currentFilePath: this.filePath,
+          currentContent: currentDocContent,
+          entries,
+          visited,
+        });
+
+        let renderedHtml = '';
+        if (loaded.status === 'ok') {
+          const nextVisited = new Set(visited);
+          if (loaded.resolvedPath) nextVisited.add(normalizeEmbedPathKey(loaded.resolvedPath));
+          const expanded = await expandNoteEmbedsInMarkdown(loaded.markdown, {
+            currentFilePath: loaded.resolvedPath ?? this.filePath,
+            entries,
+            visited: nextVisited,
+            maxDepth: 4,
+          });
+          renderedHtml = rewriteImageUrls(
+            renderMarkdown(expanded),
+            extractImageRoot(expanded),
+            loaded.resolvedPath ?? this.filePath,
+            { useRemoteCache: true },
+          );
+        }
+
+        const entry: CachedEmbedRender = {
+          status: loaded.status,
+          html: renderedHtml,
+          resolvedPath: loaded.resolvedPath,
+          display: loaded.display,
+          ts: Date.now(),
+        };
+        if (!isSameFile) {
+          noteEmbedRenderCache.set(this.cacheKey, entry);
+        }
+        if (card.isConnected) {
+          applyResult(entry);
+        }
+      })();
+    }
+
+    observeWidgetHeight(this.heightKey, card);
+    return card;
+  }
+
+  destroy(dom: HTMLElement): void {
+    unobserveWidgetHeight(dom);
+  }
+
+  ignoreEvent(event: Event): boolean {
+    if (event.type === 'contextmenu') return true;
+    if (event instanceof MouseEvent && event.button === 2) return true;
+    return event.target instanceof Element && event.target.closest('a') !== null;
+  }
+}
+
 // v4.3.0 issue #57a — block math (`$$...$$`). Goes through markdown-it so
 // it picks up the same KaTeX renderer used in the preview pane. We render
 // the wrapping `$$\n…\n$$` literal so markdown-it-katex sees it as block
@@ -3099,6 +3411,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
           }
         }
         const imageRefs = extractImageReferenceDefinitions(sourceLines, fenceBody);
+        let lazyDocOutline: OutlineItem[] | null = null;
         let i = 1;
 
         // #626 — Leading YAML frontmatter block (`---\n...\n---` on line 1).
@@ -3144,6 +3457,52 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
           // Fence body (or closing fence): the content is code, never
           // live-renderable markdown — skip every scan below.
           if (fenceBody[i - 1]) {
+            i += 1;
+            continue;
+          }
+
+          // #836 — Standalone `[TOC]` line renders as a clickable Table of
+          // Contents block in Live Edit while the caret is outside the line.
+          if (/^\s*\[toc\]\s*$/i.test(line.text)) {
+            const cursorInside =
+              keepSource ||
+              (!pureWysiwyg && (cursorLine === i || cursorLineEnd === i));
+            if (!cursorInside) {
+              if (!lazyDocOutline) {
+                lazyDocOutline = extractOutline(sourceLines.join('\n'));
+              }
+              builder.add(
+                line.from,
+                line.to,
+                Decoration.replace({
+                  widget: new TocBlockWidget(lazyDocOutline),
+                  block: true,
+                }),
+              );
+            }
+            i += 1;
+            continue;
+          }
+
+          // #837 — Standalone Obsidian note / block embed line (`![[Note]]`,
+          // `![[Note#^id]]`, `![[Note#Heading]]`, `![[E:/.../Note.md]]`).
+          // Image embeds (`![[pic.png]]`) are excluded by `isNoteEmbedTarget`
+          // and continue flowing to `ImageWidget` below.
+          const noteEmbedMatch = /^\s*!\[\[([^\[\]\n]+?)\]\]\s*$/.exec(line.text);
+          if (noteEmbedMatch && isNoteEmbedTarget(noteEmbedMatch[1])) {
+            const cursorInside =
+              keepSource ||
+              (!pureWysiwyg && (cursorLine === i || cursorLineEnd === i));
+            if (!cursorInside) {
+              builder.add(
+                line.from,
+                line.to,
+                Decoration.replace({
+                  widget: new NoteEmbedWidget(noteEmbedMatch[1], opts.getFilePath?.()),
+                  block: true,
+                }),
+              );
+            }
             i += 1;
             continue;
           }
@@ -4243,6 +4602,61 @@ export const liveBlocksTheme = EditorView.theme({
   '.cm-live-block--broken': {
     color: 'var(--text-faint)',
     fontStyle: 'italic',
+  },
+  // #836 — Live Edit clickable `[TOC]` card
+  '.cm-live-block--toc': {
+    margin: '0.4em 0',
+    padding: '0.65em 0.9em',
+    border: '1px solid var(--border)',
+    borderRadius: '8px',
+    background: 'color-mix(in srgb, var(--bg-elev) 65%, transparent)',
+    whiteSpace: 'normal',
+  },
+  '.cm-live-toc__header': {
+    fontSize: '0.75em',
+    fontWeight: '600',
+    letterSpacing: '0.06em',
+    textTransform: 'uppercase',
+    color: 'var(--text-faint)',
+    marginBottom: '0.4em',
+  },
+  '.cm-live-toc__empty': {
+    fontSize: '0.88em',
+    color: 'var(--text-faint)',
+    fontStyle: 'italic',
+  },
+  '.cm-live-toc__list': {
+    listStyle: 'none',
+    margin: '0',
+    padding: '0',
+  },
+  '.cm-live-toc__item': {
+    lineHeight: '1.65',
+    margin: '0.05em 0',
+  },
+  '.cm-live-toc__link': {
+    color: 'var(--accent)',
+    textDecoration: 'none',
+    cursor: 'pointer',
+  },
+  '.cm-live-toc__link:hover': {
+    textDecoration: 'underline',
+  },
+  // #837 — Live Edit Obsidian note/block embed card
+  '.cm-live-block--note-embed': {
+    whiteSpace: 'normal',
+    maxWidth: '100%',
+  },
+  '.cm-live-block--note-embed .md-note-embed-card__body > :first-child': {
+    marginTop: '0',
+  },
+  '.cm-live-block--note-embed .md-note-embed-card__body > :last-child': {
+    marginBottom: '0',
+  },
+  '.cm-live-block--note-embed img': {
+    maxWidth: '100%',
+    height: 'auto',
+    borderRadius: '6px',
   },
   // #780 — Constrain live table blocks to the editor column width and scroll
   // wide multi-column tables inside their own block container instead of

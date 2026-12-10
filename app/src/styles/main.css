@@ -888,6 +888,49 @@ mark.ps-mark.ps-mark--current {
 .md-callout--caution { border-left-color: #c93c37; }
 .md-callout--caution::before { content: '🛑 Caution'; color: #c93c37; }
 
+/* #837 — Obsidian Markdown note / heading / block transclusion cards */
+.md-note-embed-card {
+  border-left: 3px solid var(--accent, #2563eb);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-hover, rgba(127, 127, 127, 0.06)) 75%, transparent);
+  padding: 10px 14px;
+  margin: 0.9em 0;
+}
+.md-note-embed-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--hairline, var(--border));
+  font-size: 0.85em;
+  color: var(--text-muted, #6b7280);
+}
+.md-note-embed-card__title {
+  font-weight: 600;
+  color: var(--accent-text, var(--accent, #2563eb));
+  text-decoration: none;
+  cursor: pointer;
+}
+.md-note-embed-card__title:hover {
+  text-decoration: underline;
+}
+.md-note-embed-card__body > :first-child {
+  margin-top: 0;
+}
+.md-note-embed-card__body > :last-child {
+  margin-bottom: 0;
+}
+.md-note-embed-card--missing {
+  border-left-color: #d97706;
+  background: color-mix(in srgb, #f59e0b 8%, var(--bg));
+}
+.md-note-embed-card__notice {
+  font-size: 0.9em;
+  color: var(--text-muted, #6b7280);
+}
+
 /* #712 — Only suppress bullet markers on actual `.task-list-item` rows so mixed
    unordered + task lists (including inside blockquotes) keep bullets on plain `- ` items. */
 .contains-task-list {
