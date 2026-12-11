@@ -19,8 +19,9 @@ import { tr } from '../i18n/tr.ts';
 import { sv } from '../i18n/sv.ts';
 import { uk } from '../i18n/uk.ts';
 import { ru } from '../i18n/ru.ts';
+import { ar } from '../i18n/ar.ts';
 
-const DICTS: Record<string, unknown> = { en, zh, ja, ko, de, fr, es, pt, it: itDict, pl, nl, tr, sv, uk, ru };
+const DICTS: Record<string, unknown> = { en, zh, ja, ko, de, fr, es, pt, it: itDict, pl, nl, tr, sv, uk, ru, ar };
 
 /** A `t` that fails loudly on a key the locale does not have. */
 function strictT(dict: unknown, lang: string) {
@@ -174,7 +175,7 @@ test('every menu id is something App.vue can dispatch', () => {
   }
 });
 
-test('labels exist in all 15 locales', () => {
+test('labels exist in all 16 locales', () => {
   for (const [lang, dict] of Object.entries(DICTS)) {
     for (const platform of ['windows', 'mac', 'linux'] as const) {
       assert.doesNotThrow(() => buildAppMenu(ctx({ t: strictT(dict, lang), platform })), `${lang}/${platform}`);

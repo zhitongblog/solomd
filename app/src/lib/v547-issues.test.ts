@@ -132,7 +132,7 @@ test('#739: preview-copy inlines typography & block styles around tables and map
   assert.match(previewVue, /serializePreviewRangeWithTable\(range, host\.value\)/);
 });
 
-test('#745, #746, #747: SnippetsPanel uses real i18n keys across all 15 locales, confirms deletion, and guards modal backdrop drag-mouseup', () => {
+test('#745, #746, #747: SnippetsPanel uses real i18n keys across all 16 locales, confirms deletion, and guards modal backdrop drag-mouseup', () => {
   const panel = fs.readFileSync(path.join(srcRoot, 'components/SnippetsPanel.vue'), 'utf8');
   assert.doesNotMatch(panel, /t\('common\.cancel'\)|t\('common\.save'\)/);
   assert.match(panel, /t\('snippets\.cancel'\)/);
@@ -145,7 +145,7 @@ test('#745, #746, #747: SnippetsPanel uses real i18n keys across all 15 locales,
 
   const i18nDir = path.join(srcRoot, 'i18n');
   const localeFiles = fs.readdirSync(i18nDir).filter((f) => f.endsWith('.ts') && f !== 'index.ts');
-  assert.equal(localeFiles.length, 15);
+  assert.equal(localeFiles.length, 16);
   for (const lf of localeFiles) {
     const body = fs.readFileSync(path.join(i18nDir, lf), 'utf8');
     assert.match(body, /snippets:\s*\{[\s\S]*?save:/, `${lf} missing snippets.save`);
@@ -273,7 +273,7 @@ test('#754: RemoteImageCache deduplicates fetches, serves cached blob URLs synch
   }
 });
 
-test('#753 & #756: Source mode line numbers and GitHub render style + exports are wired across settings & 15 locales', () => {
+test('#753 & #756: Source mode line numbers and GitHub render style + exports are wired across settings & 16 locales', () => {
   // #753: Editor.vue uses effectiveShowLineNumbers (auto ON in edit/split when sourceLineNumbers=true)
   const editorVue = fs.readFileSync(path.join(srcRoot, 'components/Editor.vue'), 'utf8');
   assert.match(editorVue, /const effectiveShowLineNumbers = computed/);
@@ -292,10 +292,10 @@ test('#753 & #756: Source mode line numbers and GitHub render style + exports ar
   assert.match(settingsTs, /sourceLineNumbers:\s*true/);
   assert.match(settingsTs, /renderStyle:\s*'default'/);
 
-  // All 15 locales have the new #753 & #756 settings keys
+  // All 16 locales have the new #753 & #756 settings keys
   const i18nDir = path.join(srcRoot, 'i18n');
   const localeFiles = fs.readdirSync(i18nDir).filter((f) => f.endsWith('.ts') && f !== 'index.ts');
-  assert.equal(localeFiles.length, 15);
+  assert.equal(localeFiles.length, 16);
   for (const lf of localeFiles) {
     const body = fs.readFileSync(path.join(i18nDir, lf), 'utf8');
     assert.match(body, /sourceLineNumbers:/, `${lf} missing sourceLineNumbers`);
