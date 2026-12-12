@@ -526,6 +526,7 @@ export function useGithubSync() {
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
       } catch (e) {
+        openConflictModalIfDetected(String(e));
         await handleSyncAuthIssue('webdav', e);
       }
     }
@@ -550,6 +551,7 @@ export function useGithubSync() {
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
       } catch (e) {
+        openConflictModalIfDetected(String(e));
         await handleSyncAuthIssue('local_vault', e);
       }
     }
@@ -592,6 +594,7 @@ export function useGithubSync() {
         if ((res?.downloaded ?? 0) > 0) pulledAny = true;
         openConflictModalIfDetected(res?.message);
       } catch (e) {
+        openConflictModalIfDetected(String(e));
         await handleSyncAuthIssue('cloud_api', e, settings.cloudApiProvider);
       }
     }

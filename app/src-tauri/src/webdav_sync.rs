@@ -8279,7 +8279,6 @@ async fn baidu_download_by_fsid(
         .map(|(bytes, _, _)| bytes)
 }
 
-#[allow(dead_code)]
 async fn baidu_list_single_file_meta(
     client: &reqwest::Client,
     token: &str,
@@ -9821,6 +9820,10 @@ async fn baidu_pull_folder(
     let mut downloaded = 0usize;
     let mut skipped = 0usize;
     let mut conflicts = 0usize;
+    // #860 — Per-file download failures must not abort the whole pull: the
+    // conflict copies produced by other files are what the UI's conflict
+    // modal needs to surface.
+    let mut failed_downloads: Vec<(String, String)> = Vec::new();
 
     for (server_path, fs_id) in remote_files {
         let rel_from_ws = server_path
@@ -9868,7 +9871,52 @@ async fn baidu_pull_folder(
                 // #618 — Gentle pacing avoids d.pcs.baidu.com burst connection resets.
                 tokio::time::sleep(std::time::Duration::from_millis(80)).await;
             }
-            let raw_bytes = baidu_download_by_fsid(client, token, fs_id).await?;
+            let raw_bytes = match baidu_download_by_fsid(client, token, fs_id).await {
+                Ok(bytes) => bytes,
+                Err(first_err) => {
+                    // #860 — A stale fs_id (file replaced on another device
+                    // between listing and download) makes `filemetas` return
+                    // errno=0 with an empty list. Re-resolve the fs_id from
+                    // the parent directory listing and retry once.
+                    let refreshed = match server_path.rsplit_once('/') {
+                        Some((parent, name)) => baidu_list_single_file_meta(client, token, parent, name)
+                            .await
+                            .filter(|meta| meta.fs_id != fs_id)
+                            .map(|meta| meta.fs_id),
+                        None => None,
+                    };
+                    let retried = match refreshed {
+                        Some(new_fs_id) => {
+                            append_sync_log(
+                                "cloud_api",
+                                "pull",
+                                &format!(
+                                    "文件 {rel_from_ws} 的 fs_id 已过期，刷新为 {new_fs_id} 后重试下载"
+                                ),
+                            );
+                            baidu_download_by_fsid(client, token, new_fs_id).await
+                        }
+                        None => Err(first_err.clone()),
+                    };
+                    match retried {
+                        Ok(bytes) => bytes,
+                        Err(retry_err) => {
+                            let reason = if retry_err == first_err {
+                                first_err
+                            } else {
+                                format!("{first_err}；刷新 fs_id 后重试仍失败: {retry_err}")
+                            };
+                            append_sync_log(
+                                "cloud_api",
+                                "pull",
+                                &format!("下载失败 {local_rel}：{reason}"),
+                            );
+                            failed_downloads.push((local_rel.clone(), reason));
+                            continue;
+                        }
+                    }
+                }
+            };
             let plain_bytes = if rel_from_ws.ends_with(".enc") {
                 let Some(ref key) = enc_key else {
                     return Err(format!("文件 {rel_from_ws} 已加密，请输入正确的加密口令"));
@@ -9995,11 +10043,19 @@ async fn baidu_pull_folder(
     } else {
         String::new()
     };
+    let failed_note = if failed_downloads.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "，{} 个文件下载失败（详见同步日志）",
+            failed_downloads.len()
+        )
+    };
     Ok(WebdavSyncResult {
         uploaded: 0,
         downloaded,
         message: format!(
-            "已从百度网盘专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个文件{removed_note}{conflict_note}）"
+            "已从百度网盘专用目录 ({ws_remote_root}) 同步更新 {downloaded} 个文件（跳过未改动 {skipped} 个文件{removed_note}{conflict_note}{failed_note}）"
         ),
         remote_updates_available: 0,
     })
