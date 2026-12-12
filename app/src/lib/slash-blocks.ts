@@ -129,6 +129,14 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     keywords: ['divider', 'hr', 'rule', 'separator', 'horizontal'],
   },
   {
+    id: 'toc',
+    icon: '☰',
+    label: 'Table of contents',
+    hint: '[TOC]',
+    snippet: '[TOC]\n${cursor}',
+    keywords: ['toc', 'table of contents', 'contents', 'outline', '目录'],
+  },
+  {
     id: 'table',
     icon: '⊞',
     label: 'Table 3×3',

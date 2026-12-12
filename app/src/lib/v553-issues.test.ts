@@ -614,6 +614,23 @@ describe('#831 & #832 — Complete scrollable conflict file list & Space/Enter c
   });
 });
 
+describe('#848 — /toc inserts a table of contents; paragraph on Mod+Alt+0', () => {
+  it('offers [TOC] in the slash popup and binds Convert to Paragraph', async () => {
+    const { SLASH_BLOCKS } = await import('./slash-blocks.ts');
+    const toc = SLASH_BLOCKS.find((b) => b.id === 'toc');
+    assert.ok(toc, 'slash popup should offer a toc block');
+    assert.equal(toc!.snippet, '[TOC]\n${cursor}');
+    assert.ok(toc!.keywords?.includes('目录'));
+
+    const { KEY_ACTIONS, resolveBindings } = await import('./keybindings.ts');
+    assert.deepEqual(
+      KEY_ACTIONS.find((a) => a.id === 'heading.paragraph')?.defaults,
+      ['Mod+Alt+0'],
+    );
+    assert.equal(resolveBindings({}, 'windows').get('Mod+Alt+0'), 'heading.paragraph');
+  });
+});
+
 describe('#855 — Mod+U underlines inside the CodeMirror pane', () => {
   it('binds the chord in the editor keymap and swallows the webview default', () => {
     const editor = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');

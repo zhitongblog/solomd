@@ -101,7 +101,7 @@ test('B4 new commands ship bound only where the chord was free', async () => {
   assert.deepEqual(d('editor.selectWord'), []); // Mod+D is the daily note
   assert.deepEqual(d('heading.promote'), []); // Mod+= zooms the UI
   assert.deepEqual(d('heading.demote'), []);
-  assert.deepEqual(d('heading.paragraph'), []);
+  assert.deepEqual(d('heading.paragraph'), ['Mod+Alt+0']);
   assert.deepEqual(d('editor.deleteWord'), ['Mod+Shift+D']);
   assert.deepEqual(d('editor.selectLine'), ['Mod+L']);
   assert.deepEqual(d('editor.jumpToSelection'), ['Mod+Alt+J']);

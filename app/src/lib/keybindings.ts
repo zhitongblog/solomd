@@ -217,7 +217,8 @@ export const KEY_ACTIONS: KeyActionDef[] = [
   // commands ship unbound and the Typora / Word preset hands them the keys.
   { id: 'heading.promote', label: 'Increase Heading Level', category: 'paragraph', defaults: [] },
   { id: 'heading.demote', label: 'Decrease Heading Level', category: 'paragraph', defaults: [] },
-  { id: 'heading.paragraph', label: 'Convert to Paragraph', category: 'paragraph', defaults: [] },
+  // #848 — paragraph gets the Alt+0 companion to Mod+1…6 headings.
+  { id: 'heading.paragraph', label: 'Convert to Paragraph', category: 'paragraph', defaults: ['Mod+Alt+0'] },
   { id: 'heading.autoNumber', label: 'Auto-Number Headings', category: 'paragraph', defaults: [] },
   { id: 'fmt.ol', label: 'Numbered List', category: 'paragraph', defaults: ['Mod+Alt+7'] },
   { id: 'fmt.ul', label: 'Bulleted List', category: 'paragraph', defaults: ['Mod+Alt+8'] },
