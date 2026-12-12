@@ -6,7 +6,11 @@ import { fileURLToPath } from 'node:url';
 import {
   mergeImportedSnippets,
   parseImportedSnippetsJson,
+  pinSnippet,
+  promoteSnippetOnUse,
   serializeSnippetsJson,
+  sortSnippets,
+  unpinSnippet,
   type SnippetItem,
 } from './snippets.ts';
 
@@ -75,5 +79,95 @@ describe('Snippets JSON export, import, merge, and snippets.json disk mirror', (
     assert.match(panelVue, /importSnippetsJson/);
     assert.match(panelVue, /revealSnippetsConfig/);
     assert.match(panelVue, /syncSnippetsWithDisk/);
+  });
+});
+
+describe('#857 — pin snippets to top', () => {
+  const base = (): SnippetItem[] => [
+    { id: 'a', name: 'A', content: 'a', updatedAt: 1 },
+    { id: 'b', name: 'B', content: 'b', updatedAt: 2 },
+    { id: 'c', name: 'C', content: 'c', updatedAt: 3 },
+    { id: 'd', name: 'D', content: 'd', updatedAt: 4 },
+  ];
+  const ids = (items: SnippetItem[]) => items.map((s) => s.id);
+
+  it('a new pin sits above earlier pins and the rest keep their order', () => {
+    let items = pinSnippet(base(), 'b');
+    assert.deepEqual(ids(items), ['b', 'a', 'c', 'd']);
+    items = pinSnippet(items, 'd');
+    assert.deepEqual(ids(items), ['d', 'b', 'a', 'c']);
+    items = pinSnippet(items, 'b');
+    assert.deepEqual(ids(items), ['b', 'd', 'a', 'c']);
+    assert.ok(items[0].pinned && items[1].pinned && !items[2].pinned);
+
+    // sortSnippets is stable for the unpinned tail.
+    assert.deepEqual(ids(sortSnippets(items)), ['b', 'd', 'a', 'c']);
+  });
+
+  it('using a pinned snippet never reorders it', () => {
+    const items = sortSnippets(
+      base().map((s) => (s.id === 'b' || s.id === 'd' ? { ...s, pinned: true } : s)),
+    );
+    assert.deepEqual(ids(items), ['b', 'd', 'a', 'c']);
+    assert.deepEqual(ids(promoteSnippetOnUse(items, 'b')), ['b', 'd', 'a', 'c']);
+  });
+
+  it('unpinning drops the snippet to the top of the unpinned block', () => {
+    let items = sortSnippets(
+      base().map((s) => (s.id === 'b' || s.id === 'd' ? { ...s, pinned: true } : s)),
+    );
+    assert.deepEqual(ids(items), ['b', 'd', 'a', 'c']);
+    items = unpinSnippet(items, 'b');
+    assert.deepEqual(ids(items), ['d', 'b', 'a', 'c']);
+    assert.ok(!items[1].pinned && items[1].pinnedAt === undefined);
+  });
+
+  it('unpinned snippets still move to the top of their own list on use', () => {
+    const items = sortSnippets(
+      base().map((s) => (s.id === 'b' ? { ...s, pinned: true, pinnedAt: 10 } : s)),
+    );
+    assert.deepEqual(ids(items), ['b', 'a', 'c', 'd']);
+    assert.deepEqual(ids(promoteSnippetOnUse(items, 'd')), ['b', 'd', 'a', 'c']);
+    assert.deepEqual(ids(promoteSnippetOnUse(items, 'a')), ['b', 'a', 'c', 'd']);
+  });
+
+  it('export strips pins while the disk mirror keeps them', () => {
+    const items = pinSnippet(base(), 'c');
+    const exported = parseImportedSnippetsJson(serializeSnippetsJson(items));
+    assert.ok(exported);
+    assert.ok(exported.every((s) => !s.pinned && s.pinnedAt === undefined));
+
+    const mirrored = parseImportedSnippetsJson(
+      serializeSnippetsJson(items, { includePins: true }),
+      { keepPins: true },
+    );
+    assert.ok(mirrored);
+    const c = mirrored.find((s) => s.id === 'c');
+    assert.ok(c?.pinned);
+    assert.equal(c?.pinnedAt, items.find((s) => s.id === 'c')?.pinnedAt);
+  });
+
+  it('merging an import updates contents but keeps this device\'s pins', () => {
+    const existing = pinSnippet(base(), 'a');
+    const incoming: SnippetItem[] = [
+      { id: 'a', name: 'A', content: 'a-new', updatedAt: 99 },
+      { id: 'e', name: 'E', content: 'e', updatedAt: 100 },
+    ];
+    const res = mergeImportedSnippets(existing, incoming, 'merge');
+    const a = res.items.find((s) => s.id === 'a');
+    assert.equal(a?.content, 'a-new');
+    assert.ok(a?.pinned);
+    const e = res.items.find((s) => s.id === 'e');
+    assert.ok(e && !e.pinned);
+  });
+
+  it('SnippetsPanel offers Pin / Unpin and a pinned row style', () => {
+    const panelVue = fs.readFileSync(path.join(APP_ROOT, 'src/components/SnippetsPanel.vue'), 'utf8');
+    assert.match(panelVue, /togglePin/);
+    assert.match(panelVue, /snippets\.pin/);
+    assert.match(panelVue, /snippets\.unpin/);
+    assert.match(panelVue, /is-pinned/);
+    assert.match(panelVue, /promoteSnippetOnUse/);
+    assert.doesNotMatch(panelVue, /pinSnippetToTop/);
   });
 });

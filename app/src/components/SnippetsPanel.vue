@@ -60,12 +60,14 @@
         v-for="item in filteredSnippets"
         :key="item.id"
         class="snippets-panel__item"
+        :class="{ 'is-pinned': item.pinned }"
         :title="t('snippets.dblClickHint')"
         @dblclick="insertSnippet(item)"
         @contextmenu.prevent.stop="openCtx($event, item)"
       >
         <div class="snippets-panel__item-head">
           <span class="snippets-panel__item-name">{{ item.name }}</span>
+          <span v-if="item.pinned" class="snippets-panel__item-pin">{{ t('snippets.pinned') }}</span>
           <span v-if="item.category" class="snippets-panel__item-cat">{{ item.category }}</span>
         </div>
         <pre class="snippets-panel__item-preview">{{ previewText(item.content) }}</pre>
@@ -89,6 +91,9 @@
           <button @click="insertSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.insert') }}</button>
           <button @click="openEdit(ctxMenu.item); ctxMenu = null">{{ t('snippets.edit') }}</button>
           <button @click="duplicateSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.duplicate') }}</button>
+          <button @click="togglePin(ctxMenu.item); ctxMenu = null">
+            {{ ctxMenu.item.pinned ? t('snippets.unpin') : t('snippets.pin') }}
+          </button>
           <button class="danger" @click="removeSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.delete') }}</button>
           <div class="snippets-panel__ctx-sep" />
         </template>
@@ -179,11 +184,14 @@ import {
   loadSnippets,
   mergeImportedSnippets,
   parseImportedSnippetsJson,
-  pinSnippetToTop,
+  pinSnippet,
+  promoteSnippetOnUse,
   saveSnippets,
   serializeSnippetsJson,
+  sortSnippets,
   syncSnippetsWithDisk,
   toInsertMarkdownPayload,
+  unpinSnippet,
   type SnippetItem,
 } from '../lib/snippets';
 
@@ -271,8 +279,23 @@ function insertSnippet(item: SnippetItem) {
     }),
   );
 
-  // Auto-pin most recently used snippet to index 0 (#653).
-  snippets.value = pinSnippetToTop(snippets.value, item.id);
+  // #857 — recently used snippets rise inside the unpinned list; pins never move.
+  snippets.value = promoteSnippetOnUse(snippets.value, item.id);
+  saveSnippets(snippets.value);
+}
+
+/** #857 — insert an unpinned snippet at the top of the unpinned block. */
+function insertUnpinned(items: SnippetItem[], item: SnippetItem): SnippetItem[] {
+  const at = items.findIndex((s) => !s.pinned);
+  const next = items.slice();
+  next.splice(at < 0 ? next.length : at, 0, item);
+  return next;
+}
+
+function togglePin(item: SnippetItem) {
+  snippets.value = item.pinned
+    ? unpinSnippet(snippets.value, item.id)
+    : pinSnippet(snippets.value, item.id);
   saveSnippets(snippets.value);
 }
 
@@ -293,13 +316,14 @@ function openEdit(item: SnippetItem) {
 }
 
 function duplicateSnippet(item: SnippetItem) {
+  const { pinned: _pinned, pinnedAt: _pinnedAt, ...rest } = item;
   const copy: SnippetItem = {
-    ...item,
+    ...rest,
     id: `snip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: `${item.name} (Copy)`,
     updatedAt: Date.now(),
   };
-  snippets.value = [copy, ...snippets.value];
+  snippets.value = insertUnpinned(snippets.value, copy);
   saveSnippets(snippets.value);
 }
 
@@ -326,7 +350,7 @@ function saveDraft() {
       content: draftContent.value,
       updatedAt: Date.now(),
     };
-    snippets.value = [created, ...snippets.value];
+    snippets.value = insertUnpinned(snippets.value, created);
   }
   saveSnippets(snippets.value);
   editorOpen.value = false;
@@ -388,7 +412,7 @@ function appendVarToken(token: string) {
 
 function openCtxMenuAt(rawX: number, rawY: number, item: SnippetItem | null) {
   window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'snippets-ctx' } }));
-  const est = clampContextMenuPosition(rawX, rawY, 175, item ? 260 : 120, window.innerWidth, window.innerHeight);
+  const est = clampContextMenuPosition(rawX, rawY, 175, item ? 290 : 120, window.innerWidth, window.innerHeight);
   ctxMenu.value = { x: est.x, y: est.y, item };
   void nextTick(() => {
     const el = ctxMenuEl.value;
@@ -459,7 +483,7 @@ async function importSnippetsJson() {
       toasts.info(t('snippets.importNoChanges'));
       return;
     }
-    snippets.value = merged.items;
+    snippets.value = sortSnippets(merged.items);
     saveSnippets(snippets.value);
     toasts.success(t('snippets.importSuccess', { added: merged.added, updated: merged.updated }));
   } catch (e) {
@@ -560,6 +584,18 @@ onBeforeUnmount(() => {
 }
 .snippets-panel__item:hover {
   border-color: var(--accent);
+}
+.snippets-panel__item.is-pinned {
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.snippets-panel__item-pin {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
 }
 .snippets-panel__item-head {
   display: flex;
