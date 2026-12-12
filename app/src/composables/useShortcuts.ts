@@ -187,6 +187,18 @@ export function useShortcuts(hooks: Hooks = {}) {
     // Mirrors the file-tree toggle on the right: hides / shows the Outline /
     // Backlinks / Tags / History / Agent strip wholesale.
     'view.toggleRightSidebar': () => settings.toggleRightSidebar(),
+    // #856 — Alt+1…0 pick the Nth visible right-sidebar pane. App.vue owns
+    // the visible order and the actual switch; out-of-range indices no-op.
+    ...Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [
+        `rs.pane${i + 1}`,
+        () => {
+          window.dispatchEvent(
+            new CustomEvent('solomd:switch-rs-pane', { detail: { index: i } }),
+          );
+        },
+      ]),
+    ),
     'view.toggleOutline': () => runById('view.toggleOutline'),
     'view.toggleInspector': () => settings.toggleInspector(),
     'view.toggleToolbar': () => settings.toggleToolbarHidden(),

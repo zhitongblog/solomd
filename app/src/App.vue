@@ -2138,6 +2138,25 @@ function onLeaveCenterOverlay() {
   if (viewOpen.value) viewOpen.value = false;
 }
 
+// #856 — Alt+1…0 pick the Nth visible right-sidebar pane (tabbed layout
+// switches the active tab; stacked layout scrolls the pane into view).
+// An index past the visible panes does nothing.
+function onSwitchRsPane(e: Event) {
+  const index = Number((e as CustomEvent<{ index?: number }>).detail?.index);
+  if (!Number.isInteger(index) || index < 0) return;
+  const pane = visibleRsPanes.value[index];
+  if (!pane) return;
+  settings.ensureRightSidebarVisible();
+  settings.setActiveRightTab(pane.id);
+  if (settings.rightSidebarLayout !== 'tabs') {
+    void nextTick(() => {
+      document
+        .querySelector(`[data-rs-pane="${pane.id}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+}
+
 window.addEventListener('solomd:wiki-open', onWikiOpen as EventListener);
 window.addEventListener('solomd:ai-rewrite-accept', onAIRewriteAccept as EventListener);
 window.addEventListener('solomd:ai-rewrite-cancel', onAIRewriteCancel as EventListener);
@@ -2153,6 +2172,7 @@ window.addEventListener('solomd:leave-center-overlay', onLeaveCenterOverlay);
 window.addEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
 window.addEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
 window.addEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
+window.addEventListener('solomd:switch-rs-pane', onSwitchRsPane);
 
 function onPageHide() {
   flushPendingEdits();
@@ -2187,6 +2207,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
   window.removeEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
   window.removeEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
+  window.removeEventListener('solomd:switch-rs-pane', onSwitchRsPane);
   window.removeEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.removeEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
   window.removeEventListener('solomd:open-insert-table-dialog', onOpenInsertTableDialog);

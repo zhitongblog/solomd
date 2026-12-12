@@ -268,6 +268,19 @@ export const KEY_ACTIONS: KeyActionDef[] = [
   { id: 'view.slideshow', label: 'Slideshow', category: 'view', defaults: ['Mod+Alt+P'] },
   { id: 'view.toggleFileTree', label: 'Toggle File Tree', category: 'view', defaults: ['Mod+B'] },
   { id: 'view.toggleRightSidebar', label: 'Toggle Right Sidebar', category: 'view', defaults: ['Mod+Alt+B'] },
+  // #856 — Alt+1…0 pick one of the visible right-sidebar panes in the order
+  // they are drawn (first ten). The sidebar wins this row; headings stay on
+  // Mod+1…6 and Convert to Paragraph on Mod+Alt+0.
+  { id: 'rs.pane1', label: 'Right Sidebar Pane 1', category: 'view', defaults: ['Alt+1'] },
+  { id: 'rs.pane2', label: 'Right Sidebar Pane 2', category: 'view', defaults: ['Alt+2'] },
+  { id: 'rs.pane3', label: 'Right Sidebar Pane 3', category: 'view', defaults: ['Alt+3'] },
+  { id: 'rs.pane4', label: 'Right Sidebar Pane 4', category: 'view', defaults: ['Alt+4'] },
+  { id: 'rs.pane5', label: 'Right Sidebar Pane 5', category: 'view', defaults: ['Alt+5'] },
+  { id: 'rs.pane6', label: 'Right Sidebar Pane 6', category: 'view', defaults: ['Alt+6'] },
+  { id: 'rs.pane7', label: 'Right Sidebar Pane 7', category: 'view', defaults: ['Alt+7'] },
+  { id: 'rs.pane8', label: 'Right Sidebar Pane 8', category: 'view', defaults: ['Alt+8'] },
+  { id: 'rs.pane9', label: 'Right Sidebar Pane 9', category: 'view', defaults: ['Alt+9'] },
+  { id: 'rs.pane10', label: 'Right Sidebar Pane 10', category: 'view', defaults: ['Alt+0'] },
   { id: 'view.toggleOutline', label: 'Toggle Outline', category: 'view', defaults: ['Mod+Shift+O'] },
   { id: 'view.toggleInspector', label: 'Toggle Properties Inspector', category: 'view', defaults: ['Mod+Shift+I'] },
   // Folding. The chords mirror CodeMirror's own fold keymap so the muscle
