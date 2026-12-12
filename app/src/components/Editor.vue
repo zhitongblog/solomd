@@ -5478,6 +5478,20 @@ function buildExtensions() {
       { win: 'Ctrl-Shift-z', run: cmRedo, preventDefault: true },
       { key: 'Tab', run: (v) => listIndentCommand(v, false) },
       { key: 'Shift-Tab', run: (v) => listIndentCommand(v, true) },
+      // #855 — the Underline chord (Mod+U) reached neither the menu nor the
+      // app shortcut in the CodeMirror pane on Windows; the webview's own
+      // edit-command default moved the caret to the line end instead. Handle
+      // it in the editor keymap and swallow the default. Vim sits at
+      // Prec.highest, so Ctrl-U keeps its Vim meaning in Normal mode.
+      {
+        key: 'Mod-u',
+        run: (v) => {
+          if (props.tab.language !== 'markdown' || v.state.readOnly) return false;
+          applyFormatKind('underline');
+          return true;
+        },
+        preventDefault: true,
+      },
       indentWithTab,
     ]),
     lineNumCompartment.of(effectiveShowLineNumbers.value ? lineNumbers() : []),

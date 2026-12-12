@@ -613,3 +613,12 @@ describe('#831 & #832 — Complete scrollable conflict file list & Space/Enter c
     assert.match(conflictModal, /e\.key === ' '[\s\S]*?e\.code === 'Space'/);
   });
 });
+
+describe('#855 — Mod+U underlines inside the CodeMirror pane', () => {
+  it('binds the chord in the editor keymap and swallows the webview default', () => {
+    const editor = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    assert.match(editor, /key:\s*'Mod-u'/);
+    assert.match(editor, /applyFormatKind\('underline'\)/);
+    assert.match(editor, /key:\s*'Mod-u',[\s\S]{0,200}?preventDefault:\s*true/);
+  });
+});
