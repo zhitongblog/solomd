@@ -102,12 +102,12 @@ For multi-vault federation, repeat `--workspace`:
 solomd agent "summarize this week's daily notes into a weekly review and commit it"
 ```
 
-### MCP tools (16 built in)
+### MCP tools (17 built in)
 
 | Kind | Tools |
 |---|---|
 | Read (always on) | `list_notes`, `read_note`, `search`, `get_backlinks`, `get_outline`, `list_tags`, `list_tasks`, `autogit_log`, `autogit_diff`, `sync_status`, `share_url`, `read_agent_trace` |
-| Write (`--allow-write`) | `write_note`, `append_to_note`, `autogit_rollback`, `export_note` |
+| Write (`--allow-write`) | `write_note`, `edit_note`, `append_to_note`, `autogit_rollback`, `export_note` |
 
 Transports: stdio (default, what Claude Desktop / Cursor / Cline / Codex use), or Streamable HTTP for local/hosted clients:
 
@@ -180,7 +180,7 @@ winget install solomd
 | **End-to-end encryption** | **✅ On your own storage** | ✅ Paid Obsidian Sync only | ❌ | ❌ |
 | **Zero-config local AI (OPR auto-detect)** | **✅ Ollama / LM Studio / Jan / vLLM** | 🟡 Community plugins | ❌ | ❌ |
 | **BYOK AI providers built in** | **✅ 20+ providers (OS keychain)** | 🟡 1–2 per community plugin | ❌ | ❌ |
-| **MCP server bundled** | **✅ 16 tools + multi-vault federation** | ❌ (community plugins) | ❌ | ❌ |
+| **MCP server bundled** | **✅ 17 tools + multi-vault federation** | ❌ (community plugins) | ❌ | ❌ |
 | **Declarative JSON extensions** | **✅ `.solomd/plugins/*.json`** | ✅ Heavy JS plugins | ❌ | ❌ |
 | **Local semantic RAG search** | **✅ 100% offline in Rust** | 🟡 Community plugins | ❌ | ❌ |
 | **Version history per note** | **✅ AutoGit (libgit2 built in)** | 🟡 Manual git plugin | ❌ | ❌ |

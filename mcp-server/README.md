@@ -63,11 +63,12 @@ opened on demand for each call.
 | `share_url` | Public solomd.app/share URL for a note in a linked repo. | always |
 | `read_agent_trace` | Steps of one agent run from `.solomd/agent-runs/<run_id>/trace.jsonl`; an unknown run id is an error. | always |
 | `write_note` | Create a `.md` / `.markdown` / `.txt` note (missing folders inside the workspace are created). Replaces an existing note only with `allow_overwrite: true`. | `--allow-write` |
+| `edit_note` | Replace exact text in an existing note. `old_string` must match once unless `replace_all: true`; the rest of the file (BOM, CRLF endings) is untouched. | `--allow-write` |
 | `append_to_note` | Append text to an existing note (newline-safe). | `--allow-write` |
 | `autogit_rollback` | Restore a note's content from an AutoGit commit. | `--allow-write` |
 | `export_note` | Export a note to html / md / txt / docx. `output_path` may be outside the workspace (its folder must exist); an existing file is replaced only with `overwrite: true`. | `--allow-write`, and listed only when the Node backend is found (below) |
 
-That is 16 tools. Read-only by default. Write tools are also offered
+That is 17 tools. Read-only by default. Write tools are also offered
 through the MCP `tools/list` response so clients can show them, but
 invocations fail with a clear "restart with --allow-write" message until
 you opt in.
@@ -209,8 +210,8 @@ solomd-mcp [OPTIONS] --workspace <ALIAS=DIR | DIR>...
                       component). The first workspace is the default — tool
                       calls without an explicit `workspace` argument resolve
                       to it (back-compat for single-workspace clients).
-  --allow-write       Enable write_note + append_to_note + autogit_rollback
-                      + export_note. Off by default.
+  --allow-write       Enable write_note + edit_note + append_to_note
+                      + autogit_rollback + export_note. Off by default.
   --transport <stdio|http>
                       stdio (default) or Streamable HTTP.
   --bind <ADDR>       HTTP listen address (default 127.0.0.1:8765).
@@ -251,7 +252,7 @@ for finer-grained control.
 } | solomd-mcp --workspace ~/Documents/Notes
 ```
 
-You should see 16 tools listed (15 if `export_note`'s Node backend isn't
+You should see 17 tools listed (16 if `export_note`'s Node backend isn't
 available).
 
 ## License

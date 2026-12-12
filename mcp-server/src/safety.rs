@@ -163,7 +163,11 @@ mod tests {
     fn resolve_new_refuses_parent_dir_components() {
         let ws = fresh_dir("dotdot");
         assert!(resolve_new(&ws, "../x.md").is_err());
-        let abs = format!("{}/sub/../../x.md", ws.display());
+        // Format with `\`, not `join` or `/`: on Windows the canonical
+        // workspace carries a `\\?\` prefix. `PathBuf::push` collapses `..`
+        // lexically for such paths, and `/` is not a separator there, but a
+        // raw `\`-separated string keeps the `..` components for the check.
+        let abs = format!(r"{}\sub\..\..\x.md", ws.display());
         assert!(resolve_new(&ws, &abs).is_err());
     }
 

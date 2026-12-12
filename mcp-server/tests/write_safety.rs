@@ -278,6 +278,38 @@ fn search_column_counts_characters() {
     assert_eq!(payload(&frames[0])["hits"][0]["column"], 4);
 }
 
+/// #854 — `edit_note` replaces exact text, keeps BOM/CRLF, and is gated by
+/// `--allow-write` like the other write tools.
+#[test]
+fn edit_note_replaces_text_and_requires_allow_write() {
+    let ws = fresh_dir("edit");
+    std::fs::write(ws.join("note.md"), "\u{feff}one\r\ntwo\r\n").unwrap();
+
+    let frames = call(
+        &ws,
+        false,
+        &[("edit_note", serde_json::json!({"path": "note.md", "old_string": "two", "new_string": "2"}))],
+    );
+    assert!(error_message(&frames[0]).contains("--allow-write"));
+    assert_eq!(std::fs::read_to_string(ws.join("note.md")).unwrap(), "\u{feff}one\r\ntwo\r\n");
+
+    let frames = call(
+        &ws,
+        true,
+        &[
+            ("edit_note", serde_json::json!({"path": "note.md", "old_string": "two", "new_string": "2"})),
+            ("edit_note", serde_json::json!({"path": "note.md", "old_string": "missing", "new_string": "x"})),
+            ("edit_note", serde_json::json!({"path": "evil.sh", "old_string": "one", "new_string": "1"})),
+        ],
+    );
+    assert!(frames[0].get("error").is_none(), "{}", frames[0]);
+    assert_eq!(payload(&frames[0])["replacements"], 1);
+    assert_eq!(std::fs::read_to_string(ws.join("note.md")).unwrap(), "\u{feff}one\r\n2\r\n");
+    assert!(error_message(&frames[1]).contains("not found"));
+    assert!(error_message(&frames[2]).contains(".md"));
+    assert!(!ws.join("evil.sh").exists());
+}
+
 /// Without its Node backend `export_note` is not advertised at all — the
 /// installed app ships neither node nor the export script.
 #[test]
@@ -317,11 +349,11 @@ fn export_note_is_hidden_without_node() {
     };
     // An empty PATH means no `node`, whatever else is on disk.
     let hidden = list(Some(""));
-    assert_eq!(hidden.len(), 15, "got: {hidden:?}");
+    assert_eq!(hidden.len(), 16, "got: {hidden:?}");
     assert!(!hidden.iter().any(|n| n == "export_note"));
     if export_available() {
         let shown = list(None);
-        assert_eq!(shown.len(), 16, "got: {shown:?}");
+        assert_eq!(shown.len(), 17, "got: {shown:?}");
         assert!(shown.iter().any(|n| n == "export_note"));
     }
 }
