@@ -388,6 +388,9 @@ interface Settings {
   dailyNotesFolder: string;
   dailyNotesFormat: string;
   dailyNotesTemplate: string;
+  // #850 — one-time upgrade of the pre-#830 flat default to `YYYY/MM/…` so
+  // existing installs start grouping new daily notes by year/month.
+  dailyNotesLayoutMigrated: boolean;
   // #571 — automatically update workspace wikilinks and relative Markdown
   // links when renaming or moving files/folders inside the workspace.
   autoUpdateLinksOnRename: boolean;
@@ -1035,6 +1038,7 @@ function defaults(): Settings {
     dailyNotesFolder: 'Daily',
     dailyNotesFormat: 'YYYY/MM/YYYY-MM-DD.md',
     dailyNotesTemplate: '',
+    dailyNotesLayoutMigrated: true,
     autoUpdateLinksOnRename: true,
     showTagsPanel: true,
     showTasksPanel: false,
@@ -1401,6 +1405,17 @@ function load(): Settings {
       if (!parsed.v507HighlightLineMigrated) {
         merged.highlightCurrentLine = true;
         merged.v507HighlightLineMigrated = true;
+      }
+      // #850 — 5.5.4 changed the default format to `YYYY/MM/…`, but a saved
+      // blob from an earlier build still carries the old flat default and
+      // silently keeps creating flat notes. Move that stale value once; an
+      // explicitly chosen flat format in newer builds is left alone by the
+      // marker, and users can pick "Flat" again in Settings.
+      if (!parsed.dailyNotesLayoutMigrated) {
+        if ((parsed.dailyNotesFormat ?? '').trim() === 'YYYY-MM-DD.md') {
+          merged.dailyNotesFormat = 'YYYY/MM/YYYY-MM-DD.md';
+        }
+        merged.dailyNotesLayoutMigrated = true;
       }
       if (!parsed.v535FormatBarDefaultOnMigrated) {
         merged.formatBar = true;

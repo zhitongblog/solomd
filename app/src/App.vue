@@ -1022,6 +1022,20 @@ watchEffect(() => {
   });
 });
 
+// #850 — tidy legacy flat daily notes into the year/month folders the
+// configured format asks for, once per workspace after it opens.
+const dailyNotesOrganized = new Set<string>();
+watchEffect(() => {
+  const folder = workspace.currentFolder;
+  if (!folder || !settings.dailyNotesEnabled) return;
+  if (folder.startsWith('saf:') || folder.startsWith('content://')) return;
+  if (dailyNotesOrganized.has(folder)) return;
+  dailyNotesOrganized.add(folder);
+  void import('./composables/useDailyNotes').then(({ useDailyNotes }) => {
+    useDailyNotes().organizeDailyNotes().catch(() => {});
+  });
+});
+
 // v2.4: push the active folder into the capture endpoint's view of the
 // world, so the localhost HTTP server knows where to write captured notes
 // (or returns 503 when no folder is open).

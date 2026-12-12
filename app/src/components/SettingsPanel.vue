@@ -67,6 +67,7 @@ import { isMasBuild } from '../lib/check-update';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
 import { useFiles } from '../composables/useFiles';
+import { useDailyNotes } from '../composables/useDailyNotes';
 import AISettings from './AISettings.vue';
 import CitationPickerSettings from './CitationPickerSettings.vue';
 import CaptureEndpointSettings from './CaptureEndpointSettings.vue';
@@ -927,6 +928,28 @@ async function openDictsFolder() {
 void refreshSpellDicts();
 const tabs = useTabsStore();
 const toasts = useToastsStore();
+const dailyNotes = useDailyNotes();
+const organizingDaily = ref(false);
+async function organizeDailyNotes() {
+  if (organizingDaily.value) return;
+  organizingDaily.value = true;
+  try {
+    const res = await dailyNotes.organizeDailyNotes();
+    if (res.moved > 0) {
+      toasts.success(t('settings.dailyNotesOrganizeDone', { count: res.moved }));
+    }
+    if (res.failed > 0) {
+      toasts.error(t('settings.dailyNotesOrganizeFailed', { count: res.failed }));
+    }
+    if (res.moved === 0 && res.failed === 0) {
+      toasts.info(t('settings.dailyNotesOrganizeNone'));
+    }
+  } catch (e) {
+    toasts.error(t('settings.dailyNotesOrganizeFailed', { count: 0, error: String(e) }));
+  } finally {
+    organizingDaily.value = false;
+  }
+}
 const workspace = useWorkspaceStore();
 const files = useFiles();
 const rag = useRagStore();
@@ -3355,6 +3378,17 @@ function onSelectPdfFont(v: string) {
               {{ lang === 'zh' ? '平铺目录（YYYY-MM-DD.md）' : 'Flat (YYYY-MM-DD.md)' }}
             </button>
           </div>
+          <div class="settings__preset-chips" style="margin-top: 8px;">
+            <button
+              type="button"
+              class="settings__preset-chip"
+              :disabled="organizingDaily"
+              @click="organizeDailyNotes"
+            >
+              {{ t('settings.dailyNotesOrganize') }}
+            </button>
+          </div>
+          <p class="setting-hint">{{ t('settings.dailyNotesOrganizeHint') }}</p>
         </section>
 
         <div data-cat="export"><CitationPickerSettings /></div>

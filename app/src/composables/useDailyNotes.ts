@@ -31,6 +31,7 @@ import {
   dailyNoteLeafStem,
   applyTemplate,
   defaultDailyTemplate,
+  planDailyNoteMoves,
 } from '../lib/daily-notes';
 import {
   isSafPath,
@@ -221,11 +222,70 @@ export function useDailyNotes() {
     return openDateNote(shiftDate(new Date(), 1));
   }
 
+  /**
+   * #850 — move legacy flat `YYYY-MM-DD.md` notes in the daily folder into
+   * the year/month folders the current format describes. Runs once per
+   * workspace after opening (App.vue) and on demand from Settings.
+   */
+  async function organizeDailyNotes(): Promise<{
+    moved: number;
+    failed: number;
+    skipped: number;
+  }> {
+    const resolved = resolveDailyPath(new Date());
+    const ws = workspace.currentFolder;
+    if (!resolved || !ws || isSafPath(ws) || ws.startsWith('content://')) {
+      return { moved: 0, failed: 0, skipped: 0 };
+    }
+    const cfg = readDailySettings();
+    let entries: Array<{ name: string; is_dir: boolean }>;
+    try {
+      entries = await invoke<Array<{ name: string; is_dir: boolean }>>('list_dir', {
+        path: resolved.folder,
+        showHidden: false,
+      });
+    } catch {
+      return { moved: 0, failed: 0, skipped: 0 };
+    }
+    const moves = planDailyNoteMoves(
+      entries.map((e) => ({ name: e.name, isDir: e.is_dir })),
+      cfg.dailyNotesFormat,
+    );
+    let moved = 0;
+    let failed = 0;
+    for (const move of moves) {
+      const from = joinPath(resolved.folder, move.from);
+      const parts = move.to.split('/');
+      const to = joinPath(resolved.folder, move.to);
+      try {
+        await invoke('fs_create_dir', {
+          path: joinPath(resolved.folder, ...parts.slice(0, -1)),
+        }).catch(() => {});
+        await invoke('fs_rename', {
+          from,
+          to,
+          workspaceRoot: ws,
+          updateLinks: true,
+        });
+        moved += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    if (moved > 0) {
+      void import('../stores/workspaceIndex')
+        .then(({ useWorkspaceIndexStore }) => useWorkspaceIndexStore().rescan())
+        .catch(() => {});
+    }
+    return { moved, failed, skipped: 0 };
+  }
+
   return {
     openDateNote,
     openTodayNote,
     openYesterday,
     openTomorrow,
+    organizeDailyNotes,
     resolveDailyPath,
   };
 }
