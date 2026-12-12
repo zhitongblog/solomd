@@ -2266,7 +2266,8 @@ class TocBlockWidget extends WidgetType {
         const pos = view.state.doc.line(targetLine).from;
         view.dispatch({
           selection: { anchor: pos },
-          scrollIntoView: true,
+          // #861 — put the heading near the top instead of the window bottom.
+          effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 8 }),
         });
         view.focus();
       });
