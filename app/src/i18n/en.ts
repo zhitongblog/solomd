@@ -735,7 +735,7 @@ export const en = {
     picgoEndpoint: 'PicGo server endpoint',
     picgoEndpointHint: 'In the PicGo app, enable Settings → Server (default port 36677).',
     imageUploadCommand: 'Upload command',
-    imageUploadCommandHint: 'Run a CLI that prints the image URL. Use {path} for the file, e.g. picgo upload {path}.',
+    imageUploadCommandHint: 'Run a CLI that prints the image URL. Use {path} for the file, e.g. picgo upload {path}. Arguments run directly without a shell, so the path is passed through literally.',
     smmsToken: 'SM.MS API token (optional)',
     smmsTokenHint: 'Leave empty for anonymous uploads. A token raises the rate limit.',
     s3Endpoint: 'Endpoint',

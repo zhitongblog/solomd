@@ -40,7 +40,8 @@ pub enum UploaderConfig {
         /// e.g. `http://127.0.0.1:36677/upload`.
         endpoint: String,
     },
-    /// An arbitrary shell command template containing a `{path}` placeholder.
+    /// An uploader command template containing a `{path}` placeholder. It is
+    /// split into arguments and run directly, never through a shell.
     #[serde(rename_all = "camelCase")]
     Command {
         /// e.g. `picgo upload {path}`.
@@ -367,32 +368,83 @@ async fn upload_picgo(endpoint: &str, path: &str) -> Result<String, String> {
 // Command
 // ---------------------------------------------------------------------------
 
-/// Run a user-supplied shell command template and scrape the resulting URL
-/// from stdout. `{path}` in the template is replaced with the quoted file path;
-/// if the template has no `{path}`, the quoted path is appended.
-fn upload_command(template: &str, path: &str) -> Result<String, String> {
-    // Quote the path so spaces survive the shell. Strip any embedded double
-    // quotes from the path defensively (filenames almost never contain them).
-    let safe_path = path.replace('"', "");
-    let quoted = format!("\"{safe_path}\"");
-    let cmd_str = if template.contains("{path}") {
-        template.replace("{path}", &quoted)
-    } else {
-        format!("{template} {quoted}")
-    };
-
-    let output = if cfg!(windows) {
-        std::process::Command::new("cmd")
-            .arg("/C")
-            .arg(&cmd_str)
-            .output()
-    } else {
-        std::process::Command::new("sh")
-            .arg("-c")
-            .arg(&cmd_str)
-            .output()
+/// Split a command template into argv tokens. Whitespace separates arguments;
+/// single and double quotes group text (the quotes themselves are removed) and
+/// may appear mid-token (`--file="{path}"`). There is no variable, glob or
+/// escape expansion — what the user typed is what the program receives.
+fn tokenize_command(template: &str) -> Result<Vec<String>, String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    for ch in template.chars() {
+        match quote {
+            Some(q) => {
+                if ch == q {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                }
+                in_token = true;
+            }
+            None => {
+                if ch == '"' || ch == '\'' {
+                    quote = Some(ch);
+                    in_token = true;
+                } else if ch.is_whitespace() {
+                    if in_token {
+                        tokens.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                } else {
+                    cur.push(ch);
+                    in_token = true;
+                }
+            }
+        }
     }
-    .map_err(|e| format!("failed to spawn command: {e}"))?;
+    if let Some(q) = quote {
+        return Err(format!("command template has an unclosed {q} quote"));
+    }
+    if in_token {
+        tokens.push(cur);
+    }
+    Ok(tokens)
+}
+
+/// Build the argv for a template. `{path}` is substituted literally inside
+/// whichever token contains it; when the template has no placeholder the path
+/// becomes the final argument. The path is never re-parsed by a shell.
+fn command_argv(template: &str, path: &str) -> Result<Vec<String>, String> {
+    let mut argv = tokenize_command(template)?;
+    if argv.is_empty() {
+        return Err("command template is empty".into());
+    }
+    let mut substituted = false;
+    for arg in &mut argv {
+        if arg.contains("{path}") {
+            *arg = arg.replace("{path}", path);
+            substituted = true;
+        }
+    }
+    if !substituted {
+        argv.push(path.to_string());
+    }
+    Ok(argv)
+}
+
+/// Run a user-supplied uploader command and scrape the resulting URL from
+/// stdout. Arguments are executed directly (no shell), so a filename containing
+/// `$(...)`, backticks, `&`, `|` or quotes is passed through as literal text.
+fn upload_command(template: &str, path: &str) -> Result<String, String> {
+    if path.contains('\0') {
+        return Err("image path contains a NUL byte".into());
+    }
+    let argv = command_argv(template, path)?;
+    let output = std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .output()
+        .map_err(|e| format!("failed to spawn command: {e}"))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -878,5 +930,70 @@ mod tests {
             reqwest::StatusCode::UNAUTHORIZED,
             r#"{"message":"Bad credentials"}"#
         ));
+    }
+
+    #[test]
+    fn tokenizes_quotes_and_spaces() {
+        assert_eq!(
+            tokenize_command(r#"picgo upload "my shot.png""#).unwrap(),
+            vec!["picgo", "upload", "my shot.png"]
+        );
+        assert_eq!(
+            tokenize_command("up 'two words' --flag").unwrap(),
+            vec!["up", "two words", "--flag"]
+        );
+        assert_eq!(
+            tokenize_command(r#"--file="{path}""#).unwrap(),
+            vec!["--file={path}"]
+        );
+        assert_eq!(tokenize_command("   ").unwrap(), Vec::<String>::new());
+        assert!(tokenize_command(r#"picgo upload "unclosed"#).is_err());
+    }
+
+    #[test]
+    fn substitutes_path_as_one_argv_element() {
+        let path = r#"C:\Users\me\My Notes\$(touch pwned) `id` & | ;.png"#;
+        let argv = command_argv("picgo upload {path}", path).unwrap();
+        assert_eq!(argv, vec!["picgo", "upload", path]);
+
+        // Placeholder inside a larger token stays inside that one argument.
+        let argv = command_argv(r#"up --file="{path}" --json"#, path).unwrap();
+        assert_eq!(
+            argv,
+            vec!["up".to_string(), format!("--file={path}"), "--json".to_string()]
+        );
+
+        // No placeholder: the path is appended as the final argument.
+        let argv = command_argv("up --json", path).unwrap();
+        assert_eq!(argv, vec!["up", "--json", path]);
+    }
+
+    #[test]
+    fn rejects_empty_and_unterminated_templates() {
+        assert!(command_argv("", "/tmp/a.png").is_err());
+        assert!(command_argv("   ", "/tmp/a.png").is_err());
+        assert!(command_argv(r#"up "oops"#, "/tmp/a.png").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn executes_without_a_shell() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("solomd-cmd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("echo-args.sh");
+        std::fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let marker = dir.join("pwned");
+        let path = format!("weird $(touch {}) `id` & | ;.png", marker.display());
+        let url = format!("https://example.com/{}", "ok.png");
+        let template = format!("'{}' {{path}} {url}", script.display());
+        let out = upload_command(&template, &path).unwrap();
+        assert_eq!(out, url);
+        assert!(!marker.exists(), "the path must never be interpreted by a shell");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

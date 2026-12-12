@@ -733,7 +733,7 @@ export const zh: I18n = {
     picgoEndpoint: 'PicGo 服务地址',
     picgoEndpointHint: '在 PicGo 应用中开启 设置 → Server（默认端口 36677）。',
     imageUploadCommand: '上传命令',
-    imageUploadCommandHint: '执行一条会打印图片 URL 的命令，用 {path} 代表文件，例如 picgo upload {path}。',
+    imageUploadCommandHint: '执行一条会打印图片 URL 的命令，用 {path} 代表文件，例如 picgo upload {path}。命令不经过 shell，路径会作为独立参数原样传入。',
     smmsToken: 'SM.MS API token（可选）',
     smmsTokenHint: '留空则匿名上传；填入 token 可提升频率上限。',
     s3Endpoint: 'Endpoint 地址',
