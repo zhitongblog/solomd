@@ -660,8 +660,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
   font-size: 12px;
 }
-.snippets-panel__ctx button:hover {
-  background: var(--bg-soft);
+.snippets-panel__ctx button:hover,
+.snippets-panel__ctx button:focus-visible {
+  background: var(--bg-hover);
+  color: var(--accent);
+  outline: none;
+}
+.snippets-panel__ctx button.danger:hover {
+  color: var(--danger, #e53935);
 }
 .snippets-panel__ctx button.danger {
   color: var(--danger, #e53935);

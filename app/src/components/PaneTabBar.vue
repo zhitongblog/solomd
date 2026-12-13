@@ -86,6 +86,63 @@ function closeCtxMenu() {
   ctxMenu.value = null;
 }
 
+// Access keys (#863): each enabled menu item gets a single-key accelerator,
+// shown at the right edge via CSS (data-key). Latin labels use their first
+// unused letter; labels without usable letters (e.g. Chinese) get 1-9 / spare
+// letters in order.
+function assignCtxAccessKeys() {
+  const el = ctxMenuEl.value;
+  if (!el) return;
+  const used = new Set<string>();
+  const items = Array.from(el.querySelectorAll<HTMLButtonElement>('.ctx-item:not(:disabled)'));
+  const pending: HTMLButtonElement[] = [];
+  for (const btn of items) {
+    const text = (btn.textContent || '').toLowerCase();
+    const letters = text.match(/[a-z]/g) || [];
+    const pick = letters.find((ch) => !used.has(ch));
+    if (pick) {
+      used.add(pick);
+      btn.dataset.key = pick.toUpperCase();
+    } else {
+      delete btn.dataset.key;
+      pending.push(btn);
+    }
+  }
+  const spare = '123456789abcdefghijklmnopqrstuvwxyz'.split('').filter((ch) => !used.has(ch));
+  for (const btn of pending) {
+    const ch = spare.shift();
+    if (ch) btn.dataset.key = ch.toUpperCase();
+  }
+}
+
+function onCtxKeydown(e: KeyboardEvent) {
+  if (!ctxMenu.value) return;
+  if (e.key === 'Escape') {
+    closeCtxMenu();
+    return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+  const key = e.key.toUpperCase();
+  const el = ctxMenuEl.value;
+  const btn = el && Array.from(el.querySelectorAll<HTMLButtonElement>('.ctx-item:not(:disabled)'))
+    .find((b) => b.dataset.key === key);
+  if (btn) {
+    e.preventDefault();
+    e.stopPropagation();
+    btn.click();
+  }
+}
+
+watch(ctxMenu, (v, old) => {
+  if (v && !old) {
+    window.addEventListener('keydown', onCtxKeydown, true);
+    void nextTick(assignCtxAccessKeys);
+  } else if (!v && old) {
+    window.removeEventListener('keydown', onCtxKeydown, true);
+  }
+});
+onBeforeUnmount(() => window.removeEventListener('keydown', onCtxKeydown, true));
+
 function splitPane(direction: SplitDirection) {
   tiles.splitPane(props.paneId, direction);
   closeCtxMenu();
@@ -1048,6 +1105,14 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: var(--r-sm);
   cursor: default;
+}
+.ctx-item[data-key]::after {
+  content: attr(data-key);
+  float: right;
+  margin-left: 24px;
+  opacity: 0.5;
+  font-size: 11px;
+  font-family: var(--font-mono, monospace);
 }
 .ctx-item:hover:not(:disabled) {
   background: var(--fill-1);
