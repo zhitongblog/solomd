@@ -1467,17 +1467,18 @@ fn windows_system_proxy() -> Option<(String, Option<String>)> {
     Some((url, bypass))
 }
 
+/// Cached HTTP clients keyed by `(timeout_secs, chosen_proxy, bypass)` so
+/// macOS doesn't pay a ~3-4s Keychain root-cert scan on every AI request when
+/// `rustls-tls-native-roots` is enabled (#866), while still picking up any
+/// runtime proxy change immediately.
+static AI_HTTP_CLIENT_CACHE: Lazy<
+    Mutex<HashMap<(u64, Option<String>, Option<String>), reqwest::Client>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
 /// HTTP client that honours the environment proxies and, on Windows, the
 /// system proxy as well. Environment variables win; localhost always stays
 /// direct, and the system bypass list is merged into the no-proxy set.
 fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder()
-        .timeout(timeout)
-        .connect_timeout(Duration::from_secs(20))
-        // Disable reqwest's implicit env-proxy so it is added exactly once
-        // below (otherwise env + explicit proxy stack into two hops).
-        .no_proxy();
-
     let mut env_proxy: Option<String> = None;
     for var in [
         "HTTPS_PROXY",
@@ -1501,11 +1502,26 @@ fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
     let sys: Option<(String, Option<String>)> = None;
 
     let chosen = env_proxy.or_else(|| sys.as_ref().map(|(u, _)| u.clone()));
+    let bypass = sys.as_ref().and_then(|(_, b)| b.clone());
+    let cache_key = (timeout.as_secs(), chosen.clone(), bypass.clone());
+    if let Ok(guard) = AI_HTTP_CLIENT_CACHE.lock() {
+        if let Some(cached) = guard.get(&cache_key) {
+            return Ok(cached.clone());
+        }
+    }
+
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(20))
+        // Disable reqwest's implicit env-proxy so it is added exactly once
+        // below (otherwise env + explicit proxy stack into two hops).
+        .no_proxy();
+
     if let Some(p) = chosen {
         let mut proxy = reqwest::Proxy::all(&p).map_err(|e| format!("bad proxy {p}: {e}"))?;
         let mut no = String::from("localhost,127.0.0.1,[::1],0.0.0.0");
-        if let Some((_, Some(bypass))) = sys.as_ref() {
-            for item in bypass.split(';') {
+        if let Some(bypass_str) = bypass.as_ref() {
+            for item in bypass_str.split(';') {
                 let item = item.trim();
                 if item.is_empty() || item == "<local>" {
                     continue;
@@ -1519,9 +1535,13 @@ fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
         }
         builder = builder.proxy(proxy);
     }
-    builder
+    let client = builder
         .build()
-        .map_err(|e| format!("http client init failed: {e}"))
+        .map_err(|e| format!("http client init failed: {e}"))?;
+    if let Ok(mut guard) = AI_HTTP_CLIENT_CACHE.lock() {
+        guard.insert(cache_key, client.clone());
+    }
+    Ok(client)
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
