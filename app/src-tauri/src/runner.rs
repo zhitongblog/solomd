@@ -4,6 +4,10 @@ mod commands;
 #[path = "mdzip.rs"]
 mod mdzip;
 
+// #859 — isolated `solomd-html` protocol for standalone HTML previews.
+#[path = "html_preview.rs"]
+mod html_preview;
+
 #[path = "image_upload.rs"]
 mod image_upload;
 
@@ -844,6 +848,12 @@ pub fn run_with(initial_file: Option<String>) {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
+    // #859 — Isolated origin for HTML previews: serves only in-memory content
+    // registered via `html_preview_register`, with its own CSP.
+    let builder = builder.register_uri_scheme_protocol("solomd-html", |_app, request| {
+        html_preview::respond(request.uri().path())
+    });
+
     let app = builder
         .manage(PendingOpen(Mutex::new(pending)))
         .manage(watcher::WatcherState::new())
@@ -910,6 +920,8 @@ pub fn run_with(initial_file: Option<String>) {
             commands::convert_image_format,
             commands::read_snippets_file,
             commands::write_snippets_file,
+            html_preview::html_preview_register,
+            html_preview::html_preview_release,
             spellcheck::spellcheck_init,
             spellcheck::spellcheck_check,
             spellcheck::spellcheck_suggest,

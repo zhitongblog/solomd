@@ -991,6 +991,7 @@ function onPreviewSearchEvent(e: Event) {
         v-if="isHtml"
         :source="previewSource"
         :file-name="tab.fileName"
+        :file-path="tab.filePath"
       />
       <Preview
         v-else

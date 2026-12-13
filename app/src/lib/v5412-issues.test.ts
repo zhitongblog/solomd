@@ -72,9 +72,11 @@ test('#785: standalone .html/.htm detection, view modes, and strict sandbox with
   assert.equal(shouldShowHtmlPreview('reading'), true);
 
   // Source check: HtmlPreview template/code uses sandboxed iframe srcdoc and never allow-same-origin
+  // #859 — the iframe may also load from the solomd-html protocol; srcdoc stays as the fallback.
   const htmlPreview = fs.readFileSync(path.join(repoRoot, 'src', 'components', 'HtmlPreview.vue'), 'utf8');
   const htmlPreviewNoComments = htmlPreview.replace(/\/\/[^\n]*/g, '').replace(/<!--[\s\S]*?-->/g, '');
-  assert.ok(htmlPreviewNoComments.includes(':srcdoc="renderedHtml"'));
+  assert.ok(htmlPreviewNoComments.includes(':src="previewSrc"'));
+  assert.ok(htmlPreviewNoComments.includes(':srcdoc="previewSrcdoc"'));
   assert.ok(htmlPreviewNoComments.includes(':sandbox="sandboxAttr"'));
   assert.ok(!htmlPreviewNoComments.includes('allow-same-origin'));
 });

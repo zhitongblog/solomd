@@ -175,6 +175,7 @@ onBeforeUnmount(() => {
         v-if="isHtmlTab(tab)"
         :source="tab.content"
         :file-name="tab.fileName"
+        :file-path="tab.filePath"
         skin="reading"
       />
       <Preview

@@ -391,6 +391,10 @@ interface Settings {
   // #850 — one-time upgrade of the pre-#830 flat default to `YYYY/MM/…` so
   // existing installs start grouping new daily notes by year/month.
   dailyNotesLayoutMigrated: boolean;
+  // #859 — per-document opt-in for scripts inside the sandboxed HTML preview
+  // (absolute file path -> enabled). Persisted so switching Preview/Reading
+  // no longer resets the toggle.
+  htmlPreviewAllowScripts: Record<string, boolean>;
   // #571 — automatically update workspace wikilinks and relative Markdown
   // links when renaming or moving files/folders inside the workspace.
   autoUpdateLinksOnRename: boolean;
@@ -1039,6 +1043,7 @@ function defaults(): Settings {
     dailyNotesFormat: 'YYYY/MM/YYYY-MM-DD.md',
     dailyNotesTemplate: '',
     dailyNotesLayoutMigrated: true,
+    htmlPreviewAllowScripts: {},
     autoUpdateLinksOnRename: true,
     showTagsPanel: true,
     showTasksPanel: false,
@@ -1326,6 +1331,13 @@ function load(): Settings {
           else if (Array.isArray(v) && v.length && v.every((c) => typeof c === 'string')) {
             merged.keybindings[k] = v as string[];
           }
+        }
+      }
+      // #859 — per-file HTML preview script opt-ins; booleans only.
+      merged.htmlPreviewAllowScripts = {};
+      if (parsed.htmlPreviewAllowScripts && typeof parsed.htmlPreviewAllowScripts === 'object') {
+        for (const [k, v] of Object.entries(parsed.htmlPreviewAllowScripts)) {
+          if (typeof v === 'boolean') merged.htmlPreviewAllowScripts[k] = v;
         }
       }
       // One-time v4.0 upgrade: any saved settings blob written before
@@ -2191,6 +2203,12 @@ export const useSettingsStore = defineStore('settings', {
     },
     setDailyNotesTemplate(t: string) {
       this.dailyNotesTemplate = t;
+      this.persist();
+    },
+    // #859 — persist the per-file script opt-in for HTML previews.
+    setHtmlPreviewAllowScripts(filePath: string, allow: boolean) {
+      if (!filePath) return;
+      this.htmlPreviewAllowScripts = { ...this.htmlPreviewAllowScripts, [filePath]: allow };
       this.persist();
     },
     toggleAiEnabled() {
