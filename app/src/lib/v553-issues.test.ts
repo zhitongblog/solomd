@@ -638,4 +638,47 @@ describe('#855 — Mod+U underlines inside the CodeMirror pane', () => {
     assert.match(editor, /applyFormatKind\('underline'\)/);
     assert.match(editor, /key:\s*'Mod-u',[\s\S]{0,200}?preventDefault:\s*true/);
   });
+
+  it('filters historyKeymap through cmKeyOwnedByApp so undoSelection does not shadow Mod-u', async () => {
+    const editor = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    // historyKeymap binds Mod-u to undoSelection; spreading it raw in the static
+    // keymap ahead of our Mod-u binding caused Ctrl+U to collapse selection and
+    // jump the caret back to the line end instead of underlining.
+    assert.match(editor, /\[\.\.\.defaultKeymap,\s*\.\.\.searchKeymap,\s*\.\.\.historyKeymap\]/);
+    const staticKeymapMatch = editor.match(/baseKeymapCompartment\.of\(baseKeymap\(\)\),[\s\S]*?keymap\.of\(\[([\s\S]*?)\]\)/);
+    assert.ok(staticKeymapMatch, 'expected static keymap.of([...]) after baseKeymapCompartment');
+    assert.doesNotMatch(
+      staticKeymapMatch[1],
+      /\.\.\.historyKeymap/,
+      'unfiltered historyKeymap must not sit in the static keymap where its Mod-u shadows underline',
+    );
+
+    const { historyKeymap } = await import('@codemirror/commands');
+    const { cmKeyOwnedByApp } = await import('./keybindings.ts');
+    assert.ok(
+      historyKeymap.some((b) => b.key === 'Mod-u'),
+      'sanity check: @codemirror/commands historyKeymap defines Mod-u (undoSelection)',
+    );
+    for (const platform of ['windows', 'mac', 'linux'] as const) {
+      const filtered = historyKeymap.filter((b) => !cmKeyOwnedByApp(b, {}, platform));
+      assert.equal(
+        filtered.some((b) => b.key === 'Mod-u'),
+        false,
+        `Mod-u from historyKeymap must be filtered out on ${platform} while fmt.underline owns Mod+U`,
+      );
+      assert.equal(
+        filtered.some((b) => b.key === 'Mod-z'),
+        true,
+        `Mod-z undo must remain active on ${platform}`,
+      );
+      const rebound = historyKeymap.filter(
+        (b) => !cmKeyOwnedByApp(b, { 'fmt.underline': ['Mod+Alt+U'] }, platform),
+      );
+      assert.equal(
+        rebound.some((b) => b.key === 'Mod-u'),
+        true,
+        `Mod-u from historyKeymap should be restored on ${platform} when fmt.underline is rebound`,
+      );
+    }
+  });
 });
