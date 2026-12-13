@@ -29,8 +29,10 @@ import { computed, ref } from 'vue';
 import Icon from './Icons.vue';
 import { useI18n } from '../i18n';
 import { useTilesStore } from '../stores/tiles';
+import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
 import { themeFamily } from '../lib/themes';
+import { findExcalidrawFences, newExcalidrawId } from '../lib/excalidraw';
 import {
   INSERT_TABLE_DEFAULT_COLS,
   INSERT_TABLE_DEFAULT_ROWS,
@@ -47,6 +49,7 @@ import { HIGHLIGHT_COLOR_SWATCHES, type FormatKind } from '../lib/md-format';
 
 const { t } = useI18n();
 const tiles = useTilesStore();
+const tabs = useTabsStore();
 const settings = useSettingsStore();
 
 function format(kind: FormatKind, color?: string) {
@@ -187,13 +190,37 @@ const MERMAID_TEMPLATES: MermaidTemplate[] = [
 ];
 
 function insertMermaidTemplate(tpl: MermaidTemplate) {
-  const fence = tpl.fence || 'mermaid';
+  let fence = tpl.fence || 'mermaid';
+  let excalidrawBoardId = '';
+  if (tpl.id === 'excalidraw') {
+    excalidrawBoardId = newExcalidrawId();
+    fence = `excalidraw id="${excalidrawBoardId}"`;
+  }
   const snippet = `\n\`\`\`${fence}\n${tpl.code}\n\`\`\`\n`;
   window.dispatchEvent(
     new CustomEvent('solomd:insert-markdown', {
       detail: { snippet, paneId: tiles.focusedPaneId },
     }),
   );
+  if (excalidrawBoardId) {
+    requestAnimationFrame(() => {
+      const tab = tabs.activeTab;
+      if (!tab) return;
+      const fences = findExcalidrawFences(tab.content || '');
+      const inserted = fences.find((f) => f.boardId === excalidrawBoardId);
+      if (!inserted) return;
+      window.dispatchEvent(
+        new CustomEvent('solomd:excalidraw-open', {
+          detail: {
+            tabId: tab.id,
+            fenceIndex: inserted.index,
+            boardId: inserted.boardId,
+            sceneJson: inserted.body,
+          },
+        }),
+      );
+    });
+  }
 }
 </script>
 

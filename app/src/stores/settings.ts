@@ -152,6 +152,20 @@ export function resolveSyncTargetFolder(
 
 export type PastedImageFormat = 'png' | 'webp' | 'jpg';
 
+export type ThinkingEffort = 'default' | 'low' | 'medium' | 'high';
+export type AiAssistantMode = 'ask' | 'edit' | 'agent';
+
+export interface SavedAiModelProfile {
+  id: string;
+  name: string;
+  provider: string;
+  apiFormat?: 'openai' | 'anthropic' | 'ollama';
+  model: string;
+  baseUrl?: string;
+  keySlot?: string;
+  thinkingEffort?: ThinkingEffort;
+}
+
 interface Settings {
   theme: Theme;
   /** #604 — Keep the desktop window pinned above other windows. */
@@ -436,6 +450,11 @@ interface Settings {
   aiModel: string;
   aiModels: Record<string, string>;
   aiBaseUrl: string;
+  aiBaseUrls: Record<string, string>;
+  aiSavedProfiles: SavedAiModelProfile[];
+  aiActiveProfileId: string;
+  aiThinkingEffort: ThinkingEffort;
+  aiAssistantMode: AiAssistantMode;
   // #327: Optional custom background, text, highlight & active-line color overrides for light and dark theme families.
   customBgLight: string;
   customTextLight: string;
@@ -1064,6 +1083,11 @@ function defaults(): Settings {
     aiModel: '',
     aiModels: {},
     aiBaseUrl: '',
+    aiBaseUrls: {},
+    aiSavedProfiles: [],
+    aiActiveProfileId: '',
+    aiThinkingEffort: 'default',
+    aiAssistantMode: 'agent',
     customBgLight: '',
     customTextLight: '',
     customBgDark: '',
@@ -1314,6 +1338,57 @@ function load(): Settings {
       }
       if (merged.aiProvider && merged.aiModel && !merged.aiModels[merged.aiProvider]) {
         merged.aiModels[merged.aiProvider] = merged.aiModel;
+      }
+      merged.aiBaseUrls = {};
+      if (parsed.aiBaseUrls && typeof parsed.aiBaseUrls === 'object') {
+        for (const [k, v] of Object.entries(parsed.aiBaseUrls)) {
+          if (typeof v === 'string' && v.trim() !== '') merged.aiBaseUrls[k] = v.trim();
+        }
+      }
+      if (merged.aiProvider && merged.aiBaseUrl && !merged.aiBaseUrls[merged.aiProvider]) {
+        merged.aiBaseUrls[merged.aiProvider] = merged.aiBaseUrl.trim();
+      }
+      const validThinking: readonly ThinkingEffort[] = ['default', 'low', 'medium', 'high'];
+      if (!validThinking.includes(merged.aiThinkingEffort)) {
+        merged.aiThinkingEffort = 'default';
+      }
+      const validModes: readonly AiAssistantMode[] = ['ask', 'edit', 'agent'];
+      if (!validModes.includes(merged.aiAssistantMode)) {
+        merged.aiAssistantMode = 'agent';
+      }
+      merged.aiSavedProfiles = [];
+      if (Array.isArray(parsed.aiSavedProfiles)) {
+        for (const item of parsed.aiSavedProfiles) {
+          if (
+            item &&
+            typeof item === 'object' &&
+            typeof item.id === 'string' &&
+            item.id.trim() &&
+            typeof item.provider === 'string' &&
+            item.provider.trim() &&
+            typeof item.model === 'string' &&
+            item.model.trim()
+          ) {
+            merged.aiSavedProfiles.push({
+              id: item.id.trim(),
+              name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : `${item.provider} / ${item.model}`,
+              provider: item.provider.trim(),
+              apiFormat:
+                item.apiFormat === 'openai' || item.apiFormat === 'anthropic' || item.apiFormat === 'ollama'
+                  ? item.apiFormat
+                  : undefined,
+              model: item.model.trim(),
+              baseUrl: typeof item.baseUrl === 'string' ? item.baseUrl.trim() : undefined,
+              keySlot: typeof item.keySlot === 'string' && item.keySlot.trim() ? item.keySlot.trim() : undefined,
+              thinkingEffort: validThinking.includes(item.thinkingEffort as ThinkingEffort)
+                ? (item.thinkingEffort as ThinkingEffort)
+                : undefined,
+            });
+          }
+        }
+      }
+      if (typeof parsed.aiActiveProfileId !== 'string') {
+        merged.aiActiveProfileId = '';
       }
       merged.splitRatio = clampSplitRatio(merged.splitRatio);
       if (!LT_MODES.includes(merged.ltMode)) merged.ltMode = 'off';
@@ -2219,17 +2294,29 @@ export const useSettingsStore = defineStore('settings', {
       if (this.aiProvider && this.aiModel) {
         this.aiModels = { ...(this.aiModels || {}), [this.aiProvider]: this.aiModel };
       }
+      if (this.aiProvider && this.aiBaseUrl?.trim()) {
+        this.aiBaseUrls = { ...(this.aiBaseUrls || {}), [this.aiProvider]: this.aiBaseUrl.trim() };
+      }
       this.aiProvider = p;
+      this.aiActiveProfileId = '';
       const savedModel = this.aiModels?.[p];
       if (typeof savedModel === 'string' && savedModel.trim() !== '') {
         this.aiModel = savedModel;
       }
+      const savedUrl = this.aiBaseUrls?.[p];
+      this.aiBaseUrl = typeof savedUrl === 'string' ? savedUrl : '';
       this.persist();
     },
     setAiModel(m: string) {
       this.aiModel = m;
       if (this.aiProvider) {
         this.aiModels = { ...(this.aiModels || {}), [this.aiProvider]: m };
+      }
+      if (this.aiActiveProfileId) {
+        const active = this.aiSavedProfiles.find((x) => x.id === this.aiActiveProfileId);
+        if (active && active.model !== m) {
+          this.aiActiveProfileId = '';
+        }
       }
       this.persist();
     },
@@ -2313,6 +2400,70 @@ export const useSettingsStore = defineStore('settings', {
     },
     setAiBaseUrl(u: string) {
       this.aiBaseUrl = u;
+      if (this.aiProvider) {
+        const next = { ...(this.aiBaseUrls || {}) };
+        if (u.trim()) next[this.aiProvider] = u.trim();
+        else delete next[this.aiProvider];
+        this.aiBaseUrls = next;
+      }
+      this.persist();
+    },
+    setAiThinkingEffort(effort: ThinkingEffort) {
+      this.aiThinkingEffort = effort;
+      this.persist();
+    },
+    setAiAssistantMode(mode: AiAssistantMode) {
+      this.aiAssistantMode = mode;
+      this.persist();
+    },
+    upsertAiProfile(profile: Omit<SavedAiModelProfile, 'id'> & { id?: string }): SavedAiModelProfile {
+      const id =
+        profile.id?.trim() ||
+        `aip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const clean: SavedAiModelProfile = {
+        id,
+        name: profile.name.trim() || `${profile.provider} / ${profile.model}`,
+        provider: profile.provider.trim(),
+        apiFormat: profile.apiFormat,
+        model: profile.model.trim(),
+        baseUrl: profile.baseUrl?.trim() || undefined,
+        keySlot: profile.keySlot?.trim() || undefined,
+        thinkingEffort: profile.thinkingEffort,
+      };
+      const idx = this.aiSavedProfiles.findIndex((p) => p.id === id);
+      if (idx >= 0) {
+        const copy = [...this.aiSavedProfiles];
+        copy[idx] = clean;
+        this.aiSavedProfiles = copy;
+      } else {
+        this.aiSavedProfiles = [...this.aiSavedProfiles, clean];
+      }
+      this.aiActiveProfileId = clean.id;
+      this.persist();
+      return clean;
+    },
+    removeAiProfile(id: string) {
+      this.aiSavedProfiles = this.aiSavedProfiles.filter((p) => p.id !== id);
+      if (this.aiActiveProfileId === id) {
+        this.aiActiveProfileId = '';
+      }
+      this.persist();
+    },
+    activateAiProfile(id: string) {
+      const found = this.aiSavedProfiles.find((p) => p.id === id);
+      if (!found) return;
+      this.aiActiveProfileId = found.id;
+      this.aiProvider = found.provider;
+      this.aiModel = found.model;
+      this.aiModels = { ...(this.aiModels || {}), [found.provider]: found.model };
+      this.aiBaseUrl = found.baseUrl || '';
+      if (found.baseUrl) {
+        this.aiBaseUrls = { ...(this.aiBaseUrls || {}), [found.provider]: found.baseUrl };
+      }
+      if (found.thinkingEffort) {
+        this.aiThinkingEffort = found.thinkingEffort;
+      }
+      this.aiEnabled = true;
       this.persist();
     },
     setWorkspaceBibliography(p: string) {

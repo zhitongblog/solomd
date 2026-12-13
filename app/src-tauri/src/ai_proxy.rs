@@ -216,6 +216,12 @@ pub struct RewriteRequest {
     /// stuck on "Rewriting…" with no visible feedback.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// #849 — Optional custom keychain slot for multi-profile configurations.
+    #[serde(default)]
+    pub key_slot: Option<String>,
+    /// #849 — Optional reasoning effort (`"default"` | `"low"` | `"medium"` | `"high"`).
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
 }
 
 /// v4.0 pillar 1 — Inline Agent Panel chat message.
@@ -274,6 +280,52 @@ pub struct ChatRequest {
     /// "streaming…" with no visible feedback.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// #849 — Optional custom keychain slot for multi-profile configurations.
+    #[serde(default)]
+    pub key_slot: Option<String>,
+    /// #849 — Optional reasoning effort (`"default"` | `"low"` | `"medium"` | `"high"`).
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
+}
+
+fn normalize_thinking_effort(raw: Option<&str>) -> Option<&'static str> {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("low") => Some("low"),
+        Some("medium") => Some("medium"),
+        Some("high") => Some("high"),
+        _ => None,
+    }
+}
+
+fn anthropic_thinking_budget(raw: Option<&str>) -> Option<(u64, u64)> {
+    match normalize_thinking_effort(raw) {
+        Some("low") => Some((1024, 5120)),
+        Some("medium") => Some((4096, 8192)),
+        Some("high") => Some((12000, 16384)),
+        _ => None,
+    }
+}
+
+fn resolve_request_api_key(
+    format: &str,
+    provider: &str,
+    key_slot: Option<&str>,
+) -> Result<String, String> {
+    if format == "ollama" {
+        return Ok(String::new());
+    }
+    if let Some(slot) = key_slot.map(str::trim).filter(|s| !s.is_empty() && *s != provider) {
+        if let Ok(k) = read_key(slot) {
+            if !k.is_empty() {
+                return Ok(k);
+            }
+        }
+    }
+    if is_keyless_provider(provider) {
+        Ok(read_key(provider).unwrap_or_default())
+    } else {
+        read_key(provider)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1122,17 +1174,11 @@ pub async fn ai_chat(app: AppHandle, request: ChatRequest) -> Result<String, Str
 
     // Ollama and self-hosted OpenAI-compatible servers have no account
     // behind them: an absent key is the normal case, not a failure.
-    let api_key = if format == "ollama" {
-        String::new()
-    } else if is_keyless_provider(&request.provider) {
-        read_key(&request.provider).unwrap_or_default()
-    } else {
-        match read_key(&request.provider) {
-            Ok(k) => k,
-            Err(e) => {
-                drop_cancel_flag(&request_id);
-                return Err(e);
-            }
+    let api_key = match resolve_request_api_key(&format, &request.provider, request.key_slot.as_deref()) {
+        Ok(k) => k,
+        Err(e) => {
+            drop_cancel_flag(&request_id);
+            return Err(e);
         }
     };
 
@@ -1312,17 +1358,11 @@ pub async fn ai_rewrite(app: AppHandle, request: RewriteRequest) -> Result<Strin
 
     // Ollama and self-hosted OpenAI-compatible servers don't need a key —
     // every hosted provider does.
-    let api_key = if format == "ollama" {
-        String::new()
-    } else if is_keyless_provider(&request.provider) {
-        read_key(&request.provider).unwrap_or_default()
-    } else {
-        match read_key(&request.provider) {
-            Ok(k) => k,
-            Err(e) => {
-                drop_cancel_flag(&request_id);
-                return Err(e);
-            }
+    let api_key = match resolve_request_api_key(&format, &request.provider, request.key_slot.as_deref()) {
+        Ok(k) => k,
+        Err(e) => {
+            drop_cancel_flag(&request_id);
+            return Err(e);
         }
     };
 
@@ -1521,22 +1561,43 @@ async fn run_openai(
     // The Rust side just appends `/chat/completions`.
     let url = format!("{base}/chat/completions");
 
-    let body = serde_json::json!({
-        "model": req.model,
-        "stream": true,
-        "messages": [
-            {"role": "system", "content": req.system},
-            {"role": "user", "content": build_user_message(req)},
-        ],
-    });
+    let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
+    let build_rewrite_body = |with_effort: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "stream": true,
+            "messages": [
+                {"role": "system", "content": req.system},
+                {"role": "user", "content": build_user_message(req)},
+            ],
+        });
+        if with_effort {
+            if let Some(eff) = effort {
+                b["reasoning_effort"] = Value::String(eff.to_string());
+            }
+        }
+        b
+    };
 
     let client = http_client()?;
-    let resp = with_provider_headers(with_optional_bearer(client.post(&url), api_key), &req.provider, &base, request_id)
+    let mut resp = with_provider_headers(with_optional_bearer(client.post(&url), api_key), &req.provider, &base, request_id)
         .header("content-type", "application/json")
-        .json(&body)
+        .json(&build_rewrite_body(effort.is_some()))
         .send()
         .await
         .map_err(|e| format!("openai request failed: {e}"))?;
+
+    if !resp.status().is_success() && effort.is_some() {
+        let status = resp.status();
+        if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            resp = with_provider_headers(with_optional_bearer(client.post(&url), api_key), &req.provider, &base, request_id)
+                .header("content-type", "application/json")
+                .json(&build_rewrite_body(false))
+                .send()
+                .await
+                .map_err(|e| format!("openai request failed: {e}"))?;
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -1700,26 +1761,54 @@ async fn run_anthropic(
         .unwrap_or_else(|| "https://api.anthropic.com".to_string());
     let url = format!("{base}/v1/messages");
 
-    let body = serde_json::json!({
-        "model": req.model,
-        "system": req.system,
-        "messages": [
-            {"role": "user", "content": build_user_message(req)},
-        ],
-        "stream": true,
-        "max_tokens": 4096,
-    });
+    let thinking_cfg = anthropic_thinking_budget(req.thinking_effort.as_deref());
+    let build_anth_body = |with_thinking: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "system": req.system,
+            "messages": [
+                {"role": "user", "content": build_user_message(req)},
+            ],
+            "stream": true,
+            "max_tokens": 4096,
+        });
+        if with_thinking {
+            if let Some((budget, max_tok)) = thinking_cfg {
+                b["max_tokens"] = serde_json::json!(max_tok);
+                b["thinking"] = serde_json::json!({
+                    "type": "enabled",
+                    "budget_tokens": budget,
+                });
+            }
+        }
+        b
+    };
 
     let client = http_client()?;
-    let resp = client
+    let mut resp = client
         .post(&url)
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json")
-        .json(&body)
+        .json(&build_anth_body(thinking_cfg.is_some()))
         .send()
         .await
         .map_err(|e| format!("anthropic request failed: {e}"))?;
+
+    if !resp.status().is_success() && thinking_cfg.is_some() {
+        let status = resp.status();
+        if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            resp = client
+                .post(&url)
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&build_anth_body(false))
+                .send()
+                .await
+                .map_err(|e| format!("anthropic request failed: {e}"))?;
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -2434,27 +2523,55 @@ async fn anthropic_one_turn(
         .unwrap_or_else(|| "https://api.anthropic.com".to_string());
     let url = format!("{base}/v1/messages");
 
-    let mut body = serde_json::json!({
-        "model": req.model,
-        "system": system_str,
-        "messages": history,
-        "stream": true,
-        "max_tokens": 4096,
-    });
-    if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-        body["tools"] = tools.clone();
-    }
+    let thinking_cfg = anthropic_thinking_budget(req.thinking_effort.as_deref());
+    let build_turn_body = |with_thinking: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "system": system_str,
+            "messages": history,
+            "stream": true,
+            "max_tokens": 4096,
+        });
+        if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+            b["tools"] = tools.clone();
+        }
+        if with_thinking {
+            if let Some((budget, max_tok)) = thinking_cfg {
+                b["max_tokens"] = serde_json::json!(max_tok);
+                b["thinking"] = serde_json::json!({
+                    "type": "enabled",
+                    "budget_tokens": budget,
+                });
+            }
+        }
+        b
+    };
 
     let client = http_client()?;
-    let resp = client
+    let mut resp = client
         .post(&url)
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json")
-        .json(&body)
+        .json(&build_turn_body(thinking_cfg.is_some()))
         .send()
         .await
         .map_err(|e| format!("anthropic request failed: {e}"))?;
+
+    if !resp.status().is_success() && thinking_cfg.is_some() {
+        let status = resp.status();
+        if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            resp = client
+                .post(&url)
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&build_turn_body(false))
+                .send()
+                .await
+                .map_err(|e| format!("anthropic request failed: {e}"))?;
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -2897,7 +3014,8 @@ async fn openai_one_turn(
     // server didn't recognise the field. See STREAM_OPTIONS_UNSUPPORTED.
     let cache_key = stream_options_cache_key(&req.provider, &base);
     let include_stream_options = !stream_options_unsupported(&cache_key);
-    let build_body = |with_options: bool| -> Value {
+    let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
+    let build_body = |with_options: bool, with_effort: bool| -> Value {
         let mut b = serde_json::json!({
             "model": req.model,
             "stream": true,
@@ -2913,6 +3031,11 @@ async fn openai_one_turn(
         }
         if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
             b["tools"] = tools.clone();
+        }
+        if with_effort {
+            if let Some(eff) = effort {
+                b["reasoning_effort"] = Value::String(eff.to_string());
+            }
         }
         b
     };
@@ -2943,37 +3066,41 @@ async fn openai_one_turn(
         }
     };
 
-    let mut resp = send_once(build_body(include_stream_options)).await?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        // Retry once without `stream_options` if the server complained
-        // about it — single substring match keeps detection cheap and
-        // robust across "unknown body param", "unknown field",
-        // "include_usage not supported", etc. Cache the result so we
-        // skip the bad first request next time.
-        if status == reqwest::StatusCode::BAD_REQUEST && include_stream_options {
-            let txt = resp.text().await.unwrap_or_default();
-            let lower = txt.to_lowercase();
-            if lower.contains("stream_options")
-                || lower.contains("include_usage")
-                || lower.contains("unknown")
-            {
-                mark_stream_options_unsupported(&cache_key);
-                resp = send_once(build_body(false)).await?;
-                if !resp.status().is_success() {
-                    let s = resp.status();
-                    let t = resp.text().await.unwrap_or_default();
-                    return Err(format!("openai {s}: {t}"));
-                }
-            } else {
-                return Err(format!("openai {status}: {txt}"));
-            }
-        } else {
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(format!("openai {status}: {txt}"));
+    let mut cur_with_options = include_stream_options;
+    let mut cur_with_effort = effort.is_some();
+    let resp = loop {
+        let candidate = send_once(build_body(cur_with_options, cur_with_effort)).await?;
+        if candidate.status().is_success() {
+            break candidate;
         }
-    }
+        let status = candidate.status();
+        let txt = candidate.text().await.unwrap_or_default();
+        let lower = txt.to_lowercase();
+        if (status == reqwest::StatusCode::BAD_REQUEST
+            || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY)
+            && cur_with_effort
+            && (lower.contains("reasoning_effort")
+                || lower.contains("reasoning")
+                || lower.contains("unknown")
+                || lower.contains("unsupported")
+                || lower.contains("unrecognized")
+                || lower.contains("extra_forbidden"))
+        {
+            cur_with_effort = false;
+            continue;
+        }
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && cur_with_options
+            && (lower.contains("stream_options")
+                || lower.contains("include_usage")
+                || lower.contains("unknown"))
+        {
+            mark_stream_options_unsupported(&cache_key);
+            cur_with_options = false;
+            continue;
+        }
+        return Err(format!("openai {status}: {txt}"));
+    };
 
     // DEBUG (gemini thought_signature hunt): if the env var is set, dump
     // every raw SSE line to that file so we can see what fields Gemini's
@@ -3202,6 +3329,8 @@ mod tests {
             workspace: None,
             tool_loop_cap: None,
             request_id: None,
+            key_slot: None,
+            thinking_effort: None,
         }
     }
 
@@ -3344,6 +3473,8 @@ mod tests {
             selection: "sel".to_string(),
             base_url: None,
             request_id: Some("xyz".to_string()),
+            key_slot: None,
+            thinking_effort: None,
         };
         assert_eq!(pick(&with_id), "xyz");
 
@@ -3375,6 +3506,17 @@ mod tests {
         assert!(!stream_options_unsupported(&key));
         mark_stream_options_unsupported(&key);
         assert!(stream_options_unsupported(&key));
+    }
+
+    #[test]
+    fn issue_849_thinking_effort_mapping() {
+        assert_eq!(super::normalize_thinking_effort(None), None);
+        assert_eq!(super::normalize_thinking_effort(Some("default")), None);
+        assert_eq!(super::normalize_thinking_effort(Some("LOW")), Some("low"));
+        assert_eq!(super::normalize_thinking_effort(Some("medium")), Some("medium"));
+        assert_eq!(super::normalize_thinking_effort(Some("high")), Some("high"));
+        assert_eq!(super::anthropic_thinking_budget(Some("low")), Some((1024, 5120)));
+        assert_eq!(super::anthropic_thinking_budget(Some("high")), Some((12000, 16384)));
     }
 
     // ---- #261: verifying an endpoint with no GET /models -----------------

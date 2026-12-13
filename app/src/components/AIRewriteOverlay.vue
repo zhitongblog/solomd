@@ -34,8 +34,11 @@ import {
   type AIRewriteAcceptDetail,
 } from '../lib/cm-ai-rewrite';
 import { useI18n } from '../i18n';
+import { useSettingsStore } from '../stores/settings';
+import { stripReasoningBlocks } from '../lib/ai-assistant';
 
 const { t } = useI18n();
+const settingsStore = useSettingsStore();
 
 const props = defineProps<{
   /** Whether AI rewrite is enabled in settings. If false, we silently ignore opens. */
@@ -301,15 +304,20 @@ async function startAction(a: AIAction): Promise<void> {
   try {
     const userPrompt = a.custom ? customPrompt.value.trim() : a.user;
     const cfg = providerById(props.provider);
+    const activeProf = settingsStore.aiActiveProfileId
+      ? settingsStore.aiSavedProfiles.find((p) => p.id === settingsStore.aiActiveProfileId) || null
+      : null;
     const payload = {
       provider: props.provider,
-      api_format: cfg?.apiFormat || 'openai',
+      api_format: activeProf?.apiFormat || cfg?.apiFormat || 'openai',
       model: props.model || cfg?.defaultModel || '',
       system: a.system,
       user: userPrompt,
       selection: range.value.selection,
-      base_url: props.baseUrl || cfg?.defaultBaseUrl || null,
+      base_url: props.baseUrl || settingsStore.aiBaseUrls?.[props.provider] || cfg?.defaultBaseUrl || null,
       request_id: newRequestId,
+      key_slot: activeProf?.keySlot || null,
+      thinking_effort: settingsStore.aiThinkingEffort,
     };
     console.log('[ai] invoke ai_rewrite', payload);
     await invoke<string>('ai_rewrite', { request: payload });
@@ -346,7 +354,7 @@ function onAccept(): void {
   const detail: AIRewriteAcceptDetail = {
     from: range.value.from,
     to: range.value.to,
-    replacement: proposed.value,
+    replacement: stripReasoningBlocks(proposed.value) || proposed.value,
   };
   window.dispatchEvent(new CustomEvent(AI_REWRITE_ACCEPT_EVENT, { detail }));
   close();

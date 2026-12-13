@@ -12,13 +12,26 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { useWorkspaceStore } from '../stores/workspace';
-import { useSettingsStore } from '../stores/settings';
+import {
+  useSettingsStore,
+  type AiAssistantMode,
+  type ThinkingEffort,
+} from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useToastsStore } from '../stores/toasts';
-import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
-import { useAgentPanelStore } from '../stores/agentPanel';
-import { providerById, type ProviderId } from '../lib/ai-providers';
+import { useWorkspaceIndexStore, type IndexEntry } from '../stores/workspaceIndex';
+import { useAgentPanelStore, type AgentMessage } from '../stores/agentPanel';
+import { PROVIDERS, providerById, type ProviderId } from '../lib/ai-providers';
+import {
+  buildModeSystemPrompt,
+  buildQuickModelOptions,
+  detectAtMentionQuery,
+  extractApplicableMarkdown,
+  filterMentionCandidates,
+  formatAssistantDisplayMarkdown,
+  stripReasoningBlocks,
+} from '../lib/ai-assistant';
 import { renderMarkdown } from '../lib/markdown';
 import { sanitizeRenderedHtml } from '../lib/sanitize-html';
 import { openRenderedLink } from '../lib/link-open';
@@ -46,6 +59,193 @@ const draft = ref('');
 const errorMsg = ref<string | null>(null);
 const messagesRef = ref<HTMLUListElement | null>(null);
 const inputRef = ref<HTMLTextAreaElement | null>(null);
+const isZh = computed(() => (settings.language || '').startsWith('zh'));
+
+// --- #849: Multi-model quick switcher + provider key discovery -----------
+const hasKeyByProvider = ref<Record<string, boolean>>({});
+const ollamaDetected = ref(false);
+
+async function refreshConfiguredProviders(): Promise<void> {
+  await Promise.all(
+    PROVIDERS.map(async (p) => {
+      if (p.id === 'ollama') {
+        try {
+          const url = settings.aiBaseUrls?.ollama || p.defaultBaseUrl || 'http://localhost:11434';
+          const d = await invoke<{ ok: boolean; models: string[] }>('ollama_detect', { baseUrl: url });
+          ollamaDetected.value = Boolean(d?.ok && d.models?.length > 0);
+        } catch {
+          ollamaDetected.value = false;
+        }
+        return;
+      }
+      try {
+        hasKeyByProvider.value[p.id] = await invoke<boolean>('ai_has_key', { provider: p.id });
+      } catch {
+        hasKeyByProvider.value[p.id] = false;
+      }
+    }),
+  );
+}
+
+const quickModelOptions = computed(() =>
+  buildQuickModelOptions({
+    savedProfiles: settings.aiSavedProfiles || [],
+    activeProvider: settings.aiProvider,
+    activeModel: settings.aiModel,
+    activeBaseUrl: settings.aiBaseUrl,
+    activeProfileId: settings.aiActiveProfileId || '',
+    aiModels: settings.aiModels || {},
+    aiBaseUrls: settings.aiBaseUrls || {},
+    hasKeyByProvider: hasKeyByProvider.value,
+    ollamaAvailable: ollamaDetected.value,
+  }),
+);
+
+const activeQuickModelKey = computed(() => {
+  if (settings.aiActiveProfileId) {
+    const k = `profile:${settings.aiActiveProfileId}`;
+    if (quickModelOptions.value.some((o) => o.key === k)) return k;
+  }
+  const pk = `provider:${settings.aiProvider}`;
+  if (quickModelOptions.value.some((o) => o.key === pk)) return pk;
+  return quickModelOptions.value[0]?.key || pk;
+});
+
+function onQuickModelChange(ev: Event): void {
+  const val = (ev.target as HTMLSelectElement).value;
+  if (val === '__manage__') {
+    // Restore select visual value and open Settings -> Integrations
+    (ev.target as HTMLSelectElement).value = activeQuickModelKey.value;
+    onOpenAiSettings();
+    return;
+  }
+  if (val.startsWith('profile:')) {
+    settings.activateAiProfile(val.slice('profile:'.length));
+  } else if (val.startsWith('provider:')) {
+    const pid = val.slice('provider:'.length);
+    settings.setAiProvider(pid);
+    const cfg = providerById(pid as ProviderId);
+    if (!settings.aiModel && cfg?.defaultModel) {
+      settings.setAiModel(cfg.defaultModel);
+    }
+  }
+}
+
+function onThinkingChange(ev: Event): void {
+  settings.setAiThinkingEffort((ev.target as HTMLSelectElement).value as ThinkingEffort);
+}
+
+function setMode(mode: AiAssistantMode): void {
+  settings.setAiAssistantMode(mode);
+  if (mode === 'edit') {
+    if (activeTabSelection.value) {
+      attachSelection.value = true;
+    } else if (tabs.activeTab) {
+      includeActiveNote.value = true;
+    }
+  }
+}
+
+// --- #849: Live Editor Selection & @Note Mentions ------------------------
+const attachSelection = ref(true);
+const activeTabSelection = computed(() => {
+  const sel = agent.lastEditorSelection;
+  const tab = tabs.activeTab;
+  if (!sel || !tab || sel.tabId !== tab.id || !sel.text.trim()) return null;
+  return sel;
+});
+
+watch(
+  () => activeTabSelection.value?.updatedAt,
+  (ts) => {
+    if (ts) attachSelection.value = true;
+  },
+);
+
+interface AttachedNoteRef {
+  path: string;
+  stem: string;
+  name: string;
+}
+
+const attachedNotes = ref<AttachedNoteRef[]>([]);
+const mentionOpen = ref(false);
+const mentionQuery = ref('');
+const mentionRange = ref<{ start: number; end: number } | null>(null);
+const mentionIdx = ref(0);
+
+const attachedPathSet = computed(() => new Set(attachedNotes.value.map((n) => n.path)));
+
+const mentionCandidates = computed<IndexEntry[]>(() => {
+  if (!mentionOpen.value) return [];
+  return filterMentionCandidates(
+    workspaceIndex.entries,
+    mentionQuery.value,
+    attachedPathSet.value,
+    8,
+  );
+});
+
+function updateMentionAutocomplete(): void {
+  const el = inputRef.value;
+  if (!el || !workspace.currentFolder || workspaceIndex.entries.length === 0) {
+    mentionOpen.value = false;
+    return;
+  }
+  const hit = detectAtMentionQuery(draft.value, el.selectionStart ?? draft.value.length);
+  if (!hit) {
+    mentionOpen.value = false;
+    mentionRange.value = null;
+    return;
+  }
+  mentionQuery.value = hit.query;
+  mentionRange.value = { start: hit.start, end: hit.end };
+  mentionIdx.value = 0;
+  mentionOpen.value = mentionCandidates.value.length > 0;
+}
+
+function pickMentionNote(entry: IndexEntry): void {
+  if (!attachedPathSet.value.has(entry.path)) {
+    attachedNotes.value = [
+      ...attachedNotes.value,
+      { path: entry.path, stem: entry.stem, name: entry.name },
+    ];
+  }
+  if (mentionRange.value) {
+    const { start, end } = mentionRange.value;
+    const before = draft.value.slice(0, start);
+    const after = draft.value.slice(end);
+    const token = `@[[${entry.stem}]] `;
+    draft.value = `${before}${token}${after.replace(/^\s/, '')}`;
+    const nextPos = before.length + token.length;
+    void nextTick(() => {
+      const el = inputRef.value;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextPos, nextPos);
+      }
+    });
+  }
+  mentionOpen.value = false;
+  mentionRange.value = null;
+}
+
+function removeAttachedNote(path: string): void {
+  attachedNotes.value = attachedNotes.value.filter((n) => n.path !== path);
+}
+
+function triggerAtPickerButton(): void {
+  const el = inputRef.value;
+  if (!el) return;
+  const needSpace = draft.value.length > 0 && !/\s$/.test(draft.value);
+  draft.value += `${needSpace ? ' ' : ''}@`;
+  void nextTick(() => {
+    el.focus();
+    const end = draft.value.length;
+    el.setSelectionRange(end, end);
+    updateMentionAutocomplete();
+  });
+}
 
 /** Toggle: include the active note's content as additional context on each
  *  send. Persisted across sessions in localStorage. Off by default — costs
@@ -108,7 +308,7 @@ function buildVaultContext(): string {
 function buildActiveNoteContext(): string {
   if (!includeActiveNote.value) return '';
   const tab = tabs.activeTab;
-  if (!tab || tab.language !== 'markdown') return '';
+  if (!tab) return '';
   const content = (tab.content || '').trim();
   if (!content) return '';
   const truncated =
@@ -119,12 +319,47 @@ function buildActiveNoteContext(): string {
   return `Active note content (${path}):\n\`\`\`markdown\n${truncated}\n\`\`\``;
 }
 
+function buildSelectionContext(): string {
+  const sel = activeTabSelection.value;
+  if (!sel || !attachSelection.value) return '';
+  const text = sel.text.length > ACTIVE_NOTE_CHAR_LIMIT
+    ? sel.text.slice(0, ACTIVE_NOTE_CHAR_LIMIT) + '\n…(truncated)'
+    : sel.text;
+  return `Selected passage in active note (${sel.fileName}, chars ${sel.from}..${sel.to}):\n\`\`\`markdown\n${text}\n\`\`\``;
+}
+
+async function buildAttachedNotesContext(notes: AttachedNoteRef[]): Promise<string> {
+  if (!notes.length) return '';
+  const blocks: string[] = [];
+  for (const n of notes) {
+    try {
+      const openTab = tabs.tabs.find((t) => t.filePath === n.path);
+      let body = '';
+      if (openTab) {
+        body = openTab.content || '';
+      } else {
+        const res = await invoke<{ content: string }>('read_file', { path: n.path });
+        body = res?.content || '';
+      }
+      const trimmed = body.trim();
+      if (!trimmed) continue;
+      const truncated =
+        trimmed.length > ACTIVE_NOTE_CHAR_LIMIT
+          ? trimmed.slice(0, ACTIVE_NOTE_CHAR_LIMIT) + '\n…(truncated)'
+          : trimmed;
+      blocks.push(`Referenced note [[${n.stem}]] (${n.name}):\n\`\`\`markdown\n${truncated}\n\`\`\``);
+    } catch {
+      /* ignore unreadable referenced file */
+    }
+  }
+  return blocks.join('\n\n');
+}
+
 const hasFolder = computed(() => !!workspace.currentFolder);
 const aiConfigured = computed(() => settings.aiEnabled);
 
-type StateKey = 'no-folder' | 'no-ai' | 'ready';
+type StateKey = 'no-ai' | 'ready';
 const stateKey = computed<StateKey>(() => {
-  if (!hasFolder.value) return 'no-folder';
   if (!aiConfigured.value) return 'no-ai';
   return 'ready';
 });
@@ -144,11 +379,12 @@ const canInsertIntoEditor = computed(() => {
   return !!tabs.activeTab;
 });
 
-/** Copy a finished assistant reply to the clipboard. */
+/** Copy a finished assistant reply to the clipboard (without <think> noise). */
 async function copyAssistantMessage(content: string) {
   if (!content) return;
+  const clean = stripReasoningBlocks(content) || content;
   try {
-    await navigator.clipboard.writeText(content);
+    await navigator.clipboard.writeText(clean);
     toasts.success(t('agent.msgCopied'));
   } catch (e) {
     toasts.error(`copy failed: ${e}`);
@@ -160,19 +396,79 @@ async function copyAssistantMessage(content: string) {
  *  already listens for — replaces the current selection if any, else
  *  inserts at the cursor; the caret lands at the end of the inserted
  *  text. */
-function insertAssistantMessage(content: string) {
-  if (!content) return;
+function applyAssistantMessage(
+  msg: AgentMessage,
+  mode: 'insert' | 'replace-selection' | 'replace-all' | 'append',
+) {
+  if (!msg.content) return;
   const paneId = tiles.focusedPaneId;
-  if (!paneId || !tabs.activeTab) {
+  const activeTab = tabs.activeTab;
+  if (!paneId || !activeTab) {
     toasts.warning(t('agent.msgInsertNoEditor'));
     return;
   }
+  const unwrapFence =
+    settings.aiAssistantMode === 'edit' ||
+    mode === 'replace-selection' ||
+    mode === 'replace-all';
+  const snippet = extractApplicableMarkdown(msg.content, unwrapFence);
+  if (!snippet) return;
+
+  if (mode === 'replace-selection') {
+    const captured = msg.selectionTarget;
+    if (captured && captured.tabId === activeTab.id) {
+      window.dispatchEvent(
+        new CustomEvent('solomd:insert-markdown', {
+          detail: {
+            snippet,
+            paneId,
+            mode: 'replace-range',
+            replaceFrom: captured.from,
+            replaceTo: captured.to,
+          },
+        }),
+      );
+      toasts.success(isZh.value ? '已替换选中文本（支持 Ctrl+Z 撤销）' : 'Selection replaced (Ctrl+Z to undo)');
+      return;
+    }
+    const liveSel = activeTabSelection.value;
+    if (liveSel && liveSel.tabId === activeTab.id) {
+      window.dispatchEvent(
+        new CustomEvent('solomd:insert-markdown', {
+          detail: {
+            snippet,
+            paneId,
+            mode: 'replace-range',
+            replaceFrom: liveSel.from,
+            replaceTo: liveSel.to,
+          },
+        }),
+      );
+      toasts.success(isZh.value ? '已替换选中文本（支持 Ctrl+Z 撤销）' : 'Selection replaced (Ctrl+Z to undo)');
+      return;
+    }
+  }
+
   window.dispatchEvent(
     new CustomEvent('solomd:insert-markdown', {
-      detail: { snippet: content, paneId },
+      detail: { snippet, paneId, mode },
     }),
   );
-  toasts.success(t('agent.msgInserted'));
+  if (mode === 'replace-all') {
+    toasts.success(isZh.value ? '已应用到整篇笔记（支持 Ctrl+Z 撤销）' : 'Applied to entire note (Ctrl+Z to undo)');
+  } else if (mode === 'append') {
+    toasts.success(isZh.value ? '已追加到笔记末尾' : 'Appended to end of note');
+  } else {
+    toasts.success(t('agent.msgInserted'));
+  }
+}
+
+function canReplaceSelectionFor(msg: AgentMessage): boolean {
+  if (!canInsertIntoEditor.value) return false;
+  const tab = tabs.activeTab;
+  if (!tab) return false;
+  if (msg.selectionTarget && msg.selectionTarget.tabId === tab.id) return true;
+  return Boolean(activeTabSelection.value && activeTabSelection.value.tabId === tab.id);
 }
 
 function autoscroll() {
@@ -186,18 +482,39 @@ async function send() {
   const prompt = draft.value.trim();
   if (!prompt || agent.isStreaming) return;
   errorMsg.value = null;
+  mentionOpen.value = false;
+
+  const selSnap = attachSelection.value ? activeTabSelection.value : null;
+  const selectionTarget = selSnap
+    ? {
+        tabId: selSnap.tabId,
+        from: selSnap.from,
+        to: selSnap.to,
+        originalText: selSnap.text,
+      }
+    : undefined;
+  const notesToRead = [...attachedNotes.value];
 
   // Push user message + empty assistant placeholder. Chunks stream into the
   // placeholder via the `solomd://ai-chunk` listener below.
-  agent.addMessage({ role: 'user', content: prompt });
-  agent.addMessage({ role: 'assistant', content: '' });
+  agent.addMessage({ role: 'user', content: prompt, selectionTarget });
+  agent.addMessage({ role: 'assistant', content: '', selectionTarget });
   draft.value = '';
   autoscroll();
 
+  const activeProfile = settings.aiActiveProfileId
+    ? settings.aiSavedProfiles.find((p) => p.id === settings.aiActiveProfileId) || null
+    : null;
   const cfg = providerById(settings.aiProvider as ProviderId);
-  const apiFormat = cfg?.apiFormat || 'openai';
-  const model = settings.aiModel || cfg?.defaultModel || '';
-  const baseUrl = settings.aiBaseUrl || cfg?.defaultBaseUrl || null;
+  const apiFormat = activeProfile?.apiFormat || cfg?.apiFormat || 'openai';
+  const model = activeProfile?.model || settings.aiModel || cfg?.defaultModel || '';
+  const baseUrl =
+    activeProfile?.baseUrl ||
+    settings.aiBaseUrl ||
+    settings.aiBaseUrls?.[settings.aiProvider] ||
+    cfg?.defaultBaseUrl ||
+    null;
+  const keySlot = activeProfile?.keySlot || null;
 
   // Compose conversation: system + history (excluding the empty placeholder).
   const history = agent.messages
@@ -207,20 +524,22 @@ async function send() {
 
   const ctx = buildVaultContext();
   const noteCtx = buildActiveNoteContext();
-  const systemParts = [SYSTEM_PROMPT];
+  const selCtx = buildSelectionContext();
+  const mentionedCtx = await buildAttachedNotesContext(notesToRead);
+  const modePrompt = buildModeSystemPrompt(settings.aiAssistantMode, Boolean(selCtx));
+  const systemParts = [SYSTEM_PROMPT, modePrompt];
   if (ctx) systemParts.push(ctx);
   if (noteCtx) systemParts.push(noteCtx);
+  if (selCtx) systemParts.push(selCtx);
+  if (mentionedCtx) systemParts.push(mentionedCtx);
   const messages = [
     { role: 'system', content: systemParts.join('\n\n') },
     ...history,
   ];
 
-  // Generate the request id on the frontend so we can wire `currentRunId`
-  // BEFORE invoking the command. Closes a race where a fast backend
-  // failure (ollama 404 on a missing model) emits `ai-error` before the
-  // `await invoke(...)` resolves — without a pre-set `currentRunId`, the
-  // error listener's id-match check drops the event and the panel hangs
-  // on "生成回复中…" with the Stop button stuck on.
+  // Enable vault tools only in Agent mode when a workspace folder is open.
+  const enableTools = hasFolder.value && settings.aiAssistantMode === 'agent';
+
   const requestId =
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? crypto.randomUUID()
@@ -235,14 +554,13 @@ async function send() {
         model,
         messages,
         base_url: baseUrl,
-        // v4.0 — let the model decide which tools to call. The Rust side
-        // passes `null` ⇒ all read-only tools by default; write tools
-        // need explicit `allow_write: true`.
-        tools: null,
-        allow_write: settings.agentAllowWrite,
+        tools: enableTools ? null : [],
+        allow_write: enableTools ? settings.agentAllowWrite : false,
         tool_loop_cap: settings.agentToolLoopCap,
-        workspace: workspace.currentFolder,
+        workspace: workspace.currentFolder || null,
         request_id: requestId,
+        key_slot: keySlot,
+        thinking_effort: settings.aiThinkingEffort,
       },
     });
   } catch (err) {
@@ -271,15 +589,31 @@ async function stop() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  // CJK / IME guard: while the user is mid-composition (e.g. typing
-  // pinyin then pressing Enter to commit a candidate), `e.isComposing`
-  // is true and the Enter belongs to the IME, not to us. Some older
-  // engines emit `keyCode === 229` instead. Either way, never treat
-  // a composition-Enter as "send" — the message would fly out before
-  // the candidate is even inserted into the textarea.
   if (e.isComposing || e.keyCode === 229) return;
-  // Enter sends; Shift+Enter inserts newline. Cmd/Ctrl+Enter also sends
-  // (mirrors the AI rewrite overlay convention) for single-key power users.
+  if (mentionOpen.value && mentionCandidates.value.length > 0) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      mentionIdx.value = (mentionIdx.value + 1) % mentionCandidates.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      mentionIdx.value =
+        (mentionIdx.value - 1 + mentionCandidates.value.length) % mentionCandidates.value.length;
+      return;
+    }
+    if (e.key === 'Enter' || e.key === 'Tab') {
+      e.preventDefault();
+      const target = mentionCandidates.value[mentionIdx.value];
+      if (target) pickMentionNote(target);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      mentionOpen.value = false;
+      return;
+    }
+  }
   if (e.key === 'Enter') {
     const wantsSend = !e.shiftKey || e.metaKey || e.ctrlKey;
     if (wantsSend && canSend.value) {
@@ -298,6 +632,7 @@ let unlistenToolResult: UnlistenFn | null = null;
 let unlistenRunStarted: UnlistenFn | null = null;
 
 onMounted(async () => {
+  void refreshConfiguredProviders();
   unlistenChunk = await listen<{ request_id: string; chunk: string }>(
     'solomd://ai-chunk',
     (e) => {
@@ -411,13 +746,13 @@ onBeforeUnmount(() => {
 const mdCache = new Map<string, string>();
 function assistantHtml(content: string): string {
   const src = content || '';
-  const hit = mdCache.get(src);
+  const cacheKey = `${isZh.value ? 'zh:' : 'en:'}${src}`;
+  const hit = mdCache.get(cacheKey);
   if (hit !== undefined) return hit;
-  const html = sanitizeRenderedHtml(renderMarkdown(src));
-  // Streaming appends a chunk at a time: keep the last few answers only, so a
-  // long conversation does not retain every prefix of every reply.
+  const displayMd = formatAssistantDisplayMarkdown(src, isZh.value);
+  const html = sanitizeRenderedHtml(renderMarkdown(displayMd));
   if (mdCache.size > 40) mdCache.clear();
-  mdCache.set(src, html);
+  mdCache.set(cacheKey, html);
   return html;
 }
 
@@ -492,26 +827,28 @@ function formatArgsInline(args: Record<string, unknown>): string {
 // Reset transient error when the panel falls out of `ready` state.
 watch(stateKey, (k) => {
   if (k !== 'ready') errorMsg.value = null;
+  else void refreshConfiguredProviders();
 });
+watch(
+  () => [settings.aiProvider, settings.aiSavedProfiles.length],
+  () => void refreshConfiguredProviders(),
+);
 </script>
 
 <template>
   <div class="agent-panel rp">
     <header class="rp-head agent-panel__head">
       <span class="rp-title agent-panel__title">{{ t('agent.heading') }}</span>
-      <span class="agent-panel__beta">Beta</span>
       <span class="agent-panel__spacer" />
       <button
         v-if="stateKey === 'ready'"
-        class="rp-chip agent-panel__chip"
-        :class="{ 'is-active agent-panel__chip--on': includeActiveNote }"
+        class="rp-icon-btn agent-panel__icon-btn"
         type="button"
-        :title="t('agent.includeNoteTitle')"
-        :aria-pressed="includeActiveNote"
-        @click="includeActiveNote = !includeActiveNote"
+        :title="isZh ? '多模型与 API 设置' : 'Model & API Settings'"
+        :aria-label="isZh ? '多模型与 API 设置' : 'Model & API Settings'"
+        @click="onOpenAiSettings"
       >
-        <span class="agent-panel__chip-dot" :class="{ 'agent-panel__chip-dot--on': includeActiveNote }" />
-        {{ t('agent.includeNote') }}
+        <Icons name="settings" :size="14" />
       </button>
       <button
         v-if="agent.messages.length"
@@ -534,11 +871,58 @@ watch(stateKey, (k) => {
       </button>
     </header>
 
-    <div v-if="stateKey === 'no-folder'" class="rp-empty agent-panel__empty">
-      {{ t('agent.empty.noFolder') }}
+    <!-- #849 — Multi-Model Quick Switcher + Thinking Effort + Mode Bar -->
+    <div v-if="stateKey === 'ready'" class="agent-panel__toolbar">
+      <div class="agent-panel__model-bar">
+        <select
+          class="agent-panel__select agent-panel__select--model"
+          :value="activeQuickModelKey"
+          :title="isZh ? '快捷切换 AI 模型' : 'Switch AI model'"
+          @change="onQuickModelChange"
+        >
+          <option v-for="opt in quickModelOptions" :key="opt.key" :value="opt.key">
+            {{ opt.label }}
+          </option>
+          <option value="__manage__">⚙ {{ isZh ? '管理多模型…' : 'Manage Models…' }}</option>
+        </select>
+        <select
+          class="agent-panel__select agent-panel__select--effort"
+          :value="settings.aiThinkingEffort"
+          :title="isZh ? '推理深度（Thinking Effort）' : 'Reasoning / Thinking Effort'"
+          @change="onThinkingChange"
+        >
+          <option value="default">{{ isZh ? '思考:默认' : 'Think:Auto' }}</option>
+          <option value="low">{{ isZh ? '思考:低' : 'Think:Low' }}</option>
+          <option value="medium">{{ isZh ? '思考:中' : 'Think:Med' }}</option>
+          <option value="high">{{ isZh ? '思考:高' : 'Think:High' }}</option>
+        </select>
+      </div>
+      <div class="agent-panel__modes" role="tablist" :aria-label="isZh ? '助手模式' : 'Assistant mode'">
+        <button
+          type="button"
+          class="agent-panel__mode-btn"
+          :class="{ 'is-active': settings.aiAssistantMode === 'ask' }"
+          :title="isZh ? '问答模式：围绕文章或选中文本提问与总结' : 'Ask mode: Q&A and summarization'"
+          @click="setMode('ask')"
+        >{{ isZh ? '问答' : 'Ask' }}</button>
+        <button
+          type="button"
+          class="agent-panel__mode-btn"
+          :class="{ 'is-active': settings.aiAssistantMode === 'edit' }"
+          :title="isZh ? '编辑模式：直接输出可一键替换到正文的 Markdown' : 'Edit mode: generate clean Markdown ready to replace selection or note'"
+          @click="setMode('edit')"
+        >{{ isZh ? '改写编辑' : 'Edit' }}</button>
+        <button
+          type="button"
+          class="agent-panel__mode-btn"
+          :class="{ 'is-active': settings.aiAssistantMode === 'agent' }"
+          :title="isZh ? 'Agent 模式：支持检索笔记库与调用工具协同写作' : 'Agent mode: search vault & use workspace tools'"
+          @click="setMode('agent')"
+        >Agent</button>
+      </div>
     </div>
 
-    <div v-else-if="stateKey === 'no-ai'" class="rp-empty agent-panel__empty">
+    <div v-if="stateKey === 'no-ai'" class="rp-empty agent-panel__empty">
       <p>{{ t('agent.empty.noAi') }}</p>
       <button class="rp-btn agent-panel__cta" type="button" @click="onOpenAiSettings">
         {{ t('agent.empty.configureAi') }}
@@ -624,12 +1008,34 @@ watch(stateKey, (k) => {
                 @click="copyAssistantMessage(m.content)"
               >{{ t('agent.msgCopy') }}</button>
               <button
+                v-if="canReplaceSelectionFor(m)"
+                class="rp-btn rp-btn--sm rp-btn--ghost agent-panel__msg-action agent-panel__msg-action--accent"
+                type="button"
+                :title="isZh ? '用此回复替换编辑器中选中的片段' : 'Replace selected passage in editor'"
+                @click="applyAssistantMessage(m, 'replace-selection')"
+              >{{ isZh ? '替换选中' : 'Replace Selection' }}</button>
+              <button
                 class="rp-btn rp-btn--sm rp-btn--ghost agent-panel__msg-action"
                 type="button"
                 :disabled="!canInsertIntoEditor"
                 :title="canInsertIntoEditor ? t('agent.msgInsertTitle') : t('agent.msgInsertNoEditor')"
-                @click="insertAssistantMessage(m.content)"
+                @click="applyAssistantMessage(m, 'insert')"
               >{{ t('agent.msgInsert') }}</button>
+              <button
+                class="rp-btn rp-btn--sm rp-btn--ghost agent-panel__msg-action"
+                type="button"
+                :disabled="!canInsertIntoEditor"
+                :title="isZh ? '追加到当前笔记末尾' : 'Append to end of active note'"
+                @click="applyAssistantMessage(m, 'append')"
+              >{{ isZh ? '追加文末' : 'Append' }}</button>
+              <button
+                v-if="settings.aiAssistantMode === 'edit'"
+                class="rp-btn rp-btn--sm rp-btn--ghost agent-panel__msg-action"
+                type="button"
+                :disabled="!canInsertIntoEditor"
+                :title="isZh ? '用此回复替换整篇当前笔记（可 Ctrl+Z 撤销）' : 'Replace entire active note (Ctrl+Z to undo)'"
+                @click="applyAssistantMessage(m, 'replace-all')"
+              >{{ isZh ? '替换全文' : 'Replace Note' }}</button>
             </div>
           </template>
         </li>
@@ -641,12 +1047,91 @@ watch(stateKey, (k) => {
       <div v-if="errorMsg" class="agent-panel__error">{{ errorMsg }}</div>
 
       <footer class="agent-panel__compose">
+        <!-- #849 — Context chips: Active Note, Live Selection, @Referenced Notes -->
+        <div class="agent-panel__ctx-bar">
+          <button
+            class="rp-chip agent-panel__ctx-chip"
+            :class="{ 'is-active agent-panel__chip--on': includeActiveNote }"
+            type="button"
+            :title="t('agent.includeNoteTitle')"
+            :aria-pressed="includeActiveNote"
+            @click="includeActiveNote = !includeActiveNote"
+          >
+            <span class="agent-panel__chip-dot" :class="{ 'agent-panel__chip-dot--on': includeActiveNote }" />
+            <span>{{ tabs.activeTab ? (includeActiveNote ? (tabs.activeTab.fileName || t('agent.includeNote')) : t('agent.includeNote')) : t('agent.includeNote') }}</span>
+          </button>
+
+          <button
+            v-if="activeTabSelection"
+            class="rp-chip agent-panel__ctx-chip"
+            :class="{ 'is-active agent-panel__chip--on': attachSelection }"
+            type="button"
+            :title="activeTabSelection.text.slice(0, 180)"
+            @click="attachSelection = !attachSelection"
+          >
+            <span>✂ {{ isZh ? `选中 ${activeTabSelection.lineCount} 行` : `${activeTabSelection.lineCount}L selected` }}</span>
+            <span
+              class="agent-panel__ctx-del"
+              role="button"
+              :title="isZh ? '清除选中引用' : 'Clear selection'"
+              @click.stop="agent.clearEditorSelection()"
+            >×</span>
+          </button>
+
+          <span
+            v-for="note in attachedNotes"
+            :key="note.path"
+            class="rp-chip is-active agent-panel__ctx-chip agent-panel__chip--on"
+            :title="note.path"
+          >
+            <span>@{{ note.stem }}</span>
+            <button
+              type="button"
+              class="agent-panel__ctx-del-btn"
+              :title="isZh ? '移除引用笔记' : 'Remove referenced note'"
+              @click="removeAttachedNote(note.path)"
+            >×</button>
+          </span>
+
+          <button
+            v-if="hasFolder && workspaceIndex.entries.length > 0"
+            class="rp-chip agent-panel__ctx-chip"
+            type="button"
+            :title="isZh ? '选择其他笔记加入上下文（也可在输入框输入 @）' : 'Reference another note (or type @ in input)'"
+            @click="triggerAtPickerButton"
+          >
+            + @{{ isZh ? '引用笔记' : 'Note' }}
+          </button>
+        </div>
+
+        <!-- @Note autocomplete popup -->
+        <ul v-if="mentionOpen && mentionCandidates.length > 0" class="agent-panel__mentions" role="listbox">
+          <li
+            v-for="(cand, idx) in mentionCandidates"
+            :key="cand.path"
+            class="agent-panel__mention-item"
+            :class="{ 'is-active': idx === mentionIdx }"
+            role="option"
+            :aria-selected="idx === mentionIdx"
+            @mousedown.prevent="pickMentionNote(cand)"
+          >
+            <span class="agent-panel__mention-stem">{{ cand.stem }}</span>
+            <span class="agent-panel__mention-path">{{ cand.name }}</span>
+          </li>
+        </ul>
+
         <textarea
           ref="inputRef"
           v-model="draft"
           class="rp-textarea agent-panel__input"
-          :placeholder="t('agent.placeholder')"
+          :placeholder="
+            settings.aiAssistantMode === 'edit'
+              ? (isZh ? '输入修改要求（如：润色语气、精简一半、翻译为英文）…' : 'Describe how to edit selection or note…')
+              : (hasFolder ? (isZh ? '输入问题或指令，输入 @ 可引用指定文章…' : 'Ask anything, or type @ to reference a note…') : t('agent.placeholder'))
+          "
           rows="2"
+          @input="updateMentionAutocomplete"
+          @click="updateMentionAutocomplete"
           @keydown="onKeydown"
         ></textarea>
         <div class="agent-panel__compose-foot">
@@ -888,11 +1373,157 @@ watch(stateKey, (k) => {
 /* --- Per-assistant-reply actions (Copy / Insert) ------------------------- */
 .agent-panel__msg-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
   margin-top: 4px;
-  margin-left: -8px;
+  margin-left: -4px;
 }
 .agent-panel__msg-action {
+  color: var(--text-3);
+}
+.agent-panel__msg-action--accent {
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+}
+
+/* --- #849 Multi-Model Toolbar & Context Bar ------------------------------ */
+.agent-panel__toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 12px 8px;
+  border-bottom: var(--bd-hair);
+}
+.agent-panel__model-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.agent-panel__select {
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  border: var(--bd-hair);
+  background: var(--fill-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  outline: none;
+  cursor: pointer;
+}
+.agent-panel__select:hover {
+  background: var(--fill-2, var(--fill-1));
+}
+.agent-panel__select--model {
+  flex: 1 1 0;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.agent-panel__select--effort {
+  flex: 0 0 auto;
+  max-width: 92px;
+}
+.agent-panel__modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--r-md);
+  background: var(--fill-1);
+}
+.agent-panel__mode-btn {
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.agent-panel__mode-btn:hover {
+  color: var(--text);
+}
+.agent-panel__mode-btn.is-active {
+  background: var(--bg-elev, var(--bg));
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.agent-panel__compose {
+  position: relative;
+}
+.agent-panel__ctx-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 7px;
+}
+.agent-panel__ctx-chip {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.agent-panel__ctx-del,
+.agent-panel__ctx-del-btn {
+  margin-left: 3px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.agent-panel__ctx-del:hover,
+.agent-panel__ctx-del-btn:hover {
+  opacity: 1;
+}
+.agent-panel__mentions {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 4px;
+  max-height: 180px;
+  overflow-y: auto;
+  border: var(--bd-hair);
+  border-radius: var(--r-md);
+  background: var(--bg-elev, var(--bg));
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+.agent-panel__mention-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-panel__mention-item:hover,
+.agent-panel__mention-item.is-active {
+  background: var(--accent-soft, var(--fill-1));
+  color: var(--accent-text, var(--text));
+}
+.agent-panel__mention-stem {
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-panel__mention-path {
+  flex: 0 0 auto;
+  font-size: 11px;
   color: var(--text-3);
 }
 
@@ -1000,6 +1631,25 @@ watch(stateKey, (k) => {
   max-width: 100%;
   height: auto;
   border-radius: var(--r-sm);
+}
+.agent-panel__md :deep(details.agent-think) {
+  margin: 0 0 8px;
+  padding: 5px 9px;
+  border-radius: var(--r-md);
+  border: var(--bd-hair);
+  background: var(--fill-1);
+  font-size: 12px;
+  color: var(--text-3);
+}
+.agent-panel__md :deep(details.agent-think > summary) {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+.agent-panel__md :deep(details.agent-think[open] > summary) {
+  margin-bottom: 5px;
 }
 
 .agent-panel__error {

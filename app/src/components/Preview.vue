@@ -379,6 +379,7 @@ let mermaidViewportObserver: IntersectionObserver | null = null;
 let restoringTabScroll = false;
 let explicitLineJumped = false;
 let mermaidRenderPending = false;
+let pendingImageLoads = 0;
 let mermaidSettleTimer: ReturnType<typeof setTimeout> | null = null;
 let userScrolledDuringRender = false;
 
@@ -387,9 +388,12 @@ function markMermaidUserIntent(): void {
   userScrolledDuringRender = true;
 }
 
-/** Only persist a scroll offset once the DOM has its final height. */
+/** Only persist a scroll offset once the DOM has its final height (diagrams + images). */
 function canPersistScrollMemory(): boolean {
-  return !restoringTabScroll && (!mermaidRenderPending || userScrolledDuringRender);
+  return (
+    !restoringTabScroll &&
+    ((!mermaidRenderPending && pendingImageLoads <= 0) || userScrolledDuringRender)
+  );
 }
 
 /**
@@ -513,11 +517,58 @@ async function processMermaid() {
   }, 150);
 }
 
+function processExcalidrawBlocks() {
+  if (!host.value || !props.tabId) return;
+  const blocks = host.value.querySelectorAll<HTMLElement>('.excalidraw-block');
+  if (blocks.length === 0) return;
+  void import('../lib/excalidraw').then(({ findExcalidrawFences }) => {
+    const fences = findExcalidrawFences(props.source || '');
+    const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+    const editLabel = isZh ? '✎ 编辑画板' : '✎ Edit Excalidraw';
+    Array.from(blocks).forEach((wrap, idx) => {
+      if (wrap.dataset.interactiveBound === '1') return;
+      wrap.dataset.interactiveBound = '1';
+      const fence = fences[idx];
+      wrap.classList.add('excalidraw-block--clickable');
+      wrap.setAttribute('role', 'button');
+      wrap.setAttribute('tabindex', '0');
+      wrap.title = isZh ? '点击打开 Excalidraw 交互式画板' : 'Click to edit in Excalidraw';
+      const openFull = (ev: Event) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.dispatchEvent(
+          new CustomEvent('solomd:excalidraw-open', {
+            detail: {
+              tabId: props.tabId,
+              fenceIndex: fence?.index ?? idx,
+              boardId: fence?.boardId ?? '',
+              sceneJson: fence?.body ?? '{}',
+            },
+          }),
+        );
+      };
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'excalidraw-block__edit-btn';
+      editBtn.textContent = editLabel;
+      editBtn.addEventListener('click', openFull);
+      wrap.appendChild(editBtn);
+      wrap.addEventListener('click', openFull);
+      wrap.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          openFull(ev);
+        }
+      });
+    });
+  });
+}
+
 // v4.6 F7 — render ```tldraw fences as static board thumbnails in the preview.
 // The fence body is a TLStoreSnapshot; we ask the runtime adapter (dynamic
 // import) to export it to a printable SVG so non-editing surfaces stay light.
 // The board class survives markdown-it as `code.language-tldraw`.
 async function processWhiteboards() {
+  processExcalidrawBlocks();
   if (!host.value) return;
   const blocks = host.value.querySelectorAll('pre > code.language-tldraw');
   if (blocks.length === 0) return;
@@ -627,6 +678,24 @@ function attachImageOverlayHandlers() {
 
   const images = host.value.querySelectorAll('img');
   for (const img of Array.from(images)) {
+    // #864 — Re-anchor the preview scroll position as async local / MDZip / web
+    // images decode and expand layout height above the target line, preventing
+    // large downward viewport drift after switching from Edit/LiveEdit to Preview.
+    if (!img.complete && (img as HTMLElement).dataset.scrollSettleBound !== '1') {
+      (img as HTMLElement).dataset.scrollSettleBound = '1';
+      pendingImageLoads += 1;
+      let settled = false;
+      const onImgSettled = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        pendingImageLoads = Math.max(0, pendingImageLoads - 1);
+        scheduleMermaidScrollRestore();
+      };
+      const safetyTimer = setTimeout(onImgSettled, 2500);
+      img.addEventListener('load', onImgSettled, { once: true });
+      img.addEventListener('error', onImgSettled, { once: true });
+    }
     if ((img as HTMLElement).dataset.overlayBound === '1') continue;
     (img as HTMLElement).dataset.overlayBound = '1';
     img.addEventListener('click', (e: MouseEvent) => {
@@ -814,6 +883,7 @@ watch(
     // every tab opened afterwards.
     userScrolledDuringRender = false;
     mermaidRenderPending = false;
+    pendingImageLoads = 0;
     explicitLineJumped = false;
     await nextTick();
     restoreTabScroll(newId);
@@ -1693,6 +1763,62 @@ defineExpose({ scrollToLine, openSearch });
 :where(.preview-content) .whiteboard-block--empty {
   color: var(--text-faint);
   font-style: italic;
+}
+:where(.preview-content) .whiteboard-block {
+  position: relative;
+}
+:where(.preview-content) .whiteboard-block__edit-btn,
+:where(.preview-content) .excalidraw-block__edit-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  opacity: 0.88;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+:where(.preview-content) .whiteboard-block__edit-btn:hover,
+:where(.preview-content) .excalidraw-block__edit-btn:hover {
+  opacity: 1;
+  border-color: var(--accent, #ff9f40);
+  color: var(--accent, #ff9f40);
+}
+:where(.preview-content) .excalidraw-block {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 1.5em 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+:where(.preview-content) .excalidraw-block--clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+:where(.preview-content) .excalidraw-block--clickable:hover {
+  border-color: var(--accent, #ff9f40);
+  box-shadow: 0 0 0 1px var(--accent, #ff9f40);
+}
+:where(.preview-content) .excalidraw-block--clickable:focus-visible {
+  outline: 2px solid var(--accent, #ff9f40);
+  outline-offset: 2px;
+}
+@media print {
+  .whiteboard-block__edit-btn,
+  .excalidraw-block__edit-btn {
+    display: none !important;
+  }
 }
 :where(.preview-content) .katex-display {
   /* KaTeX draws tall delimiters, limits and \dfrac a few px past the formula

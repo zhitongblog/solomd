@@ -41,7 +41,9 @@ import {
   filterBlocks,
   expandSnippet,
   indentExpandedSnippet,
+  slashCategoryTitle,
   type SlashBlock,
+  type SlashCategory,
 } from './slash-blocks';
 import { getActiveUserSlashBlocks, formatDynamicTokens } from './user-plugins';
 
@@ -223,7 +225,25 @@ function renderPopup(view: EditorView, initial: SlashState): TooltipView {
       return;
     }
 
+    // #851 — Render compact non-selectable category dividers when browsing the
+    // unfiltered `/` menu so 28+ rich blocks stay scannable at a glance.
+    const isZh = /[\u4e00-\u9fff]/.test(labelOf(SLASH_BLOCKS[0]) || '');
+    let prevCat: SlashCategory | 'custom' | null = null;
+    const showGroups = lastQuery.trim() === '';
+
     filtered.forEach((b, i) => {
+      if (showGroups) {
+        const cat: SlashCategory | 'custom' = b.category ?? 'custom';
+        if (cat !== prevCat) {
+          prevCat = cat;
+          const hdr = document.createElement('div');
+          hdr.className = 'cm-slash-group';
+          hdr.setAttribute('aria-hidden', 'true');
+          hdr.textContent = slashCategoryTitle(b.category, isZh);
+          root.appendChild(hdr);
+        }
+      }
+
       const row = document.createElement('div');
       row.className = 'cm-slash-row';
       row.setAttribute('role', 'option');
@@ -484,43 +504,55 @@ const popupKeymap = Prec.highest(
 
 const slashTheme = EditorView.theme({
   '.cm-slash-popup': {
-    width: '280px',
-    maxHeight: '320px',
+    width: '264px',
+    maxHeight: '348px',
     overflowY: 'auto',
     background: 'var(--bg-elevated, var(--bg, #fff))',
     border: '1px solid var(--border, rgba(0, 0, 0, 0.12))',
-    borderRadius: '6px',
+    borderRadius: '8px',
     boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
     padding: '4px',
-    fontSize: '13px',
+    fontSize: '12.5px',
     fontFamily: 'inherit',
     color: 'var(--text, #222)',
     userSelect: 'none',
   },
+  '.cm-slash-group': {
+    fontSize: '10.5px',
+    fontWeight: '600',
+    letterSpacing: '0.02em',
+    color: 'var(--text-3, var(--text-faint, #888))',
+    padding: '5px 8px 2px',
+    lineHeight: '1.2',
+  },
+  '.cm-slash-group:not(:first-child)': {
+    marginTop: '3px',
+    borderTop: '1px solid var(--hairline, rgba(128, 128, 128, 0.14))',
+  },
   '.cm-slash-row': {
     display: 'flex',
     alignItems: 'center',
-    gap: '8px',
-    padding: '6px 8px',
-    borderRadius: '4px',
+    gap: '7px',
+    padding: '3.5px 7px',
+    borderRadius: '5px',
     cursor: 'pointer',
-    lineHeight: '1.3',
+    lineHeight: '1.25',
   },
   '.cm-slash-row--active': {
     background: 'var(--bg-hover, rgba(255, 159, 64, 0.18))',
   },
   '.cm-slash-icon': {
     display: 'inline-flex',
-    width: '22px',
-    height: '22px',
-    minWidth: '22px',
+    width: '20px',
+    height: '20px',
+    minWidth: '20px',
     alignItems: 'center',
     justifyContent: 'center',
     background: 'var(--bg-soft, rgba(0, 0, 0, 0.04))',
     color: 'var(--text-muted, #666)',
     borderRadius: '4px',
     fontFamily: 'var(--font-mono, "JetBrains Mono", Menlo, monospace)',
-    fontSize: '11px',
+    fontSize: '10.5px',
     fontWeight: '600',
   },
   '.cm-slash-label': {

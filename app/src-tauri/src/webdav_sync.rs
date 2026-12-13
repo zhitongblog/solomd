@@ -669,6 +669,120 @@ pub fn sync_get_workspace_shard_info(workspace: String) -> Result<WorkspaceShard
     })
 }
 
+fn pending_local_push_marker_path(workspace: &Path) -> PathBuf {
+    workspace.join(SYNC_META_DIR).join("pending-push.json")
+}
+
+pub fn mark_pending_local_push(workspace: &Path, reason: Option<&str>) {
+    let marker = pending_local_push_marker_path(workspace);
+    if let Some(parent) = marker.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let payload = serde_json::json!({
+        "pending": true,
+        "reason": reason.unwrap_or("本地修改待同步上传"),
+        "updated_at": now_unix_secs(),
+    });
+    if let Ok(bytes) = serde_json::to_vec(&payload) {
+        let _ = std::fs::write(&marker, bytes);
+    }
+}
+
+pub fn clear_pending_local_push(workspace: &Path) {
+    let marker = pending_local_push_marker_path(workspace);
+    if marker.exists() {
+        let _ = std::fs::remove_file(marker);
+    }
+}
+
+pub fn has_pending_local_push(workspace: &Path) -> bool {
+    pending_local_push_marker_path(workspace).is_file()
+}
+
+#[tauri::command]
+pub fn sync_mark_pending_push(workspace: String, reason: Option<String>) -> Result<(), String> {
+    let ws = validate_workspace_dir(&workspace, "Open a workspace folder first")?;
+    mark_pending_local_push(&ws, reason.as_deref());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_has_pending_push(workspace: String) -> Result<bool, String> {
+    let ws = validate_workspace_dir(&workspace, "Open a workspace folder first")?;
+    Ok(has_pending_local_push(&ws))
+}
+
+/// #865 — When an uncommitted local push transaction is pending (`pending-push.json`)
+/// and `target_local` does NOT exist on local disk, skip re-downloading `local_rel`
+/// if `local_base` already tracked `local_rel` with the exact same `sha256` as the
+/// remote manifest (meaning the cloud copy was NOT edited since our last sync, and
+/// the missing local file was locally deleted or renamed awaiting push).
+pub fn should_skip_pull_for_local_delete(
+    workspace: &Path,
+    target_local: &Path,
+    local_rel: &str,
+    remote_sha: Option<&str>,
+    local_base: Option<&SyncFolderManifest>,
+) -> bool {
+    if target_local.exists() || is_sync_tree_meta(Path::new(local_rel)) {
+        return false;
+    }
+    if !has_pending_local_push(workspace) {
+        return false;
+    }
+    let Some(r_sha) = remote_sha.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    local_base
+        .and_then(|b| b.files.get(local_rel))
+        .is_some_and(|base_entry| !base_entry.sha256.is_empty() && base_entry.sha256 == r_sha)
+}
+
+/// #865 — Validate downloaded plaintext SHA-256 against `expected_sha256` from the
+/// remote manifest before writing atomically via a temporary sibling file. Refuses to
+/// overwrite a local copy with a truncated / corrupted remote file and logs the failure.
+pub fn verify_and_write_pulled_file(
+    local_rel: &str,
+    target_local: &Path,
+    raw_plain_bytes: &[u8],
+    final_write_bytes: &[u8],
+    expected_sha256: Option<&str>,
+    channel: &str,
+) -> Result<bool, String> {
+    if let Some(exp) = expected_sha256.filter(|s| !s.is_empty()) {
+        let actual = sha256_hex(raw_plain_bytes);
+        if actual != exp {
+            append_sync_log(
+                channel,
+                "pull",
+                &format!(
+                    "⚠️ 检测到远端残缺或校验不匹配文件，已拒绝覆盖本地副本: {local_rel} (期望 sha256={exp}, 实际 sha256={actual})"
+                ),
+            );
+            return Ok(false);
+        }
+    }
+    if let Some(parent) = target_local.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("创建本地目录失败 ({local_rel}): {e}"))?;
+        let leaf = target_local
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("pull");
+        let tmp_name = format!(".solomd-tmp-{}-{leaf}", std::process::id());
+        let tmp_path = parent.join(tmp_name);
+        if std::fs::write(&tmp_path, final_write_bytes).is_ok() {
+            if std::fs::rename(&tmp_path, target_local).is_ok() {
+                return Ok(true);
+            }
+            let _ = std::fs::remove_file(&tmp_path);
+        }
+    }
+    std::fs::write(target_local, final_write_bytes)
+        .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
+    Ok(true)
+}
+
 /// #757 — Select stale remote shard manifests to garbage-collect when shard count exceeds
 /// `max_shards` (default 5). Only prunes shards older than `max_age_secs` (default 30 days),
 /// ALWAYS keeping at least the single newest shard and NEVER deleting `own_shard_name`.
@@ -1545,6 +1659,17 @@ pub fn reconcile_remotely_deleted_local_files(
         {
             continue;
         }
+        // #865 — If `local_base` already recorded this exact (or newer) tombstone,
+        // this device already processed that historical deletion; any file now at
+        // `local_rel` was recreated/renamed back onto this path locally after the
+        // last sync and MUST NOT be wiped out before push runs.
+        if local_base.is_some_and(|b| {
+            b.tombstones.get(local_rel).is_some_and(|bt| {
+                bt.deleted_at >= tomb.deleted_at && bt.deleted_sha256 == tomb.deleted_sha256
+            })
+        }) {
+            continue;
+        }
         let Ok(local_path) = resolve_safe_workspace_rel(workspace, local_rel) else {
             continue;
         };
@@ -1759,13 +1884,36 @@ pub fn sync_local_dirs_from_manifest(
         push_ancestor_dirs(rel, &mut remote_active_dirs);
     }
 
+    let pending_local_push = has_pending_local_push(workspace);
+    let mut base_known_dirs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    if let Some(base) = local_base {
+        for d in &base.dirs {
+            let clean = d.replace('\\', "/");
+            let clean = clean.trim_matches('/');
+            if !clean.is_empty() {
+                base_known_dirs.insert(clean.to_string());
+                push_ancestor_dirs(clean, &mut base_known_dirs);
+            }
+        }
+        for rel in base.files.keys() {
+            push_ancestor_dirs(rel, &mut base_known_dirs);
+        }
+    }
+
     // 1. Ensure all remote 1st-level & recursive subdirectories exist locally
     for dir_rel in &remote_active_dirs {
         let Ok(target) = resolve_safe_workspace_rel(workspace, dir_rel) else {
             continue;
         };
-        if !target.exists() && std::fs::create_dir_all(&target).is_ok() {
-            created += 1;
+        if !target.exists() {
+            // #865 — Do not resurrect a directory that was already known in `local_base`
+            // and just deleted/renamed locally while a push transaction is pending.
+            if pending_local_push && base_known_dirs.contains(dir_rel) {
+                continue;
+            }
+            if std::fs::create_dir_all(&target).is_ok() {
+                created += 1;
+            }
         }
     }
 
@@ -1790,7 +1938,10 @@ pub fn sync_local_dirs_from_manifest(
             }
         }
     }
-    for d in remote_manifest.dir_tombstones.keys() {
+    for (d, rem_ts) in &remote_manifest.dir_tombstones {
+        if local_base.is_some_and(|b| b.dir_tombstones.get(d).is_some_and(|bt| *bt >= *rem_ts)) {
+            continue;
+        }
         let clean = d.replace('\\', "/");
         let clean = clean.trim_matches('/');
         if !clean.is_empty() && !remote_active_dirs.contains(clean) {
@@ -2367,6 +2518,7 @@ fn write_local_base_manifest_after_push(
     }
     updated.dirs = next_dirs;
     write_local_base_manifest(workspace, &updated);
+    clear_pending_local_push(workspace);
 }
 
 /// #782 — Pre-flight cloud manifest check before running Repair Upload:
@@ -4924,6 +5076,10 @@ pub async fn webdav_push_workspace(
     trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
+    if let Ok(ws) = validate_workspace_dir(&workspace, "") {
+        mark_pending_local_push(&ws, trigger_reason.as_deref());
+    }
+    let ws_copy = workspace.clone();
     let res = webdav_push_workspace_inner(
         workspace,
         url,
@@ -4939,6 +5095,11 @@ pub async fn webdav_push_workspace(
         trigger_reason,
     )
     .await;
+    if res.is_ok() {
+        if let Ok(ws) = validate_workspace_dir(&ws_copy, "") {
+            clear_pending_local_push(&ws);
+        }
+    }
     finalize_sync_command_result("webdav", "push", res)
 }
 
@@ -5651,6 +5812,16 @@ async fn webdav_pull_workspace_inner(
                 }
 
                 if let Some(me) = manifest_entry {
+                    if should_skip_pull_for_local_delete(
+                        &ws_path,
+                        &local_target,
+                        &local_rel,
+                        Some(me.sha256.as_str()),
+                        local_base.as_ref(),
+                    ) {
+                        skipped += 1;
+                        continue;
+                    }
                     if local_target.exists() {
                         if let Ok(existing_bytes) = std::fs::read(&local_target) {
                             if sha256_hex(&existing_bytes) == me.sha256 {
@@ -5749,15 +5920,22 @@ async fn webdav_pull_workspace_inner(
                     }
                 }
                 let write_bytes = if let Some(ref fm) = folder_manifest {
-                    resolve_pull_tree_order_bytes(&ws_path, &local_rel, &local_target, plain_bytes, fm)
+                    resolve_pull_tree_order_bytes(&ws_path, &local_rel, &local_target, plain_bytes.clone(), fm)
                 } else {
-                    plain_bytes
+                    plain_bytes.clone()
                 };
-                if let Some(parent) = local_target.parent() {
-                    let _ = std::fs::create_dir_all(parent);
+                let expected_sha = manifest_entry.map(|me| me.sha256.as_str());
+                if !verify_and_write_pulled_file(
+                    &local_rel,
+                    &local_target,
+                    &plain_bytes,
+                    &write_bytes,
+                    expected_sha,
+                    "webdav",
+                )? {
+                    skipped += 1;
+                    continue;
                 }
-                std::fs::write(&local_target, &write_bytes)
-                    .map_err(|e| format!("Write error for {local_rel}: {e}"))?;
                 downloaded_or_matched.insert(local_rel.clone());
                 downloaded += 1;
                 let total_est = remote_to_entry.len().max(downloaded + skipped);
@@ -6689,6 +6867,10 @@ pub async fn cloud_vault_push_workspace(
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
     log_sync_trigger_reason("local_vault", "push", trigger_reason.as_deref());
+    if let Ok(ws) = validate_workspace_dir(&workspace, "") {
+        mark_pending_local_push(&ws, trigger_reason.as_deref());
+    }
+    let ws_copy = workspace.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
         let ws = validate_workspace_dir(&workspace, "请先打开一个笔记文件夹 (Open a workspace folder first)")?;
         cloud_vault_push_full_options_inner(
@@ -6705,6 +6887,11 @@ pub async fn cloud_vault_push_workspace(
     .await
     .map_err(|e| format!("join: {e}"))
     .and_then(|inner| inner);
+    if res.is_ok() {
+        if let Ok(ws) = validate_workspace_dir(&ws_copy, "") {
+            clear_pending_local_push(&ws);
+        }
+    }
     finalize_sync_command_result("local_vault", "push", res)
 }
 
@@ -9856,6 +10043,16 @@ async fn baidu_pull_folder(
 
             // Incremental check: skip download if local file already matches remote manifest SHA-256
             if let Some(me) = manifest_entry {
+                if should_skip_pull_for_local_delete(
+                    workspace,
+                    &local_target,
+                    &local_rel,
+                    Some(me.sha256.as_str()),
+                    local_base.as_ref(),
+                ) {
+                    skipped += 1;
+                    continue;
+                }
                 if local_target.exists() {
                     if let Ok(existing_bytes) = std::fs::read(&local_target) {
                         if sha256_hex(&existing_bytes) == me.sha256 {
@@ -9977,16 +10174,22 @@ async fn baidu_pull_folder(
             }
 
             let write_bytes = if let Some(ref fm) = manifest_opt {
-                resolve_pull_tree_order_bytes(workspace, &local_rel, &local_target, plain_bytes, fm)
+                resolve_pull_tree_order_bytes(workspace, &local_rel, &local_target, plain_bytes.clone(), fm)
             } else {
-                plain_bytes
+                plain_bytes.clone()
             };
-            if let Some(parent) = local_target.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("创建本地目录失败: {e}"))?;
+            let expected_sha = manifest_entry.map(|me| me.sha256.as_str());
+            if !verify_and_write_pulled_file(
+                &local_rel,
+                &local_target,
+                &plain_bytes,
+                &write_bytes,
+                expected_sha,
+                "cloud_api",
+            )? {
+                failed_downloads.push((local_rel.clone(), "远端文件校验不匹配（可能未上传完整）".into()));
+                continue;
             }
-            std::fs::write(&local_target, &write_bytes)
-                .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
             downloaded_or_matched.insert(local_rel.clone());
             downloaded += 1;
             let total_est = remote_to_entry.len().max(downloaded + skipped);
@@ -10455,6 +10658,16 @@ async fn onedrive_pull_folder(
             .as_ref()
             .and_then(|m| m.files.get(local_rel))
             .map(|e| e.sha256.as_str());
+        if should_skip_pull_for_local_delete(
+            workspace,
+            &target_local,
+            local_rel,
+            Some(entry.sha256.as_str()),
+            local_base.as_ref(),
+        ) {
+            skipped += 1;
+            continue;
+        }
 
         if target_local.is_file() {
             if let Ok(existing) = std::fs::read(&target_local) {
@@ -10509,18 +10722,25 @@ async fn onedrive_pull_folder(
         } else {
             raw_bytes
         };
-        let plain_bytes = resolve_pull_tree_order_bytes(
+        let write_bytes = resolve_pull_tree_order_bytes(
             workspace,
             local_rel,
             &target_local,
-            plain_bytes,
+            plain_bytes.clone(),
             &manifest,
         );
-        if let Some(parent) = target_local.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if !verify_and_write_pulled_file(
+            local_rel,
+            &target_local,
+            &plain_bytes,
+            &write_bytes,
+            Some(entry.sha256.as_str()),
+            "cloud_api",
+        )? {
+            skipped += 1;
+            continue;
         }
-        std::fs::write(&target_local, &plain_bytes)
-            .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
+        let plain_bytes = write_bytes;
         let _ = save_local_version_snapshot(
             workspace,
             local_rel,
@@ -10973,6 +11193,16 @@ async fn dropbox_pull_folder(
             .as_ref()
             .and_then(|m| m.files.get(local_rel))
             .map(|e| e.sha256.as_str());
+        if should_skip_pull_for_local_delete(
+            workspace,
+            &target_local,
+            local_rel,
+            Some(entry.sha256.as_str()),
+            local_base.as_ref(),
+        ) {
+            skipped += 1;
+            continue;
+        }
 
         if target_local.is_file() {
             if let Ok(existing) = std::fs::read(&target_local) {
@@ -11025,18 +11255,25 @@ async fn dropbox_pull_folder(
         } else {
             raw_bytes
         };
-        let plain_bytes = resolve_pull_tree_order_bytes(
+        let write_bytes = resolve_pull_tree_order_bytes(
             workspace,
             local_rel,
             &target_local,
-            plain_bytes,
+            plain_bytes.clone(),
             &manifest,
         );
-        if let Some(parent) = target_local.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if !verify_and_write_pulled_file(
+            local_rel,
+            &target_local,
+            &plain_bytes,
+            &write_bytes,
+            Some(entry.sha256.as_str()),
+            "cloud_api",
+        )? {
+            skipped += 1;
+            continue;
         }
-        std::fs::write(&target_local, &plain_bytes)
-            .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
+        let plain_bytes = write_bytes;
         let _ = save_local_version_snapshot(
             workspace,
             local_rel,
@@ -11664,6 +11901,16 @@ async fn alipan_pull_folder(
             .and_then(|m| m.files.get(local_rel))
             .map(|e| e.sha256.as_str());
 
+        if should_skip_pull_for_local_delete(
+            workspace,
+            &target_local,
+            local_rel,
+            Some(entry.sha256.as_str()),
+            local_base.as_ref(),
+        ) {
+            skipped += 1;
+            continue;
+        }
         if target_local.is_file() {
             if let Ok(existing) = std::fs::read(&target_local) {
                 let local_sha = sha256_hex(&existing);
@@ -11720,18 +11967,25 @@ async fn alipan_pull_folder(
         } else {
             raw_bytes
         };
-        let plain_bytes = resolve_pull_tree_order_bytes(
+        let write_bytes = resolve_pull_tree_order_bytes(
             workspace,
             local_rel,
             &target_local,
-            plain_bytes,
+            plain_bytes.clone(),
             &manifest,
         );
-        if let Some(parent) = target_local.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if !verify_and_write_pulled_file(
+            local_rel,
+            &target_local,
+            &plain_bytes,
+            &write_bytes,
+            Some(entry.sha256.as_str()),
+            "cloud_api",
+        )? {
+            skipped += 1;
+            continue;
         }
-        std::fs::write(&target_local, &plain_bytes)
-            .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
+        let plain_bytes = write_bytes;
         let _ = save_local_version_snapshot(
             workspace,
             local_rel,
@@ -12399,6 +12653,16 @@ async fn gdrive_pull_folder(
             .and_then(|m| m.files.get(local_rel))
             .map(|e| e.sha256.as_str());
 
+        if should_skip_pull_for_local_delete(
+            workspace,
+            &target_local,
+            local_rel,
+            Some(entry.sha256.as_str()),
+            local_base.as_ref(),
+        ) {
+            skipped += 1;
+            continue;
+        }
         if target_local.is_file() {
             if let Ok(existing) = std::fs::read(&target_local) {
                 let local_sha = sha256_hex(&existing);
@@ -12455,18 +12719,25 @@ async fn gdrive_pull_folder(
         } else {
             raw_bytes
         };
-        let plain_bytes = resolve_pull_tree_order_bytes(
+        let write_bytes = resolve_pull_tree_order_bytes(
             workspace,
             local_rel,
             &target_local,
-            plain_bytes,
+            plain_bytes.clone(),
             &manifest,
         );
-        if let Some(parent) = target_local.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if !verify_and_write_pulled_file(
+            local_rel,
+            &target_local,
+            &plain_bytes,
+            &write_bytes,
+            Some(entry.sha256.as_str()),
+            "cloud_api",
+        )? {
+            skipped += 1;
+            continue;
         }
-        std::fs::write(&target_local, &plain_bytes)
-            .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
+        let plain_bytes = write_bytes;
         let _ = save_local_version_snapshot(
             workspace,
             local_rel,
@@ -13251,6 +13522,16 @@ async fn r2_pull_folder(
             .and_then(|m| m.files.get(local_rel))
             .map(|e| e.sha256.as_str());
 
+        if should_skip_pull_for_local_delete(
+            workspace,
+            &target_local,
+            local_rel,
+            Some(entry.sha256.as_str()),
+            local_base.as_ref(),
+        ) {
+            skipped += 1;
+            continue;
+        }
         if target_local.is_file() {
             if let Ok(existing) = std::fs::read(&target_local) {
                 let local_sha = sha256_hex(&existing);
@@ -13293,18 +13574,25 @@ async fn r2_pull_folder(
         } else {
             raw_bytes
         };
-        let plain_bytes = resolve_pull_tree_order_bytes(
+        let write_bytes = resolve_pull_tree_order_bytes(
             workspace,
             local_rel,
             &target_local,
-            plain_bytes,
+            plain_bytes.clone(),
             &manifest,
         );
-        if let Some(parent) = target_local.parent() {
-            let _ = std::fs::create_dir_all(parent);
+        if !verify_and_write_pulled_file(
+            local_rel,
+            &target_local,
+            &plain_bytes,
+            &write_bytes,
+            Some(entry.sha256.as_str()),
+            "cloud_api",
+        )? {
+            skipped += 1;
+            continue;
         }
-        std::fs::write(&target_local, &plain_bytes)
-            .map_err(|e| format!("写入本地文件 {local_rel} 失败: {e}"))?;
+        let plain_bytes = write_bytes;
         let _ = save_local_version_snapshot(
             workspace,
             local_rel,
@@ -13366,6 +13654,10 @@ pub async fn cloud_api_push_workspace(
     trigger_reason: Option<String>,
 ) -> Result<WebdavSyncResult, String> {
     set_sync_app_handle(&app);
+    if let Ok(ws) = validate_workspace_dir(&workspace, "") {
+        mark_pending_local_push(&ws, trigger_reason.as_deref());
+    }
+    let ws_copy = workspace.clone();
     let res = cloud_api_push_workspace_inner(
         workspace,
         provider,
@@ -13381,6 +13673,11 @@ pub async fn cloud_api_push_workspace(
         trigger_reason,
     )
     .await;
+    if res.is_ok() {
+        if let Ok(ws) = validate_workspace_dir(&ws_copy, "") {
+            clear_pending_local_push(&ws);
+        }
+    }
     finalize_sync_command_result("cloud_api", "push", res)
 }
 
@@ -16977,5 +17274,108 @@ mod tests {
             !err.contains("冲突类型：云端版本较新"),
             "second file must NOT fall through to 云端版本较新, got:\n{err}"
         );
+    }
+
+    #[test]
+    fn issue_865_interrupted_dir_rename_preserves_local_rename_and_rejects_corrupt_pull() {
+        let dir_a = tempfile::tempdir().unwrap();
+        let pc_a = dir_a.path();
+
+        let old_dir = "01 测试文件夹/04 笔记同步测试/02 同步目录-2";
+        let new_dir = "01 测试文件夹/04 笔记同步测试/02 同步目录2";
+        let old_rel = format!("{old_dir}/同步测试文件_2-1.md");
+        let new_rel = format!("{new_dir}/同步测试文件_2-1.md");
+        let content = b"# Sync test 2-1\n";
+        let sha = sha256_hex(content);
+
+        // Simulate baseline where `02 同步目录2` was previously renamed to `02 同步目录-2`
+        // (so `new_rel` and `new_dir` exist in historical tombstones of BOTH `local_base` and `remote`).
+        let mut local_base = SyncFolderManifest::default();
+        local_base.dirs.push(old_dir.to_string());
+        local_base.files.insert(
+            old_rel.clone(),
+            SyncFileManifestEntry {
+                local_rel: old_rel.clone(),
+                remote_rel: old_rel.clone(),
+                sha256: sha.clone(),
+                size: content.len() as u64,
+                updated_at: 1000,
+                encrypted: false,
+                client_id: Some("ws_a".into()),
+                rev: 2,
+                prev_sha256: None,
+            },
+        );
+        local_base.tombstones.insert(
+            new_rel.clone(),
+            ManifestTombstone {
+                deleted_at: 900,
+                deleted_sha256: sha.clone(),
+                deleted_rev: 2,
+                client_id: Some("ws_a".into()),
+            },
+        );
+        local_base.dir_tombstones.insert(new_dir.to_string(), 900);
+        let remote_manifest = local_base.clone();
+
+        // Now PC A renames `02 同步目录-2` -> `02 同步目录2` locally, marks pending push,
+        // and network disconnects before push finishes!
+        std::fs::create_dir_all(pc_a.join(new_dir)).unwrap();
+        std::fs::write(pc_a.join(&new_rel), content).unwrap();
+        mark_pending_local_push(pc_a, Some("文件夹改名触发自动上传"));
+        assert!(has_pending_local_push(pc_a));
+
+        // Even if a pull runs BEFORE the pending push resumes:
+        // 1) `should_skip_pull_for_local_delete` must skip re-downloading `old_rel` because
+        //    `remote_sha == local_base.sha` and `pending-push` is active.
+        assert!(should_skip_pull_for_local_delete(
+            pc_a,
+            &pc_a.join(&old_rel),
+            &old_rel,
+            Some(sha.as_str()),
+            Some(&local_base),
+        ));
+        //    Whereas if PC B genuinely modified `old_rel` on cloud (`sha_b != sha`), it MUST NOT skip!
+        assert!(!should_skip_pull_for_local_delete(
+            pc_a,
+            &pc_a.join(&old_rel),
+            &old_rel,
+            Some("newer_remote_sha_from_pc_b"),
+            Some(&local_base),
+        ));
+
+        // 2) `reconcile_remotely_deleted_local_files` MUST NOT delete `new_rel` due to the
+        //    already-synced historical tombstone in `local_base.tombstones`!
+        let (removed_files, conflicts) =
+            reconcile_remotely_deleted_local_files(pc_a, &remote_manifest, Some(&local_base), 5, "cloud_api");
+        assert_eq!(removed_files, 0, "locally renamed folder files must NOT be wiped by historical tombstone");
+        assert_eq!(conflicts, 0);
+        assert!(pc_a.join(&new_rel).is_file());
+
+        // 3) `sync_local_dirs_from_manifest` MUST NOT recreate empty `old_dir` while push is pending!
+        let (created_dirs, removed_dirs) =
+            sync_local_dirs_from_manifest(pc_a, &remote_manifest, Some(&local_base), "cloud_api");
+        assert_eq!(created_dirs, 0, "locally renamed-away old_dir must NOT be resurrected during pending push");
+        assert_eq!(removed_dirs, 0);
+        assert!(!pc_a.join(old_dir).exists());
+
+        // 4) Incomplete / corrupt remote download MUST be rejected without overwriting intact local copy!
+        let intact_path = pc_a.join(&new_rel);
+        let corrupt_bytes = b"# Sync te"; // truncated mid-transfer
+        let wrote = verify_and_write_pulled_file(
+            &new_rel,
+            &intact_path,
+            corrupt_bytes,
+            corrupt_bytes,
+            Some(sha.as_str()),
+            "cloud_api",
+        )
+        .unwrap();
+        assert!(!wrote, "truncated/corrupt download must be rejected");
+        assert_eq!(std::fs::read(&intact_path).unwrap(), content, "local copy must stay intact");
+
+        // Once push completes cleanly, `clear_pending_local_push` clears the marker.
+        clear_pending_local_push(pc_a);
+        assert!(!has_pending_local_push(pc_a));
     }
 }

@@ -15,7 +15,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, undo as cmUndo, r
 import { searchKeymap, search, openSearchPanel, closeSearchPanel, getSearchQuery, setSearchQuery, searchPanelOpen, selectNextOccurrence } from '@codemirror/search';
 import { createFindPanel, setFindPanelReplaceExpanded, selectAllOccurrencesCommand, type FindPanelLabels } from '../lib/cm-find-panel';
 import { tabCaretMemory, tabTopLineMemory, type TabCaretSnapshot } from '../lib/scroll-memory';
-import { syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching, indentUnit } from '@codemirror/language';
+import { syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching, indentUnit, syntaxTree } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { yamlFrontmatter } from '@codemirror/lang-yaml';
 import { cjkFriendlyEmphasis } from '../lib/cm-cjk-emphasis';
@@ -84,7 +84,7 @@ import { transformCase, nextCaseInCycle, caseTargetRange, type CaseMode } from '
 import { applyFormat, applyHighlightColor, FORMAT_KINDS, listIndentEdit, type FormatKind } from '../lib/md-format';
 import { useFormatHints } from '../composables/useFormatHints';
 import { useTabsStore } from '../stores/tabs';
-import { useSettingsStore, buildEditorFontStack } from '../stores/settings';
+import { useSettingsStore, buildEditorFontStack, themeFamily } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { useWorkspaceStore } from '../stores/workspace';
 import type { Tab } from '../types';
@@ -107,6 +107,7 @@ import {
 import { applySearchMarksIn, clearSearchMarksIn, findPreviewHitsInText } from '../lib/preview-search-hits';
 import { HEADER_ROW, commonIndent } from '../lib/table-cell-edit';
 import { findTldrawFences, replaceBoardSnapshot } from '../lib/tldraw-board';
+import { findExcalidrawFences } from '../lib/excalidraw';
 import { dragAwareExtension } from '../lib/cm-drag-aware';
 import { imagePasteExtension, insertImageFromPath as cmInsertImageFromPath, imageTextFromPath, handleTextareaImagePaste, getPlainTextFromClipboardData, readClipboardTextFallback, type ImagePasteOptions } from '../lib/cm-image-paste';
 import {
@@ -158,7 +159,10 @@ import { focusCodeMirrorWithoutScroll, preservePointerFocusScroll } from '../lib
 import { cjkDoubleClickSelection } from '../lib/cm-cjk-dblclick';
 import { installSvgImageFallbacks, rewriteImageUrls } from '../lib/image-resolve';
 import { computeMinimalTextChange, findNearestAnchorLine } from '../lib/external-reload-scroll';
-import { SLASH_BLOCKS, filterBlocks, expandSnippet, indentExpandedSnippet } from '../lib/slash-blocks';
+import { SLASH_BLOCKS, filterBlocks, expandSnippet, indentExpandedSnippet, slashCategoryTitle, type SlashCategory } from '../lib/slash-blocks';
+import { classifyProseLineText, convertLineBlockType, type BlockConvertTarget, type DetectedBlockKind } from '../lib/block-switcher';
+import BlockTypeMenu from './BlockTypeMenu.vue';
+import { useAgentPanelStore } from '../stores/agentPanel';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
 import { isWindowsEditorRuntime, shouldUsePlainWindowsEditor } from '../lib/platform';
 import { isAndroid, isIOS, isMobile, usesCommandKey } from '../lib/platform';
@@ -278,6 +282,7 @@ const tabs = useTabsStore();
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
 const workspaceIndex = useWorkspaceIndexStore();
+const agentPanelStore = useAgentPanelStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
 
@@ -1055,7 +1060,7 @@ const plainParsedBlocks = computed<PlainBlock[]>(() => {
     }
     const isTableBlock = parseTable(block.text) !== null;
     const isMermaid =
-      /^\s*(`{3,}|~{3,})\s*mermaid\b/i.test(block.text) ||
+      /^\s*(`{3,}|~{3,})\s*(?:mermaid|excalidraw)\b/i.test(block.text) ||
       (Boolean(plantumlKey) && /^\s*(`{3,}|~{3,})\s*(?:plantuml|puml)\b/i.test(block.text));
     const isCodeFence = !isMermaid && /^\s*(`{3,}|~{3,})/.test(block.text);
     const isImageBlock = isStandaloneImageLine(block.text);
@@ -1462,6 +1467,53 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
     }
   }
 
+  const excalidrawBlocks = hostEl.querySelectorAll<HTMLElement>('.plain-block__render .excalidraw-block');
+  if (excalidrawBlocks.length > 0) {
+    const exFences = findExcalidrawFences(plainText.value || '');
+    const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+    const editLabel = isZh ? '✎ 编辑画板' : '✎ Edit Excalidraw';
+    Array.from(excalidrawBlocks).forEach((wrap, idx) => {
+      if (wrap.dataset.interactiveBound === '1') return;
+      wrap.dataset.interactiveBound = '1';
+      wrap.classList.add('excalidraw-block--interactive');
+      wrap.setAttribute('role', 'button');
+      wrap.setAttribute('tabindex', '0');
+      wrap.title = isZh ? '点击打开 Excalidraw 交互式画板' : 'Click to edit in Excalidraw';
+      const fence = exFences[idx];
+      const openEditor = (ev: Event) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const latestFences = findExcalidrawFences(plainText.value || '');
+        const resolved =
+          (fence?.boardId ? latestFences.find((f) => f.boardId === fence.boardId) : undefined) ??
+          latestFences[idx] ??
+          fence;
+        window.dispatchEvent(
+          new CustomEvent('solomd:excalidraw-open', {
+            detail: {
+              tabId: props.tab.id,
+              fenceIndex: resolved?.index ?? idx,
+              boardId: resolved?.boardId ?? '',
+              sceneJson: resolved?.body ?? '{}',
+            },
+          }),
+        );
+      };
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'excalidraw-block__edit-btn';
+      btn.textContent = editLabel;
+      btn.addEventListener('click', openEditor);
+      wrap.appendChild(btn);
+      wrap.addEventListener('click', openEditor);
+      wrap.addEventListener('keydown', (ev) => {
+        if ((ev as KeyboardEvent).key === 'Enter' || (ev as KeyboardEvent).key === ' ') {
+          openEditor(ev);
+        }
+      });
+    });
+  }
+
   const tldrawBlocks = hostEl.querySelectorAll('.plain-block__render pre > code.language-tldraw');
   if (tldrawBlocks.length === 0) {
     // No boards to swap in — the remaining code blocks are final, so hand
@@ -1668,7 +1720,20 @@ function emitPlainCursorAndSelection() {
       line,
     });
     emit('cursor', line, col + 1);
-    emit('selection', plainSelectionText());
+    const selText = plainSelectionText();
+    emit('selection', selText);
+    if (selText) {
+      const s0 = Math.min(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+      const s1 = Math.max(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+      const baseOff = plainBlockEditStart(block);
+      agentPanelStore.setEditorSelection({
+        tabId: props.tab.id,
+        fileName: props.tab.fileName,
+        text: selText,
+        from: baseOff + s0,
+        to: baseOff + s1,
+      });
+    }
     if ((el.selectionStart ?? 0) === (el.selectionEnd ?? 0)) {
       maybeTypewriterScroll();
     }
@@ -1682,7 +1747,19 @@ function emitPlainCursorAndSelection() {
   const col = head - (lastNl + 1);
   getCursorHistory().record({ path: props.tab.filePath || props.tab.id, pos: head, line });
   emit('cursor', line, col + 1);
-  emit('selection', plainSelectionText());
+  const selText = plainSelectionText();
+  emit('selection', selText);
+  if (selText) {
+    const s0 = Math.min(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+    const s1 = Math.max(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+    agentPanelStore.setEditorSelection({
+      tabId: props.tab.id,
+      fileName: props.tab.fileName,
+      text: selText,
+      from: s0,
+      to: s1,
+    });
+  }
   if ((el.selectionStart ?? 0) === (el.selectionEnd ?? 0)) {
     maybePlainTypewriterScroll(line);
   }
@@ -2948,7 +3025,14 @@ function replacePlainAll() {
 // navigate, Enter/Tab insert, Esc dismisses. Reuses the same data the
 // CodeMirror editor uses. ----
 type AcKind = 'slash' | 'wikilink' | 'tag' | 'citation' | 'fence';
-interface AcItem { label: string; hint?: string; insert: string; cursorOffset: number }
+interface AcItem {
+  label: string;
+  hint?: string;
+  icon?: string;
+  group?: string;
+  insert: string;
+  cursorOffset: number;
+}
 const acOpen = ref(false);
 const acItems = ref<AcItem[]>([]);
 const acIndex = ref(0);
@@ -2974,9 +3058,31 @@ function baseNoteName(path: string): string {
 function buildAcItems(kind: AcKind, query: string): AcItem[] {
   const q = query.toLowerCase();
   if (kind === 'slash') {
-    return filterBlocks(SLASH_BLOCKS, query).slice(0, 8).map((b) => {
+    const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+    const showGroups = !query.trim();
+    let prevCat: SlashCategory | 'custom' | null = null;
+    return filterBlocks(SLASH_BLOCKS, query).map((b) => {
       const ex = expandSnippet(b.snippet, '');
-      return { label: b.label, hint: b.hint, insert: ex.text, cursorOffset: ex.cursorOffset };
+      const lKey = `slashCommands.labels.${b.id}`;
+      const hKey = `slashCommands.hints.${b.id}`;
+      const trL = t(lKey);
+      const trH = t(hKey);
+      let group: string | undefined;
+      if (showGroups) {
+        const cat: SlashCategory | 'custom' = b.category ?? 'custom';
+        if (cat !== prevCat) {
+          prevCat = cat;
+          group = slashCategoryTitle(b.category, isZh);
+        }
+      }
+      return {
+        label: trL !== lKey ? trL : b.label,
+        hint: trH !== hKey ? trH : b.hint,
+        icon: b.icon,
+        group,
+        insert: ex.text,
+        cursorOffset: ex.cursorOffset,
+      };
     });
   }
   if (kind === 'wikilink') {
@@ -3879,7 +3985,7 @@ function activatePlainBlockFromClick(index: number, event: MouseEvent) {
   // activating the block on it) replaced the block with its textarea and left
   // the disclosure triangle inert — the fold could never be opened at all.
   // No `preventDefault()` either: the native toggle must still run.
-  if (target?.closest('summary')) return;
+  if (target?.closest('summary, .excalidraw-block--interactive, .plain-whiteboard-block--clickable')) return;
   if (
     target instanceof HTMLInputElement &&
     target.type === 'checkbox' &&
@@ -4112,7 +4218,13 @@ function onPlainLiveHostMouseDown(event: MouseEvent) {
   const host = plainLiveHost.value;
   if (!host || event.button !== 0) return;
   const target = event.target as HTMLElement | null;
-  if (target?.closest('button, input, .plain-find, .plain-block__render--table')) return;
+  if (
+    target?.closest(
+      'button, input, .plain-find, .plain-block__render--table, .excalidraw-block--interactive, .plain-whiteboard-block--clickable',
+    )
+  ) {
+    return;
+  }
   const clicks = plainClickCount(event);
   if (maybeSelectPlainParagraph(event, clicks)) return;
   if (maybeExtendPlainSelectionByClick(event)) return;
@@ -5269,7 +5381,7 @@ function richExtensionsFor(tab: Tab) {
           getFilePath: () => tab.filePath,
           // F7 — live tldraw whiteboard theme + writeback.
           getBoardTheme: () => ({
-            colorScheme: settings.theme === 'dark' ? 'dark' : 'light',
+            colorScheme: themeFamily(settings.theme) === 'dark' ? 'dark' : 'light',
             locale: settings.language || 'en',
           }),
           getTabId: () => tab.id,
@@ -5633,7 +5745,17 @@ function buildExtensions() {
         // v4.3.0 issue #70: emit selection text so StatusBar can show
         // selected word/char count. Empty string when nothing's selected.
         const sel = u.state.selection.main;
-        emit('selection', sel.empty ? '' : u.state.sliceDoc(sel.from, sel.to));
+        const selText = sel.empty ? '' : u.state.sliceDoc(sel.from, sel.to);
+        emit('selection', selText);
+        if (selText) {
+          agentPanelStore.setEditorSelection({
+            tabId: props.tab.id,
+            fileName: props.tab.fileName,
+            text: selText,
+            from: sel.from,
+            to: sel.to,
+          });
+        }
       }
     }),
   ];
@@ -8077,12 +8199,33 @@ function getViewportAnchor(): { line: number; offsetTop: number } | null {
   if (clientHeight > 0) {
     try {
       const head = view.state.selection.main.head;
+      const caretLineObj = view.state.doc.lineAt(head);
       const caretBlock = view.lineBlockAt(head);
-      const caretOffsetTop = view.documentTop + caretBlock.top - scrollerRect.top;
-      if (caretOffsetTop >= -4 && caretOffsetTop <= clientHeight - 12) {
-        const caretLine = view.state.doc.lineAt(head).number;
-        return { line: caretLine, offsetTop: Math.max(0, Math.round(caretOffsetTop)) };
+      // #864 — Prefer `coordsAtPos(head)` over `caretBlock.top` so long wrapped
+      // paragraphs and multi-line raw HTML blocks (with `alwaysShowMarkers` on)
+      // report the exact visual Y pixel of the caret rather than the top of a
+      // 200px wrapped block.
+      const coords = view.coordsAtPos(head);
+      const caretVisualTop =
+        coords != null
+          ? coords.top - scrollerRect.top
+          : view.documentTop + caretBlock.top - scrollerRect.top;
+      if (caretVisualTop >= 4 && caretVisualTop <= clientHeight - 24) {
+        return {
+          line: caretLineObj.number,
+          offsetTop: Math.max(0, Math.round(caretVisualTop)),
+        };
       }
+      // Caret was scrolled off-screen: anchor on the topmost visible line near
+      // the upper reading zone with its actual visual offset.
+      const probeDocY = scroller.scrollTop - view.documentTop + 20;
+      const topBlock = view.lineBlockAtHeight(Math.max(0, probeDocY));
+      const topLineNum = view.state.doc.lineAt(topBlock.from).number;
+      const topVisualOffset = view.documentTop + topBlock.top - scrollerRect.top;
+      return {
+        line: topLineNum,
+        offsetTop: Math.max(8, Math.min(Math.round(clientHeight * 0.35), Math.round(topVisualOffset))),
+      };
     } catch {}
   }
   const topLine = getViewLine();
@@ -8176,7 +8319,288 @@ function lineBandRect(fromLine: number, toLine = fromLine): { top: number; heigh
   return { top, height };
 }
 
-defineExpose({ gotoLine, setCaret, insertImageFromPath, insertImageUrl, uploadLocalImages, getViewLine, getViewportAnchor, restoreSavedScroll, scrollToLine, scrollToLineAtOffset, lineTopY, lineAtCoords, lineBandRect, insertMarkdown, openFind, applyFold, openTableAtCursor, openFormulaAtCursor });
+interface ApplyAiEditPayload {
+  snippet: string;
+  mode?: 'insert' | 'replace-selection' | 'replace-range' | 'replace-all' | 'append';
+  replaceFrom?: number;
+  replaceTo?: number;
+}
+
+function applyAiEdit(payload: ApplyAiEditPayload): void {
+  const mode = payload.mode || 'insert';
+  const cleanText = payload.snippet ?? '';
+  if (mode === 'insert') {
+    insertMarkdown(cleanText);
+    return;
+  }
+  if (usePlainWindowsEditor) {
+    const doc = plainLiveEnabled.value ? plainText.value : (plainEditor.value?.value ?? props.tab.content ?? '');
+    let from = doc.length;
+    let to = doc.length;
+    if (mode === 'replace-all') {
+      from = 0;
+      to = doc.length;
+    } else if (mode === 'append') {
+      const sep = doc.length > 0 && !doc.endsWith('\n') ? '\n\n' : doc.endsWith('\n\n') ? '' : '\n';
+      const next = doc + sep + cleanText;
+      if (plainLiveEnabled.value) applyPlainFullEdit(next, next.length);
+      else applyPlainContent(next, next.length);
+      return;
+    } else if (
+      typeof payload.replaceFrom === 'number' &&
+      typeof payload.replaceTo === 'number' &&
+      payload.replaceTo >= payload.replaceFrom
+    ) {
+      from = Math.max(0, Math.min(payload.replaceFrom, doc.length));
+      to = Math.max(from, Math.min(payload.replaceTo, doc.length));
+    } else if (agentPanelStore.lastEditorSelection?.tabId === props.tab.id) {
+      from = Math.max(0, Math.min(agentPanelStore.lastEditorSelection.from, doc.length));
+      to = Math.max(from, Math.min(agentPanelStore.lastEditorSelection.to, doc.length));
+    }
+    const next = doc.slice(0, from) + cleanText + doc.slice(to);
+    const caret = from + cleanText.length;
+    if (plainLiveEnabled.value) applyPlainFullEdit(next, caret);
+    else applyPlainContent(next, caret);
+    return;
+  }
+  if (!view) return;
+  const docLen = view.state.doc.length;
+  if (mode === 'replace-all') {
+    view.dispatch({
+      changes: { from: 0, to: docLen, insert: cleanText },
+      selection: { anchor: cleanText.length },
+    });
+    view.focus();
+    return;
+  }
+  if (mode === 'append') {
+    const docStr = view.state.doc.toString();
+    const sep = docLen > 0 && !docStr.endsWith('\n') ? '\n\n' : docStr.endsWith('\n\n') ? '' : '\n';
+    const ins = sep + cleanText;
+    view.dispatch({
+      changes: { from: docLen, to: docLen, insert: ins },
+      selection: { anchor: docLen + ins.length },
+    });
+    view.focus();
+    return;
+  }
+  let from = view.state.selection.main.from;
+  let to = view.state.selection.main.to;
+  if (
+    typeof payload.replaceFrom === 'number' &&
+    typeof payload.replaceTo === 'number' &&
+    payload.replaceTo >= payload.replaceFrom
+  ) {
+    from = Math.max(0, Math.min(payload.replaceFrom, docLen));
+    to = Math.max(from, Math.min(payload.replaceTo, docLen));
+  } else if (from === to && agentPanelStore.lastEditorSelection?.tabId === props.tab.id) {
+    from = Math.max(0, Math.min(agentPanelStore.lastEditorSelection.from, docLen));
+    to = Math.max(from, Math.min(agentPanelStore.lastEditorSelection.to, docLen));
+  }
+  view.dispatch({
+    changes: { from, to, insert: cleanText },
+    selection: { anchor: from + cleanText.length },
+  });
+  view.focus();
+}
+
+// #851 — Left-margin floating paragraph / heading block indicator (`H1`..`H6`, `¶`, …)
+// and one-click block-type switcher menu.
+const hoveredBlockBadge = ref<{
+  line: number;
+  kind: DetectedBlockKind;
+  badge: string;
+  isHeading: boolean;
+  left: number;
+  top: number;
+} | null>(null);
+const blockMenuState = ref<{
+  open: boolean;
+  x: number;
+  y: number;
+  line: number;
+  kind: DetectedBlockKind;
+}>({ open: false, x: 0, y: 0, line: 1, kind: 'paragraph' });
+
+function isCmPosInNonProseNode(pos: number): boolean {
+  if (!view) return false;
+  let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(view.state).resolveInner(pos, 1);
+  while (node) {
+    const n = node.name;
+    if (
+      n === 'FencedCode' ||
+      n === 'CodeBlock' ||
+      n === 'CodeText' ||
+      n === 'Frontmatter' ||
+      n === 'FrontmatterMark' ||
+      n === 'Table' ||
+      n === 'HTMLBlock'
+    ) {
+      return true;
+    }
+    node = node.parent;
+  }
+  return false;
+}
+
+function effectiveCssZoom(): number {
+  const z = Number(settings.globalZoom);
+  return Number.isFinite(z) && z > 0 ? z : 1;
+}
+
+function onCmBlockBadgeMouseMove(e: MouseEvent) {
+  if (blockMenuState.value.open) return;
+  if (props.tab.language !== 'markdown' || activeEditorViewMode.value === 'edit' || !view || !host.value) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  if (e.buttons !== 0) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const hostRect = host.value.getBoundingClientRect();
+  const contentRect = view.contentDOM.getBoundingClientRect();
+  if (e.clientY < hostRect.top + 6 || e.clientY > hostRect.bottom - 8) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const probeX = Math.max(contentRect.left + 38, Math.min(e.clientX, contentRect.right - 20));
+  const pos = view.posAtCoords({ x: probeX, y: e.clientY }, false);
+  if (pos == null) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const lineObj = view.state.doc.lineAt(pos);
+  if (isCmPosInNonProseNode(lineObj.from) || /^\s*(`{3,}|~{3,})/.test(lineObj.text)) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const info = classifyProseLineText(lineObj.text, lineObj.number, lineObj.from, lineObj.to);
+  if (info.kind === 'table' || info.kind === 'code') {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const block = view.lineBlockAt(lineObj.from);
+  const z = effectiveCssZoom();
+  const rawTop = view.documentTop + block.top + 3;
+  if (rawTop < hostRect.top + 2 || rawTop > hostRect.bottom - 22) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const rawLeft = Math.max(hostRect.left + 3, contentRect.left + 4);
+  hoveredBlockBadge.value = {
+    line: info.line,
+    kind: info.kind,
+    badge: info.badge,
+    isHeading: info.isHeading,
+    left: Math.round(rawLeft / z),
+    top: Math.round(rawTop / z),
+  };
+}
+
+function onPlainBlockBadgeMouseMove(e: MouseEvent) {
+  if (blockMenuState.value.open) return;
+  if (props.tab.language !== 'markdown' || !plainLiveEnabled.value || !plainHostEl.value || !plainLiveHost.value) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  if (e.buttons !== 0) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const hostRect = plainHostEl.value.getBoundingClientRect();
+  if (e.clientY < hostRect.top + 6 || e.clientY > hostRect.bottom - 8) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const bIdx = plainBlockIndexAtY(e.clientY);
+  const b = plainBlocks.value[bIdx];
+  if (!b || b.isCodeFence || b.isTableBlock) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const blockEl = plainLiveHost.value.querySelector<HTMLElement>(`[data-plain-block-index="${bIdx}"]`);
+  if (!blockEl) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const r = blockEl.getBoundingClientRect();
+  const rawTop = r.top + 3;
+  if (rawTop < hostRect.top + 2 || rawTop > hostRect.bottom - 22) {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const firstLine = (b.text || '').split(/\r?\n/)[0] || '';
+  const info = classifyProseLineText(firstLine, b.startLine, 0, firstLine.length);
+  if (info.kind === 'table' || info.kind === 'code') {
+    hoveredBlockBadge.value = null;
+    return;
+  }
+  const z = effectiveCssZoom();
+  const offsetLeft = settings.showLineNumbers ? 78 : b.headingLevel ? 42 : 30;
+  const rawLeft = Math.max(hostRect.left + 4, r.left - offsetLeft);
+  hoveredBlockBadge.value = {
+    line: info.line,
+    kind: info.kind,
+    badge: info.badge,
+    isHeading: info.isHeading,
+    left: Math.round(rawLeft / z),
+    top: Math.round(rawTop / z),
+  };
+}
+
+function onBlockBadgeMouseLeave(e?: MouseEvent) {
+  if (blockMenuState.value.open) return;
+  const rel = (e?.relatedTarget as HTMLElement | null) ?? null;
+  if (rel?.closest?.('.editor-block-badge, .block-type-menu')) return;
+  hoveredBlockBadge.value = null;
+}
+
+function onBadgeSelfMouseLeave(e: MouseEvent) {
+  if (blockMenuState.value.open) return;
+  const rel = (e.relatedTarget as HTMLElement | null) ?? null;
+  const activeHost = usePlainWindowsEditor ? plainHostEl.value : host.value;
+  if (rel && activeHost && activeHost.contains(rel)) return;
+  if (rel?.closest?.('.block-type-menu')) return;
+  hoveredBlockBadge.value = null;
+}
+
+function openBlockTypeMenu() {
+  const b = hoveredBlockBadge.value;
+  if (!b) return;
+  blockMenuState.value = {
+    open: !blockMenuState.value.open,
+    x: b.left,
+    y: b.top + 24,
+    line: b.line,
+    kind: b.kind,
+  };
+}
+
+function onSelectBlockConvert(target: BlockConvertTarget) {
+  const targetLine = blockMenuState.value.line;
+  blockMenuState.value.open = false;
+  hoveredBlockBadge.value = null;
+  if (usePlainWindowsEditor) {
+    const doc = plainText.value || '';
+    const edit = convertLineBlockType(doc, targetLine, target);
+    if (!edit) return;
+    const next = doc.slice(0, edit.from) + edit.insert + doc.slice(edit.to);
+    applyPlainFullEdit(next, edit.cursorOffset);
+    return;
+  }
+  if (!view) return;
+  const doc = view.state.doc.toString();
+  const edit = convertLineBlockType(doc, targetLine, target);
+  if (!edit) return;
+  view.dispatch({
+    changes: { from: edit.from, to: edit.to, insert: edit.insert },
+    selection: { anchor: Math.min(edit.cursorOffset, doc.length - (edit.to - edit.from) + edit.insert.length) },
+  });
+  view.focus();
+}
+
+defineExpose({ gotoLine, setCaret, insertImageFromPath, insertImageUrl, uploadLocalImages, getViewLine, getViewportAnchor, restoreSavedScroll, scrollToLine, scrollToLineAtOffset, lineTopY, lineAtCoords, lineBandRect, insertMarkdown, applyAiEdit, openFind, applyFold, openTableAtCursor, openFormulaAtCursor });
 
 const cls = computed(() => ({
   'cm-host': true,
@@ -8203,6 +8627,9 @@ const cls = computed(() => ({
     ref="host"
     @focusin="markEditorFocused"
     @pointerdown="markEditorFocused"
+    @mousemove="onCmBlockBadgeMouseMove"
+    @mouseleave="onBlockBadgeMouseLeave"
+    @wheel="onBlockBadgeMouseLeave"
     @contextmenu="onEditorContextMenu"
   ></div>
   <div
@@ -8211,6 +8638,9 @@ const cls = computed(() => ({
     class="plain-host"
     @focusin="markEditorFocused"
     @pointerdown="markEditorFocused"
+    @mousemove="onPlainBlockBadgeMouseMove"
+    @mouseleave="onBlockBadgeMouseLeave"
+    @wheel="onBlockBadgeMouseLeave"
     @mousedown.capture="onEditorMouseDownCapture"
     @contextmenu="onEditorContextMenu"
   >
@@ -8549,17 +8979,19 @@ const cls = computed(() => ({
       class="plain-ac"
       :style="{ left: acPos.left + 'px', top: acPos.top + 'px' }"
     >
-      <li
-        v-for="(item, i) in acItems"
-        :key="i"
-        class="plain-ac__item"
-        :class="{ 'plain-ac__item--active': i === acIndex }"
-        @mousedown.prevent="applyPlainAutocomplete(item)"
-        @mouseenter="acIndex = i"
-      >
-        <span class="plain-ac__label">{{ item.label }}</span>
-        <span v-if="item.hint" class="plain-ac__hint">{{ item.hint }}</span>
-      </li>
+      <template v-for="(item, i) in acItems" :key="i">
+        <li v-if="item.group" class="plain-ac__group" aria-hidden="true">{{ item.group }}</li>
+        <li
+          class="plain-ac__item"
+          :class="{ 'plain-ac__item--active': i === acIndex }"
+          @mousedown.prevent="applyPlainAutocomplete(item)"
+          @mouseenter="acIndex = i"
+        >
+          <span v-if="item.icon" class="plain-ac__icon">{{ item.icon }}</span>
+          <span class="plain-ac__label">{{ item.label }}</span>
+          <span v-if="item.hint" class="plain-ac__hint">{{ item.hint }}</span>
+        </li>
+      </template>
     </ul>
   </div>
   <SelectionBubble
@@ -8575,6 +9007,32 @@ const cls = computed(() => ({
     :read="readTableToolbar"
     :rect="readTableToolbarRect"
     @action="onTableToolbarAction"
+  />
+  <Teleport to="body">
+    <button
+      v-if="hoveredBlockBadge"
+      type="button"
+      class="editor-block-badge"
+      :class="{
+        'editor-block-badge--heading': hoveredBlockBadge.isHeading,
+        'editor-block-badge--open': blockMenuState.open,
+      }"
+      :style="{ left: `${hoveredBlockBadge.left}px`, top: `${hoveredBlockBadge.top}px` }"
+      :title="(settings.language || '').startsWith('zh') ? '点击切换段落/标题层级' : 'Click to turn into…'"
+      @mousedown.prevent.stop
+      @mouseleave="onBadgeSelfMouseLeave"
+      @click.stop="openBlockTypeMenu"
+    >
+      {{ hoveredBlockBadge.badge }}
+    </button>
+  </Teleport>
+  <BlockTypeMenu
+    :open="blockMenuState.open"
+    :x="blockMenuState.x"
+    :y="blockMenuState.y"
+    :current-kind="blockMenuState.kind"
+    @select="onSelectBlockConvert"
+    @close="blockMenuState.open = false; hoveredBlockBadge = null"
   />
   <Teleport to="body">
     <EditorContextMenu
@@ -8723,29 +9181,93 @@ const cls = computed(() => ({
   margin: 0;
   padding: 4px;
   list-style: none;
-  min-width: 180px;
-  max-width: 360px;
-  max-height: 280px;
+  min-width: 240px;
+  max-width: 340px;
+  max-height: 344px;
   overflow-y: auto;
-  background: var(--bg-elevated, var(--bg));
-  border: 1px solid var(--border, rgba(127, 127, 127, 0.35));
+  background: var(--bg-pop, var(--bg-elevated, var(--bg)));
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.3));
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.plain-ac__group {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-3, var(--text-faint, #888));
+  padding: 5px 8px 2px;
+  line-height: 1.2;
+}
+.plain-ac__group:not(:first-child) {
+  margin-top: 3px;
+  border-top: 1px solid var(--hairline, rgba(128, 128, 128, 0.14));
 }
 .plain-ac__item {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 5px 10px;
+  align-items: center;
+  gap: 7px;
+  padding: 3.5px 7px;
   border-radius: 5px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text);
 }
 .plain-ac__item--active {
-  background: var(--accent, #ff9f40);
-  color: var(--accent-fg, #fff);
+  background: var(--bg-hover, var(--fill-1, rgba(255, 159, 64, 0.18)));
+  color: var(--text);
+}
+.plain-ac__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 4px;
+  background: var(--bg-soft, rgba(128, 128, 128, 0.08));
+  color: var(--text-muted, #666);
+  font-family: var(--font-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.plain-ac__label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:global(.editor-block-badge) {
+  position: fixed;
+  z-index: 40;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3, var(--text-faint, #8b929e));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.62;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s;
+}
+:global(.editor-block-badge--heading) {
+  opacity: 0.78;
+}
+:global(.editor-block-badge:hover),
+:global(.editor-block-badge--open) {
+  opacity: 1;
+  background: var(--fill-1, rgba(128, 128, 128, 0.12));
+  border-color: var(--border, rgba(128, 128, 128, 0.25));
+  color: var(--accent, #3b82f6);
 }
 .plain-ac__hint {
   font-size: 11px;
@@ -9559,6 +10081,45 @@ const cls = computed(() => ({
 }
 .plain-block__render :deep(.plain-whiteboard-block--clickable) {
   cursor: pointer;
+}
+.plain-block__render :deep(.excalidraw-block) {
+  position: relative;
+  margin: 1em 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.plain-block__render :deep(.excalidraw-block--interactive) {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.plain-block__render :deep(.excalidraw-block--interactive:hover) {
+  border-color: var(--accent, #3b82f6);
+  box-shadow: 0 0 0 1px var(--accent, #3b82f6);
+}
+.plain-block__render :deep(.excalidraw-block__edit-btn) {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  opacity: 0.88;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.plain-block__render :deep(.excalidraw-block__edit-btn:hover) {
+  opacity: 1;
+  border-color: var(--accent, #3b82f6);
+  color: var(--accent, #3b82f6);
 }
 .plain-block__render :deep(.plain-block__broken) {
   color: var(--danger);

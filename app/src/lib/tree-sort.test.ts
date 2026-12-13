@@ -49,6 +49,21 @@ test('manual: listed names keep their order, new files follow by creation', () =
   assert.deepEqual(names(sortEntries(sample, 'manual', order)).slice(2), ['note 2.md', 'a.md', 'note 10.md', 'b.md']);
 });
 
+test('#865: manual mode with empty folder order falls back to natural name order instead of download birthtime', () => {
+  const asyncDownloaded = [
+    e('同步测试文件_2-3.md', false, 1001),
+    e('同步测试文件_2-1.md', false, 1002),
+    e('同步测试文件_2-10.md', false, 1003),
+    e('同步测试文件_2-2.md', false, 1004),
+  ];
+  assert.deepEqual(names(sortEntries(asyncDownloaded, 'manual', [])), [
+    '同步测试文件_2-1.md',
+    '同步测试文件_2-2.md',
+    '同步测试文件_2-3.md',
+    '同步测试文件_2-10.md',
+  ]);
+});
+
 test('reorderedNames moves within a group and refuses cross-group or no-op moves', () => {
   const cur = sortEntries(sample, 'name-asc');
   assert.deepEqual(reorderedNames(cur, 'note 10.md', 'a.md', 'before'), [

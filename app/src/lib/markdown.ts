@@ -661,7 +661,19 @@ md.renderer.rules.image = function (tokens, idx, options, env, self) {
 };
 
 // ---- Source line mapping for split-pane scroll sync ----
-// Annotate every block-level opening token with `data-source-line` set to
+function resolveTokenSourceLine(
+  map: [number, number] | null | undefined,
+  env?: unknown,
+  lineOffset = 0,
+): number {
+  if (!map || map.length < 1) return 0;
+  const zeroLine = map[0] + lineOffset;
+  const lm = (env as { solomdLineMap?: number[] } | null | undefined)?.solomdLineMap;
+  if (lm && zeroLine >= 0 && zeroLine < lm.length) {
+    return lm[zeroLine];
+  }
+  return zeroLine + 1;
+}
 // the 1-indexed source line. App.vue's split-scroll uses these attributes
 // to map editor viewport lines to preview elements for accurate alignment.
 const BLOCK_OPEN_TYPES = new Set([
@@ -732,12 +744,12 @@ md.renderer.rules.fence = function (tokens, idx, options, env, self) {
   const info = (tok.info || '').trim().toLowerCase();
   const lang = info.split(/\s+/)[0];
   if (!treatInfoAsCodeLine && (lang === 'markmap' || lang === 'mm')) {
-    const line = tok.map && tok.map.length > 0 ? tok.map[0] + 1 : 0;
+    const line = resolveTokenSourceLine(tok.map, env);
     const lineAttr = line ? ` data-source-line="${line}"` : '';
     return `<div class="markmap-block"${lineAttr}>${renderMarkmapSvg(origContent)}</div>\n`;
   }
   if (!treatInfoAsCodeLine && lang === 'excalidraw') {
-    const line = tok.map && tok.map.length > 0 ? tok.map[0] + 1 : 0;
+    const line = resolveTokenSourceLine(tok.map, env);
     const lineAttr = line ? ` data-source-line="${line}"` : '';
     return `<div class="excalidraw-block"${lineAttr}>${renderExcalidrawSvg(origContent)}</div>\n`;
   }
@@ -802,7 +814,7 @@ md.renderer.rules.math_block = function (tokens, idx, options, env, self) {
     ? defaultMathBlock(tokens, idx, options, env, self)
     : self.renderToken(tokens, idx, options);
   const tok = tokens[idx];
-  const line = tok.map && tok.map.length > 0 ? tok.map[0] + 1 : 0;
+  const line = resolveTokenSourceLine(tok.map, env);
   if (!line) return html;
   return `<div class="md-math-block" data-source-line="${line}">${html}</div>`;
 };
@@ -811,7 +823,7 @@ md.core.ruler.push('source_line_map', (state) => {
   for (const tok of state.tokens) {
     if (!BLOCK_OPEN_TYPES.has(tok.type)) continue;
     if (!tok.map || tok.map.length < 1) continue;
-    const line = tok.map[0] + 1; // 1-indexed
+    const line = resolveTokenSourceLine(tok.map, state.env); // 1-indexed
     tok.attrJoin('data-source-line', String(line));
   }
 });
@@ -1034,7 +1046,7 @@ md.core.ruler.before('source_line_map', 'table_of_contents', (state) => {
     navOpen.map = marker.map;
     navOpen.attrSet('class', 'md-toc');
     navOpen.attrSet('aria-label', 'Table of contents');
-    navOpen.attrSet('data-source-line', String((marker.map?.[0] ?? 0) + 1));
+    navOpen.attrSet('data-source-line', String(resolveTokenSourceLine(marker.map, state.env) || 1));
     const navClose = new state.Token('toc_close', 'nav', -1);
     navClose.block = true;
     state.tokens.splice(
@@ -1099,8 +1111,30 @@ md.renderer.rules.html_block = function (tokens, idx, options, env, self) {
     ? defaultHtmlBlock(tokens, idx, options, env, self)
     : tokens[idx].content;
   const tok = tokens[idx];
-  const line = tok.map && tok.map.length > 0 ? tok.map[0] + 1 : 0;
+  const line = resolveTokenSourceLine(tok.map, env);
   const { unclosed, hasStrayClose } = collectUnclosedContainerTags(html);
+
+  // #864 — Tag inner block-level tags inside multi-line raw HTML blocks with
+  // their exact 1-indexed `data-source-line` so Edit <-> Preview mode switching
+  // and Split scroll sync align accurately even in HTML-heavy notes.
+  const annotateInnerHtmlLines = (rawHtml: string, baseLine: number): string => {
+    if (!baseLine || !rawHtml.includes('\n')) return rawHtml;
+    if (/^\s*<(?:pre|script|style|textarea)\b/i.test(rawHtml) || /^\s*<!--/.test(rawHtml)) {
+      return rawHtml;
+    }
+    return rawHtml
+      .split('\n')
+      .map((ln, offset) => {
+        if (offset === 0) return ln;
+        if (/\bdata-source-line=/.test(ln)) return ln;
+        const mappedLine = tok.map ? resolveTokenSourceLine(tok.map, env, offset) : baseLine + offset;
+        return ln.replace(
+          /^(\s*<(?:div|p|li|ul|ol|dl|dt|dd|table|thead|tbody|tr|section|article|blockquote|figure|figcaption|h[1-6])\b)/i,
+          `$1 data-source-line="${mappedLine}"`,
+        );
+      })
+      .join('\n');
+  };
 
   // #836 — Typora / CommonMark Type-6 blocks like `<div style='...'>\n <dt>...</dt>`
   // often omit `</div>` and rely on the blank line to end the block. If NO matching
@@ -1115,17 +1149,18 @@ md.renderer.rules.html_block = function (tokens, idx, options, env, self) {
         .reverse()
         .map((t) => `</${t}>`)
         .join('');
-      const closedHtml = `${html}${closingTags}`;
+      const closedHtml = annotateInnerHtmlLines(`${html}${closingTags}`, line);
       return line ? `<div data-source-line="${line}">${closedHtml}</div>` : closedHtml;
     }
   }
 
   if (!line) return html;
+  const annotatedHtml = annotateInnerHtmlLines(html, line);
   if (unclosed.length > 0 || hasStrayClose) {
-    if (/^\s*<\//.test(html)) return html;
-    return html.replace(/^(\s*<[a-zA-Z][\w:-]*)/, `$1 data-source-line="${line}"`);
+    if (/^\s*<\//.test(annotatedHtml)) return annotatedHtml;
+    return annotatedHtml.replace(/^(\s*<[a-zA-Z][\w:-]*)/, `$1 data-source-line="${line}"`);
   }
-  return `<div data-source-line="${line}">${html}</div>`;
+  return `<div data-source-line="${line}">${annotatedHtml}</div>`;
 };
 
 // Terminate a GFM pipe table when a subsequent line contains no pipe (`|`)
@@ -1225,7 +1260,7 @@ md.core.ruler.after('inline', 'task_lists', (state) => {
       'class',
       existingClass ? `${existingClass} task-list-item` : 'task-list-item',
     );
-    const line = tok.map && tok.map.length > 0 ? tok.map[0] + 1 : 0;
+    const line = resolveTokenSourceLine(tok.map, state.env);
     tok.attrSet('data-line', String(line));
 
     // Walk back to find the enclosing list token and tag it.
@@ -1498,45 +1533,149 @@ const HTML_BLOCK_RE = new RegExp(
  *  paragraph. Skipped inside fenced code blocks so we don't mangle code
  *  examples.
  */
-function unwrapInlineHtmlBlocks(source: string): string {
-  // Split on fenced code blocks (``` or ~~~) and only transform the non-code
-  // segments. Lightweight split — markdown-it's own fence parser is the
-  // authority but this approximation is sufficient for the common case.
+function unwrapInlineHtmlBlocksWithMap(
+  source: string,
+  inMap: number[],
+): { text: string; lineMap: number[] } {
   const FENCE_RE = /(^|\n)(```|~~~)[^\n]*\n[\s\S]*?\n\2[ \t]*(?=\n|$)/g;
-  const segments: { text: string; isFence: boolean }[] = [];
+  const segments: { text: string; startIdx: number; isFence: boolean }[] = [];
   let lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = FENCE_RE.exec(source)) !== null) {
     if (m.index > lastIndex) {
-      segments.push({ text: source.slice(lastIndex, m.index), isFence: false });
+      segments.push({ text: source.slice(lastIndex, m.index), startIdx: lastIndex, isFence: false });
     }
-    segments.push({ text: m[0], isFence: true });
+    segments.push({ text: m[0], startIdx: m.index, isFence: true });
     lastIndex = m.index + m[0].length;
   }
   if (lastIndex < source.length) {
-    segments.push({ text: source.slice(lastIndex), isFence: false });
+    segments.push({ text: source.slice(lastIndex), startIdx: lastIndex, isFence: false });
   }
-  return segments
-    .map((seg) => {
-      if (seg.isFence) return seg.text;
-      return seg.text.replace(HTML_BLOCK_RE, (_match, _indent, html) => {
-        // Ensure `<details>` blocks that contain Markdown pipe tables without
-        // blank lines after `</summary>` / `<details>` or before `</details>`
-        // have blank lines so markdown-it parses the inner table rather than
-        // treating the whole `<details>` body as a single CommonMark Type-6
-        // raw HTML block.
-        const normalizedHtml = /^<details\b/i.test(html)
-          ? html
-              .replace(
-                /(<\/summary>[ \t]*)\n(?=[ \t]*\|[^\n]*\n[ \t]*\|?[\s:|-]+\|)/i,
-                '$1\n\n',
-              )
-              .replace(/(\n[ \t]*\|[^\n]*)\n(?=[ \t]*<\/details>)/i, '$1\n\n')
-          : html;
-        return `\n\n${normalizedHtml}\n\n`;
-      });
-    })
-    .join('');
+
+  // Precompute 0-based line number at every newline boundary of `source`.
+  const lineStarts: number[] = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) lineStarts.push(i + 1);
+  }
+  const origLineIndexAt = (charOffset: number): number => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    let ans = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (lineStarts[mid] <= charOffset) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans;
+  };
+  const mappedLine = (origIdx: number): number =>
+    inMap[Math.max(0, Math.min(origIdx, inMap.length - 1))] ?? origIdx + 1;
+
+  let outText = '';
+  const outMap: number[] = [mappedLine(0)];
+  const appendChunk = (chunk: string, mapForLine: (lineOffsetInChunk: number) => number) => {
+    if (!chunk) return;
+    let lineOffset = 0;
+    for (let i = 0; i < chunk.length; i++) {
+      if (chunk.charCodeAt(i) === 10) {
+        lineOffset += 1;
+        outMap.push(mapForLine(lineOffset));
+      }
+    }
+    outText += chunk;
+  };
+
+  for (const seg of segments) {
+    if (seg.isFence) {
+      const baseLine = origLineIndexAt(seg.startIdx);
+      appendChunk(seg.text, (off) => mappedLine(baseLine + off));
+      continue;
+    }
+    let cursor = 0;
+    HTML_BLOCK_RE.lastIndex = 0;
+    let hm: RegExpExecArray | null;
+    while ((hm = HTML_BLOCK_RE.exec(seg.text)) !== null) {
+      if (hm.index > cursor) {
+        const chunk = seg.text.slice(cursor, hm.index);
+        const baseLine = origLineIndexAt(seg.startIdx + cursor);
+        appendChunk(chunk, (off) => mappedLine(baseLine + off));
+      }
+      const matchGlobalStart = seg.startIdx + hm.index;
+      const matchStartLine = origLineIndexAt(matchGlobalStart);
+      const htmlRaw: string = hm[2];
+      const htmlLines = htmlRaw.split('\n');
+      const matchEndLine = matchStartLine + htmlLines.length - 1;
+
+      // #864 — Only insert a synthetic blank line before/after when one is NOT
+      // already present, and keep `outMap` pinned to the true original line numbers!
+      const beforeInSource = source.slice(0, matchGlobalStart);
+      const afterInSource = source.slice(matchGlobalStart + hm[0].length);
+      const hasBlankBefore =
+        beforeInSource.length === 0 || /(?:^|\n)[ \t]*\n$/.test(beforeInSource);
+      const hasBlankAfter =
+        afterInSource.length === 0 || /^\n[ \t]*(?:\n|$)/.test(afterInSource);
+
+      if (!hasBlankBefore) {
+        const needsTwo = !beforeInSource.endsWith('\n');
+        appendChunk(needsTwo ? '\n\n' : '\n', () => mappedLine(matchStartLine));
+      }
+
+      if (/^<details\b/i.test(htmlRaw)) {
+        // Preserve per-line mapping even if `<details>` inserts blank lines around an inner pipe table.
+        const expandedLines: string[] = [];
+        const expandedMap: number[] = [];
+        for (let k = 0; k < htmlLines.length; k++) {
+          const curLn = htmlLines[k];
+          const nextLn = k + 1 < htmlLines.length ? htmlLines[k + 1] : '';
+          const nextNextLn = k + 2 < htmlLines.length ? htmlLines[k + 2] : '';
+          const origLnNum = mappedLine(matchStartLine + k);
+          expandedLines.push(curLn);
+          expandedMap.push(origLnNum);
+          if (
+            /<\/summary>[ \t]*$/i.test(curLn) &&
+            /^[ \t]*\|/.test(nextLn) &&
+            /^[ \t]*\|?[\s:|-]+\|/.test(nextNextLn)
+          ) {
+            expandedLines.push('');
+            expandedMap.push(origLnNum);
+          } else if (/^[ \t]*\|/.test(curLn) && /^[ \t]*<\/details>/i.test(nextLn)) {
+            expandedLines.push('');
+            expandedMap.push(origLnNum);
+          }
+        }
+        outMap[outMap.length - 1] = expandedMap[0];
+        appendChunk(expandedLines.join('\n'), (off) => expandedMap[Math.min(off, expandedMap.length - 1)]);
+      } else {
+        outMap[outMap.length - 1] = mappedLine(matchStartLine);
+        appendChunk(htmlRaw, (off) => mappedLine(matchStartLine + off));
+      }
+
+      if (!hasBlankAfter) {
+        const needsTwo = !afterInSource.startsWith('\n');
+        appendChunk(needsTwo ? '\n\n' : '\n', () => mappedLine(matchEndLine));
+      }
+
+      cursor = hm.index + hm[0].length;
+    }
+    if (cursor < seg.text.length) {
+      const tail = seg.text.slice(cursor);
+      const baseLine = origLineIndexAt(seg.startIdx + cursor);
+      outMap[outMap.length - 1] = mappedLine(baseLine);
+      appendChunk(tail, (off) => mappedLine(baseLine + off));
+    }
+  }
+
+  return { text: outText, lineMap: outMap };
+}
+
+export function unwrapInlineHtmlBlocks(source: string): string {
+  const lineCount = source.split('\n').length;
+  const identity = Array.from({ length: lineCount }, (_, idx) => idx + 1);
+  return unwrapInlineHtmlBlocksWithMap(source, identity).text;
 }
 
 // ---- Malformed table-delimiter normalization ------------------------------
@@ -2018,12 +2157,17 @@ function replaceInlineLatexOnLine(line: string): string {
   return out;
 }
 
-export function normalizeLatexDelimiters(source: string): string {
+function normalizeLatexDelimitersWithMap(
+  source: string,
+  inMap: number[],
+): { text: string; lineMap: number[] } {
   if (!source || (!source.includes('\\[') && !source.includes('\\('))) {
-    return source;
+    return { text: source, lineMap: inMap };
   }
   const lines = source.split('\n');
   const out: string[] = [];
+  const outMap: number[] = [];
+  const mapAt = (idx: number) => inMap[Math.max(0, Math.min(idx, inMap.length - 1))] ?? idx + 1;
   let inFence = false;
   let fenceChar = '';
   const fenceRe = /^(\s*)(```+|~~~+)/;
@@ -2037,40 +2181,41 @@ export function normalizeLatexDelimiters(source: string): string {
         inFence = true;
         fenceChar = fm[2][0];
         out.push(line);
+        outMap.push(mapAt(i));
         i++;
         continue;
       }
       if (fm[2][0] === fenceChar) {
         inFence = false;
         out.push(line);
+        outMap.push(mapAt(i));
         i++;
         continue;
       }
     }
     if (inFence) {
       out.push(line);
+      outMap.push(mapAt(i));
       i++;
       continue;
     }
 
-    // Whole-line single-line display math: `\[ ... \]`
     const singleBlock = /^(\s*)\\\[(.+?)\\\]\s*$/.exec(line);
     if (singleBlock && !line.includes('`')) {
       const indent = singleBlock[1];
       const inner = singleBlock[2].trim();
       if (inner && !inner.includes('\\]')) {
         out.push(`${indent}$$${inner}$$`);
+        outMap.push(mapAt(i));
         i++;
         continue;
       }
     }
 
-    // Multi-line display math opening with `\[` (alone on line or with leading TeX)
     const openBlock = /^(\s*)\\\[\s*(.*)$/.exec(line);
     if (openBlock && !line.includes('`')) {
       const indent = openBlock[1];
       const firstRest = openBlock[2];
-      // Scan forward for matching `\]` before next fence or end of doc
       let closeIdx = -1;
       for (let j = i + 1; j < lines.length; j++) {
         if (fenceRe.test(lines[j])) break;
@@ -2081,21 +2226,27 @@ export function normalizeLatexDelimiters(source: string): string {
       }
       if (closeIdx > i) {
         out.push(`${indent}$$`);
+        outMap.push(mapAt(i));
         if (firstRest.trim()) {
           out.push(`${indent}${firstRest}`);
+          outMap.push(mapAt(i));
         }
         for (let k = i + 1; k < closeIdx; k++) {
           out.push(lines[k]);
+          outMap.push(mapAt(k));
         }
         const closeLine = lines[closeIdx];
         const closeMatch = /^(\s*)(.*?)\\\]\s*$/.exec(closeLine);
         if (closeMatch) {
           if (closeMatch[2].trim()) {
             out.push(`${closeMatch[1]}${closeMatch[2]}`);
+            outMap.push(mapAt(closeIdx));
           }
           out.push(`${indent}$$`);
+          outMap.push(mapAt(closeIdx));
         } else {
           out.push(`${indent}$$`);
+          outMap.push(mapAt(closeIdx));
         }
         i = closeIdx + 1;
         continue;
@@ -2103,10 +2254,17 @@ export function normalizeLatexDelimiters(source: string): string {
     }
 
     out.push(replaceInlineLatexOnLine(line));
+    outMap.push(mapAt(i));
     i++;
   }
 
-  return out.join('\n');
+  return { text: out.join('\n'), lineMap: outMap };
+}
+
+export function normalizeLatexDelimiters(source: string): string {
+  const lineCount = (source || '').split('\n').length;
+  const identity = Array.from({ length: lineCount }, (_, idx) => idx + 1);
+  return normalizeLatexDelimitersWithMap(source, identity).text;
 }
 
 /**
@@ -2203,18 +2361,51 @@ function normalizeFullwidthEscapes(source: string): string {
   return out.join('\n');
 }
 
-export function preprocessMarkdown(source: string): string {
+export function preprocessMarkdownWithLineMap(source: string): {
+  text: string;
+  lineMap: number[];
+} {
   const clean = (source || '').replace(/\r\n?/g, '\n');
-  let s = normalizeTableDelimiters(unwrapInlineHtmlBlocks(clean));
-  s = normalizeLatexDelimiters(s);
+  const initialCount = clean.split('\n').length;
+  const initialMap = Array.from({ length: initialCount }, (_, idx) => idx + 1);
+  const unwrapped = unwrapInlineHtmlBlocksWithMap(clean, initialMap);
+  let s = normalizeTableDelimiters(unwrapped.text);
+  const latexRes = normalizeLatexDelimitersWithMap(s, unwrapped.lineMap);
+  s = latexRes.text;
+  let lineMap = latexRes.lineMap;
   s = normalizeImageBackslashPaths(s);
   s = normalizeFullwidthEscapes(s);
   if (autoNumberHeadings) s = numberedSectionHeadings(s);
-  // `\label` / `\eqref` are LaTeX that KaTeX does not implement — resolve
-  // them to `\tag` + anchors + links here so preview, PDF, Word and image
-  // export all number equations the same way, from one place.
-  s = numberEquations(s).text;
-  return normalizeListIndent(s);
+  const beforeEqLines = s.split('\n');
+  const eqRes = numberEquations(s).text;
+  if (eqRes !== s) {
+    const afterEqLines = eqRes.split('\n');
+    if (afterEqLines.length !== beforeEqLines.length) {
+      const remapped: number[] = [];
+      let srcIdx = 0;
+      for (let k = 0; k < afterEqLines.length; k++) {
+        if (
+          /^<a id="eq-[^"]+"><\/a>$/.test(afterEqLines[k].trim()) ||
+          (k > 0 &&
+            afterEqLines[k].trim() === '' &&
+            /^<a id="eq-[^"]+"><\/a>$/.test(afterEqLines[k - 1].trim()))
+        ) {
+          remapped.push(lineMap[Math.min(srcIdx, lineMap.length - 1)] ?? srcIdx + 1);
+        } else {
+          remapped.push(lineMap[Math.min(srcIdx, lineMap.length - 1)] ?? srcIdx + 1);
+          srcIdx += 1;
+        }
+      }
+      lineMap = remapped;
+    }
+    s = eqRes;
+  }
+  s = normalizeListIndent(s);
+  return { text: s, lineMap };
+}
+
+export function preprocessMarkdown(source: string): string {
+  return preprocessMarkdownWithLineMap(source).text;
 }
 
 export function renderMarkdown(
@@ -2222,8 +2413,8 @@ export function renderMarkdown(
   options?: { breaks?: boolean; tocSource?: string },
 ): string {
   lastFrontMatterRaw = null;
-  const normalized = preprocessMarkdown(source);
-  const env: Record<string, unknown> = {};
+  const { text: normalized, lineMap } = preprocessMarkdownWithLineMap(source);
+  const env: Record<string, unknown> = { solomdLineMap: lineMap };
   if (options?.tocSource !== undefined) {
     env.solomdTocSource = preprocessMarkdown(options.tocSource);
   }

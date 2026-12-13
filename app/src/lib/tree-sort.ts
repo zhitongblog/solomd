@@ -74,6 +74,10 @@ function byTime(key: 'created' | 'modified', dir: 1 | -1) {
  * file appears at the end, which is what the reporter expected to happen.
  */
 function byManual(order: string[]) {
+  // #865 — When a folder has no explicit manual-order list in `order.json`
+  // (e.g. a newly synced subfolder whose files arrived in async HTTP completion
+  // order), sort deterministically by natural name rather than download birthtime.
+  if (order.length === 0) return byName;
   const rank = new Map(order.map((n, i) => [n, i]));
   const created = byTime('created', 1);
   return (a: SortableEntry, b: SortableEntry) => {

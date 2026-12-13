@@ -456,6 +456,8 @@ pub fn run() {
             webdav_sync::cloud_api_pull_workspace,
             webdav_sync::sync_check_remote_updates_for_path,
             webdav_sync::sync_get_workspace_shard_info,
+            webdav_sync::sync_mark_pending_push,
+            webdav_sync::sync_has_pending_push,
             commands::scan_unused_assets,
             commands::cleanup_unused_assets,
             commands::run_code_block,

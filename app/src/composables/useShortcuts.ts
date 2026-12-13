@@ -347,6 +347,12 @@ export function useShortcuts(hooks: Hooks = {}) {
       }
       return;
     }
+    if (
+      document.querySelector('.excalidraw-overlay, .wb-overlay') ||
+      (e.target instanceof Element && !!e.target.closest('.excalidraw'))
+    ) {
+      if (actionId !== 'file.save') return;
+    }
     // A chord CodeMirror's own keymap already handled (it calls
     // preventDefault) belongs to the editor: ⌘⇧Z redoing *and* starting a
     // Pomodoro session, AI rewrite opening its overlay twice. Only file /

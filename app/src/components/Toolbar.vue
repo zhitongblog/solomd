@@ -37,6 +37,7 @@ import { isIOS, isMobile, isWindowsDesktop, usesCommandKey } from '../lib/platfo
 import { macTitleBar, winTitleBar } from '../lib/chrome';
 import { displayTabTitle } from '../lib/tab-title';
 import { isHtmlTab } from '../lib/html-preview';
+import { isExcalidrawTab } from '../lib/excalidraw';
 
 const hasTauriShell = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
@@ -98,7 +99,8 @@ const gitQuick = useGitQuickActions();
 
 const isMarkdown = computed(() => tabs.activeTab?.language === 'markdown');
 const isHtml = computed(() => isHtmlTab(tabs.activeTab));
-const canPreview = computed(() => isMarkdown.value || isHtml.value);
+const isExcalidraw = computed(() => isExcalidrawTab(tabs.activeTab));
+const canPreview = computed(() => isMarkdown.value || isHtml.value || isExcalidraw.value);
 
 // #622 / #644 — Customizable toolbar items & docking into the Windows titlebar
 // right after the menubar so the entire tab-bar row belongs to open tabs.

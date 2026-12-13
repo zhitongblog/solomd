@@ -379,7 +379,7 @@ const mermaidFoldState = StateField.define<ReadonlyMap<number, boolean>>({
           const oldPos = tr.startState.doc.line(oldLine).from;
           const newPos = tr.changes.mapPos(oldPos, 1);
           const newLine = tr.state.doc.lineAt(Math.min(newPos, tr.state.doc.length));
-          if (/^\s*(`{3,}|~{3,})\s*(mermaid|markmap|mm|excalidraw|plantuml|puml)\s*$/i.test(newLine.text)) {
+          if (/^\s*(`{3,}|~{3,})\s*(?:mermaid|markmap|mm|plantuml|puml|excalidraw(?:\b[^\n]*)?)\s*$/i.test(newLine.text)) {
             next.set(newLine.number, val);
           }
         }
@@ -473,7 +473,7 @@ import {
 } from './md-image-url';
 import { plantumlSvgUrl } from './plantuml';
 import { renderMarkmapSvg } from './markmap-render';
-import { renderExcalidrawSvg } from './excalidraw';
+import { extractExcalidrawFenceId, renderExcalidrawSvg } from './excalidraw';
 import { bindMermaidInteractions, peekMermaidSvg, renderMermaidCached } from './mermaid-lazy';
 import { getKatex, onRenderDepsChange, renderDepsVersion } from './render-deps';
 import {
@@ -3074,10 +3074,16 @@ class MarkmapWidget extends WidgetType {
 // Gitee #IK9BC3 — ```excalidraw fenced scene rendered synchronously as a vector SVG.
 class ExcalidrawWidget extends WidgetType {
   readonly source: string;
+  readonly fenceIndex: number;
+  readonly boardId: string;
+  readonly opts: BlockOptions;
 
-  constructor(source: string) {
+  constructor(source: string, fenceIndex: number, boardId: string, opts: BlockOptions) {
     super();
     this.source = source;
+    this.fenceIndex = fenceIndex;
+    this.boardId = boardId;
+    this.opts = opts;
   }
 
   private get heightKey(): string {
@@ -3090,13 +3096,60 @@ class ExcalidrawWidget extends WidgetType {
   }
 
   eq(other: ExcalidrawWidget): boolean {
-    return other.source === this.source;
+    return (
+      other.source === this.source &&
+      other.fenceIndex === this.fenceIndex &&
+      other.boardId === this.boardId
+    );
   }
 
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid cm-live-block--excalidraw';
     wrap.innerHTML = renderExcalidrawSvg(this.source);
+
+    const locale = this.opts.getBoardTheme?.().locale ?? 'en';
+    const isZh = locale.toLowerCase().startsWith('zh');
+    const editLabel = isZh ? '✎ 编辑画板' : '✎ Edit Excalidraw';
+
+    const openEditor = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent('solomd:excalidraw-open', {
+          detail: {
+            tabId: this.opts.getTabId?.() ?? '',
+            fenceIndex: this.fenceIndex,
+            boardId: this.boardId,
+            sceneJson: this.source,
+          },
+        }),
+      );
+    };
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cm-excalidraw-edit-btn';
+    btn.textContent = editLabel;
+    btn.title = editLabel;
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    btn.addEventListener('click', openEditor);
+    wrap.appendChild(btn);
+
+    wrap.setAttribute('role', 'button');
+    wrap.setAttribute('tabindex', '0');
+    wrap.title = isZh ? '点击打开 Excalidraw 交互式画板' : 'Click to edit in Excalidraw';
+    wrap.addEventListener('mousedown', (ev) => {
+      if (ev.button === 0) ev.preventDefault();
+    });
+    wrap.addEventListener('click', openEditor);
+    wrap.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') openEditor(ev);
+    });
+
     observeWidgetHeight(this.heightKey, wrap);
     return wrap;
   }
@@ -3106,7 +3159,7 @@ class ExcalidrawWidget extends WidgetType {
   }
 
   ignoreEvent(): boolean {
-    return false;
+    return true;
   }
 }
 
@@ -3351,6 +3404,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
         // visible slice anyway, so this stays cheap.)
         const doc = state.doc;
         const lastLine = doc.lines;
+        let excalidrawFenceIndex = 0;
         const sourceLines = Array.from(
           { length: lastLine },
           (_, index) => doc.line(index + 1).text,
@@ -3890,14 +3944,19 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
           }
 
           // Gitee #IK9BC3 — ```excalidraw fenced drawing block.
-          if (/^\s*(`{3,}|~{3,})\s*excalidraw\s*$/i.test(line.text)) {
+          const excalidrawOpen = /^\s*(`{3,}|~{3,})\s*(excalidraw(?:\b[^\n]*)?)$/i.exec(line.text);
+          if (excalidrawOpen) {
+            const openTicks = excalidrawOpen[1];
+            const closeRe = new RegExp(`^\\s*\\${openTicks[0]}{${openTicks.length},}\\s*$`);
             let endI = i + 1;
             while (endI <= lastLine) {
               const next = doc.line(endI);
-              if (/^\s*(`{3,}|~{3,})\s*$/.test(next.text)) break;
+              if (closeRe.test(next.text)) break;
               endI += 1;
             }
             if (endI <= lastLine) {
+              const curExcalidrawIdx = excalidrawFenceIndex++;
+              const boardId = extractExcalidrawFenceId(excalidrawOpen[2]);
               let body = '';
               for (let k = i + 1; k < endI; k++) {
                 body += (k > i + 1 ? '\n' : '') + doc.line(k).text;
@@ -3906,18 +3965,12 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               const blockTo = doc.line(endI).to;
               const foldMap = state.field(mermaidFoldState, false);
               const foldOverride = foldMap?.get(i);
-              const cursorInsideBody =
-                !pureWysiwyg &&
-                ((cursorLine >= i + 1 && cursorLine < endI) ||
-                  (cursorLineEnd >= i + 1 && cursorLineEnd < endI));
               const defaultCollapsed = !keepSource;
               const collapsed = pureWysiwyg
                 ? true
-                : cursorInsideBody
-                  ? false
-                  : foldOverride !== undefined
-                    ? foldOverride
-                    : defaultCollapsed;
+                : foldOverride !== undefined
+                  ? foldOverride
+                  : defaultCollapsed;
               if (!pureWysiwyg) {
                 builder.add(
                   blockFrom,
@@ -3935,7 +3988,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   bodyFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new ExcalidrawWidget(body),
+                    widget: new ExcalidrawWidget(body, curExcalidrawIdx, boardId, opts),
                     block: true,
                   }),
                 );
@@ -3944,7 +3997,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new ExcalidrawWidget(body),
+                    widget: new ExcalidrawWidget(body, curExcalidrawIdx, boardId, opts),
                     block: true,
                     side: 1,
                   }),
@@ -4914,6 +4967,42 @@ export const liveBlocksTheme = EditorView.theme({
   },
   '.cm-tldraw-fullscreen:hover': {
     opacity: '1',
+  },
+  '.cm-live-block--excalidraw': {
+    position: 'relative',
+    cursor: 'pointer',
+    border: '1px solid var(--border)',
+    borderRadius: '8px',
+    padding: '12px',
+    background: 'var(--bg)',
+    transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+  },
+  '.cm-live-block--excalidraw:hover': {
+    borderColor: 'var(--accent, #3b82f6)',
+    boxShadow: '0 0 0 1px var(--accent, #3b82f6)',
+  },
+  '.cm-excalidraw-edit-btn': {
+    position: 'absolute',
+    top: '8px',
+    right: '8px',
+    zIndex: '4',
+    appearance: 'none',
+    border: '1px solid var(--border)',
+    background: 'var(--bg)',
+    color: 'var(--text)',
+    borderRadius: '6px',
+    padding: '3px 9px',
+    fontSize: '12px',
+    fontWeight: '500',
+    lineHeight: '1.3',
+    cursor: 'pointer',
+    opacity: '0.88',
+    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+  },
+  '.cm-excalidraw-edit-btn:hover': {
+    opacity: '1',
+    borderColor: 'var(--accent, #3b82f6)',
+    color: 'var(--accent, #3b82f6)',
   },
 });
 

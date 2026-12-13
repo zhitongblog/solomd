@@ -45,6 +45,7 @@ import { useGithubSync } from './composables/useGithubSync';
 import { useSessionRestore } from './composables/useSessionRestore';
 import SessionRestoreDialog from './components/SessionRestoreDialog.vue';
 import WhiteboardOverlay from './components/WhiteboardOverlay.vue';
+import ExcalidrawOverlay from './components/ExcalidrawOverlay.vue';
 import AIRewriteOverlay from './components/AIRewriteOverlay.vue';
 const BasesView = defineAsyncComponent(() => import('./components/BasesView.vue'));
 import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT } from './composables/useBasesView';
@@ -542,6 +543,9 @@ let wheelZoomAccum = 0;
 function onWheelZoom(e: WheelEvent): void {
   if (!(e.ctrlKey || e.metaKey)) return;
   if (!settings.wheelZoomEnabled) return; // #215 — gesture switched off entirely
+  if ((e.target as Element | null)?.closest?.('.wb-overlay, .excalidraw-overlay, .excalidraw-file-view, .cm-live-block--tldraw')) {
+    return;
+  }
   e.preventDefault();
   if (e.deltaY === 0) return;
 
@@ -3251,6 +3255,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <ViewEditorDialog />
     <TemplatePickerDialog />
     <WhiteboardOverlay />
+    <ExcalidrawOverlay />
     <FileChangedDialog
       :open="fileChangedOpen"
       :file-name="fileChangedFileName"

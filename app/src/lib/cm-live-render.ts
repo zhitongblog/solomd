@@ -907,7 +907,7 @@ export function buildDecorations(
           const isMermaidHeaderMark =
             !hideActiveLineMarkers &&
             (name === 'CodeMark' || name === 'CodeInfo') &&
-            /^\s*(`{3,}|~{3,})\s*mermaid\s*$/i.test(
+            /^\s*(`{3,}|~{3,})\s*(?:mermaid\s*|excalidraw(?:\b[^\n]*)?)$/i.test(
               view.state.doc.lineAt(nFrom).text,
             );
           if (showMarkers || isMermaidHeaderMark || onStandaloneImage) {

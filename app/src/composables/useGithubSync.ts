@@ -384,6 +384,35 @@ export function useGithubSync() {
     }
   }
 
+  function hasAnyAutoCloudSyncConfigured(): boolean {
+    if (settings.webdavEnabled && settings.webdavAutoSync && settings.webdavUrl.trim()) {
+      return true;
+    }
+    if (
+      settings.cloudVaultAutoSync &&
+      settings.cloudVaultDir.trim() &&
+      (!settings.cloudVaultEncrypted || settings.cloudVaultPassphrase.trim())
+    ) {
+      return true;
+    }
+    const r2Ready =
+      settings.cloudR2Endpoint.trim() &&
+      settings.cloudR2Bucket.trim() &&
+      settings.cloudR2AccessKeyId.trim() &&
+      settings.cloudR2SecretAccessKey.trim();
+    const hasApiCred =
+      settings.cloudApiProvider === 'r2' ? Boolean(r2Ready) : Boolean(settings.cloudApiToken.trim());
+    if (
+      settings.cloudApiAutoSync &&
+      hasApiCred &&
+      ((settings.cloudApiSyncMode === 'folder' && !settings.cloudApiEncrypted) ||
+        settings.cloudApiPassphrase.trim())
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   function onSaved(): void {
     const activeFile = tabs.activeTab?.textpackPath || tabs.activeTab?.filePath;
     const folder = resolveSyncTargetFolder(
@@ -404,6 +433,12 @@ export function useGithubSync() {
       }).catch(() => {});
     }
     pendingPushTriggerReason = '文件保存触发自动上传';
+    if (hasAnyAutoCloudSyncConfigured()) {
+      void invoke('sync_mark_pending_push', {
+        workspace: folder,
+        reason: pendingPushTriggerReason,
+      }).catch(() => {});
+    }
     if (pushTimer) clearTimeout(pushTimer);
     // 5s debounce: AutoGit has just committed; give the user a moment in
     // case they ⌘S three more times before going to lunch.
@@ -435,6 +470,12 @@ export function useGithubSync() {
       pendingConflictUploadNotify = true;
     }
     pendingPushTriggerReason = formatMutationTriggerReason(detail?.source);
+    if (hasAnyAutoCloudSyncConfigured()) {
+      void invoke('sync_mark_pending_push', {
+        workspace: folder,
+        reason: pendingPushTriggerReason,
+      }).catch(() => {});
+    }
     if (pushTimer) clearTimeout(pushTimer);
     pushTimer = setTimeout(() => {
       pushTimer = null;
@@ -604,6 +645,30 @@ export function useGithubSync() {
     }
   }
 
+  async function resumePendingPushThenPull(reason: string): Promise<void> {
+    const folder = resolveSyncTargetFolder(
+      undefined,
+      workspace.currentFolder,
+      settings.syncVaults,
+      settings.syncOnlyRegisteredVaults,
+    );
+    if (folder) {
+      const hasPending = await invoke<boolean>('sync_has_pending_push', { workspace: folder }).catch(
+        () => false,
+      );
+      if (hasPending) {
+        if (pushTimer) {
+          clearTimeout(pushTimer);
+          pushTimer = null;
+        }
+        await pushIfWanted(folder, {
+          triggerReason: '网络恢复后继续未完成的同步上传',
+        });
+      }
+    }
+    await pullAllEnabledSyncs(reason);
+  }
+
   function scheduleStartupPull(): void {
     if (startupPullDone || !workspace.currentFolder) return;
     if (startupPullTimer) clearTimeout(startupPullTimer);
@@ -611,7 +676,7 @@ export function useGithubSync() {
       startupPullTimer = null;
       if (startupPullDone || !workspace.currentFolder) return;
       startupPullDone = true;
-      void pullAllEnabledSyncs('客户端启动自动同步下载');
+      void resumePendingPushThenPull('客户端启动自动同步下载');
     }, 2000);
   }
 
@@ -619,7 +684,7 @@ export function useGithubSync() {
     if (reconnectTimer) clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
-      void pullAllEnabledSyncs(reason);
+      void resumePendingPushThenPull(reason);
     }, 2500);
   }
 

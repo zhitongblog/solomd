@@ -3,7 +3,9 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import Editor from './Editor.vue';
 import Preview from './Preview.vue';
 import HtmlPreview from './HtmlPreview.vue';
+import ExcalidrawFileView from './ExcalidrawFileView.vue';
 import { isHtmlTab, shouldShowHtmlEditor, shouldShowHtmlPreview } from '../lib/html-preview';
+import { isExcalidrawTab } from '../lib/excalidraw';
 import { useSettingsStore, clampSplitRatio, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX } from '../stores/settings';
 import { useI18n } from '../i18n';
 import { useTilesStore } from '../stores/tiles';
@@ -40,9 +42,11 @@ const editorRef = ref<InstanceType<typeof Editor> | null>(null);
 const previewRef = ref<InstanceType<typeof Preview> | null>(null);
 
 const isHtml = computed(() => isHtmlTab(props.tab));
+const isExcalidraw = computed(() => isExcalidrawTab(props.tab));
 
 const showEditor = computed(() => {
   if (isHtml.value) return shouldShowHtmlEditor(settings.viewMode);
+  if (isExcalidraw.value) return settings.viewMode === 'edit' || settings.viewMode === 'split';
   return props.tab?.language !== 'markdown' || settings.viewMode !== 'preview';
 });
 // `liveEdit` mode is editor-only for Markdown: the inline-rendered markdown IS
@@ -51,6 +55,7 @@ const showEditor = computed(() => {
 // in `liveEdit`, `split`, `preview`, and `reading` modes (source-only in `edit`).
 const showPreview = computed(() => {
   if (isHtml.value) return shouldShowHtmlPreview(settings.viewMode);
+  if (isExcalidraw.value) return settings.viewMode !== 'edit';
   return (
     props.tab?.language === 'markdown' &&
     settings.viewMode !== 'edit' &&
@@ -551,9 +556,27 @@ function getCurrentViewportAnchor(paneEl: Element, fromMode: string): ViewportLi
     if (preview) {
       const list = getPreviewElementsByLine(preview);
       const wrapTop = preview.getBoundingClientRect().top;
-      for (const { line, el } of list) {
+      const viewH = preview.clientHeight || 600;
+      for (let i = 0; i < list.length; i++) {
+        const { line, el } = list[i];
         const r = el.getBoundingClientRect();
-        if (r.bottom >= wrapTop + 4) {
+        if (r.bottom >= wrapTop + 8) {
+          // #864 — When a tall block (image / HTML card) is mostly scrolled off
+          // the top and the very next tagged block sits cleanly inside the upper
+          // reading zone, anchor on that visible block instead of snapping back
+          // to the top of the partially scrolled-past tall block.
+          if (r.top < wrapTop - 24 && i + 1 < list.length) {
+            const next = list[i + 1];
+            const nr = next.el.getBoundingClientRect();
+            if (nr.top >= wrapTop && nr.top <= wrapTop + viewH * 0.38) {
+              return { line: next.line, offsetTop: Math.max(0, Math.round(nr.top - wrapTop)) };
+            }
+            if (next.line > line && r.height > 24) {
+              const frac = Math.max(0, Math.min(0.95, (wrapTop + 12 - r.top) / r.height));
+              const interpLine = Math.min(next.line - 1, Math.round(line + frac * (next.line - line)));
+              return { line: Math.max(line, interpLine), offsetTop: 12 };
+            }
+          }
           return { line, offsetTop: Math.max(0, Math.round(r.top - wrapTop)) };
         }
       }
@@ -851,10 +874,24 @@ function onAnchorGotoEvent(e: Event) {
 }
 
 function onInsertMarkdownEvent(e: Event) {
-  const { snippet, paneId } = (e as CustomEvent).detail;
-  if (paneId !== props.paneId) return;
-  const ed = editorRef.value as unknown as { insertMarkdown?: (s: string) => void } | null;
-  ed?.insertMarkdown?.(snippet);
+  const detail = (e as CustomEvent).detail ?? {};
+  const { snippet, paneId, mode, replaceFrom, replaceTo } = detail;
+  if (paneId && paneId !== props.paneId) return;
+  if (!paneId && !isFocused.value) return;
+  const ed = editorRef.value as unknown as {
+    insertMarkdown?: (s: string) => void;
+    applyAiEdit?: (p: {
+      snippet: string;
+      mode?: 'insert' | 'replace-selection' | 'replace-range' | 'replace-all' | 'append';
+      replaceFrom?: number;
+      replaceTo?: number;
+    }) => void;
+  } | null;
+  if (mode && mode !== 'insert' && ed?.applyAiEdit) {
+    ed.applyAiEdit({ snippet, mode, replaceFrom, replaceTo });
+  } else {
+    ed?.insertMarkdown?.(snippet);
+  }
 }
 
 function onInsertImagePathEvent(e: Event) {
@@ -992,6 +1029,10 @@ function onPreviewSearchEvent(e: Event) {
         :source="previewSource"
         :file-name="tab.fileName"
         :file-path="tab.filePath"
+      />
+      <ExcalidrawFileView
+        v-else-if="isExcalidraw"
+        :tab="tab"
       />
       <Preview
         v-else

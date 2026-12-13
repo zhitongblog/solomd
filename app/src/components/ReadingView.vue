@@ -13,8 +13,10 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import Preview from './Preview.vue';
 import HtmlPreview from './HtmlPreview.vue';
+import ExcalidrawFileView from './ExcalidrawFileView.vue';
 import Icon from './Icons.vue';
 import { isHtmlTab } from '../lib/html-preview';
+import { isExcalidrawTab } from '../lib/excalidraw';
 import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useSettingsStore } from '../stores/settings';
@@ -177,6 +179,11 @@ onBeforeUnmount(() => {
         :file-name="tab.fileName"
         :file-path="tab.filePath"
         skin="reading"
+      />
+      <ExcalidrawFileView
+        v-else-if="isExcalidrawTab(tab)"
+        :tab="tab"
+        read-only
       />
       <Preview
         v-else

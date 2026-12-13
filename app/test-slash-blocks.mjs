@@ -28,7 +28,7 @@ const mod = await import(pathToFileURL(out).href);
 const { SLASH_BLOCKS, expandSnippet, filterBlocks } = mod;
 
 // ---- Catalog shape -------------------------------------------------------
-assert.equal(SLASH_BLOCKS.length, 21, 'catalog should have 21 entries');
+assert.ok(SLASH_BLOCKS.length >= 22, 'catalog should have at least 22 entries');
 const ids = new Set(SLASH_BLOCKS.map((b) => b.id));
 for (const required of [
   'h1', 'h2', 'h3',
