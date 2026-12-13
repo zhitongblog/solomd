@@ -1,0 +1,6 @@
+Novedades en SoloMD 5.6.0:
+- Lienzo interactivo Excalidraw: inserta y edita pizarras Excalidraw directamente en notas Markdown y archivos .excalidraw.
+- Asistente de IA multimodelo: cambia de perfil de modelo al instante en los modos Ask, Edit y Agent con menciones @nota y tarjetas de razonamiento plegables.
+- Selector de tipo de bloque y fragmentos fijados: convierte cualquier línea entre encabezados, párrafos, listas y avisos, y fija tus fragmentos favoritos arriba.
+- Atajos y sincronización de desplazamiento: Mod+Alt+0 para párrafo, /toc para índice, Alt+1..0 para el panel derecho y mejor sincronización entre edición y vista previa.
+- Correcciones de sincronización, TLS y exportación: recuperación ante renombrados sin conexión, confianza en certificados raíz del sistema, recursos CDN en vista previa HTML y enlaces corregidos en índices PDF.

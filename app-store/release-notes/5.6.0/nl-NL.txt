@@ -1,0 +1,6 @@
+Nieuw in SoloMD 5.6.0:
+- Interactief Excalidraw-canvas: voeg Excalidraw-whiteboards direct in en bewerk ze in Markdown-notities en .excalidraw-bestanden.
+- Multi-model AI-assistent: wissel direct tussen opgeslagen profielen in Ask-, Edit- en Agent-modus met @notitie-vermeldingen en inklapbare redeneerkaarten.
+- Bloktype-wisselaar en vastgezette snippets: zet regels om tussen koppen, alinea's, lijsten en callouts en zet favoriete snippets bovenaan vast.
+- Sneltoetsen en scroll-synchronisatie: Mod+Alt+0 voor alinea, /toc voor inhoudsopgave, Alt+1..0 voor de rechterzijbalk en nauwkeurigere scroll-synchronisatie.
+- Sync-, TLS- en exportfixes: veilig herstel na onderbroken offline hernoemen, systeem-rootcertificaten, externe CDN-assets in HTML-voorvertoning en gerepareerde PDF-inhoudsopgavelinks.

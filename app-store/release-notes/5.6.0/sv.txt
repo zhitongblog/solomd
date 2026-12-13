@@ -1,0 +1,6 @@
+Nyheter i SoloMD 5.6.0:
+- Interaktiv Excalidraw-canvas: bädda in och redigera Excalidraw-whiteboards direkt i Markdown-anteckningar och .excalidraw-filer.
+- AI-assistent med flera modeller: växla snabbt mellan sparade profiler i lägena Ask, Edit och Agent med @anteckning-omnämnanden och fällbara resonemangskort.
+- Blocktypsväxlare och fästa kodsnuttar: konvertera rader mellan rubriker, stycken, listor och callouts samt fäst favoritkodsnuttar överst.
+- Kortkommandon och rullningssynk: Mod+Alt+0 för stycke, /toc för innehållsförteckning, Alt+1..0 för höger sidofält och förbättrad rullningssynk mellan redigering och förhandsgranskning.
+- Synk-, TLS- och exportfixar: säker återställning efter avbrutna offline-namnbyten, systemets rotcertifikat, externa CDN-resurser i HTML-förhandsgranskning samt lagade PDF-innehållslänkar.

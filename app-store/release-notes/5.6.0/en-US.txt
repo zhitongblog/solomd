@@ -1,0 +1,6 @@
+What is new in SoloMD 5.6.0:
+- Interactive Excalidraw Canvas: embed and edit Excalidraw whiteboards directly inside Markdown notes and standalone .excalidraw files.
+- Multi-Model AI Assistant: switch saved model profiles and providers on the fly across Ask, Edit, and Agent modes with @note mentions, collapsible reasoning cards, and thinking effort controls.
+- Block Type Switcher and Pinned Snippets: convert any line between headings, paragraphs, lists, tasks, and callouts; pin and unpin favorite snippets to the top.
+- Shortcuts and Scroll Sync: added Mod+Alt+0 paragraph conversion, /toc slash block, Alt+1..0 right-sidebar switching, Mod+U underline fix, and improved Edit-Preview scroll sync.
+- Sync, TLS, and Export Fixes: recover cleanly from interrupted offline folder renames, retry stale Baidu sync IDs, trust system root certificates with faster macOS HTTP caching, support external CDN assets in sandboxed HTML previews, and fix PDF TOC links and Daily Notes grouping.

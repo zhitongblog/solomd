@@ -1,0 +1,6 @@
+Novidades no SoloMD 5.6.0:
+- Quadro interativo Excalidraw: incorpore e edite quadros Excalidraw diretamente em notas Markdown e arquivos .excalidraw.
+- Assistente de IA multimodelo: alterne perfis salvos instantaneamente nos modos Ask, Edit e Agent com menções @nota e cartões de raciocínio recolhíveis.
+- Seletor de tipo de bloco e trechos fixados: converta qualquer linha entre títulos, parágrafos, listas e destaques e fixe seus trechos favoritos no topo.
+- Atalhos e sincronização de rolagem: Mod+Alt+0 para parágrafo, /toc para sumário, Alt+1..0 para a barra lateral direita e sincronização mais precisa entre edição e visualização.
+- Correções de sincronização, TLS e exportação: recuperação segura após renomeações offline interrompidas, certificados raiz do sistema, recursos CDN na prévia HTML e links do sumário PDF corrigidos.
