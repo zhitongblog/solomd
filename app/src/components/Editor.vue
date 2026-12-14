@@ -397,11 +397,14 @@ function baseKeymap() {
   if (!settings.dailyNotesEnabled && overrides['daily.openToday'] === undefined) {
     overrides['daily.openToday'] = null;
   }
-  return keymap.of(
-    [...defaultKeymap, ...searchKeymap]
+  const underlineOwnsModU = resolveBindings(overrides).get('Mod+U') === 'fmt.underline';
+  return keymap.of([
+    ...[...defaultKeymap, ...searchKeymap, ...historyKeymap]
       .filter(
         // #296 — Mod-i is CodeMirror's selectParentSyntax; it would widen the
         // selection to the whole paragraph before Italic ran.
+        // #855 — historyKeymap binds Mod-u to undoSelection; filtering it here
+        // drops Mod-u while fmt.underline owns Mod+U and restores it on rebind.
         (b) => b.key !== 'Mod-i' && !cmKeyOwnedByApp(b, overrides),
       )
       .map((b) => {
@@ -440,7 +443,27 @@ function baseKeymap() {
         }
         return b;
       }),
-  );
+    // #855 — the Underline chord (Mod+U) collided with CodeMirror's
+    // `historyKeymap` binding (`Mod-u` -> `undoSelection`), which collapsed
+    // the selection back to the prior caret position and swallowed the
+    // keydown before underline could run. Handle `Mod-u` here only while
+    // `fmt.underline` owns `Mod+U` so rebinding `Mod+U` to another action
+    // is never shadowed by `preventDefault: true`. Vim sits at Prec.highest,
+    // so Ctrl-U keeps its Vim meaning in Normal mode.
+    ...(underlineOwnsModU
+      ? [
+          {
+            key: 'Mod-u',
+            preventDefault: true,
+            run: (v: EditorView) => {
+              if (props.tab.language !== 'markdown' || v.state.readOnly) return false;
+              applyFormatKind('underline');
+              return true;
+            },
+          },
+        ]
+      : []),
+  ]);
 }
 const richCompartment = new Compartment();
 const spellCheckCompartment = new Compartment();
@@ -5583,27 +5606,12 @@ function buildExtensions() {
         shift: safeSelectLineBoundaryForward,
         preventDefault: true,
       },
-      ...historyKeymap,
       // CodeMirror redoes on Ctrl+Y only on Windows (Ctrl+Shift+Z is Linux's,
       // ⌘⇧Z the Mac's); people type Ctrl+Shift+Z there too, and the plain
       // editor already takes both.
       { win: 'Ctrl-Shift-z', run: cmRedo, preventDefault: true },
       { key: 'Tab', run: (v) => listIndentCommand(v, false) },
       { key: 'Shift-Tab', run: (v) => listIndentCommand(v, true) },
-      // #855 — the Underline chord (Mod+U) reached neither the menu nor the
-      // app shortcut in the CodeMirror pane on Windows; the webview's own
-      // edit-command default moved the caret to the line end instead. Handle
-      // it in the editor keymap and swallow the default. Vim sits at
-      // Prec.highest, so Ctrl-U keeps its Vim meaning in Normal mode.
-      {
-        key: 'Mod-u',
-        run: (v) => {
-          if (props.tab.language !== 'markdown' || v.state.readOnly) return false;
-          applyFormatKind('underline');
-          return true;
-        },
-        preventDefault: true,
-      },
       indentWithTab,
     ]),
     lineNumCompartment.of(effectiveShowLineNumbers.value ? lineNumbers() : []),
