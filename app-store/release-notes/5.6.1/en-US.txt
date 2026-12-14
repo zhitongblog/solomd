@@ -1,0 +1,6 @@
+What is new in SoloMD 5.6.1:
+- Unified Search and Semantic Find: converged global and folder search onto the right-sidebar Search Panel with 3-way scope switching (Current Note, Current Folder, Entire Vault), collapsible file groups, and Semantic, Regex, Case, and Whole-Word toggles; docked Search stays open on Escape, F3/Shift+F3 jumps between matches, and in-note find bars support semantic matching.
+- GitHub Sync Windows and iOS Fix: bootstraps unborn local workspace branches from non-empty remote HEAD, auto-cleans untracked bootstrap collisions, and surfaces a branch picker on first connect.
+- Tldraw Export Everywhere: renders tldraw interactive whiteboards to standalone SVG/PNG across HTML, DOCX, PDF, PNG, and Print exports.
+- Editor, Daily Notes, and Themes: fixed Mod+U underline shortcut, upgraded active-line highlight to a 4-corner rounded pill, waited for startup cloud pull before organizing daily notes into YYYY/MM folders, and let UI blockquote/code color pickers override custom CSS themes across all 17 theme files.
+- Context Menus and Sidebar: mnemonic letter access keys on tab and snippet menus, plus unchecking inactive panes in vertical right-sidebar tab mode.

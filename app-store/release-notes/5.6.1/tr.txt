@@ -1,0 +1,6 @@
+SoloMD 5.6.1 Yenilikleri:
+- Birleşik Arama ve Anlamsal Eşleşme: genel ve klasör araması sağ arama panelinde 3 kapsam, daraltılabilir dosya grupları ve Anlamsal, Regex, Büyük/Küçük Harf ve Tam Sözcük seçenekleriyle birleştirildi.
+- Windows ve iOS GitHub Eşitleme Düzeltmesi: boş olmayan uzak HEAD üzerinden yerel dalı otomatik başlatır, izlenmeyen çakışmaları temizler ve ilk bağlantıda dal seçici sunar.
+- Her Yerde Tldraw Dışa Aktarma: etkileşimli tldraw tahtalarını HTML, DOCX, PDF, PNG ve Yazdırma için bağımsız SVG/PNG olarak işler.
+- Düzenleyici, Günlük Notlar ve Temalar: Mod+U altı çizili kısayolu düzeltildi, aktif satır vurgusu yuvarlatılmış kapsüle çevrildi, günlük not sıralaması bulut eşitlemesini bekler ve 17 CSS temasının tümünde renk geçersiz kılma desteklenir.
+- Bağlam Menüleri ve Kenar Çubuğu: sekme ve parçacık menülerinde erişim tuşları ve dikey sağ kenar çubuğunda etkin olmayan panellerin işaretini kaldırma desteği.

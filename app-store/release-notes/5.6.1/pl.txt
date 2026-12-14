@@ -1,0 +1,6 @@
+Nowości w SoloMD 5.6.1:
+- Ujednolicone wyszukiwanie i dopasowanie semantyczne: wyszukiwanie globalne i w folderze połączone w prawym panelu z 3 zakresami, zwijanymi grupami oraz opcjami semantyki, regexu, wielkości liter i całych słów.
+- Synchronizacja GitHub między Windows a iOS: automatyczna inicjalizacja lokalnej gałęzi ze zdalnego HEAD, czyszczenie nieśledzonych kolizji i wybór gałęzi przy pierwszym połączeniu.
+- Eksport tldraw wszędzie: renderowanie tablic tldraw do niezależnych SVG/PNG w HTML, DOCX, PDF, PNG i druku.
+- Edytor, notatki dzienne i motywy: naprawiony skrót podkreślenia Mod+U, zaokrąglone podświetlenie aktywnego wiersza, organizacja notatek dziennych po pobraniu z chmury i nadpisywanie kolorów we wszystkich 17 motywach CSS.
+- Menu kontekstowe i pasek boczny: literowe klawisze dostępu w menu kart i fragmentów oraz odznaczanie nieaktywnych paneli w pionowym pasku bocznym.
