@@ -318,6 +318,7 @@ function rsPaneSnapshot() {
     showRelationships: settings.showRelationships,
     showTagsPanel: settings.showTagsPanel,
     showTasksPanel: settings.showTasksPanel,
+    showSnippetsPanel: settings.showSnippetsPanel,
     showNeighborhood: settings.showNeighborhood,
     showTypesPanel: settings.showTypesPanel,
     showHistoryPanel: settings.showHistoryPanel,
@@ -339,6 +340,7 @@ function ctxToggle(toggleFn: () => void) {
     !settings.showRelationships &&
     !settings.showTagsPanel &&
     !settings.showTasksPanel &&
+    !settings.showSnippetsPanel &&
     !showNeighborhoodPane.value &&
     !settings.showTypesPanel &&
     !showHistoryPane.value &&
@@ -398,6 +400,17 @@ function openGlobalSearchPane() {
   ctxToggle(() => {
     searchOpen.value = true;
     settings.setActiveRightTab('search');
+  });
+}
+
+/** #868 — Show and focus the right-sidebar Search Panel (used by Ctrl+Shift+F,
+ *  menu "Search in Folder", and command palette so search entry points converge
+ *  on the persistent right-sidebar panel rather than popping up a modal). */
+function openAndFocusGlobalSearchPane() {
+  searchPrefill.value = undefined;
+  openGlobalSearchPane();
+  void nextTick(() => {
+    window.dispatchEvent(new CustomEvent('solomd:focus-global-search'));
   });
 }
 
@@ -518,8 +531,8 @@ const shortcuts = useShortcuts({
   openPalette: () => (paletteOpen.value = true),
   openSettings: () => (settingsOpen.value = true),
   openHelp: () => openHelpAt('syntax'),
-  openGlobalSearch: () => toggleGlobalSearch(),
-  openRagSearch: () => (ragSearchOpen.value = true),
+  openGlobalSearch: () => openAndFocusGlobalSearchPane(),
+  openRagSearch: () => openAndFocusGlobalSearchPane(),
   openQuickSwitcher: () => (quickSwitcherOpen.value = true),
   openCjkProofread: () => (cjkProofreadOpen.value = true),
 });
@@ -595,7 +608,6 @@ function onEsc(e: KeyboardEvent) {
   else if (cjkProofreadOpen.value) cjkProofreadOpen.value = false;
   else if (ragSearchOpen.value) ragSearchOpen.value = false;
   else if (fileChangedOpen.value) fileChangedOpen.value = false;
-  else if (searchOpen.value) searchOpen.value = false;
   else if (helpOpen.value) helpOpen.value = false;
   else if (quickSwitcherOpen.value) quickSwitcherOpen.value = false;
   else if (paletteOpen.value) paletteOpen.value = false;
@@ -934,7 +946,7 @@ watchEffect(() => {
   const customCodeBg = (dark ? settings.customCodeBgDark : settings.customCodeBgLight)?.trim() || '';
   const customQuoteBg = (dark ? settings.customQuoteBgDark : settings.customQuoteBgLight)?.trim() || '';
   const rootStyle = document.documentElement.style;
-  if (customBg && !settings.customCssPath) {
+  if (customBg) {
     rootStyle.setProperty('--bg', customBg);
     rootStyle.setProperty('--custom-bg', customBg);
     rootStyle.setProperty('--bg-elev', `color-mix(in srgb, ${customBg} 94%, ${dark ? '#ffffff' : '#000000'})`);
@@ -945,7 +957,7 @@ watchEffect(() => {
     rootStyle.removeProperty('--bg-elev');
     rootStyle.removeProperty('--bg-sidebar');
   }
-  if (customText && !settings.customCssPath) {
+  if (customText) {
     rootStyle.setProperty('--text', customText);
     rootStyle.setProperty('--custom-text', customText);
   } else {
@@ -966,15 +978,46 @@ watchEffect(() => {
     rootStyle.removeProperty('--custom-active-line');
     rootStyle.removeProperty('--active-line-bg');
   }
-  if (customCodeBg && !settings.customCssPath) {
+  if (customCodeBg) {
     rootStyle.setProperty('--md-code-bg', customCodeBg);
   } else {
     rootStyle.removeProperty('--md-code-bg');
   }
-  if (customQuoteBg && !settings.customCssPath) {
+  if (customQuoteBg) {
     rootStyle.setProperty('--md-quote-bg', customQuoteBg);
   } else {
     rootStyle.removeProperty('--md-quote-bg');
+  }
+  // Ensure explicit UI color picker choices win even if a custom CSS file
+  // hard-coded `blockquote { background: ... }` or `pre { background: ... }`
+  // instead of reading `--md-quote-bg` / `--md-code-bg`.
+  if (typeof document !== 'undefined') {
+    const OVERRIDE_STYLE_ID = 'solomd-ui-color-overrides';
+    const rules: string[] = [];
+    if (customQuoteBg) {
+      rules.push(
+        `.cm-editor .cm-md-quote-line:not(.cm-md-callout-line), .md-preview blockquote:not(.md-callout), .plain-block--quote { background-color: ${customQuoteBg} !important; background: ${customQuoteBg} !important; }`,
+      );
+    }
+    if (customCodeBg) {
+      rules.push(
+        `.cm-editor .cm-md-fenced-line, .md-preview pre, .plain-block--code { background-color: ${customCodeBg} !important; background: ${customCodeBg} !important; }`,
+      );
+    }
+    let overrideEl = document.getElementById(OVERRIDE_STYLE_ID) as HTMLStyleElement | null;
+    if (rules.length > 0) {
+      if (!overrideEl) {
+        overrideEl = document.createElement('style');
+        overrideEl.id = OVERRIDE_STYLE_ID;
+      }
+      overrideEl.textContent = rules.join('\n');
+      // Keep appended last in <head> so it stays after #solomd-custom-theme
+      if (document.head.lastElementChild !== overrideEl) {
+        document.head.appendChild(overrideEl);
+      }
+    } else if (overrideEl) {
+      overrideEl.remove();
+    }
   }
   if (isIOS()) {
     invoke('ios_set_appearance', { dark }).catch(() => {});
@@ -1027,7 +1070,9 @@ watchEffect(() => {
 });
 
 // #850 — tidy legacy flat daily notes into the year/month folders the
-// configured format asks for, once per workspace after it opens.
+// configured format asks for, once per workspace AFTER the initial startup
+// cloud sync pull settles so we never race a live cloud pull and re-download
+// moved-away flat files back into `Daily/`.
 const dailyNotesOrganized = new Set<string>();
 watchEffect(() => {
   const folder = workspace.currentFolder;
@@ -1035,9 +1080,22 @@ watchEffect(() => {
   if (folder.startsWith('saf:') || folder.startsWith('content://')) return;
   if (dailyNotesOrganized.has(folder)) return;
   dailyNotesOrganized.add(folder);
-  void import('./composables/useDailyNotes').then(({ useDailyNotes }) => {
-    useDailyNotes().organizeDailyNotes().catch(() => {});
-  });
+
+  let ran = false;
+  const runTidy = () => {
+    if (ran) return;
+    ran = true;
+    window.removeEventListener('solomd:startup-sync-settled', onSettled);
+    clearTimeout(fallbackTimer);
+    if (workspace.currentFolder !== folder || !settings.dailyNotesEnabled) return;
+    void import('./composables/useDailyNotes').then(({ useDailyNotes }) => {
+      useDailyNotes().organizeDailyNotes().catch(() => {});
+    });
+  };
+  const onSettled = () => runTidy();
+  window.addEventListener('solomd:startup-sync-settled', onSettled);
+  // Fallback if startup pull didn't run or is taking long on offline network.
+  const fallbackTimer = setTimeout(runTidy, 8000);
 });
 
 // v2.4: push the active folder into the capture endpoint's view of the
@@ -1148,8 +1206,10 @@ watch(
 function onOpenHelpEvent() {
   openHelpAt('syntax');
 }
-function onOpenSearchEvent() {
-  toggleGlobalSearch();
+function onOpenSearchEvent(e?: Event) {
+  const showOnly = Boolean((e as CustomEvent | undefined)?.detail?.showOnly);
+  if (showOnly) openAndFocusGlobalSearchPane();
+  else toggleGlobalSearch();
 }
 function onOpenCjkProofreadEvent() {
   cjkProofreadOpen.value = true;
@@ -3134,7 +3194,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
           :style="{ left: sidebarCtx.x + 'px', top: sidebarCtx.y + 'px' }"
           @click.stop
         >
-          <label class="sidebar-ctx__item" @click="ctxToggle(() => { searchOpen = !searchOpen })">
+          <label class="sidebar-ctx__item" @click="ctxToggle(() => { searchOpen = !searchOpen; if (searchOpen) settings.setActiveRightTab('search'); })">
             <span class="sidebar-ctx__check">{{ searchOpen ? '✓' : '' }}</span>
             {{ t('rsPane.search') }}
           </label>

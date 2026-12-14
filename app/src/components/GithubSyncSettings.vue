@@ -173,8 +173,14 @@ async function reconnect() {
 
 watch(
   () => workspace.currentFolder,
-  (f) => {
-    void sync.refreshStatus(f);
+  async (f) => {
+    manualCloneUrl.value = '';
+    giteaCloneUrl.value = '';
+    giteeCloneUrl.value = '';
+    await sync.refreshStatus(f);
+    if (!sync.isLinked && providerChoice.value === 'github' && sync.hasToken && sync.repos.length === 0) {
+      void sync.listRepos().catch(() => {});
+    }
   },
 );
 
@@ -264,11 +270,25 @@ async function link(remoteUrl: string) {
   }
   linking.value = true;
   try {
-    await sync.link(workspace.currentFolder, remoteUrl, {
+    const targetFolder = workspace.currentFolder;
+    await sync.link(targetFolder, remoteUrl, {
       encrypted: enableE2ee.value,
       provider: isGiteaFamily.value ? 'gitea' : providerChoice.value,
     });
     toasts.success(t('githubSync.linkedToast'));
+    // #872 — Automatically attempt initial pull from the newly linked remote
+    // repository (quietly ignoring empty brand-new remotes with no branch yet)
+    // so linking an existing iOS/desktop repo populates notes immediately.
+    if (!enableE2ee.value) {
+      try {
+        const pullRes = await sync.pull(targetFolder);
+        if (pullRes.kind === 'fast_forward' || pullRes.kind === 'merged') {
+          window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+        }
+      } catch {
+        /* empty remote repo (no branch yet) — first push will seed it */
+      }
+    }
   } catch (e) {
     toasts.error(`${t('githubSync.linkFailed')}: ${e}`);
   } finally {

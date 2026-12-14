@@ -147,7 +147,9 @@ const IMAGE_CSS = `
   .img-footer .brand { color: #ff9f40; font-weight: 600; }
 `;
 
+import { renderTldrawBlocksInContainer } from './diagram-export';
 async function processMermaidBlocks(container: HTMLElement) {
+  await renderTldrawBlocksInContainer(container, false);
   const blocks = container.querySelectorAll('pre > code.language-mermaid');
   if (!blocks.length) return;
   // #522 — shared serial queue + cache; the export container is detached.

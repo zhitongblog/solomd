@@ -321,6 +321,7 @@ export const ko: I18n = {
     permGrant: '권한 허용',
   },
   plainFind: {
+    semantic: "시맨틱 검색",
     wholeWord: "전체 단어",
     regexp: "정규식",
     prev: '이전 (Shift+Enter)',
@@ -2064,7 +2065,7 @@ export const ko: I18n = {
     typeToSearch: '모든 .md / .txt 파일을 검색하려면 입력하세요',
     noMatches: '일치 항목 없음',
     hitCount: '{n}개 결과',
-    keyHint: '↑↓ 이동 · ↵ 열기 · Esc 닫기',
+    keyHint: '↑↓ 이동 · ↵ 열기',
   },
   typeLens: {
     back: '뒤로',
@@ -2365,6 +2366,8 @@ export const ko: I18n = {
     },
     editor: {
       replace: "바꾸기…",
+      findNext: "다음 찾기",
+      findPrev: "이전 찾기",
       caseCycle: "선택 영역 대소문자 전환",
       caseUpper: "대문자로 변환",
       caseLower: "소문자로 변환",

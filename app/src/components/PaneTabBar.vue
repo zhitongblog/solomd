@@ -10,7 +10,7 @@ import { useWorkspaceStore } from '../stores/workspace';
 import { useFiles } from '../composables/useFiles';
 import { requestRevealInTree } from '../composables/useFileTreeReveal';
 import { shortcutLabel } from '../lib/keybindings';
-import { revealLabelKey, usesCommandKey } from '../lib/platform';
+import { isMobile, revealLabelKey, usesCommandKey } from '../lib/platform';
 import { displayTabTitle, displayTabTooltip } from '../lib/tab-title';
 import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { useI18n } from '../i18n';
@@ -86,46 +86,31 @@ function closeCtxMenu() {
   ctxMenu.value = null;
 }
 
-// Access keys (#863): each enabled menu item gets a single-key accelerator,
-// shown at the right edge via CSS (data-key). Latin labels use their first
-// unused letter; labels without usable letters (e.g. Chinese) get 1-9 / spare
-// letters in order.
-function assignCtxAccessKeys() {
-  const el = ctxMenuEl.value;
-  if (!el) return;
-  const used = new Set<string>();
-  const items = Array.from(el.querySelectorAll<HTMLButtonElement>('.ctx-item:not(:disabled)'));
-  const pending: HTMLButtonElement[] = [];
-  for (const btn of items) {
-    const text = (btn.textContent || '').toLowerCase();
-    const letters = text.match(/[a-z]/g) || [];
-    const pick = letters.find((ch) => !used.has(ch));
-    if (pick) {
-      used.add(pick);
-      btn.dataset.key = pick.toUpperCase();
-    } else {
-      delete btn.dataset.key;
-      pending.push(btn);
-    }
-  }
-  const spare = '123456789abcdefghijklmnopqrstuvwxyz'.split('').filter((ch) => !used.has(ch));
-  for (const btn of pending) {
-    const ch = spare.shift();
-    if (ch) btn.dataset.key = ch.toUpperCase();
-  }
+// #863 — Semantic single-letter mnemonic access keys (`关闭 (C)`, `关闭左侧标签 (L)`,
+// `关闭右侧标签 (R)`, `关闭其他标签 (O)`, `关闭所有已保存 (S)`, `关闭所有标签 (A)`, …)
+// displayed in parentheses right next to the menu label (matching FileTree.vue #796),
+// with `e.code` (`KeyC` -> `C`) fallback so Windows Chinese IME never blocks them.
+function resolveTabCtxAccessKey(e: KeyboardEvent): string | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (/^[a-zA-Z]$/.test(e.key)) return e.key.toUpperCase();
+  if (/^Key([A-Z])$/.test(e.code)) return e.code.slice(3);
+  return null;
 }
 
 function onCtxKeydown(e: KeyboardEvent) {
-  if (!ctxMenu.value) return;
+  if (!ctxMenu.value || isMobile()) return;
   if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
     closeCtxMenu();
     return;
   }
-  if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
-  const key = e.key.toUpperCase();
+  const key = resolveTabCtxAccessKey(e);
+  if (!key) return;
   const el = ctxMenuEl.value;
-  const btn = el && Array.from(el.querySelectorAll<HTMLButtonElement>('.ctx-item:not(:disabled)'))
-    .find((b) => b.dataset.key === key);
+  const btn = el?.querySelector<HTMLButtonElement>(
+    `button.ctx-item[data-accesskey="${key}"]:not(:disabled)`,
+  );
   if (btn) {
     e.preventDefault();
     e.stopPropagation();
@@ -136,7 +121,6 @@ function onCtxKeydown(e: KeyboardEvent) {
 watch(ctxMenu, (v, old) => {
   if (v && !old) {
     window.addEventListener('keydown', onCtxKeydown, true);
-    void nextTick(assignCtxAccessKeys);
   } else if (!v && old) {
     window.removeEventListener('keydown', onCtxKeydown, true);
   }
@@ -803,11 +787,11 @@ onBeforeUnmount(() => {
         :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
         @click.stop
       >
-        <button class="ctx-item" @click="onTogglePin">
-          {{ ctxFlags?.pinned ? (settings.language === 'zh' ? '取消固定标签页' : 'Unpin Tab') : (settings.language === 'zh' ? '固定标签页' : 'Pin Tab') }}
+        <button class="ctx-item" data-accesskey="I" @click="onTogglePin">
+          <span>{{ ctxFlags?.pinned ? (settings.language === 'zh' ? '取消固定标签页' : 'Unpin Tab') : (settings.language === 'zh' ? '固定标签页' : 'Pin Tab') }}<span v-if="!isMobile()" class="ctx-acc">(<u>I</u>)</span></span>
         </button>
-        <button class="ctx-item" @click="onCreateGroupFromCtxTab">
-          {{ settings.language === 'zh' ? '新建标签组并加入' : 'Add to New Tab Group' }}
+        <button class="ctx-item" data-accesskey="G" @click="onCreateGroupFromCtxTab">
+          <span>{{ settings.language === 'zh' ? '新建标签组并加入' : 'Add to New Tab Group' }}<span v-if="!isMobile()" class="ctx-acc">(<u>G</u>)</span></span>
         </button>
         <button
           v-for="grp in tabs.groups"
@@ -817,41 +801,69 @@ onBeforeUnmount(() => {
         >
           {{ settings.language === 'zh' ? `加入标签组：${grp.name}` : `Move to Group: ${grp.name}` }}
         </button>
-        <button v-if="ctxTabHasGroup" class="ctx-item" @click="onRemoveCtxTabFromGroup">
-          {{ settings.language === 'zh' ? '移出标签组' : 'Remove from Group' }}
+        <button v-if="ctxTabHasGroup" class="ctx-item" data-accesskey="M" @click="onRemoveCtxTabFromGroup">
+          <span>{{ settings.language === 'zh' ? '移出标签组' : 'Remove from Group' }}<span v-if="!isMobile()" class="ctx-acc">(<u>M</u>)</span></span>
         </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" @click="onTabAction('close')">{{ t('tabMenu.close') }}</button>
+        <button class="ctx-item" data-accesskey="C" @click="onTabAction('close')">
+          <span>{{ t('tabMenu.close') }}<span v-if="!isMobile()" class="ctx-acc">(<u>C</u>)</span></span>
+        </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" :disabled="!ctxFlags?.hasLeft"   @click="onTabAction('closeLeft')">{{ t('tabMenu.closeLeft') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasRight"  @click="onTabAction('closeRight')">{{ t('tabMenu.closeRight') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasOthers" @click="onTabAction('closeOthers')">{{ t('tabMenu.closeOthers') }}</button>
+        <button class="ctx-item" data-accesskey="L" :disabled="!ctxFlags?.hasLeft" @click="onTabAction('closeLeft')">
+          <span>{{ t('tabMenu.closeLeft') }}<span v-if="!isMobile()" class="ctx-acc">(<u>L</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="R" :disabled="!ctxFlags?.hasRight" @click="onTabAction('closeRight')">
+          <span>{{ t('tabMenu.closeRight') }}<span v-if="!isMobile()" class="ctx-acc">(<u>R</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="O" :disabled="!ctxFlags?.hasOthers" @click="onTabAction('closeOthers')">
+          <span>{{ t('tabMenu.closeOthers') }}<span v-if="!isMobile()" class="ctx-acc">(<u>O</u>)</span></span>
+        </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" :disabled="!ctxFlags?.hasSaved" @click="onTabAction('closeSaved')">{{ t('tabMenu.closeSaved') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasAny"   @click="onTabAction('closeAll')">{{ t('tabMenu.closeAll') }}</button>
+        <button class="ctx-item" data-accesskey="S" :disabled="!ctxFlags?.hasSaved" @click="onTabAction('closeSaved')">
+          <span>{{ t('tabMenu.closeSaved') }}<span v-if="!isMobile()" class="ctx-acc">(<u>S</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="A" :disabled="!ctxFlags?.hasAny" @click="onTabAction('closeAll')">
+          <span>{{ t('tabMenu.closeAll') }}<span v-if="!isMobile()" class="ctx-acc">(<u>A</u>)</span></span>
+        </button>
         <template v-if="ctxFlags?.isMarkdown">
           <div class="ctx-sep" />
           <!-- The per-tab outline toggle used to be a ≡ glyph on the tab
                itself; 5.0 keeps tabs to name + close, so it lives here. -->
-          <button class="ctx-item" data-tab-outline @click="onToggleOutline">
-            {{ ctxFlags.showOutline ? t('tabMenu.hideOutline') : t('tabMenu.showOutline') }}
+          <button class="ctx-item" data-tab-outline data-accesskey="U" @click="onToggleOutline">
+            <span>{{ ctxFlags.showOutline ? t('tabMenu.hideOutline') : t('tabMenu.showOutline') }}<span v-if="!isMobile()" class="ctx-acc">(<u>U</u>)</span></span>
           </button>
         </template>
         <div class="ctx-sep" />
-        <button class="ctx-item" data-tab-copy-name @click="onTabAction('copyFileName')">{{ t('tabMenu.copyFileName') }}</button>
-        <button class="ctx-item" data-tab-copy-path :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyFilePath')">{{ t('tabMenu.copyFilePath') }}</button>
-        <button class="ctx-item" data-tab-copy-rel-path :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyRelativePath')">
-          {{ settings.language === 'zh' ? '复制相对路径' : 'Copy Relative Path' }}
+        <button class="ctx-item" data-tab-copy-name data-accesskey="N" @click="onTabAction('copyFileName')">
+          <span>{{ t('tabMenu.copyFileName') }}<span v-if="!isMobile()" class="ctx-acc">(<u>N</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-tab-copy-path data-accesskey="P" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyFilePath')">
+          <span>{{ t('tabMenu.copyFilePath') }}<span v-if="!isMobile()" class="ctx-acc">(<u>P</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-tab-copy-rel-path data-accesskey="E" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyRelativePath')">
+          <span>{{ settings.language === 'zh' ? '复制相对路径' : 'Copy Relative Path' }}<span v-if="!isMobile()" class="ctx-acc">(<u>E</u>)</span></span>
         </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('openInNewWindow')">{{ t('tabMenu.openInNewWindow') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFolder')">{{ t(revealLabelKey('tabMenu.revealInFolder')) }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFileTree')">{{ t('tabMenu.revealInFileTree') }}</button>
+        <button class="ctx-item" data-accesskey="W" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('openInNewWindow')">
+          <span>{{ t('tabMenu.openInNewWindow') }}<span v-if="!isMobile()" class="ctx-acc">(<u>W</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="F" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFolder')">
+          <span>{{ t(revealLabelKey('tabMenu.revealInFolder')) }}<span v-if="!isMobile()" class="ctx-acc">(<u>F</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="T" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFileTree')">
+          <span>{{ t('tabMenu.revealInFileTree') }}<span v-if="!isMobile()" class="ctx-acc">(<u>T</u>)</span></span>
+        </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" @click="splitPane('horizontal')">{{ t('cmd.tile.splitRight') }}</button>
-        <button class="ctx-item" @click="splitPane('vertical')">{{ t('cmd.tile.splitDown') }}</button>
+        <button class="ctx-item" data-accesskey="H" @click="splitPane('horizontal')">
+          <span>{{ t('cmd.tile.splitRight') }}<span v-if="!isMobile()" class="ctx-acc">(<u>H</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="D" @click="splitPane('vertical')">
+          <span>{{ t('cmd.tile.splitDown') }}<span v-if="!isMobile()" class="ctx-acc">(<u>D</u>)</span></span>
+        </button>
         <div class="ctx-sep" v-if="tiles.allLeaves.length > 1" />
-        <button class="ctx-item" v-if="tiles.allLeaves.length > 1" @click="closePane">{{ t('cmd.tile.closePane') }}</button>
+        <button class="ctx-item" data-accesskey="X" v-if="tiles.allLeaves.length > 1" @click="closePane">
+          <span>{{ t('cmd.tile.closePane') }}<span v-if="!isMobile()" class="ctx-acc">(<u>X</u>)</span></span>
+        </button>
       </div>
     </Teleport>
   </div>
@@ -1106,13 +1118,15 @@ onBeforeUnmount(() => {
   border-radius: var(--r-sm);
   cursor: default;
 }
-.ctx-item[data-key]::after {
-  content: attr(data-key);
-  float: right;
-  margin-left: 24px;
-  opacity: 0.5;
-  font-size: 11px;
-  font-family: var(--font-mono, monospace);
+.ctx-acc {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.ctx-acc u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .ctx-item:hover:not(:disabled) {
   background: var(--fill-1);

@@ -1,4 +1,6 @@
-use app_lib::search::{search_in_dir_inner as search_in_dir, SearchHit};
+use app_lib::search::{
+    search_in_dir_inner as search_in_dir, search_in_dir_with_options, SearchHit, SearchOptions,
+};
 use std::fs;
 use std::sync::Once;
 
@@ -53,4 +55,61 @@ fn respects_max_results() {
     ensure_fixture();
     let hits = search_in_dir("/tmp/solomd-search-test".to_string(), "the".to_string(), 2).unwrap();
     assert!(hits.len() <= 2);
+}
+
+#[test]
+fn issue_868_supports_case_sensitive_regex_and_whole_word_options() {
+    let dir = std::env::temp_dir().join("solomd-search-opts-868");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("a.md"),
+        "API endpoint ready\napi lower\nRAPID false positive\n支持API调用\nrelease-2026-12\n",
+    )
+    .unwrap();
+    let root = dir.to_string_lossy().into_owned();
+
+    // 1. Case sensitive
+    let cs_hits = search_in_dir_with_options(
+        root.clone(),
+        "API".into(),
+        50,
+        SearchOptions {
+            case_sensitive: true,
+            regex: false,
+            whole_word: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(cs_hits.len(), 3); // API, RAPID, 支持API调用 (excludes "api lower")
+
+    // 2. Case sensitive + Whole word (matches "API endpoint" and "支持API调用", excludes "RAPID")
+    let ww_hits = search_in_dir_with_options(
+        root.clone(),
+        "API".into(),
+        50,
+        SearchOptions {
+            case_sensitive: true,
+            regex: false,
+            whole_word: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(ww_hits.len(), 2);
+    assert!(ww_hits.iter().all(|h| !h.snippet.contains("RAPID")));
+
+    // 3. Regex
+    let re_hits = search_in_dir_with_options(
+        root,
+        r"release-\d{4}-\d{2}".into(),
+        50,
+        SearchOptions {
+            case_sensitive: false,
+            regex: true,
+            whole_word: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(re_hits.len(), 1);
+    assert_eq!(re_hits[0].line, 5);
 }

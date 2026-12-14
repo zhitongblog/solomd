@@ -321,6 +321,7 @@ export const ru: I18n = {
     permGrant: 'Предоставить доступ',
   },
   plainFind: {
+    semantic: "Семантический",
     wholeWord: "Слово целиком",
     regexp: "Регулярное выражение",
     prev: 'Предыдущее (Shift+Enter)',
@@ -2056,7 +2057,7 @@ export const ru: I18n = {
     typeToSearch: 'Введите запрос для поиска по всем файлам .md / .txt',
     noMatches: 'Совпадений нет',
     hitCount: 'Совпадений: {n}',
-    keyHint: '↑↓ выбор · ↵ открыть · Esc закрыть',
+    keyHint: '↑↓ выбор · ↵ открыть',
   },
   typeLens: {
     back: 'Назад',
@@ -2356,6 +2357,8 @@ export const ru: I18n = {
     },
     editor: {
       replace: "Заменить…",
+      findNext: "Найти далее",
+      findPrev: "Найти ранее",
       caseCycle: 'Сменить регистр выделения',
       caseUpper: 'ВЕРХНИЙ РЕГИСТР',
       caseLower: 'нижний регистр',

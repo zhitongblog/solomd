@@ -13,7 +13,8 @@ import { EditorState, Compartment, Prec, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection, rectangularSelection, crosshairCursor } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, undo as cmUndo, redo as cmRedo, addCursorAbove, addCursorBelow } from '@codemirror/commands';
 import { searchKeymap, search, openSearchPanel, closeSearchPanel, getSearchQuery, setSearchQuery, searchPanelOpen, selectNextOccurrence } from '@codemirror/search';
-import { createFindPanel, setFindPanelReplaceExpanded, selectAllOccurrencesCommand, type FindPanelLabels } from '../lib/cm-find-panel';
+import { createFindPanel, setFindPanelReplaceExpanded, selectAllOccurrencesCommand, stepFindPanel, type FindPanelLabels } from '../lib/cm-find-panel';
+import { semanticSearchText } from '../lib/semantic-search';
 import { tabCaretMemory, tabTopLineMemory, type TabCaretSnapshot } from '../lib/scroll-memory';
 import { syntaxHighlighting, defaultHighlightStyle, indentOnInput, bracketMatching, indentUnit, syntaxTree } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
@@ -2403,6 +2404,7 @@ const plainFindQuery = ref('');
 const plainExternalQuery = ref('');
 const plainReplaceValue = ref('');
 const plainFindCaseSensitive = ref(false);
+const plainFindSemantic = ref(false);
 const plainFindInput = ref<HTMLInputElement | null>(null);
 const plainReplaceInput = ref<HTMLInputElement | null>(null);
 const plainMatches = shallowRef<Array<{ start: number; end: number }>>([]);
@@ -2443,6 +2445,12 @@ function runPlainSearch() {
   if (!q) {
     plainMatches.value = [];
     plainMatchIndex.value = 0;
+    return;
+  }
+  if (plainFindOpen.value && plainFindSemantic.value) {
+    const semHits = semanticSearchText(plainText.value, q, { orderBy: 'position', maxResults: 40 });
+    plainMatches.value = semHits.map((h) => ({ start: h.from, end: h.to }));
+    if (plainMatchIndex.value >= plainMatches.value.length) plainMatchIndex.value = 0;
     return;
   }
   const caseSensitive = plainActiveSearchCase.value;
@@ -2572,6 +2580,14 @@ function openPlainFind(replace = false) {
 
 function onPlainFindKeydown(event: KeyboardEvent) {
   if (event.isComposing || event.keyCode === 229) return;
+  if ((event.key === 'F3' || event.code === 'F3') && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!flushPlainFindInput()) {
+      gotoPlainMatch(event.shiftKey ? -1 : 1);
+    }
+    return;
+  }
   const mod = event.ctrlKey || event.metaKey;
   if (!mod || event.altKey || event.shiftKey) return;
   const letter = plainModLetter(event);
@@ -6427,10 +6443,32 @@ function findPanelLabels(): FindPanelLabels {
     matchCase: t('plainFind.matchCase'),
     regexp: t('plainFind.regexp'),
     wholeWord: t('plainFind.wholeWord'),
+    semantic: t('plainFind.semantic'),
     replaceOne: t('plainFind.replaceOne'),
     replaceAll: t('plainFind.replaceAll'),
     close: t('plainFind.close'),
   };
+}
+
+function stepFind(dir: 1 | -1): void {
+  if (usePlainWindowsEditor) {
+    if (!plainFindOpen.value && !plainFindQuery.value) {
+      openPlainFind(false);
+      return;
+    }
+    if (!plainFindOpen.value) {
+      plainFindOpen.value = true;
+      revealPlainMatchFromAnchor();
+      return;
+    }
+    if (!flushPlainFindInput()) {
+      gotoPlainMatch(dir);
+    }
+    return;
+  }
+  if (view) {
+    stepFindPanel(view, dir);
+  }
 }
 
 function openFind(replace = false): void {
@@ -8608,7 +8646,7 @@ function onSelectBlockConvert(target: BlockConvertTarget) {
   view.focus();
 }
 
-defineExpose({ gotoLine, setCaret, insertImageFromPath, insertImageUrl, uploadLocalImages, getViewLine, getViewportAnchor, restoreSavedScroll, scrollToLine, scrollToLineAtOffset, lineTopY, lineAtCoords, lineBandRect, insertMarkdown, applyAiEdit, openFind, applyFold, openTableAtCursor, openFormulaAtCursor });
+defineExpose({ gotoLine, setCaret, insertImageFromPath, insertImageUrl, uploadLocalImages, getViewLine, getViewportAnchor, restoreSavedScroll, scrollToLine, scrollToLineAtOffset, lineTopY, lineAtCoords, lineBandRect, insertMarkdown, applyAiEdit, openFind, stepFind, applyFold, openTableAtCursor, openFormulaAtCursor });
 
 const cls = computed(() => ({
   'cm-host': true,
@@ -8960,10 +8998,17 @@ const cls = computed(() => ({
         <button class="plain-find__btn" :title="t('plainFind.next')" :aria-label="t('plainFind.next')" @click="gotoPlainMatch(1)">›</button>
         <button
           class="plain-find__btn"
-          :class="{ 'plain-find__btn--on': plainFindCaseSensitive }"
+          :class="{ 'plain-find__btn--on': !plainFindSemantic && plainFindCaseSensitive }"
+          :disabled="plainFindSemantic"
           :title="t('plainFind.matchCase')" :aria-label="t('plainFind.matchCase')"
           @click="plainFindCaseSensitive = !plainFindCaseSensitive; revealPlainMatchFromAnchor()"
         >Aa</button>
+        <button
+          class="plain-find__btn plain-find__btn--text"
+          :class="{ 'plain-find__btn--on': plainFindSemantic }"
+          :title="t('plainFind.semantic')" :aria-label="t('plainFind.semantic')"
+          @click="plainFindSemantic = !plainFindSemantic; revealPlainMatchFromAnchor()"
+        >{{ (plainFindSemantic ? '☑ ' : '☐ ') + t('plainFind.semantic') }}</button>
         <button class="plain-find__btn" :title="t('plainFind.close')" :aria-label="t('plainFind.close')" @click="closePlainFind(true)">✕</button>
       </div>
       <div v-show="plainReplaceOpen" class="plain-find__row" style="padding-left: 30px;">

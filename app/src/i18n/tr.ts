@@ -321,6 +321,7 @@ export const tr: I18n = {
     permGrant: 'İzin ver',
   },
   plainFind: {
+    semantic: "Anlamsal",
     wholeWord: "Tam sözcük",
     regexp: "Düzenli ifade",
     prev: 'Önceki (Shift+Enter)',
@@ -2081,7 +2082,7 @@ export const tr: I18n = {
     typeToSearch: 'Tüm .md / .txt dosyalarında aramak için yazın',
     noMatches: 'Eşleşme yok',
     hitCount: '{n} eşleşme',
-    keyHint: '↑↓ gez · ↵ aç · Esc kapat',
+    keyHint: '↑↓ gez · ↵ aç',
   },
   typeLens: {
     back: 'Geri',
@@ -2382,6 +2383,8 @@ export const tr: I18n = {
     },
     editor: {
       replace: "Değiştir…",
+      findNext: "Sonrakini Bul",
+      findPrev: "Öncekini Bul",
       caseCycle: "Seçimin büyük/küçük harfini değiştir",
       caseUpper: "BÜYÜK HARF",
       caseLower: "küçük harf",

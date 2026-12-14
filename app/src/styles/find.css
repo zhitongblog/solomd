@@ -101,6 +101,15 @@
   background: var(--accent-soft);
   color: var(--accent-text);
 }
+.cm-editor .cm-find .cm-find__btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.cm-editor .cm-find .cm-find__btn--semantic {
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .cm-editor .cm-find .cm-find__btn[name='close'] {
   position: static;
   margin-left: auto;

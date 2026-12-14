@@ -22,7 +22,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { sep } from '@tauri-apps/api/path';
 import { useFiles } from './useFiles';
 import { useWorkspaceStore } from '../stores/workspace';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, resolveSyncTargetFolder } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import {
@@ -251,13 +251,60 @@ export function useDailyNotes() {
       entries.map((e) => ({ name: e.name, isDir: e.is_dir })),
       cfg.dailyNotesFormat,
     );
+    if (moves.length === 0) {
+      return { moved: 0, failed: 0, skipped: 0 };
+    }
+
+    // Mark pending push BEFORE moving any files if this vault has cloud auto-sync
+    // enabled so a concurrent/reconnect cloud pull never mistakes the moved-away
+    // flat `Daily/YYYY-MM-DD.md` paths for missing local files and re-downloads them.
+    const settings = useSettingsStore();
+    const syncFolder = resolveSyncTargetFolder(
+      resolved.folder,
+      ws,
+      settings.syncVaults,
+      settings.syncOnlyRegisteredVaults,
+    );
+    const hasAutoCloud =
+      Boolean(syncFolder) &&
+      ((settings.webdavEnabled && settings.webdavAutoSync && Boolean(settings.webdavUrl.trim())) ||
+        (settings.cloudVaultAutoSync && Boolean(settings.cloudVaultDir.trim())) ||
+        (settings.cloudApiAutoSync &&
+          (settings.cloudApiProvider === 'r2'
+            ? Boolean(settings.cloudR2Endpoint.trim() && settings.cloudR2Bucket.trim())
+            : Boolean(settings.cloudApiToken.trim()))));
+    if (syncFolder && hasAutoCloud) {
+      await invoke('sync_mark_pending_push', {
+        workspace: syncFolder,
+        reason: '日记按年月目录自动归档',
+      }).catch(() => {});
+    }
+
     let moved = 0;
     let failed = 0;
+    let skipped = 0;
     for (const move of moves) {
       const from = joinPath(resolved.folder, move.from);
       const parts = move.to.split('/');
       const to = joinPath(resolved.folder, move.to);
       try {
+        // Avoid colliding if the organized target file already exists on disk.
+        const existingTarget = await invoke<{ content: string }>('read_file', { path: to })
+          .then((r) => r.content)
+          .catch(() => null);
+        if (existingTarget !== null) {
+          const flatContent = await invoke<{ content: string }>('read_file', { path: from })
+            .then((r) => r.content)
+            .catch(() => null);
+          if (flatContent !== null && flatContent === existingTarget) {
+            // Byte-identical duplicate left behind by an interrupted pull: clean up the flat duplicate.
+            await invoke('fs_delete', { path: from }).catch(() => {});
+            moved += 1;
+          } else {
+            skipped += 1;
+          }
+          continue;
+        }
         await invoke('fs_create_dir', {
           path: joinPath(resolved.folder, ...parts.slice(0, -1)),
         }).catch(() => {});
@@ -276,8 +323,16 @@ export function useDailyNotes() {
       void import('../stores/workspaceIndex')
         .then(({ useWorkspaceIndexStore }) => useWorkspaceIndexStore().rescan())
         .catch(() => {});
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('solomd:workspace-mutated', {
+            detail: { path: resolved.folder, workspace: ws, source: 'rename' },
+          }),
+        );
+        window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+      }
     }
-    return { moved, failed, skipped: 0 };
+    return { moved, failed, skipped };
   }
 
   return {

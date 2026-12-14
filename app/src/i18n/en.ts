@@ -321,6 +321,7 @@ export const en = {
     permGrant: 'Grant access',
   },
   plainFind: {
+    semantic: "Semantic",
     wholeWord: "Whole word",
     regexp: "Regular expression",
     prev: 'Previous (Shift+Enter)',
@@ -2091,7 +2092,7 @@ export const en = {
     typeToSearch: 'Type to search across all .md / .txt files',
     noMatches: 'No matches',
     hitCount: '{n} hits',
-    keyHint: '↑↓ navigate · ↵ open · Esc close',
+    keyHint: '↑↓ navigate · ↵ open',
   },
   typeLens: {
     back: 'Back',
@@ -2394,6 +2395,8 @@ export const en = {
     },
     editor: {
       replace: "Replace…",
+      findNext: "Find Next",
+      findPrev: "Find Previous",
       caseCycle: "Cycle Case of Selection",
       caseUpper: "UPPERCASE",
       caseLower: "lowercase",

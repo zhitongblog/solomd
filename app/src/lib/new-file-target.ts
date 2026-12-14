@@ -66,6 +66,9 @@ let selection: TreeSelection | null = null;
 /** Called by the Explorer whenever the user's selection changes. */
 export function setTreeSelection(sel: TreeSelection | null): void {
   selection = sel;
+  if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('solomd:tree-selection-changed', { detail: sel }));
+  }
 }
 
 export function treeSelection(): TreeSelection | null {

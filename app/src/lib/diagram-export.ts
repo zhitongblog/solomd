@@ -18,6 +18,7 @@
  */
 import { renderMermaidCached } from './mermaid-lazy';
 import { isPlantumlLang, plantumlSvgUrl } from './plantuml';
+import { renderTldrawSnapshotSvg } from './tldraw-markdown';
 
 export interface DiagramExportOptions {
   /** PlantUML server, only when the user has turned PlantUML on. */
@@ -25,17 +26,88 @@ export interface DiagramExportOptions {
 }
 
 /**
- * Replace every mermaid (and, if enabled, PlantUML) fence in rendered HTML
- * with the diagram as inline SVG. Documents without diagrams are returned
- * unchanged and never load the mermaid bundle.
+ * Render a serialized ```tldraw snapshot into a standalone SVG string (#870).
+ * Uses the real tldraw SVG exporter when running inside a live browser DOM, and
+ * falls back to `renderTldrawSnapshotSvg` in headless/Node environments or if
+ * the offscreen React mount returns empty.
+ */
+export async function tldrawFenceToSvg(
+  snapshot: string,
+  dark = false,
+): Promise<string> {
+  const trimmed = (snapshot || '').trim();
+  if (typeof document !== 'undefined' && document.body && trimmed && trimmed !== '{}') {
+    try {
+      const { boardToSvg } = await import('./tldraw-runtime');
+      const liveSvg = await boardToSvg(trimmed, {
+        colorScheme: dark ? 'dark' : 'light',
+        locale: 'en',
+      });
+      if (liveSvg && /<svg[\s>]/i.test(liveSvg)) {
+        return liveSvg;
+      }
+    } catch {
+      /* fall through to pure-TS SVG renderer */
+    }
+  }
+  return renderTldrawSnapshotSvg(trimmed);
+}
+
+/**
+ * Replace every `<pre><code class="language-tldraw">` inside a DOM container
+ * with `<div class="whiteboard-block"><svg …/></div>` (#870).
+ */
+export async function renderTldrawBlocksInContainer(
+  container: ParentNode,
+  dark = false,
+): Promise<void> {
+  const blocks = Array.from(container.querySelectorAll('pre > code.language-tldraw'));
+  if (!blocks.length) return;
+  for (const code of blocks) {
+    const pre = code.parentElement;
+    if (!pre) continue;
+    const snapshot = (code.textContent || '').trim();
+    const svg = await tldrawFenceToSvg(snapshot, dark);
+    const wrap = document.createElement('div');
+    wrap.className = 'whiteboard-block';
+    wrap.innerHTML = svg;
+    pre.replaceWith(wrap);
+  }
+}
+
+function decodeHtmlEntitiesBasic(str: string): string {
+  return str
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/**
+ * Replace every mermaid, tldraw whiteboard (#870), and (if enabled) PlantUML
+ * fence in rendered HTML with the diagram as inline SVG. Documents without
+ * diagrams are returned unchanged and never load the diagram bundles.
  */
 export async function inlineDiagramsInHtml(
   html: string,
   opts: DiagramExportOptions = {},
 ): Promise<string> {
   const hasMermaid = html.includes('language-mermaid');
+  const hasTldraw = html.includes('language-tldraw');
   const hasPuml = !!opts.plantumlServer && /language-(plantuml|puml)/.test(html);
-  if (!hasMermaid && !hasPuml) return html;
+  if (!hasMermaid && !hasTldraw && !hasPuml) return html;
+
+  if (typeof document === 'undefined') {
+    if (!hasTldraw) return html;
+    return html.replace(
+      /<pre[^>]*>\s*<code[^>]*\blanguage-tldraw\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi,
+      (_m, inner: string) => {
+        const plain = decodeHtmlEntitiesBasic(inner.replace(/<[^>]+>/g, ''));
+        return `<div class="whiteboard-block">${renderTldrawSnapshotSvg(plain)}</div>`;
+      },
+    );
+  }
 
   const tpl = document.createElement('template');
   tpl.innerHTML = html;
@@ -94,6 +166,10 @@ export async function inlineDiagramsInHtml(
     }
   }
 
+  if (hasTldraw) {
+    await renderTldrawBlocksInContainer(root, false);
+  }
+
   const out = document.createElement('div');
   out.appendChild(root);
   return out.innerHTML;
@@ -122,13 +198,39 @@ export async function mermaidToPng(source: string): Promise<DiagramPng | null> {
   }
 }
 
+export async function svgStringToPng(svg: string): Promise<DiagramPng | null> {
+  try {
+    return await svgToPng(svg);
+  } catch (e) {
+    console.warn('[export] svg → png failed', e);
+    return null;
+  }
+}
+
+export async function tldrawToPng(snapshot: string): Promise<DiagramPng | null> {
+  try {
+    const svg = await tldrawFenceToSvg(snapshot, false);
+    if (!svg) return null;
+    return await svgToPng(svg);
+  } catch (e) {
+    console.warn('[export] tldraw → png failed', e);
+    return null;
+  }
+}
+
 async function svgToPng(svg: string): Promise<DiagramPng | null> {
+  if (typeof document === 'undefined') return null;
   // Mermaid serialises as HTML (`<br>` inside labels is not self-closed), so
   // an XML parse fails on any multi-line label; parse as HTML instead.
   const host = document.createElement('div');
   host.innerHTML = svg;
   const el = host.querySelector('svg');
   if (!el) return null;
+  // Ensure `currentColor` strokes/fills (Excalidraw, Markmap, Whiteboard) resolve
+  // to crisp dark ink on Word's white paper canvas.
+  if (!el.getAttribute('color')) {
+    el.setAttribute('color', '#1e1e1e');
+  }
   const vb = (el.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number);
   let width = vb.length === 4 ? vb[2] : parseFloat(el.getAttribute('width') || '');
   let height = vb.length === 4 ? vb[3] : parseFloat(el.getAttribute('height') || '');

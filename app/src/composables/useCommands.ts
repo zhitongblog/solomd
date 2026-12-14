@@ -407,7 +407,45 @@ export function useCommands(): Command[] {
       title: 'Search in Folder…',
       shortcut: kb('search.global'),
       hint: 'Search across all .md / .txt files in the open folder',
-      run: () => window.dispatchEvent(new CustomEvent('solomd:open-global-search')),
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-global-search', { detail: { showOnly: true } })),
+    },
+    {
+      id: 'editor.findNext',
+      title: 'Find Next',
+      shortcut: kb('editor.findNext'),
+      run: () => {
+        if (
+          (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+          tabs.activeTab?.language === 'markdown'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+          );
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+        );
+      },
+    },
+    {
+      id: 'editor.findPrev',
+      title: 'Find Previous',
+      shortcut: kb('editor.findPrev'),
+      run: () => {
+        if (
+          (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+          tabs.activeTab?.language === 'markdown'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
+          );
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
+        );
+      },
     },
 
     {

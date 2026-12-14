@@ -321,6 +321,7 @@ export const nl: I18n = {
     permGrant: 'Toegang verlenen',
   },
   plainFind: {
+    semantic: "Semantisch",
     wholeWord: "Heel woord",
     regexp: "Reguliere expressie",
     prev: 'Vorige (Shift+Enter)',
@@ -2081,7 +2082,7 @@ export const nl: I18n = {
     typeToSearch: 'Typ om in alle .md / .txt-bestanden te zoeken',
     noMatches: 'Geen overeenkomsten',
     hitCount: '{n} hits',
-    keyHint: '↑↓ navigeren · ↵ openen · Esc sluiten',
+    keyHint: '↑↓ navigeren · ↵ openen',
   },
   typeLens: {
     back: 'Terug',
@@ -2382,6 +2383,8 @@ export const nl: I18n = {
     },
     editor: {
       replace: "Vervangen…",
+      findNext: "Volgende zoeken",
+      findPrev: "Vorige zoeken",
       caseCycle: "Hoofd-/kleine letters van selectie wisselen",
       caseUpper: "Naar HOOFDLETTERS",
       caseLower: "Naar kleine letters",

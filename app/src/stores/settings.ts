@@ -2039,7 +2039,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleSnippetsPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showSnippetsPanel && !this.rightSidebarHidden && this.activeRightTab !== 'snippets') {
+      if (this.rightSidebarHidden && this.showSnippetsPanel) {
         this.activeRightTab = 'snippets';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2143,7 +2143,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleBacklinks() {
-      if (this.rightSidebarLayout === 'tabs' && this.showBacklinks && !this.rightSidebarHidden && this.activeRightTab !== 'backlinks') {
+      if (this.rightSidebarHidden && this.showBacklinks) {
         this.activeRightTab = 'backlinks';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2157,7 +2157,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleRelationships() {
-      if (this.rightSidebarLayout === 'tabs' && this.showRelationships && !this.rightSidebarHidden && this.activeRightTab !== 'relationships') {
+      if (this.rightSidebarHidden && this.showRelationships) {
         this.activeRightTab = 'relationships';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2175,7 +2175,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleTagsPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showTagsPanel && !this.rightSidebarHidden && this.activeRightTab !== 'tags') {
+      if (this.rightSidebarHidden && this.showTagsPanel) {
         this.activeRightTab = 'tags';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2189,7 +2189,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleTasksPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showTasksPanel && !this.rightSidebarHidden && this.activeRightTab !== 'tasks') {
+      if (this.rightSidebarHidden && this.showTasksPanel) {
         this.activeRightTab = 'tasks';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2203,7 +2203,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleNeighborhood() {
-      if (this.rightSidebarLayout === 'tabs' && this.showNeighborhood && !this.rightSidebarHidden && this.activeRightTab !== 'neighborhood') {
+      if (this.rightSidebarHidden && this.showNeighborhood) {
         this.activeRightTab = 'neighborhood';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2218,7 +2218,7 @@ export const useSettingsStore = defineStore('settings', {
     },
     // v4.6 F2 — toggle the Types (types-as-lenses) sidebar pane.
     toggleTypesPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showTypesPanel && !this.rightSidebarHidden && this.activeRightTab !== 'types') {
+      if (this.rightSidebarHidden && this.showTypesPanel) {
         this.activeRightTab = 'types';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2232,7 +2232,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleAgentPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showAgentPanel && !this.rightSidebarHidden && this.activeRightTab !== 'agent') {
+      if (this.rightSidebarHidden && this.showAgentPanel) {
         this.activeRightTab = 'agent';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2487,7 +2487,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleHistoryPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showHistoryPanel && !this.rightSidebarHidden && this.activeRightTab !== 'history') {
+      if (this.rightSidebarHidden && this.showHistoryPanel) {
         this.activeRightTab = 'history';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2502,7 +2502,7 @@ export const useSettingsStore = defineStore('settings', {
     },
     /** v4.6 F1 — toggle the Properties inspector pane (⌘⇧I). */
     toggleInspector() {
-      if (this.rightSidebarLayout === 'tabs' && this.showInspector && !this.rightSidebarHidden && this.activeRightTab !== 'inspector') {
+      if (this.rightSidebarHidden && this.showInspector) {
         this.activeRightTab = 'inspector';
         this.ensureRightSidebarVisible();
         this.persist();

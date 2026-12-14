@@ -219,11 +219,11 @@ export function useShortcuts(hooks: Hooks = {}) {
 
     'palette.open': () => hooks.openPalette?.(),
     'quickSwitcher.open': () => hooks.openQuickSwitcher?.(),
-    // Prefers semantic search when the user has opted in; otherwise keeps the
-    // keyword search so muscle memory carries over.
+    // #868 — Converge all workspace/folder search entry points onto the
+    // persistent right-sidebar Search Panel (which now integrates Semantic,
+    // Regex, Match Case, Whole Word, and Scope selection).
     'search.global': () => {
-      if (settings.ragEnabled) hooks.openRagSearch?.();
-      else hooks.openGlobalSearch?.();
+      hooks.openGlobalSearch?.();
     },
     // Only the preview / reading pane needs our own find; anywhere else the
     // event must fall through to CodeMirror's (or the Windows plain editor's).
@@ -236,6 +236,36 @@ export function useShortcuts(hooks: Hooks = {}) {
       }
       window.dispatchEvent(
         new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId } }),
+      );
+    },
+    // #868 — F3 / Shift+F3 step to next / previous match in the active note
+    // across CodeMirror, Windows Plain Editor, and Preview/Reading modes.
+    'editor.findNext': () => {
+      if (
+        (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+        tabs.activeTab?.language === 'markdown'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+        );
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+      );
+    },
+    'editor.findPrev': () => {
+      if (
+        (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+        tabs.activeTab?.language === 'markdown'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
+        );
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
       );
     },
     // Opens the same find bar with the caret in the replace field. The

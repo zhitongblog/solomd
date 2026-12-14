@@ -1229,6 +1229,16 @@ function openSearch() {
   nextTick(() => searchRef.value?.focusInput());
 }
 
+function stepSearch(dir: 1 | -1) {
+  if (!searchOpen.value) {
+    clearSearchMarksIn(host.value);
+    searchOpen.value = true;
+    nextTick(() => searchRef.value?.focusInput());
+    return;
+  }
+  searchRef.value?.step?.(dir);
+}
+
 /**
  * Scroll the preview pane so the element tagged with `data-source-line="N"`
  * (where N is the nearest line ≤ the requested line) is brought to the top.
@@ -1351,7 +1361,7 @@ function onPreviewCopy(e: ClipboardEvent) {
   e.preventDefault();
 }
 
-defineExpose({ scrollToLine, openSearch });
+defineExpose({ scrollToLine, openSearch, stepSearch });
 </script>
 
 <template>
@@ -1432,7 +1442,6 @@ defineExpose({ scrollToLine, openSearch });
   height: 100%;
   overflow: auto;
   background: var(--bg);
-  border-left: 1px solid var(--border);
   outline: none;
 }
 :where(.preview-content) {

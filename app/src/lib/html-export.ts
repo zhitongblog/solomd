@@ -1162,8 +1162,8 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   }
   .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.5em 0; margin: 0.7em 0; }
   .katex:not(.katex-display .katex):has(.mfrac) { display: inline-block; margin: 0.2em 0; }
-  .mermaid-block, .plantuml-block { display: flex; justify-content: center; margin: 1.5em 0; }
-  .mermaid-block svg, .plantuml-block svg { max-width: 100%; height: auto; }
+  .mermaid-block, .plantuml-block, .whiteboard-block, .markmap-block, .excalidraw-block { display: flex; justify-content: center; margin: 1.5em 0; }
+  .mermaid-block svg, .plantuml-block svg, .whiteboard-block svg, .markmap-block svg, .excalidraw-block svg { max-width: 100%; height: auto; }
   .plantuml-block img { box-shadow: none; border-radius: 0; margin: 0; }
   pre.mermaid-error { color: #b42318; white-space: pre-wrap; }
   /* #454 — code block soft-wrap & line numbers in standalone HTML export */
@@ -1667,6 +1667,8 @@ figure,
 .mermaid-block,
 .plantuml-block,
 .whiteboard-block,
+.markmap-block,
+.excalidraw-block,
 .katex-display,
 .katex-display > .katex {
   text-align: ${a} !important;
@@ -1706,13 +1708,17 @@ body > img {
 .md-diagram,
 .mermaid-block,
 .plantuml-block,
-.whiteboard-block {
+.whiteboard-block,
+.markmap-block,
+.excalidraw-block {
   display: flex !important;
   justify-content: ${justify} !important;
 }
 .mermaid-block > svg,
 .plantuml-block > img,
-.whiteboard-block > svg {
+.whiteboard-block > svg,
+.markmap-block > svg,
+.excalidraw-block > svg {
   margin-left: ${mLeft} !important;
   margin-right: ${mRight} !important;
 }

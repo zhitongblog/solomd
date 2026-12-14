@@ -21,6 +21,7 @@ import { inlineLocalImages, rewriteImageUrls, rewriteLinkUrls } from './image-re
 import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { blobToPng, loadImageBlob } from './image-clipboard';
 import { renderPlantumlForExport } from './plantuml';
+import { renderTldrawBlocksInContainer } from './diagram-export';
 import { buildPagedCanvas, searchWindowPx } from './pdf-paginate';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
 
@@ -328,6 +329,7 @@ const PDF_CSS = `
 `;
 
 async function processMermaidBlocks(container: HTMLElement) {
+  await renderTldrawBlocksInContainer(container, false);
   const blocks = container.querySelectorAll('pre > code.language-mermaid');
   if (!blocks.length) return;   // no diagrams: never pay for the renderer
   // #522 — share the preview's serial queue and theme+source cache. Export

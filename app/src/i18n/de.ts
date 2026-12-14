@@ -321,6 +321,7 @@ export const de: I18n = {
     permGrant: 'Zugriff erlauben',
   },
   plainFind: {
+    semantic: "Semantisch",
     wholeWord: "Ganzes Wort",
     regexp: "Regulärer Ausdruck",
     prev: 'Zurück (Umschalt+Enter)',
@@ -2064,7 +2065,7 @@ export const de: I18n = {
     typeToSearch: 'Tippen, um alle .md / .txt zu durchsuchen',
     noMatches: 'Keine Treffer',
     hitCount: '{n} Treffer',
-    keyHint: '↑↓ navigieren · ↵ öffnen · Esc schließen',
+    keyHint: '↑↓ navigieren · ↵ öffnen',
   },
   typeLens: {
     back: 'Zurück',
@@ -2365,6 +2366,8 @@ export const de: I18n = {
     },
     editor: {
       replace: "Ersetzen…",
+      findNext: "Weitersuchen",
+      findPrev: "Vorheriges suchen",
       caseCycle: "Groß-/Kleinschreibung der Auswahl wechseln",
       caseUpper: "In GROSSBUCHSTABEN",
       caseLower: "In kleinbuchstaben",

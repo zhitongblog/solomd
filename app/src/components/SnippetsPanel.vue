@@ -78,30 +78,44 @@
       </div>
     </div>
 
-    <!-- Right-click context menu (#726, #738 viewport-clamped) -->
+    <!-- Right-click context menu (#726, #738 viewport-clamped, #874 access keys & pin grouping) -->
     <Teleport to="body">
       <div
         v-if="ctxMenu"
         ref="ctxMenuEl"
         class="snippets-panel__ctx"
+        role="menu"
         :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
         @click.stop
       >
         <template v-if="ctxMenu.item">
-          <button @click="insertSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.insert') }}</button>
-          <button @click="openEdit(ctxMenu.item); ctxMenu = null">{{ t('snippets.edit') }}</button>
-          <button @click="duplicateSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.duplicate') }}</button>
-          <button @click="togglePin(ctxMenu.item); ctxMenu = null">
-            {{ ctxMenu.item.pinned ? t('snippets.unpin') : t('snippets.pin') }}
+          <button data-accesskey="I" @click="insertSnippet(ctxMenu.item); ctxMenu = null">
+            <span>{{ t('snippets.insert') }}<span v-if="!isMobile()" class="ctx-acc">(<u>I</u>)</span></span>
           </button>
-          <button class="danger" @click="removeSnippet(ctxMenu.item); ctxMenu = null">{{ t('snippets.delete') }}</button>
+          <button data-accesskey="E" @click="openEdit(ctxMenu.item); ctxMenu = null">
+            <span>{{ t('snippets.edit') }}<span v-if="!isMobile()" class="ctx-acc">(<u>E</u>)</span></span>
+          </button>
+          <button data-accesskey="C" @click="duplicateSnippet(ctxMenu.item); ctxMenu = null">
+            <span>{{ t('snippets.duplicate') }}<span v-if="!isMobile()" class="ctx-acc">(<u>C</u>)</span></span>
+          </button>
+          <button class="danger" data-accesskey="D" @click="removeSnippet(ctxMenu.item); ctxMenu = null">
+            <span>{{ t('snippets.delete') }}<span v-if="!isMobile()" class="ctx-acc">(<u>D</u>)</span></span>
+          </button>
           <div class="snippets-panel__ctx-sep" />
         </template>
-        <button @click="openCreate(); ctxMenu = null">+ {{ t('snippets.add') }}</button>
+        <button data-accesskey="A" @click="openCreate(); ctxMenu = null">
+          <span>+ {{ t('snippets.add') }}<span v-if="!isMobile()" class="ctx-acc">(<u>A</u>)</span></span>
+        </button>
         <div class="snippets-panel__ctx-sep" />
         <button @click="importSnippetsJson(); ctxMenu = null">{{ t('snippets.importJson') }}</button>
         <button @click="exportSnippetsJson(); ctxMenu = null">{{ t('snippets.exportJson') }}</button>
         <button v-if="snippetsFilePath" @click="revealSnippetsConfig(); ctxMenu = null">{{ t('snippets.revealConfigFile') }}</button>
+        <template v-if="ctxMenu.item">
+          <div class="snippets-panel__ctx-sep" />
+          <button data-accesskey="T" @click="togglePin(ctxMenu.item); ctxMenu = null">
+            <span>{{ ctxMenu.item.pinned ? t('snippets.unpin') : t('snippets.pin') }}<span v-if="!isMobile()" class="ctx-acc">(<u>T</u>)</span></span>
+          </button>
+        </template>
       </div>
     </Teleport>
 
@@ -166,6 +180,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { clampContextMenuPosition } from '../lib/context-menu-position';
+import { isMobile } from '../lib/platform';
 import { confirm as tauriConfirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import PanelHeader from './panel/PanelHeader.vue';
@@ -447,6 +462,33 @@ function onGlobalCloseMenus(e: Event) {
   if (except !== 'snippets-ctx') ctxMenu.value = null;
 }
 
+function onCtxMenuKeydown(e: KeyboardEvent) {
+  if (!ctxMenu.value) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    ctxMenu.value = null;
+    return;
+  }
+  let key = '';
+  if (e.key && /^[a-zA-Z]$/.test(e.key)) {
+    key = e.key.toUpperCase();
+  } else if (e.code && /^Key[A-Z]$/.test(e.code)) {
+    key = e.code.slice(3);
+  }
+  if (!key) return;
+  const btn = ctxMenuEl.value?.querySelector<HTMLButtonElement>(
+    `button[data-accesskey="${key}"]:not(:disabled)`,
+  );
+  if (btn) {
+    e.preventDefault();
+    e.stopPropagation();
+    btn.click();
+  }
+}
+
 async function exportSnippetsJson() {
   const json = serializeSnippetsJson(snippets.value);
   try {
@@ -514,6 +556,7 @@ onMounted(() => {
     .catch(() => {});
   window.addEventListener('mousedown', onGlobalPointerDown, true);
   window.addEventListener('contextmenu', onGlobalPointerDown, true);
+  window.addEventListener('keydown', onCtxMenuKeydown, true);
   window.addEventListener('click', closeCtx);
   window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
 });
@@ -521,6 +564,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('mousedown', onGlobalPointerDown, true);
   window.removeEventListener('contextmenu', onGlobalPointerDown, true);
+  window.removeEventListener('keydown', onCtxMenuKeydown, true);
   window.removeEventListener('click', closeCtx);
   window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
 });
@@ -671,6 +715,13 @@ onBeforeUnmount(() => {
 }
 .snippets-panel__ctx button.danger {
   color: var(--danger, #e53935);
+}
+.snippets-panel__ctx .ctx-acc {
+  margin-left: 2px;
+  opacity: 0.85;
+}
+.snippets-panel__ctx .ctx-acc u {
+  text-underline-offset: 2px;
 }
 .snippets-panel__modal-mask {
   position: fixed;

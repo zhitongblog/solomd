@@ -231,21 +231,46 @@ export function activeLineExtension(on: boolean): Extension {
   const darkTint =
     'var(--active-line-bg, color-mix(in srgb, #f48fb1 16%, color-mix(in srgb, var(--accent) 14%, transparent)))';
   return EditorView.theme({
-    '.cm-content .cm-line.cm-activeLine': {
+    '.cm-content': {
+      isolation: 'isolate',
+    },
+    // #791 / #871 — Use a positioned `::after` pill (`top: 0; bottom: var(--cm-line-para-pad, 0px)`)
+    // with `z-index: -1` on prose/list/heading lines so ALL FOUR corners keep true
+    // anti-aliased `border-radius: 4px` even when `--cm-line-para-pad` > 0 (whereas a
+    // `background-size` clipped `linear-gradient` had sharp unrounded bottom corners),
+    // while staying strictly behind text even for opaque custom active-line colors.
+    '.cm-content .cm-line:not(.cm-md-fenced-line):not(.cm-md-callout-line).cm-activeLine': {
+      position: 'relative',
       backgroundColor: 'transparent',
+    },
+    '.cm-content .cm-line:not(.cm-md-fenced-line):not(.cm-md-callout-line).cm-activeLine::after': {
+      content: '""',
+      position: 'absolute',
+      left: '0',
+      right: '0',
+      top: '0',
+      bottom: 'var(--cm-line-para-pad, 0px)',
+      borderRadius: '4px',
+      backgroundColor: lightTint,
+      pointerEvents: 'none',
+      zIndex: '-1',
+    },
+    '&.cm-dark .cm-content .cm-line:not(.cm-md-fenced-line):not(.cm-md-callout-line).cm-activeLine::after': {
+      backgroundColor: darkTint,
+    },
+    // Lines that carry their own opaque card `backgroundColor` (`.cm-md-fenced-line`,
+    // `.cm-md-callout-line`) overlay the active-line tint via `backgroundImage`.
+    '.cm-content .cm-line.cm-md-fenced-line.cm-activeLine, .cm-content .cm-line.cm-md-callout-line.cm-activeLine': {
       backgroundImage: `linear-gradient(${lightTint}, ${lightTint})`,
       backgroundRepeat: 'no-repeat',
       backgroundPosition: 'top left',
       backgroundSize: '100% calc(100% - var(--cm-line-para-pad, 0px))',
-      borderRadius: '3px',
     },
-    '&.cm-dark .cm-content .cm-line.cm-activeLine': {
-      backgroundColor: 'transparent',
+    '&.cm-dark .cm-content .cm-line.cm-md-fenced-line.cm-activeLine, &.cm-dark .cm-content .cm-line.cm-md-callout-line.cm-activeLine': {
       backgroundImage: `linear-gradient(${darkTint}, ${darkTint})`,
       backgroundRepeat: 'no-repeat',
       backgroundPosition: 'top left',
       backgroundSize: '100% calc(100% - var(--cm-line-para-pad, 0px))',
-      borderRadius: '3px',
     },
   });
 }

@@ -173,3 +173,56 @@ fn pull_falls_back_to_remote_master_for_legacy_repos() {
     let repo = Repository::open(&dev).unwrap();
     assert_eq!(repo.head().unwrap().shorthand(), Some("main"));
 }
+
+#[test]
+fn issue_872_unborn_windows_workspace_with_untracked_gitignore_and_client_id_bootstraps_from_remote_main() {
+    // Reproduces #872 exact setup:
+    // 1. iOS remote repo has commits on `main` including `.gitignore`,
+    //    `.solomd-sync/client_id` (iPhone's id), and `iphone-note.md`.
+    let bare = fresh("bare-872");
+    Repository::init_bare(&bare).unwrap();
+    let bare_url = file_url(&bare);
+
+    let ios = fresh("ios-872");
+    let ios_repo = Repository::init(&ios).unwrap();
+    fs::create_dir_all(ios.join(".solomd-sync")).unwrap();
+    fs::write(ios.join(".gitignore"), "# iOS gitignore\n.DS_Store\n").unwrap();
+    fs::write(ios.join(".solomd-sync/client_id"), "ios-device-id").unwrap();
+    commit_file(&ios_repo, &ios, "iphone-note.md", "# From iPhone\n", "init from iOS");
+    ios_repo.remote("origin", &bare_url).unwrap();
+    let mut origin = ios_repo.find_remote("origin").unwrap();
+    let ios_branch = ios_repo.head().unwrap().shorthand().unwrap().to_string();
+    origin
+        .push(&[format!("refs/heads/{ios_branch}:refs/heads/main").as_str()], None)
+        .unwrap();
+
+    // 2. Fresh Windows workspace initialized via `Repository::init` (unborn `refs/heads/master`,
+    //    0 commits!) with pre-existing untracked `.gitignore` and Windows `.solomd-sync/client_id`.
+    let win = fresh("win-872");
+    let win_repo = Repository::init(&win).unwrap();
+    win_repo.remote("origin", &bare_url).unwrap();
+    write_sync_json(&win, &bare_url);
+    fs::create_dir_all(win.join(".solomd-sync")).unwrap();
+    fs::write(win.join(".solomd-sync/client_id"), "windows-device-id").unwrap();
+
+    // 3. Pull must succeed without `UnbornBranch (-9)` or checkout collision,
+    //    adopt `main`, materialize `iphone-note.md`, preserve Windows's own `client_id`,
+    //    and ensure `.solomd-sync/` is added to `.gitignore`.
+    let res = github_pull_inner(win.to_string_lossy().into_owned(), "ignored".into())
+        .expect("#872: unborn Windows workspace must bootstrap cleanly from remote main");
+    assert_eq!(res.kind, "fast_forward");
+    assert_eq!(
+        fs::read_to_string(win.join("iphone-note.md")).unwrap(),
+        "# From iPhone\n"
+    );
+    assert_eq!(
+        fs::read_to_string(win.join(".solomd-sync/client_id")).unwrap(),
+        "windows-device-id",
+        "device-local client_id must not be overwritten by remote git copy"
+    );
+    let gi = fs::read_to_string(win.join(".gitignore")).unwrap();
+    assert!(gi.contains(".solomd/"));
+    assert!(gi.contains(".solomd-sync/"));
+    let reopened = Repository::open(&win).unwrap();
+    assert_eq!(reopened.head().unwrap().shorthand(), Some("main"));
+}

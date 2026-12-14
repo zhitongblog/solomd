@@ -322,6 +322,7 @@ export const zh: I18n = {
     permGrant: '去开启权限',
   },
   plainFind: {
+    semantic: "语义搜索",
     wholeWord: "全词匹配",
     regexp: "正则表达式",
     prev: '上一个 (Shift+Enter)',
@@ -2068,7 +2069,7 @@ export const zh: I18n = {
     typeToSearch: '输入关键词以搜索所有 .md / .txt 文件',
     noMatches: '没有匹配项',
     hitCount: '{n} 条结果',
-    keyHint: '↑↓ 切换 · ↵ 打开 · Esc 关闭',
+    keyHint: '↑↓ 切换 · ↵ 打开',
   },
   typeLens: {
     back: '返回',
@@ -2369,6 +2370,8 @@ export const zh: I18n = {
     },
     editor: {
       replace: "替换…",
+      findNext: "查找下一个",
+      findPrev: "查找上一个",
       caseCycle: "切换选中文字的大小写",
       caseUpper: "转为全大写",
       caseLower: "转为全小写",

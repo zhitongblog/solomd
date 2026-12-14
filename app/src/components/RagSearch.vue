@@ -108,6 +108,7 @@ function onKey(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Escape') {
     e.preventDefault();
+    e.stopPropagation();
     emit('close');
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();

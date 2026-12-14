@@ -321,6 +321,7 @@ export const uk: I18n = {
     permGrant: 'Надати доступ',
   },
   plainFind: {
+    semantic: "Семантичний",
     wholeWord: "Слово цілком",
     regexp: "Регулярний вираз",
     prev: 'Попереднє (Shift+Enter)',
@@ -2081,7 +2082,7 @@ export const uk: I18n = {
     typeToSearch: 'Введіть для пошуку по всіх файлах .md / .txt',
     noMatches: 'Збігів немає',
     hitCount: '{n} збігів',
-    keyHint: '↑↓ навігація · ↵ відкрити · Esc закрити',
+    keyHint: '↑↓ навігація · ↵ відкрити',
   },
   typeLens: {
     back: 'Назад',
@@ -2382,6 +2383,8 @@ export const uk: I18n = {
     },
     editor: {
       replace: "Замінити…",
+      findNext: "Знайти далі",
+      findPrev: "Знайти попереднє",
       caseCycle: "Змінити регістр виділеного",
       caseUpper: "ВЕЛИКИМИ ЛІТЕРАМИ",
       caseLower: "малими літерами",

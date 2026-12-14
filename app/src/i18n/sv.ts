@@ -321,6 +321,7 @@ export const sv: I18n = {
     permGrant: 'Ge åtkomst',
   },
   plainFind: {
+    semantic: "Semantisk",
     wholeWord: "Hela ord",
     regexp: "Reguljärt uttryck",
     prev: 'Föregående (Skift+Enter)',
@@ -2081,7 +2082,7 @@ export const sv: I18n = {
     typeToSearch: 'Skriv för att söka i alla .md / .txt-filer',
     noMatches: 'Inga träffar',
     hitCount: '{n} träffar',
-    keyHint: '↑↓ navigera · ↵ öppna · Esc stäng',
+    keyHint: '↑↓ navigera · ↵ öppna',
   },
   typeLens: {
     back: 'Tillbaka',
@@ -2382,6 +2383,8 @@ export const sv: I18n = {
     },
     editor: {
       replace: "Ersätt…",
+      findNext: "Sök nästa",
+      findPrev: "Sök föregående",
       caseCycle: "Växla skiftläge för markeringen",
       caseUpper: "VERSALER",
       caseLower: "gemener",

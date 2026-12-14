@@ -39,6 +39,8 @@
   --md-code: #2fa866;       /* inline code: 6.1:1 on --md-code-bg */
   --md-code-bg: #141414;
   --md-quote: #6a6a6a;
+  --md-quote-bg: #0a0a0a;
+  --md-quote-border: #34c176;
   --md-list: #34c176;
   --md-hr: #1f1f1f;
 

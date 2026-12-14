@@ -54,5 +54,8 @@ describe('#850 — organize flat daily notes into year/month folders', () => {
     assert.match(composable, /fs_rename/);
     assert.match(composable, /fs_create_dir/);
     assert.match(composable, /planDailyNoteMoves/);
+    assert.match(composable, /sync_mark_pending_push/);
+    assert.match(composable, /solomd:workspace-mutated/);
+    assert.match(appVue, /solomd:startup-sync-settled/);
   });
 });

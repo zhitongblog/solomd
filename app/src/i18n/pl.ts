@@ -321,6 +321,7 @@ export const pl: I18n = {
     permGrant: 'Przyznaj dostęp',
   },
   plainFind: {
+    semantic: "Semantyczne",
     wholeWord: "Całe słowo",
     regexp: "Wyrażenie regularne",
     prev: 'Poprzednie (Shift+Enter)',
@@ -2081,7 +2082,7 @@ export const pl: I18n = {
     typeToSearch: 'Pisz, aby szukać we wszystkich plikach .md / .txt',
     noMatches: 'Brak dopasowań',
     hitCount: '{n} trafień',
-    keyHint: '↑↓ nawiguj · ↵ otwórz · Esc zamknij',
+    keyHint: '↑↓ nawiguj · ↵ otwórz',
   },
   typeLens: {
     back: 'Wstecz',
@@ -2382,6 +2383,8 @@ export const pl: I18n = {
     },
     editor: {
       replace: "Zamień…",
+      findNext: "Znajdź następny",
+      findPrev: "Znajdź poprzedni",
       caseCycle: "Zmień wielkość liter zaznaczenia",
       caseUpper: "NA WIELKIE LITERY",
       caseLower: "na małe litery",

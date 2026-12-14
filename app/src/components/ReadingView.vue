@@ -34,7 +34,12 @@ const tab = computed(() => tabs.activeTab);
 const isMac = isMacOS();
 const previewRef = ref<InstanceType<typeof Preview> | null>(null);
 
-function onReadingSearchEvent() {
+function onReadingSearchEvent(e?: Event) {
+  const step = (e as CustomEvent | undefined)?.detail?.step;
+  if (step === 1 || step === -1) {
+    previewRef.value?.stepSearch?.(step);
+    return;
+  }
   previewRef.value?.openSearch?.();
 }
 

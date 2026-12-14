@@ -45,6 +45,8 @@
   --md-code: #ce9178;
   --md-code-bg: #2b2b2b; /* textCodeBlock.background */
   --md-quote: #cccccc;
+  --md-quote-bg: #181818;
+  --md-quote-border: #0078d4;
   --md-list: #569cd6;
   --md-hr: #2b2b2b;
 
@@ -90,6 +92,8 @@
   --md-code: #a31515;
   --md-code-bg: #f8f8f8; /* textCodeBlock.background */
   --md-quote: #3b3b3b;
+  --md-quote-bg: #f8f8f8;
+  --md-quote-border: #005fb8;
   --md-list: #af00db;
   --md-hr: #e5e5e5;
 

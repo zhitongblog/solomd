@@ -916,12 +916,20 @@ function onUploadLocalImagesEvent(e: Event) {
 }
 
 function onEditorFindEvent(e: Event) {
-  const { paneId } = (e as CustomEvent).detail || {};
+  const detail = (e as CustomEvent).detail || {};
+  const { paneId, step } = detail;
   // No paneId → the focused pane handles it.
   if (paneId && paneId !== props.paneId) return;
   if (!paneId && !isFocused.value) return;
-  const ed = editorRef.value as unknown as { openFind?: (replace?: boolean) => void } | null;
-  ed?.openFind?.(!!(e as CustomEvent).detail?.replace);
+  const ed = editorRef.value as unknown as {
+    openFind?: (replace?: boolean) => void;
+    stepFind?: (dir: 1 | -1) => void;
+  } | null;
+  if (step === 1 || step === -1) {
+    ed?.stepFind?.(step);
+    return;
+  }
+  ed?.openFind?.(!!detail.replace);
 }
 
 /** Formula editor — same focused-pane routing as find. */
@@ -955,9 +963,17 @@ function onFoldEvent(e: Event) {
 
 function onPreviewSearchEvent(e: Event) {
   if (settings.viewMode === 'reading') return;
-  const { paneId } = (e as CustomEvent).detail;
+  const { paneId, step } = (e as CustomEvent).detail || {};
   if (paneId !== props.paneId) return;
-  (previewRef.value as unknown as { openSearch?: () => void } | null)?.openSearch?.();
+  const pv = previewRef.value as unknown as {
+    openSearch?: () => void;
+    stepSearch?: (dir: 1 | -1) => void;
+  } | null;
+  if (step === 1 || step === -1) {
+    pv?.stepSearch?.(step);
+    return;
+  }
+  pv?.openSearch?.();
 }
 </script>
 

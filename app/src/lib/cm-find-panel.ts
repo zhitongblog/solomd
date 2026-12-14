@@ -24,6 +24,7 @@ import {
   findNext,
   findPrevious,
   getSearchQuery,
+  openSearchPanel,
   replaceAll,
   replaceNext,
   setSearchQuery,
@@ -34,7 +35,8 @@ import {
   type SelectionRange,
   type Transaction,
 } from '@codemirror/state';
-import { runScopeHandlers, type EditorView, type Panel, type ViewUpdate } from '@codemirror/view';
+import { EditorView, runScopeHandlers, type Panel, type ViewUpdate } from '@codemirror/view';
+import { semanticSearchText, type SemanticSpanHit } from './semantic-search';
 
 export interface FindPanelLabels {
   find: string;
@@ -45,9 +47,33 @@ export interface FindPanelLabels {
   matchCase: string;
   regexp: string;
   wholeWord: string;
+  semantic?: string;
   replaceOne: string;
   replaceAll: string;
   close: string;
+}
+
+/**
+ * #868 — Step to next (`1`) or previous (`-1`) search result in CodeMirror,
+ * supporting both standard substring/regex search and in-note Semantic Search.
+ */
+export function stepFindPanel(view: EditorView, dir: 1 | -1): boolean {
+  const openPanel = view.dom.querySelector<HTMLElement>('.cm-find');
+  if (openPanel) {
+    openPanel.dispatchEvent(new CustomEvent('solomd:cm-find-step', { detail: { dir } }));
+    return true;
+  }
+  const cur = getSearchQuery(view.state);
+  if (cur.search && cur.valid) {
+    return (dir > 0 ? findNext : findPrevious)(view);
+  }
+  const sel = view.state.selection.main;
+  const selectedText = sel.empty ? '' : view.state.sliceDoc(sel.from, sel.to);
+  if (selectedText && !selectedText.includes('\n')) {
+    view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: selectedText })) });
+    return (dir > 0 ? findNext : findPrevious)(view);
+  }
+  return openSearchPanel(view);
 }
 
 /**
@@ -173,6 +199,9 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
   let composing = false;
   let matches: number[] = [];
   let truncated = false;
+  let semanticMode = false;
+  let semanticHits: SemanticSpanHit[] = [];
+  let semanticIdx = 0;
 
   const findField = el('input', {
     class: 'cm-textfield cm-find__input',
@@ -221,6 +250,33 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
   const caseBtn = toggle('case', labels.matchCase, 'Aa', 'caseSensitive');
   const reBtn = toggle('re', labels.regexp, '.*', 'regexp');
   const wordBtn = toggle('word', labels.wholeWord, 'W', 'wholeWord');
+  const semanticLabel = labels.semantic || '语义搜索';
+  const semanticBtn = el(
+    'button',
+    {
+      type: 'button',
+      class: 'cm-find__btn cm-find__btn--semantic',
+      name: 'semantic',
+      title: semanticLabel,
+      'aria-label': semanticLabel,
+      'aria-pressed': 'false',
+    },
+    `☐ ${semanticLabel}`,
+  );
+  semanticBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  semanticBtn.addEventListener('click', () => {
+    flushPendingCommit();
+    semanticMode = !semanticMode;
+    syncToggles();
+    if (semanticMode) {
+      runSemanticSearch(true);
+    } else {
+      semanticHits = [];
+      semanticIdx = 0;
+      commit();
+      recount();
+    }
+  });
 
   let replaceRow: HTMLDivElement | null = null;
   let expandBtn: HTMLButtonElement | null = null;
@@ -252,20 +308,70 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
     expandBtn.setAttribute('aria-expanded', 'false');
     findRow.append(expandBtn);
   }
+  function selectSemanticHit(idx: number) {
+    const hit = semanticHits[idx];
+    if (!hit) return;
+    semanticIdx = idx;
+    const docLen = view.state.doc.length;
+    const from = Math.max(0, Math.min(docLen, hit.from));
+    const to = Math.max(from, Math.min(docLen, hit.to));
+    view.dispatch({
+      selection: { anchor: from, head: to },
+      effects: EditorView.scrollIntoView(from, { y: 'center' }),
+    });
+    renderCount();
+  }
+
+  function runSemanticSearch(jumpToNearest = false) {
+    const q = findField.value.trim();
+    if (!q) {
+      semanticHits = [];
+      semanticIdx = 0;
+      renderCount();
+      return;
+    }
+    semanticHits = semanticSearchText(view.state.doc.toString(), q, {
+      orderBy: 'position',
+      maxResults: 40,
+    });
+    if (semanticHits.length === 0) {
+      semanticIdx = 0;
+      renderCount();
+      return;
+    }
+    const caret = view.state.selection.main.from;
+    const nearIdx = semanticHits.findIndex((h) => h.from >= caret);
+    semanticIdx = nearIdx >= 0 ? nearIdx : 0;
+    if (jumpToNearest) {
+      selectSemanticHit(semanticIdx);
+    } else {
+      renderCount();
+    }
+  }
+
+  function stepMatch(dir: 1 | -1) {
+    flushPendingCommit();
+    if (semanticMode) {
+      if (semanticHits.length === 0) {
+        runSemanticSearch(true);
+        return;
+      }
+      const nextIdx = (semanticIdx + dir + semanticHits.length) % semanticHits.length;
+      selectSemanticHit(nextIdx);
+      return;
+    }
+    (dir > 0 ? findNext : findPrevious)(view);
+  }
+
   findRow.append(
     findField,
     count,
-    iconBtn('prev', labels.prev, '‹', () => {
-      flushPendingCommit();
-      findPrevious(view);
-    }),
-    iconBtn('next', labels.next, '›', () => {
-      flushPendingCommit();
-      findNext(view);
-    }),
+    iconBtn('prev', labels.prev, '‹', () => stepMatch(-1)),
+    iconBtn('next', labels.next, '›', () => stepMatch(1)),
     caseBtn,
     reBtn,
     wordBtn,
+    semanticBtn,
     iconBtn('close', labels.close, '✕', () => {
       clearCommitTimer();
       closeSearchPanel(view);
@@ -313,6 +419,10 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
 
   function commit(patch: Partial<{ caseSensitive: boolean; regexp: boolean; wholeWord: boolean }> = {}) {
     clearCommitTimer();
+    if (semanticMode) {
+      runSemanticSearch(true);
+      return;
+    }
     const next = new SearchQuery({
       search: findField.value,
       replace: replaceField.value,
@@ -327,7 +437,7 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
   function scheduleInputCommit() {
     if (
       findField.value.length > 0 &&
-      (view.state.doc.length > LARGE_DOC_DEBOUNCE_CHARS || query.regexp)
+      (semanticMode || view.state.doc.length > LARGE_DOC_DEBOUNCE_CHARS || query.regexp)
     ) {
       if (commitTimer !== null) clearTimeout(commitTimer);
       commitTimer = setTimeout(() => {
@@ -340,6 +450,10 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
   }
 
   function recount() {
+    if (semanticMode) {
+      runSemanticSearch(false);
+      return;
+    }
     matches = [];
     truncated = false;
     if (query.search && query.valid) {
@@ -356,6 +470,24 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
   }
 
   function renderCount() {
+    if (semanticMode) {
+      const q = findField.value.trim();
+      dom.classList.toggle('cm-find--invalid', false);
+      dom.classList.toggle('cm-find--none', !!q && semanticHits.length === 0);
+      if (!q) {
+        count.textContent = '';
+        return;
+      }
+      if (semanticHits.length === 0) {
+        count.textContent = '0/0';
+        return;
+      }
+      const head = view.state.selection.main.from;
+      const exactIdx = semanticHits.findIndex((h) => h.from === head);
+      const shown = exactIdx >= 0 ? exactIdx + 1 : semanticIdx + 1;
+      count.textContent = `${shown}/${semanticHits.length}`;
+      return;
+    }
     const invalid = !!query.search && !query.valid;
     dom.classList.toggle('cm-find--invalid', invalid);
     dom.classList.toggle('cm-find--none', !!query.search && query.valid && matches.length === 0);
@@ -370,9 +502,14 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
   }
 
   function syncToggles() {
-    caseBtn.setAttribute('aria-pressed', String(query.caseSensitive));
-    reBtn.setAttribute('aria-pressed', String(query.regexp));
-    wordBtn.setAttribute('aria-pressed', String(query.wholeWord));
+    caseBtn.setAttribute('aria-pressed', String(!semanticMode && query.caseSensitive));
+    reBtn.setAttribute('aria-pressed', String(!semanticMode && query.regexp));
+    wordBtn.setAttribute('aria-pressed', String(!semanticMode && query.wholeWord));
+    caseBtn.disabled = semanticMode;
+    reBtn.disabled = semanticMode;
+    wordBtn.disabled = semanticMode;
+    semanticBtn.setAttribute('aria-pressed', String(semanticMode));
+    semanticBtn.textContent = `${semanticMode ? '☑' : '☐'} ${semanticLabel}`;
   }
 
   for (const field of [findField, replaceField]) {
@@ -387,9 +524,20 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
     });
   }
 
+  dom.addEventListener('solomd:cm-find-step', (ev) => {
+    const dir = (ev as CustomEvent).detail?.dir === -1 ? -1 : 1;
+    stepMatch(dir);
+  });
+
   dom.addEventListener('keydown', (e) => {
     // An Enter that confirms an IME candidate is not "next match".
     if (e.isComposing || e.keyCode === 229) return;
+    if ((e.key === 'F3' || e.code === 'F3') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      stepMatch(e.shiftKey ? -1 : 1);
+      return;
+    }
     // #389 — pressing Ctrl+F / Cmd+F again while the search box is focused
     // closes the search panel and returns focus to the editor.
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
@@ -432,8 +580,7 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
     }
     if (e.key === 'Enter' && e.target === findField) {
       e.preventDefault();
-      flushPendingCommit();
-      (e.shiftKey ? findPrevious : findNext)(view);
+      stepMatch(e.shiftKey ? -1 : 1);
     } else if (e.key === 'Enter' && e.target === replaceField) {
       e.preventDefault();
       flushPendingCommit();
@@ -467,7 +614,7 @@ export function createFindPanel(view: EditorView, labels: FindPanelLabels): Pane
       if (queryChanged) {
         // Set from outside (openSearchPanel's selection prefill, Ctrl+H):
         // show it, but never rewrite a field mid-composition.
-        if (!composing) {
+        if (!composing && !semanticMode) {
           if (findField.value !== query.search) findField.value = query.search;
           if (replaceField.value !== query.replace) replaceField.value = query.replace;
         }

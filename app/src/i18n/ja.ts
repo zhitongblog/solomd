@@ -321,6 +321,7 @@ export const ja: I18n = {
     permGrant: '権限を許可',
   },
   plainFind: {
+    semantic: "セマンティック検索",
     wholeWord: "単語単位",
     regexp: "正規表現",
     prev: '前へ (Shift+Enter)',
@@ -2064,7 +2065,7 @@ export const ja: I18n = {
     typeToSearch: 'すべての .md / .txt を検索するには入力してください',
     noMatches: '一致なし',
     hitCount: '{n} 件',
-    keyHint: '↑↓ 移動 · ↵ 開く · Esc 閉じる',
+    keyHint: '↑↓ 移動 · ↵ 開く',
   },
   typeLens: {
     back: '戻る',
@@ -2365,6 +2366,8 @@ export const ja: I18n = {
     },
     editor: {
       replace: "置換…",
+      findNext: "次を検索",
+      findPrev: "前を検索",
       caseCycle: "選択範囲の大文字・小文字を切り替え",
       caseUpper: "大文字に変換",
       caseLower: "小文字に変換",

@@ -676,7 +676,14 @@ export function useGithubSync() {
       startupPullTimer = null;
       if (startupPullDone || !workspace.currentFolder) return;
       startupPullDone = true;
-      void resumePendingPushThenPull('客户端启动自动同步下载');
+      const settledFolder = workspace.currentFolder;
+      void resumePendingPushThenPull('客户端启动自动同步下载').finally(() => {
+        window.dispatchEvent(
+          new CustomEvent('solomd:startup-sync-settled', {
+            detail: { workspace: settledFolder },
+          }),
+        );
+      });
     }, 2000);
   }
 

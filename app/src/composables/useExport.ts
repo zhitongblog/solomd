@@ -1,5 +1,6 @@
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { renderPlantumlForExport } from '../lib/plantuml';
+import { renderTldrawBlocksInContainer } from '../lib/diagram-export';
 import { EditorView } from '@codemirror/view';
 import { invoke } from '@tauri-apps/api/core';
 import { writeText, writeHtml, writeImage } from '@tauri-apps/plugin-clipboard-manager';
@@ -548,6 +549,7 @@ export function useExport() {
    * width-clamped on paper without any extra CSS.
    */
   async function renderPrintMermaid(container: HTMLElement, dark: boolean) {
+    await renderTldrawBlocksInContainer(container, dark);
     const blocks = container.querySelectorAll('pre > code.language-mermaid');
     if (!blocks.length) return;   // no diagrams: never load the renderer
     // #522 — shared serial queue + theme-keyed cache. `await` still waits

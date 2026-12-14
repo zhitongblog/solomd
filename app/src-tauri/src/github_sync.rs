@@ -560,36 +560,163 @@ fn save_config(workspace: &Path, cfg: &SyncConfig) -> Result<(), String> {
     fs::write(&path, body).map_err(|e| e.to_string())
 }
 
-/// Ensure `.solomd/` is in the workspace's git ignore list. Each device
-/// has its own sync.json (different timestamps, possibly different remote
-/// URL across forks), so committing it would produce a conflict on
-/// every pull. Idempotent — safe to call before every push.
+/// Ensure `.solomd/`, `.solomd-sync/`, and `.solomd-encrypted/` are in the
+/// workspace's git ignore list. Each device has its own sync.json, client_id,
+/// and local-base manifest, so committing them produces cross-device conflicts
+/// (#872). Idempotent — safe to call before every push and after bootstrap pull.
 fn ensure_gitignore_excludes_solomd(workspace: &Path) -> Result<(), String> {
     let gitignore = workspace.join(".gitignore");
     let existing = fs::read_to_string(&gitignore).unwrap_or_default();
-    if existing
-        .lines()
-        .any(|l| l.trim() == ".solomd/" || l.trim() == ".solomd")
-    {
+    let required = [".solomd/", ".solomd-sync/", ".solomd-encrypted/"];
+    let mut missing: Vec<&str> = Vec::new();
+    for rule in required {
+        let bare = rule.trim_end_matches('/');
+        let has_rule = existing
+            .lines()
+            .any(|l| l.trim() == rule || l.trim() == bare);
+        if !has_rule {
+            missing.push(rule);
+        }
+    }
+    if missing.is_empty() {
         return Ok(());
     }
     let mut new = existing;
     if !new.is_empty() && !new.ends_with('\n') {
         new.push('\n');
     }
-    new.push_str("# SoloMD workspace metadata — per-device, do not sync.\n");
-    new.push_str(".solomd/\n");
+    if !new.contains("# SoloMD workspace metadata") {
+        new.push_str("# SoloMD workspace metadata — per-device, do not sync.\n");
+    }
+    for rule in missing {
+        new.push_str(rule);
+        new.push('\n');
+    }
     fs::write(&gitignore, new).map_err(|e| e.to_string())
+}
+
+fn is_repo_unborn(repo: &Repository) -> bool {
+    match repo.head() {
+        Ok(_) => false,
+        Err(e) => e.code() == git2::ErrorCode::UnbornBranch || repo.is_empty().unwrap_or(false),
+    }
+}
+
+fn is_internal_sync_meta_rel(rel: &str) -> bool {
+    let norm = rel.replace('\\', "/");
+    norm == ".gitignore"
+        || norm == ".solomd"
+        || norm.starts_with(".solomd/")
+        || norm == ".solomd-sync"
+        || norm.starts_with(".solomd-sync/")
+        || norm == ".solomd-encrypted"
+        || norm.starts_with(".solomd-encrypted/")
+}
+
+/// True when a newly initialized local repo has never synced yet and only has
+/// a single auto-generated root commit containing metadata (`.gitignore` /
+/// `.solomd*`) with zero user notes — safe to adopt remote history cleanly (#872).
+fn is_metadata_only_bootstrap(repo: &Repository, cfg: &SyncConfig) -> bool {
+    if cfg.last_push_at.is_some() || cfg.last_pull_at.is_some() {
+        return false;
+    }
+    let Ok(head) = repo.head() else {
+        return false;
+    };
+    let Ok(commit) = head.peel_to_commit() else {
+        return false;
+    };
+    if commit.parent_count() > 0 {
+        return false;
+    }
+    let Ok(tree) = commit.tree() else {
+        return false;
+    };
+    let mut has_user_entry = false;
+    let _ = tree.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
+        if entry.kind() == Some(git2::ObjectType::Blob) {
+            let name = entry.name().unwrap_or("");
+            let rel = if root.is_empty() {
+                name.to_string()
+            } else {
+                format!("{root}{name}")
+            };
+            if !is_internal_sync_meta_rel(&rel) {
+                has_user_entry = true;
+                return git2::TreeWalkResult::Abort;
+            }
+        }
+        git2::TreeWalkResult::Ok
+    });
+    !has_user_entry
+}
+
+fn backup_colliding_local_files_before_bootstrap(
+    repo: &Repository,
+    workdir: &Path,
+    upstream_oid: git2::Oid,
+) {
+    let Ok(commit) = repo.find_commit(upstream_oid) else {
+        return;
+    };
+    let Ok(tree) = commit.tree() else {
+        return;
+    };
+    let _ = tree.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
+        if entry.kind() != Some(git2::ObjectType::Blob) {
+            return git2::TreeWalkResult::Ok;
+        }
+        let Some(name) = entry.name() else {
+            return git2::TreeWalkResult::Ok;
+        };
+        let rel = if root.is_empty() {
+            name.to_string()
+        } else {
+            format!("{root}{name}")
+        };
+        if is_internal_sync_meta_rel(&rel) {
+            return git2::TreeWalkResult::Ok;
+        }
+        let local_path = workdir.join(&rel);
+        if !local_path.is_file() {
+            return git2::TreeWalkResult::Ok;
+        }
+        if let (Ok(local_bytes), Ok(obj)) = (fs::read(&local_path), entry.to_object(repo)) {
+            if let Some(blob) = obj.as_blob() {
+                if blob.content() == local_bytes.as_slice() {
+                    return git2::TreeWalkResult::Ok;
+                }
+            }
+            let stem = local_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("note");
+            let ext = local_path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|e| format!(".{e}"))
+                .unwrap_or_default();
+            let backup_name = format!("{stem} (local-before-sync){ext}");
+            let backup_path = local_path
+                .parent()
+                .unwrap_or(workdir)
+                .join(backup_name);
+            let _ = fs::copy(&local_path, backup_path);
+        }
+        git2::TreeWalkResult::Ok
+    });
 }
 
 fn open_or_init_repo(workspace: &Path) -> Result<Repository, String> {
     if let Ok(repo) = Repository::open(workspace) {
         return Ok(repo);
     }
-    // First link — initialize the repo so the user doesn't have to do it
-    // manually. AutoGit usually beats us to this, but defending against
-    // the case where AutoGit was off when sync was set up.
-    Repository::init(workspace).map_err(|e| format!("git init failed: {}", e))
+    // #872 — Initialize fresh repositories directly on `main` instead of
+    // libgit2's legacy `master` default so linking to modern GitHub/Gitea/Gitee
+    // repositories works seamlessly on first pull/push.
+    let mut opts = git2::RepositoryInitOptions::new();
+    opts.initial_head("main");
+    Repository::init_opts(workspace, &opts).map_err(|e| format!("git init failed: {}", e))
 }
 
 #[tauri::command]
@@ -637,7 +764,14 @@ pub async fn github_link_workspace(
         // never committed into the workspace's own (optional AutoGit)
         // history, otherwise a local AutoGit pass would scoop up the
         // ciphertext mirror as duplicate noise.
-        ensure_gitignore_excludes_solomd(&path)?;
+        // #872 — Only write `.gitignore` immediately if the repo already has
+        // local commits (or E2EE shadow mode). On an unborn empty workspace,
+        // deferring `.gitignore` until the first pull/push keeps the working
+        // tree clean so initial checkout from an existing remote never trips
+        // over untracked `.gitignore` or falsely flags `status.dirty = true`.
+        if encrypted || !is_repo_unborn(&repo) {
+            ensure_gitignore_excludes_solomd(&path)?;
+        }
         Ok(cfg)
     })
     .await
@@ -857,11 +991,23 @@ pub async fn github_sync_status(folder: String) -> Result<SyncStatus, String> {
             Err(_) => return Ok(status),
         };
 
-        // Dirty = uncommitted working-tree changes.
+        // Dirty = uncommitted working-tree changes (ignoring SoloMD's own
+        // bootstrap metadata files when the repo is still unborn before its first pull).
+        let unborn = is_repo_unborn(&repo);
         if let Ok(statuses) = repo.statuses(None) {
-            status.dirty = statuses
-                .iter()
-                .any(|e| !e.status().is_ignored() && !e.status().is_empty());
+            status.dirty = statuses.iter().any(|e| {
+                if e.status().is_ignored() || e.status().is_empty() {
+                    return false;
+                }
+                if unborn {
+                    if let Some(p) = e.path() {
+                        if is_internal_sync_meta_rel(p) {
+                            return false;
+                        }
+                    }
+                }
+                true
+            });
         }
 
         // Ahead / behind counts vs origin/<head>. Quietly skip if origin
@@ -1347,6 +1493,7 @@ pub fn github_push_inner(
             .unwrap_or_else(|| "encrypted: workspace state at push".to_string());
         commit_shadow_if_dirty(&repo_dir, &msg)?;
     } else {
+        let _ = ensure_gitignore_excludes_solomd(&path);
         // #641 — Always auto-commit pending staged/working-tree edits before
         // pushing (commit_staged is a clean no-op when the tree matches HEAD).
         super::git_history::git_auto_commit_inner(folder.clone(), None, commit_message)?;
@@ -1432,6 +1579,15 @@ fn normalize_master_to_main(repo: &Repository) {
         {
             if let Ok(mut master) = repo.find_branch("master", git2::BranchType::Local) {
                 let _ = master.rename("main", false);
+            } else {
+                // #872 — Unborn `refs/heads/master` (no commits yet): repoint
+                // symbolic HEAD directly to `refs/heads/main`.
+                let _ = repo.reference_symbolic(
+                    "HEAD",
+                    "refs/heads/main",
+                    true,
+                    "normalize unborn master to main",
+                );
             }
         }
     }
@@ -1471,25 +1627,29 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
         }
     }
         let repo = Repository::open(&path).map_err(|e| e.to_string())?;
-        // #147 — normalize the same way push does, or a device whose local
-        // repo is still on libgit2's default `master` fetches the nonexistent
-        // `origin/master` forever while every other device pushes to `main`.
+        // #147 / #872 — normalize both born and unborn `master` -> `main`.
         normalize_master_to_main(&repo);
-        let head = repo.head().map_err(|e| e.to_string())?;
-        let branch_name = head
-            .shorthand()
-            .ok_or_else(|| "HEAD is detached; cannot pull".to_string())?
-            .to_string();
+        let unborn = is_repo_unborn(&repo);
+        let metadata_bootstrap = !unborn && !cfg.encrypted && is_metadata_only_bootstrap(&repo, &cfg);
+        let mut branch_name = if unborn {
+            repo.find_reference("HEAD")
+                .ok()
+                .and_then(|r| {
+                    r.symbolic_target()
+                        .and_then(|t| t.strip_prefix("refs/heads/"))
+                        .map(|s| s.to_string())
+                })
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "main".to_string())
+        } else {
+            let head = repo.head().map_err(|e| e.to_string())?;
+            head.shorthand()
+                .ok_or_else(|| "HEAD is detached; cannot pull".to_string())?
+                .to_string()
+        };
 
-        // 1) Fetch. Legacy escape hatch: a remote that predates the
-        // master→main normalization may only have `master` — if fetching
-        // `main` yields no such remote ref, retry `master` and merge from
-        // that (same lineage; the next push then creates `main` on the
-        // remote). Note "yields no ref" ≠ fetch error: some transports
-        // (https) fail the fetch of a missing branch outright, others
-        // (file://, used by the integration tests) succeed silently and
-        // just create nothing — so success is judged by the remote-tracking
-        // ref existing afterwards, not by the fetch call's Result.
+        // 1) Fetch. On an unborn / first-time bootstrap workspace (#872), also
+        // auto-discover any custom remote branch if neither `main` nor `master` exists.
         let mut origin = repo.find_remote("origin").map_err(|e| e.to_string())?;
         let mut upstream_branch = branch_name.clone();
         let mut fetch_err: Option<String> = None;
@@ -1506,7 +1666,17 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
             repo.find_reference(&format!("refs/remotes/origin/{name}"))
                 .is_ok()
         };
-        if !ref_exists(&upstream_branch) && branch_name == "main" {
+        if !ref_exists(&upstream_branch) && branch_name != "main" {
+            let mut retry_opts = FetchOptions::new();
+            retry_opts.remote_callbacks(make_callbacks(token.clone()));
+            retry_opts.proxy_options(make_proxy_options());
+            retry_opts.download_tags(AutotagOption::All);
+            let _ = origin.fetch(&["main"], Some(&mut retry_opts), None);
+            if ref_exists("main") {
+                upstream_branch = "main".to_string();
+            }
+        }
+        if !ref_exists(&upstream_branch) {
             let mut retry_opts = FetchOptions::new();
             retry_opts.remote_callbacks(make_callbacks(token.clone()));
             retry_opts.proxy_options(make_proxy_options());
@@ -1514,6 +1684,37 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
             let _ = origin.fetch(&["master"], Some(&mut retry_opts), None);
             if ref_exists("master") {
                 upstream_branch = "master".to_string();
+            }
+        }
+        if !ref_exists(&upstream_branch) && (unborn || metadata_bootstrap) {
+            let mut wildcard_opts = FetchOptions::new();
+            wildcard_opts.remote_callbacks(make_callbacks(token.clone()));
+            wildcard_opts.proxy_options(make_proxy_options());
+            wildcard_opts.download_tags(AutotagOption::All);
+            if origin
+                .fetch(
+                    &["+refs/heads/*:refs/remotes/origin/*"],
+                    Some(&mut wildcard_opts),
+                    None,
+                )
+                .is_ok()
+            {
+                if ref_exists("main") {
+                    upstream_branch = "main".to_string();
+                } else if ref_exists("master") {
+                    upstream_branch = "master".to_string();
+                } else if let Ok(branches) = repo.branches(Some(git2::BranchType::Remote)) {
+                    for b in branches.flatten() {
+                        if let Ok(Some(name)) = b.0.name() {
+                            if let Some(short) = name.strip_prefix("origin/") {
+                                if short != "HEAD" && !short.is_empty() {
+                                    upstream_branch = short.to_string();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         if !ref_exists(&upstream_branch) {
@@ -1534,6 +1735,46 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
             .reference_to_annotated_commit(&upstream_ref)
             .map_err(|e| e.to_string())?;
 
+        // #872 — Unborn local repository (or metadata-only single init commit):
+        // adopt the remote branch's name & commit directly, safely reconciling
+        // `.gitignore` and preserving this device's own `.solomd-sync/client_id`
+        // (and backing up any pre-existing colliding local user files).
+        if unborn || metadata_bootstrap {
+            branch_name = upstream_branch.clone();
+            let client_id_path = path.join(".solomd-sync").join("client_id");
+            let saved_client_id = fs::read(&client_id_path).ok();
+            if !cfg.encrypted {
+                backup_colliding_local_files_before_bootstrap(&repo, &path, upstream_commit.id());
+            }
+            let upstream_oid = upstream_commit.id();
+            repo.reference(
+                &format!("refs/heads/{}", branch_name),
+                upstream_oid,
+                true,
+                "bootstrap local branch from remote via SoloMD GitHub sync",
+            )
+            .map_err(|e| e.to_string())?;
+            repo.set_head(&format!("refs/heads/{}", branch_name))
+                .map_err(|e| e.to_string())?;
+            repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+                .map_err(|e| e.to_string())?;
+            if let Some(cid_bytes) = saved_client_id {
+                if let Some(parent) = client_id_path.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                let _ = fs::write(&client_id_path, cid_bytes);
+            }
+            if !cfg.encrypted {
+                let _ = ensure_gitignore_excludes_solomd(&workspace);
+            }
+            stamp_pull(&workspace);
+            finalize_decrypt(&cfg, &workspace)?;
+            return Ok(PullResult {
+                kind: "fast_forward".into(),
+                conflicts: vec![],
+            });
+        }
+
         // 3) Decide what to do.
         let analysis = repo
             .merge_analysis(&[&upstream_commit])
@@ -1552,13 +1793,14 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
 
         if analysis.0.is_fast_forward() {
             // FF: move HEAD to the upstream commit and check out the tree.
-            let mut head_ref = repo
-                .find_reference(&format!("refs/heads/{}", branch_name))
-                .map_err(|e| e.to_string())?;
             let upstream_oid = upstream_commit.id();
-            head_ref
-                .set_target(upstream_oid, "fast-forward via SoloMD GitHub sync")
-                .map_err(|e| e.to_string())?;
+            repo.reference(
+                &format!("refs/heads/{}", branch_name),
+                upstream_oid,
+                true,
+                "fast-forward via SoloMD GitHub sync",
+            )
+            .map_err(|e| e.to_string())?;
             repo.set_head(&format!("refs/heads/{}", branch_name))
                 .map_err(|e| e.to_string())?;
             repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
@@ -1574,6 +1816,7 @@ pub fn github_pull_inner(folder: String, token: String) -> Result<PullResult, St
         // Diverged: try a normal merge. If it produces conflicts we
         // surface the list and stop — the writer-class user wants a UI,
         // not a bare merge marker file.
+        let head = repo.head().map_err(|e| e.to_string())?;
         let local_commit = repo
             .reference_to_annotated_commit(&head)
             .map_err(|e| e.to_string())?;
