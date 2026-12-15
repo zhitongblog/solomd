@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { invoke } from '@tauri-apps/api/core';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { FORK_ENDPOINTS } from '../fork';
 
 /**
  * v2.5 — Community theme marketplace store.
@@ -42,7 +43,7 @@ export interface InstalledTheme {
   path: string;
 }
 
-const MANIFEST_URL = 'https://solomd.app/themes/index.json';
+const MANIFEST_URL = FORK_ENDPOINTS.themeManifest;
 const MANIFEST_TTL_MS = 5 * 60 * 1000; // 5 min
 
 interface State {

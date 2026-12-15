@@ -27,7 +27,7 @@ edit is what makes the next upstream merge expensive.
    A full `tauri build` is a release gate, not a per-change gate.
 4. Commit. Sync and release are separate, deliberate actions:
    - `scripts/sync-upstream.sh [tag]` rehearses a merge and leaves nothing behind.
-   - `scripts/bump-version.sh <x.y.z>` rewrites the seven version sites.
+   - `scripts/bump-version.sh <x.y.z>` rewrites the six version sites (plus `Cargo.lock`).
 
 ## Do not
 

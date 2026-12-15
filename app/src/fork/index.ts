@@ -1,6 +1,7 @@
 /**
  * Fork switches — the only place a fork-specific behaviour is decided.
- * Read by lib/telemetry.ts, lib/check-update.ts and components/SettingsPanel.vue.
+ * Read by lib/telemetry.ts, lib/check-update.ts, components/SettingsPanel.vue,
+ * components/TelemetryBanner.vue and stores/themes.ts.
  * See docs/fork.md.
  */
 export const FORK_TELEMETRY_ENABLED = false;

@@ -60,7 +60,8 @@ function compareSemver(a: string, b: string): number {
 
 const MAS_BUILD = import.meta.env.VITE_MAS_BUILD === '1' || IS_APP_STORE_BUILD;
 
-export const isMasBuild = (): boolean => MAS_BUILD;
+// ponytail: piggyback isMasBuild() to hide all update-check UI (SettingsPanel + Help menu) without touching more upstream files.
+export const isMasBuild = (): boolean => MAS_BUILD || !FORK_UPDATE_CHECK_ENABLED;
 
 const RELEASES_PAGE = 'https://github.com/zhitongblog/solomd/releases';
 const GITEE_RELEASES_PAGE = 'https://gitee.com/zhitong45/solomd/releases';
@@ -271,7 +272,7 @@ const LS_KEY = 'solomd.update.last-check';
 const CHECK_INTERVAL = 24 * 3600 * 1000; // 24 hours
 
 export async function checkForUpdateOnStartup(): Promise<UpdateResult | null> {
-  if (MAS_BUILD) return null;
+  if (MAS_BUILD || !FORK_UPDATE_CHECK_ENABLED) return null;
   try {
     const raw = localStorage.getItem(LS_KEY);
     if (raw) {

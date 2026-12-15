@@ -9,8 +9,9 @@
  * upstream renames the class; list any you add in docs/fork.md §2.
  */
 
-/* Light (and any non-dark theme, until you add a block per theme). */
-#solomd-fork {
+/* Light (default). Scoped away from named built-in themes and marketplace/custom
+ * themes (`data-custom-theme`) so `#solomd-fork` (1,0,0) does not override them. */
+#solomd-fork:not([data-custom-theme]):is(:not([data-theme]), [data-theme='light']) {
   /* --accent: #e07b39; */
   /* --bg-sidebar: #f4f3f0; */
   /* --header-h: 52px; */
@@ -18,8 +19,8 @@
   /* --r-md: 8px; */
 }
 
-/* Dark. */
-#solomd-fork[data-theme='dark'] {
+/* Dark (default). */
+#solomd-fork[data-theme='dark']:not([data-custom-theme]) {
   /* --accent: #f0965a; */
   /* --bg-sidebar: #232325; */
 }

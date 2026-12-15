@@ -15,15 +15,14 @@ import re, sys
 v = sys.argv[1]
 JSON = r'(?m)^(\s*"version"\s*:\s*")[^"]*(")'
 TOML = r'(?m)^(\s*version\s*=\s*")[^"]*(")'
-AUR = r'(?m)^(pkgver=).*$'
+CLI = r'(?m)^(SOLOMD_VERSION=")[^"]*(")'
 targets = [
     ('app/src-tauri/tauri.conf.json', JSON),
     ('app/package.json', JSON),
-    ('server.json', JSON),
     ('mcp-server/mcpb/manifest.json', JSON),
     ('app/src-tauri/Cargo.toml', TOML),
     ('mcp-server/Cargo.toml', TOML),
-    ('packaging/aur/PKGBUILD', AUR),
+    ('scripts/solomd', CLI),
 ]
 for path, pat in targets:
     try:
@@ -31,16 +30,21 @@ for path, pat in targets:
     except FileNotFoundError:
         print(f'skip (absent): {path}')
         continue
-    def repl(m, pat=pat):
-        return f'{m.group(1)}{v}' if pat is AUR else f'{m.group(1)}{v}{m.group(2)}'
-
-    new, n = re.subn(pat, repl, src, count=1)
+    new, n = re.subn(pat, lambda m: f'{m.group(1)}{v}{m.group(2)}', src, count=1)
     if n == 0:
         print(f'WARN: no version field matched in {path}', file=sys.stderr)
         continue
     open(path, 'w', encoding='utf-8').write(new)
     print(f'{path} -> {v}')
 PY
+
+if command -v cargo >/dev/null 2>&1; then
+  (cd app/src-tauri && cargo update -p solomd --offline --quiet)
+  (cd mcp-server && cargo update -p solomd-mcp --offline --quiet)
+  echo "Cargo.lock files updated"
+else
+  echo "WARN: cargo not found; run 'cargo update -p solomd --offline' and 'cargo update -p solomd-mcp --offline'" >&2
+fi
 
 echo
 echo "Then: git tag v$V && git push origin main --tags"

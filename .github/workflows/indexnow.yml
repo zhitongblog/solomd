@@ -18,6 +18,7 @@ on:
 
 jobs:
   notify:
+    if: github.repository == 'zhitongblog/solomd'
     runs-on: ubuntu-latest
     steps:
       - name: Submit URLs to IndexNow

@@ -30,6 +30,7 @@ concurrency:
 
 jobs:
   collect:
+    if: github.repository == 'zhitongblog/solomd'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
