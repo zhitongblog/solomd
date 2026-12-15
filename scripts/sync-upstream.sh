@@ -31,7 +31,7 @@ else
   git diff --name-only --diff-filter=U | sed 's/^/  /'
   echo
   echo "outside the fork file set (docs/fork.md §1) => someone edited upstream code:"
-  MARKED=$(git diff --name-only --diff-filter=U | grep -vE '^(app/src/fork/|app/index\.html|app/src/main\.ts|app/src/lib/(telemetry|check-update)\.ts|app/src/components/SettingsPanel\.vue|scripts/(bump-version|sync-upstream)\.sh|docs/fork\.md)' || true)
+  MARKED=$(git diff --name-only --diff-filter=U | grep -vE '^(app/src/fork/|app/index\.html|app/src/main\.ts|app/src/lib/(telemetry|check-update)\.ts|app/src/components/SettingsPanel\.vue|scripts/(bump-version|sync-upstream)\.sh|docs/fork\.md|AGENTS\.md)' || true)
   if [ -n "$MARKED" ]; then echo "$MARKED" | sed 's/^/  /'; else echo "  none"; fi
 fi
 

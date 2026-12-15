@@ -21,7 +21,7 @@ Local commits may touch these files and nothing else:
 | `app/src/lib/check-update.ts` | One guard line: no upstream update nags. |
 | `app/src/components/SettingsPanel.vue` | Hides the telemetry card so the UI does not lie. |
 | `scripts/bump-version.sh`, `scripts/sync-upstream.sh` | Release and sync rituals. |
-| `docs/fork.md` | This contract. |
+| `docs/fork.md`, `AGENTS.md` | The contract and the change process. |
 
 Anything else is upstream's. If you need to edit outside the set, edit this
 table in the same commit and say why. A silent out-of-set edit is the one thing

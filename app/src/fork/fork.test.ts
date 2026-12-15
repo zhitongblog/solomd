@@ -36,6 +36,10 @@ test('every fork CSS rule is prefixed with #solomd-fork', () => {
   }
 });
 
+test('AGENTS.md still points at the contract', () => {
+  assert.match(readFileSync(repo + 'AGENTS.md', 'utf8'), /docs\/fork\.md/);
+});
+
 test('the fork sends no telemetry and shows no telemetry switch', () => {
   assert.match(read('/src/lib/telemetry.ts'), /FORK_TELEMETRY_ENABLED/);
   assert.match(read('/src/components/SettingsPanel.vue'), /FORK_TELEMETRY_ENABLED/);
