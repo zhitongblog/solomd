@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { IS_APP_STORE_BUILD } from './app-build';
+import { FORK_UPDATE_CHECK_ENABLED } from '../fork';
 
 /**
  * Update check & direct installer download protocol.
@@ -164,7 +165,7 @@ async function fetchFromGiteeDirect(): Promise<{ tag: string; url: string } | nu
 
 export async function checkForUpdate(): Promise<UpdateResult> {
   const current = await getVersion().catch(() => '0.0.0');
-  if (MAS_BUILD) {
+  if (MAS_BUILD || !FORK_UPDATE_CHECK_ENABLED) {
     return { current, latest: null, hasUpdate: false, url: '', error: false };
   }
 

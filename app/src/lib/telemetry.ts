@@ -29,6 +29,7 @@
 import { getVersion } from '@tauri-apps/api/app';
 import { useSettingsStore } from '../stores/settings';
 import { IS_APP_STORE_BUILD } from './app-build';
+import { FORK_TELEMETRY_ENABLED } from '../fork';
 
 type EventProps = Record<string, string | number | boolean>;
 
@@ -129,7 +130,7 @@ async function postEvent(payload: Record<string, unknown>): Promise<void> {
 
 /** Fire-and-forget — never await, never throw into callers. */
 export function track(event: string, props?: EventProps): void {
-  if (IS_APP_STORE_BUILD) return;
+  if (IS_APP_STORE_BUILD || !FORK_TELEMETRY_ENABLED) return;
   try {
     const settings = useSettingsStore();
     if (!settings.telemetryEnabled) return;

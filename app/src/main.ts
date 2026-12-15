@@ -10,6 +10,7 @@ import './styles/cjk-font.css';
 import './styles/main.css';
 import './styles/hljs-theme.css';
 import 'katex/dist/katex.min.css';
+import './fork/theme.css';
 
 const params = new URLSearchParams(window.location.search);
 const isSlideshow = params.get('slideshow') === '1';

@@ -66,6 +66,7 @@ import { usesCommandKey } from '../lib/platform';
 import { isMasBuild } from '../lib/check-update';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { FORK_TELEMETRY_ENABLED } from '../fork';
 import { useFiles } from '../composables/useFiles';
 import { useDailyNotes } from '../composables/useDailyNotes';
 import AISettings from './AISettings.vue';
@@ -3700,7 +3701,7 @@ function onSelectPdfFont(v: string) {
 
         <!-- App Store builds send no usage data at all (lib/telemetry.ts), so
              there is no switch to show. -->
-        <section v-if="!IS_APP_STORE_BUILD" data-cat="advanced">
+        <section v-if="!IS_APP_STORE_BUILD && FORK_TELEMETRY_ENABLED" data-cat="advanced">
           <label>
             <input type="checkbox" :checked="settings.telemetryEnabled" @change="settings.toggleTelemetry()" />
             {{ t('settings.telemetry') }}

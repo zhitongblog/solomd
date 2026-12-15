@@ -1,0 +1,25 @@
+/**
+ * Fork look. Loaded last (main.ts), after styles/main.css and hljs-theme.css.
+ *
+ * Every rule is prefixed `#solomd-fork`, the id on <html> (app/index.html).
+ * That gives specificity 1,0,0 — above Vue's scoped `[data-v-*]` rules at
+ * 0,2,0 — and, unlike `#app`, it also covers UI teleported to <body>.
+ *
+ * Prefer token deltas. A component selector here is a rule nobody owns once
+ * upstream renames the class; list any you add in docs/fork.md §2.
+ */
+
+/* Light (and any non-dark theme, until you add a block per theme). */
+#solomd-fork {
+  /* --accent: #e07b39; */
+  /* --bg-sidebar: #f4f3f0; */
+  /* --header-h: 52px; */
+  /* --measure: 680px; */
+  /* --r-md: 8px; */
+}
+
+/* Dark. */
+#solomd-fork[data-theme='dark'] {
+  /* --accent: #f0965a; */
+  /* --bg-sidebar: #232325; */
+}
