@@ -136,9 +136,12 @@ const PDF_CSS = `
   :where(.pdf-page) h5, :where(.pdf-page) h6 { font-size: 1em; color: var(--md-h5, #59636e); }
   :where(.pdf-page) p { margin: .85em 0; }
   :where(.pdf-page) a {
-    color: var(--accent-text, var(--md-link, #0b5cad));
+    color: var(--md-link, var(--accent-text, #0b5cad));
     text-decoration: none;
     border-bottom: 1px solid #c9dcf0;
+  }
+  :where(.pdf-page) a.md-url {
+    color: var(--md-url, var(--md-link, var(--accent-text, #0b5cad)));
   }
   :where(.pdf-page) code {
     font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
@@ -264,6 +267,7 @@ const PDF_CSS = `
     vertical-align: middle;
   }
   :where(.pdf-page) li { margin: .3em 0; }
+  :where(.pdf-page) li::marker { color: var(--md-list, var(--text-muted, #59636e)); }
   :where(.pdf-page) table {
     border-collapse: collapse;
     margin: 1.3em 0;
@@ -297,7 +301,7 @@ const PDF_CSS = `
   .pdf-page tbody tr:nth-child(even) { background: #f9fafb; }
   .pdf-page hr {
     border: none;
-    border-top: 1px solid #e4e6e9;
+    border-top: 1px solid var(--md-hr, #e4e6e9);
     margin: 2.2em 0;
   }
   .pdf-page img {

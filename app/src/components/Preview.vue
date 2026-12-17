@@ -1676,17 +1676,24 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
 :where(.preview-content) h6 { font-size: 0.95em; font-weight: 600; color: var(--md-h6); }
 :where(.preview-content) > :first-child { margin-top: 0; }
 :where(.preview-content) p { margin: var(--paragraph-spacing, 0.9em) 0; }
+:where(.preview-content) strong { color: var(--md-strong, var(--text)); }
+:where(.preview-content) em { color: var(--md-em, var(--text)); }
 :where(.preview-content) a {
-  color: var(--accent-text);
+  color: var(--md-link, var(--accent-text));
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent-text) 35%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--md-link, var(--accent-text)) 35%, transparent);
   text-underline-offset: 3px;
+}
+/* #897 — bare URLs / autolinks carry the `md-url` class from markdown-it. */
+:where(.preview-content) a.md-url {
+  color: var(--md-url, var(--accent-text));
+  text-decoration-color: color-mix(in srgb, var(--md-url, var(--accent-text)) 35%, transparent);
 }
 :where(.preview-content) a:hover { text-decoration-color: currentColor; }
 :where(.preview-content) code {
   font-family: var(--font-mono);
   font-size: 0.875em;
-  color: var(--text);
+  color: var(--md-code, var(--text));
   background: var(--fill-1);
   padding: 0.12em 0.35em;
   border-radius: var(--r-xs);
@@ -1804,7 +1811,7 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
   padding-left: 0.2em;
 }
 :where(.preview-content) li::marker {
-  color: var(--text-3);
+  color: var(--md-list, var(--text-3));
   font-variant-numeric: tabular-nums;
 }
 :where(.preview-content) dl {
@@ -1843,7 +1850,7 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
 }
 :where(.preview-content) hr {
   border: none;
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--md-hr, var(--hairline));
   margin: 2em 0;
 }
 :where(.preview-content) p:has(> img:only-child),

@@ -10190,7 +10190,7 @@ const cls = computed(() => ({
   padding-left: 0.2em;
 }
 .plain-block__render :deep(li::marker) {
-  color: var(--text-3);
+  color: var(--md-list, var(--text-3));
   font-variant-numeric: tabular-nums;
 }
 .plain-block__render :deep(dl) {
@@ -10213,11 +10213,22 @@ const cls = computed(() => ({
 .plain-block__render :deep(p) {
   white-space: pre-wrap;
 }
+.plain-block__render :deep(strong) {
+  color: var(--md-strong, var(--text));
+}
+.plain-block__render :deep(em) {
+  color: var(--md-em, var(--text));
+}
 .plain-block__render :deep(a) {
-  color: var(--accent-text);
+  color: var(--md-link, var(--accent-text));
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent-text) 35%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--md-link, var(--accent-text)) 35%, transparent);
   text-underline-offset: 3px;
+}
+/* #897 — bare URLs / autolinks carry the `md-url` class from markdown-it. */
+.plain-block__render :deep(a.md-url) {
+  color: var(--md-url, var(--accent-text));
+  text-decoration-color: color-mix(in srgb, var(--md-url, var(--accent-text)) 35%, transparent);
 }
 .plain-block__render :deep(a:hover) {
   text-decoration-color: currentColor;
@@ -10247,7 +10258,7 @@ const cls = computed(() => ({
 .plain-block__render :deep(code) {
   font-family: var(--font-mono);
   font-size: 0.875em;
-  color: var(--text);
+  color: var(--md-code, var(--text));
   background: var(--fill-1);
   padding: 0.12em 0.35em;
   border-radius: var(--r-xs);
@@ -10455,6 +10466,18 @@ const cls = computed(() => ({
   font-weight: 500;
   white-space: pre;
 }
+/* #897 — markers that map to theme variables stay tinted in "always show
+   markers" mode: list prefixes (`--md-list`), thematic breaks (`--md-hr`) and
+   visible link destinations (`--md-url`). */
+.plain-block__render :deep(.plain-md-marker.plain-md-list-marker) {
+  color: var(--md-list, var(--text-faint, #888));
+}
+.plain-block__render :deep(.plain-md-marker.plain-md-hr-marker) {
+  color: var(--md-hr, var(--text-faint, #888));
+}
+.plain-block__render :deep(.plain-md-url) {
+  color: var(--md-url, var(--accent-text));
+}
 .plain-block__render:has(> .plain-block__markers) {
   padding: 0;
 }
@@ -10507,7 +10530,7 @@ const cls = computed(() => ({
 }
 .plain-block__render :deep(hr) {
   border: none;
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--md-hr, var(--hairline));
   margin: 1.6em 0;
 }
 .plain-block__render :deep(img) {

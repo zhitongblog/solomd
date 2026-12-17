@@ -21,7 +21,7 @@ export function escapePlainHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function formatPlainInlineWithMarkers(raw: string): string {
+export function formatPlainInlineWithMarkers(raw: string, decorateUrl = false): string {
   const codeSpans: string[] = [];
   const withCodePlaceholders = raw.replace(/(`+)([^`\n]+?)\1/g, (_m, ticks: string, inner: string) => {
     const idx = codeSpans.length;
@@ -37,7 +37,12 @@ export function formatPlainInlineWithMarkers(raw: string): string {
   );
   out = out.replace(
     /(!?)\[([^\]\n]+)\]\(([^)\n]+)\)/g,
-    '<span class="plain-md-marker">$1[</span><a href="$3">$2</a><span class="plain-md-marker">]($3)</span>',
+    (_m, bang: string, label: string, url: string) =>
+      // #897 — in the always-show-markers view the link destination stays
+      // visible; tag it `plain-md-url` so it can pick up `--md-url`.
+      decorateUrl
+        ? `<span class="plain-md-marker">${bang}[</span><a href="${url}">${label}</a><span class="plain-md-marker">](</span><span class="plain-md-url">${url}</span><span class="plain-md-marker">)</span>`
+        : `<span class="plain-md-marker">${bang}[</span><a href="${url}">${label}</a><span class="plain-md-marker">](${url})</span>`,
   );
   out = out.replace(
     /(\*\*|__)([^\n]+?)\1/g,
@@ -69,19 +74,22 @@ export function renderPlainVisibleMarkers(src: string): string {
   const singleHeading = /^(\s*(#{1,6})\s+)(.*)$/.exec(src);
   if (singleHeading && !src.includes('\n')) {
     const level = singleHeading[2].length;
-    return `<h${level} class="plain-block__markers"><span class="plain-md-marker">${escapePlainHtml(singleHeading[1])}</span>${formatPlainInlineWithMarkers(singleHeading[3])}</h${level}>`;
+    return `<h${level} class="plain-block__markers"><span class="plain-md-marker">${escapePlainHtml(singleHeading[1])}</span>${formatPlainInlineWithMarkers(singleHeading[3], true)}</h${level}>`;
   }
   const lines = src.split('\n').map((line) => {
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-      return `<span class="plain-md-marker">${escapePlainHtml(line)}</span>`;
+      return `<span class="plain-md-marker plain-md-hr-marker">${escapePlainHtml(line)}</span>`;
     }
     const prefixMatch = /^(\s*(?:[-+*]\s+\[[ xX]\]\s+|(?:[-+*]|\d+[.)])\s+|(?:>\s?)+|#{1,6}\s+))(.*)$/.exec(
       line,
     );
     if (prefixMatch) {
-      return `<span class="plain-md-marker">${escapePlainHtml(prefixMatch[1])}</span>${formatPlainInlineWithMarkers(prefixMatch[2])}`;
+      // #897 — list markers keep `--md-list` even while "always show markers" is on.
+      const listPrefix = /^\s*(?:[-+*]\s+\[[ xX]\]\s+|(?:[-+*]|\d+[.)])\s+)/.test(prefixMatch[1]);
+      const cls = listPrefix ? 'plain-md-marker plain-md-list-marker' : 'plain-md-marker';
+      return `<span class="${cls}">${escapePlainHtml(prefixMatch[1])}</span>${formatPlainInlineWithMarkers(prefixMatch[2], true)}`;
     }
-    return formatPlainInlineWithMarkers(line);
+    return formatPlainInlineWithMarkers(line, true);
   });
   return `<div class="plain-block__markers">${lines.join('\n')}</div>`;
 }

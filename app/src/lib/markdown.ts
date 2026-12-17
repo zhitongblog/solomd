@@ -136,6 +136,21 @@ export const md = new MarkdownIt({
 // autolinks continue to linkify as expected.
 md.linkify.set({ fuzzyLink: false });
 
+// #897 — tag bare URLs and `<...>` autolinks so themes can colour them with
+// `--md-url` independently from `--md-link` (`[label](url)` keeps its label).
+const defaultLinkOpenRenderer = md.renderer.rules.link_open;
+md.renderer.rules.link_open = function (tokens, idx, options, env, self) {
+  const token = tokens[idx];
+  const markup = token.markup || '';
+  if (markup === 'autolink' || markup === 'linkify') {
+    token.attrJoin('class', 'md-url');
+  }
+  if (defaultLinkOpenRenderer) {
+    return defaultLinkOpenRenderer(tokens, idx, options, env, self);
+  }
+  return self.renderToken(tokens, idx, options);
+};
+
 // #380 — allow `file:` link / image destinations
 const stockValidateLink = md.validateLink.bind(md);
 md.validateLink = (url: string): boolean => {

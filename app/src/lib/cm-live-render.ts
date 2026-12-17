@@ -113,6 +113,7 @@ const emMark = Decoration.mark({ class: 'cm-md-em' });
 const strikeMark = Decoration.mark({ class: 'cm-md-strike' });
 const codeMark = Decoration.mark({ class: 'cm-md-code' });
 const linkMark = Decoration.mark({ class: 'cm-md-link' });
+const urlMark = Decoration.mark({ class: 'cm-md-url' });
 const htmlUnderlineMark = Decoration.mark({ class: 'cm-md-html-u' });
 const htmlMarkMark = Decoration.mark({ class: 'cm-md-html-mark' });
 const htmlSubMark = Decoration.mark({ class: 'cm-md-html-sub' });
@@ -230,7 +231,7 @@ class BulletWidget extends WidgetType {
     span.className = this.widthEm > 0 ? 'cm-md-bullet cm-md-list-prefix' : 'cm-md-bullet';
     const symbol = BULLET_SYMBOLS[Math.max(0, this.depth) % BULLET_SYMBOLS.length];
     span.textContent = symbol;
-    span.style.color = 'var(--md-list)';
+    span.style.color = 'var(--md-list, var(--text-3))';
     span.style.fontWeight = '700';
     if (this.widthEm > 0) {
       span.style.display = 'inline-block';
@@ -258,7 +259,7 @@ class HrWidget extends WidgetType {
     hr.style.height = '0';
     hr.style.margin = '0.2em 0';
     hr.style.border = 'none';
-    hr.style.borderTop = '1px solid var(--border)';
+    hr.style.borderTop = '1px solid var(--md-hr, var(--border))';
     hr.style.verticalAlign = 'middle';
     return hr;
   }
@@ -955,10 +956,11 @@ export function buildDecorations(
             if (!showMarkers && !onStandaloneImage && !caretTouches && nTo > nFrom) {
               ranges.push(hideDeco.range(nFrom, nTo));
             } else if (nTo > nFrom) {
-              ranges.push(markerMark.range(nFrom, nTo));
+              ranges.push(urlMark.range(nFrom, nTo));
             }
           } else if (nTo > nFrom) {
             ranges.push(linkMark.range(nFrom, nTo));
+            ranges.push(urlMark.range(nFrom, nTo));
           }
           return;
         }
@@ -1344,6 +1346,13 @@ export function buildDecorations(
                   },
                 }).range(nFrom, prefixTo),
               );
+            } else if (isTask && (showMarkers || caretTouches) && (after === ' ' || after === '\t')) {
+              // #897 — task-list dash stays raw while markers are visible (the
+              // checkbox widget only mounts when markers are hidden); colour it
+              // like any other list marker without changing its layout.
+              ranges.push(
+                Decoration.mark({ class: 'cm-md-list-prefix' }).range(nFrom, prefixTo),
+              );
             }
           }
           if (showMarkers || caretTouches || nTo <= nFrom) return;
@@ -1573,11 +1582,11 @@ const liveEditHighlightStyle = HighlightStyle.define([
   { tag: t.strong, fontWeight: '700', color: 'var(--md-strong)' },
   { tag: t.emphasis, fontStyle: 'italic', color: 'var(--md-em)' },
   { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--text-muted)' },
-  { tag: t.link, color: 'var(--accent-text)' },
-  { tag: t.url, color: 'var(--accent-text)' },
+  { tag: t.link, color: 'var(--md-link, var(--accent-text))' },
+  { tag: t.url, color: 'var(--md-url, var(--accent-text))' },
   { tag: t.monospace, fontFamily: 'var(--font-mono)', color: 'var(--text)' },
   { tag: t.quote, color: 'var(--md-quote, var(--text-2))' },
-  { tag: t.contentSeparator, color: 'var(--text-3)' },
+  { tag: t.contentSeparator, color: 'var(--md-hr, var(--text-3))' },
   { tag: t.processingInstruction, color: 'var(--text-3)' },
   // Code-block syntax (nested Lezer languages)
   { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier, t.self], color: 'var(--syn-keyword)' },
@@ -1677,31 +1686,43 @@ const liveEditTheme = EditorView.theme({
     padding: '0.05em 0.3em',
   },
 
-  // 5.0 §5 — inline code: --fill-1 chip, body colour (not red).
+  // 5.0 §5 — inline code: --fill-1 chip, --md-code text (falls back to body colour).
   '.cm-md-code': {
     fontFamily: 'var(--font-mono)',
     fontSize: '0.875em',
-    color: 'var(--text)',
+    color: 'var(--md-code, var(--text))',
     backgroundColor: 'var(--fill-1)',
     padding: '0.12em 0.35em',
     borderRadius: 'var(--r-xs)',
   },
+  // The highlighter paints the inner monospace token span with `--text`;
+  // re-assert `--md-code` on it (markers keep their dimmed .cm-md-marker colour).
+  '.cm-md-code span:not(.cm-md-marker)': {
+    color: 'var(--md-code, var(--text))',
+  },
 
   '.cm-md-link': {
-    color: 'var(--accent-text)',
+    color: 'var(--md-link, var(--accent-text))',
     textDecoration: 'underline',
-    textDecorationColor: 'color-mix(in srgb, var(--accent-text) 35%, transparent)',
+    textDecorationColor: 'color-mix(in srgb, var(--md-link, var(--accent-text)) 35%, transparent)',
     textUnderlineOffset: '3px',
     cursor: 'pointer',
+  },
+  // #897 — bare URLs, autolinks and the visible `(url)` part of `[label](url)`
+  // use `--md-url`; listed after .cm-md-link so it wins inside the link mark.
+  '.cm-md-url': {
+    color: 'var(--md-url, var(--accent-text))',
+    textDecorationColor: 'color-mix(in srgb, var(--md-url, var(--accent-text)) 35%, transparent)',
   },
 
   // v4.7.1 — bullet glyph that replaces a `-`/`*`/`+` list marker off-line.
   '.cm-md-bullet': {
-    color: 'var(--text-3)',
+    color: 'var(--md-list, var(--text-3))',
     fontWeight: '700',
   },
   '.cm-md-list-prefix': {
     whiteSpace: 'pre',
+    color: 'var(--md-list, var(--text-3))',
   },
 
   // v4.7.1 — `---` / `***` / `___` rendered as a real rule off-line. The
@@ -1712,7 +1733,7 @@ const liveEditTheme = EditorView.theme({
     height: '0',
     margin: '0.2em 0',
     border: 'none',
-    borderTop: '1px solid var(--hairline)',
+    borderTop: '1px solid var(--md-hr, var(--border))',
     verticalAlign: 'middle',
   },
 

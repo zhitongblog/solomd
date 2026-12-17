@@ -968,7 +968,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   :root {
     --solomd-content-max-width: ${resolvedMaxWidth};
     --accent-rule: var(--md-h1, var(--accent, #3d444d));
-    --link: var(--accent-text, var(--md-link, #0b5cad));
+    --link: var(--md-link, var(--accent-text, #0b5cad));
     --link-soft: #c9dcf0;
     --ink: var(--text, #1f2328);
     --ink-muted: var(--text-muted, #59636e);
@@ -1028,6 +1028,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     border-bottom: 1px solid var(--link-soft);
   }
   a:hover { border-bottom-color: var(--link); }
+  a.md-url { color: var(--md-url, var(--link)); }
   strong { color: var(--md-strong, var(--ink)); }
   em { color: var(--md-em, var(--ink)); }
   code {
@@ -1120,6 +1121,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     vertical-align: middle;
   }
   li { margin: .3em 0; }
+  li::marker { color: var(--md-list, var(--ink-muted)); }
   li > p { margin: .3em 0; }
   table {
     border-collapse: collapse;
