@@ -1809,6 +1809,31 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="editor">
           <label>
+            <input type="checkbox" :checked="settings.showEditorMinimap" @change="settings.toggleEditorMinimap()" />
+            {{ isZhLocale ? '编辑器缩略图（Minimap）' : 'Editor minimap' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '在编辑区右侧显示全文缩略图，点击或拖动即可快速跳转，滚轮可直接滚动文档。默认桌面端开启。'
+              : 'Show a full-document overview on the right edge of the editor. Click or drag to jump, or scroll over it with the wheel. On by default on desktop.' }}
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>{{ isZhLocale ? '缩略图宽度' : 'Minimap width' }}: {{ settings.minimapWidth }}px</label>
+          <input
+            type="range"
+            min="48"
+            max="140"
+            step="4"
+            :value="settings.minimapWidth"
+            :disabled="!settings.showEditorMinimap && !settings.showPreviewMinimap"
+            @input="settings.setMinimapWidth(+($event.target as HTMLInputElement).value)"
+          />
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
             <input type="checkbox" :checked="settings.sourceLineNumbers" @change="settings.toggleSourceLineNumbers()" />
             {{ t('settings.sourceLineNumbers') }}
           </label>
@@ -2030,6 +2055,18 @@ function onSelectPdfFont(v: string) {
             {{ t('settings.showPdfPageBreaks') }}
           </label>
           <div class="hint">{{ t('settings.showPdfPageBreaksHint') }}</div>
+        </section>
+
+        <section data-cat="basics" data-basics="preview">
+          <label>
+            <input type="checkbox" :checked="settings.showPreviewMinimap" @change="settings.togglePreviewMinimap()" />
+            {{ isZhLocale ? '预览/阅读缩略图（Minimap）' : 'Preview / reading minimap' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '在预览与阅读模式右侧显示文档块缩略图，点击或拖动即可跳转。默认关闭。'
+              : 'Show a block-level document overview on the right edge of Preview and Reading views. Click or drag to jump. Off by default.' }}
+          </div>
         </section>
 
         <section data-cat="basics" data-basics="layout">

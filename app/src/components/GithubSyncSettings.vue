@@ -11,19 +11,23 @@
  * Lives inside SettingsPanel.vue under the AutoGit section so the
  * "version history → GitHub backup" story reads top-down.
  */
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useGithubSyncStore, classifyPushError, classifyPullError } from '../stores/githubSync';
-import { useSettingsStore } from '../stores/settings';
+import { open as openDialog, confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
+import { useGithubSyncStore, classifyPushError, classifyPullError, syncFolderKey } from '../stores/githubSync';
+import { useSettingsStore, isPathInsideFolder, type GitSyncTarget } from '../stores/settings';
 import { useWorkspaceStore } from '../stores/workspace';
+import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 
 const sync = useGithubSyncStore();
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
+const workspaceIndex = useWorkspaceIndexStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
+const isZhLocale = computed(() => (settings.language || '').toLowerCase().startsWith('zh'));
 
 const PAT_HELP_URL =
   'https://github.com/settings/tokens/new?scopes=repo&description=SoloMD%20sync';
@@ -81,6 +85,267 @@ const upgradeAcknowledged = ref(false);
 const upgrading = ref(false);
 const upgradeOpen = ref(false);
 
+// #877 — Per-folder multi-target Git sync drafts (one plaintext URL/commit per target).
+interface GitTargetDraft {
+  remoteUrl: string;
+  provider: string;
+  encrypted: boolean;
+  commitMsg: string;
+  busy: '' | 'link' | 'push' | 'pull' | 'unlink';
+}
+const targetDrafts = reactive<Record<string, GitTargetDraft>>({});
+const newTargetInput = ref('');
+
+function ensureTargetDraft(id: string): GitTargetDraft {
+  if (!targetDrafts[id]) {
+    targetDrafts[id] = {
+      remoteUrl: '',
+      provider: 'github',
+      encrypted: false,
+      commitMsg: '',
+      busy: '',
+    };
+  }
+  return targetDrafts[id];
+}
+
+watch(
+  () => settings.gitSyncTargets.map((x) => x.id).join('|'),
+  () => {
+    for (const target of settings.gitSyncTargets) ensureTargetDraft(target.id);
+  },
+  { immediate: true },
+);
+
+function gitTargetStatus(localPath: string) {
+  return sync.targetStatuses[syncFolderKey(localPath)] ?? null;
+}
+
+function targetRelativeLabel(localPath: string): string {
+  const root = workspace.currentFolder;
+  if (!root) return localPath;
+  const normRoot = root.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normPath = localPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (normPath.toLowerCase().startsWith(normRoot.toLowerCase() + '/')) {
+    return normPath.slice(normRoot.length + 1);
+  }
+  return localPath;
+}
+
+const topLevelFolders = computed(() => {
+  const root = workspace.currentFolder;
+  if (!root) return [];
+  const normRoot = root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const names = new Set<string>();
+  for (const entry of workspaceIndex.entries) {
+    const p = (entry.path || '').replace(/\\/g, '/');
+    if (!p.toLowerCase().startsWith(normRoot + '/')) continue;
+    const rel = p.slice(normRoot.length + 1);
+    const slash = rel.indexOf('/');
+    if (slash > 0) names.add(rel.slice(0, slash));
+  }
+  return [...names].sort((a, b) => a.localeCompare(b));
+});
+
+function resolveTargetFolderInput(raw: string): string | null {
+  const root = workspace.currentFolder;
+  const trimmed = raw.trim();
+  if (!root || !trimmed) return null;
+  const isAbsolute =
+    /^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('/') || trimmed.startsWith('\\\\');
+  const full = isAbsolute
+    ? trimmed
+    : `${root.replace(/[\\/]+$/, '')}/${trimmed.replace(/^[\\/]+/, '')}`;
+  if (!isPathInsideFolder(full, root)) return null;
+  const normFull = full.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const normRoot = root.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  if (normFull === normRoot) return null;
+  return full.replace(/\\/g, '/').replace(/\/+$/, '');
+}
+
+async function refreshGitTargetStatuses(): Promise<void> {
+  if (!workspace.currentFolder) return;
+  const targets = settings.gitSyncTargets.filter((x) => x.localPath?.trim());
+  await Promise.all(targets.map((x) => sync.refreshTargetStatus(x.localPath)));
+}
+
+function addGitTargetPath(raw: string): void {
+  const targetPath = resolveTargetFolderInput(raw);
+  if (!targetPath) {
+    toasts.warning(
+      isZhLocale.value
+        ? '请选择当前工作区内的子文件夹（不要选工作区根目录）'
+        : 'Choose a subfolder inside the current workspace (not the workspace root)',
+    );
+    return;
+  }
+  settings.addGitSyncTarget(targetPath);
+  for (const target of settings.gitSyncTargets) ensureTargetDraft(target.id);
+  newTargetInput.value = '';
+  void refreshGitTargetStatuses();
+  toasts.success(
+    isZhLocale.value
+      ? `已添加同步目录：${targetRelativeLabel(targetPath)}`
+      : `Added sync folder: ${targetRelativeLabel(targetPath)}`,
+  );
+}
+
+async function pickGitTargetFolder(): Promise<void> {
+  try {
+    const picked = await openDialog({
+      directory: true,
+      multiple: false,
+      defaultPath: workspace.currentFolder || undefined,
+      title: isZhLocale.value
+        ? '选择要独立绑定 Git 仓库的工作区子文件夹'
+        : 'Select a workspace subfolder for its own Git remote',
+    });
+    if (typeof picked === 'string' && picked.trim()) addGitTargetPath(picked.trim());
+  } catch (e) {
+    toasts.error(String(e));
+  }
+}
+
+function providerToastKey(provider: string | undefined, key: 'pushedToast' | 'pulledToast'): string {
+  if (provider === 'gitea') return `githubSync.gitea${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+  return `githubSync.${key}`;
+}
+
+async function linkGitTarget(target: GitSyncTarget): Promise<void> {
+  const draft = ensureTargetDraft(target.id);
+  const url = draft.remoteUrl.trim();
+  if (!url) return;
+  if (!settings.autoGitEnabled) settings.toggleAutoGit();
+  draft.busy = 'link';
+  try {
+    const provider =
+      draft.provider === 'gitea' || draft.provider === 'codeberg' ? 'gitea' : draft.provider;
+    await sync.linkTarget(target.localPath, url, {
+      encrypted: draft.encrypted,
+      provider,
+    });
+    toasts.success(
+      isZhLocale.value
+        ? `“${target.name}”已绑定 Git 仓库`
+        : `Linked "${target.name}" to Git remote`,
+    );
+    draft.remoteUrl = '';
+    if (!draft.encrypted) {
+      try {
+        const pullRes = await sync.pullTarget(target.localPath);
+        if (pullRes.kind === 'fast_forward' || pullRes.kind === 'merged') {
+          window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+        }
+      } catch {
+        /* empty remote repo (no branch yet) — first push will seed it */
+      }
+    }
+  } catch (e) {
+    toasts.error(`${t('githubSync.linkFailed')}: ${e}`);
+  } finally {
+    draft.busy = '';
+  }
+}
+
+async function unlinkGitTarget(target: GitSyncTarget): Promise<void> {
+  const draft = ensureTargetDraft(target.id);
+  draft.busy = 'unlink';
+  try {
+    await sync.unlinkTarget(target.localPath);
+    toasts.info(
+      isZhLocale.value
+        ? `已解除“${target.name}”的 Git 绑定`
+        : `Unlinked "${target.name}" from its Git remote`,
+    );
+  } catch (e) {
+    toasts.error(String(e));
+  } finally {
+    draft.busy = '';
+  }
+}
+
+async function removeGitTarget(target: GitSyncTarget): Promise<void> {
+  const question = isZhLocale.value
+    ? `从多目录 Git 同步列表中移除“${target.name}”？\n（不会删除本地文件或该目录的 .solomd 配置）`
+    : `Remove "${target.name}" from per-folder Git sync?\n(Local files and the folder's .solomd config are kept.)`;
+  const ok = await tauriConfirm(question, {
+    title: isZhLocale.value ? '移除目录同步' : 'Remove folder sync',
+    kind: 'warning',
+    okLabel: isZhLocale.value ? '移除' : 'Remove',
+    cancelLabel: isZhLocale.value ? '取消' : 'Cancel',
+  }).catch(() => window.confirm(question));
+  if (!ok) return;
+  settings.removeGitSyncTarget(target.id);
+  delete targetDrafts[target.id];
+}
+
+async function pushGitTarget(target: GitSyncTarget): Promise<void> {
+  const draft = ensureTargetDraft(target.id);
+  const msg = draft.commitMsg.trim();
+  const status = gitTargetStatus(target.localPath);
+  draft.busy = 'push';
+  try {
+    await sync.pushTarget(target.localPath, msg || undefined);
+    draft.commitMsg = '';
+    toasts.success(t(providerToastKey(status?.provider, 'pushedToast')));
+  } catch (e) {
+    const errType = classifyPushError(e);
+    if (errType === 'protected-branch') {
+      toasts.warning(t('githubSync.pushBlockedByBranchProtection'), 8000);
+    } else if (errType === 'non-fast-forward') {
+      toasts.warning(t('githubSync.pushRejectedPullFirst'), 8000);
+    } else {
+      toasts.error(`${t('githubSync.pushFailed')}: ${e}`);
+    }
+  } finally {
+    draft.busy = '';
+  }
+}
+
+async function pullGitTarget(target: GitSyncTarget): Promise<void> {
+  const draft = ensureTargetDraft(target.id);
+  const status = gitTargetStatus(target.localPath);
+  draft.busy = 'pull';
+  try {
+    const r = await sync.pullTarget(target.localPath);
+    if (r.kind === 'up_to_date') {
+      toasts.info(t('githubSync.upToDate'));
+    } else if (r.kind === 'conflicts') {
+      toasts.warning(t('githubSync.pullConflicts', { n: String(r.conflicts.length) }));
+    } else {
+      toasts.success(t(providerToastKey(status?.provider, 'pulledToast')));
+      window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+    }
+  } catch (e) {
+    toasts.error(`${t('githubSync.pullFailed')}: ${e}`);
+  } finally {
+    draft.busy = '';
+  }
+}
+
+async function setGitTargetAutoPush(target: GitSyncTarget, checked: boolean): Promise<void> {
+  const status = gitTargetStatus(target.localPath);
+  try {
+    await sync.setTargetConfig(target.localPath, checked, status?.auto_pull_minutes ?? 0);
+    toasts.info(checked ? t('githubSync.autoPushOn') : t('githubSync.autoPushOff'));
+  } catch (e) {
+    toasts.error(String(e));
+  }
+}
+
+async function setGitTargetAutoPull(target: GitSyncTarget, v: number): Promise<void> {
+  const status = gitTargetStatus(target.localPath);
+  try {
+    await sync.setTargetConfig(
+      target.localPath,
+      status?.auto_push ?? true,
+      Number.isFinite(v) && v >= 0 ? v : 0,
+    );
+  } catch (e) {
+    toasts.error(String(e));
+  }
+}
+
 /** Return the provider-specific i18n key for a toast/status message. */
 function tSync(key: string, params?: Record<string, string | number>): string {
   const gitea: Record<string, string> = {
@@ -131,6 +396,7 @@ onMounted(async () => {
   await Promise.all([sync.refreshHasToken(), sync.refreshHasGiteeToken()]);
   if (workspace.currentFolder) {
     await sync.refreshStatus(workspace.currentFolder);
+    await refreshGitTargetStatuses();
     // Sync provider choice with the linked workspace's provider so the
     // correct setup flow (GitHub / Gitee / Codeberg / Gitea) is shown.
     if (sync.status?.provider) {
@@ -178,6 +444,7 @@ watch(
     giteaCloneUrl.value = '';
     giteeCloneUrl.value = '';
     await sync.refreshStatus(f);
+    void refreshGitTargetStatuses();
     if (!sync.isLinked && providerChoice.value === 'github' && sync.hasToken && sync.repos.length === 0) {
       void sync.listRepos().catch(() => {});
     }
@@ -729,8 +996,7 @@ function fmtAgo(ts: number | null): string {
   return t('githubSync.agoDay', { n: String(Math.floor(dt / 86400)) });
 }
 
-const linkedRepoLabel = computed(() => {
-  const url = sync.status?.remote_url ?? '';
+function repoLabelFromUrl(url: string): string {
   // Match GitHub URLs like github.com/owner/repo or github.com:owner/repo
   const gh = url.match(/github\.com[:/]([^/]+)\/([^/]+?)(?:\.git)?$/i);
   if (gh) return `${gh[1]}/${gh[2]}`;
@@ -738,7 +1004,9 @@ const linkedRepoLabel = computed(() => {
   const any = url.match(/[:\/]([^/]+)\/([^/]+?)(?:\.git)?$/);
   if (any) return `${any[1]}/${any[2]}`;
   return url;
-});
+}
+
+const linkedRepoLabel = computed(() => repoLabelFromUrl(sync.status?.remote_url ?? ''));
 </script>
 
 <template>
@@ -1418,6 +1686,227 @@ const linkedRepoLabel = computed(() => {
       </details>
     </div>
 
+    <!-- ──────────────────────────────────────────────────────────────── -->
+    <!-- #877 — Per-folder multi-target Git sync                          -->
+    <!-- ──────────────────────────────────────────────────────────────── -->
+    <div class="ghs-card ghs-targets-card">
+      <div class="ghs-card__title">
+        {{ isZhLocale ? '多目录 Git 同步（独立仓库）' : 'Per-folder Git sync (independent remotes)' }}
+      </div>
+      <p class="ghs-help">
+        {{
+          isZhLocale
+            ? '把当前工作区内的多个主文件夹（例如 工作 / 个人 / 团队）分别绑定到不同的 Git 仓库；各目录独立提交、推送和拉取。绑定子目录后请勿再把工作区根目录绑定到同一批文件，避免重复同步。'
+            : 'Bind multiple main folders inside the current workspace (e.g. Work / Personal / Team) to different Git remotes. Each folder commits, pushes, and pulls independently. Once you add folder targets, avoid also linking the workspace root to the same files to prevent duplicate sync.'
+        }}
+      </p>
+      <div v-if="!workspace.currentFolder" class="ghs-help">
+        {{ t('githubSync.openFolderFirst') }}
+      </div>
+      <template v-else>
+        <div class="ghs-row">
+          <input
+            v-model="newTargetInput"
+            type="text"
+            class="ghs-input"
+            :placeholder="isZhLocale ? '输入或选择工作区内的子文件夹（如 工作）' : 'Type or pick a subfolder inside the workspace (e.g. work)'"
+            @keydown.enter.prevent="addGitTargetPath(newTargetInput)"
+          />
+          <button class="ghs-btn" type="button" @click="pickGitTargetFolder">
+            {{ isZhLocale ? '选择文件夹…' : 'Choose folder…' }}
+          </button>
+          <button
+            class="ghs-btn ghs-btn--primary"
+            type="button"
+            :disabled="!newTargetInput.trim()"
+            @click="addGitTargetPath(newTargetInput)"
+          >
+            {{ isZhLocale ? '添加目录' : 'Add folder' }}
+          </button>
+        </div>
+        <div v-if="topLevelFolders.length > 0" class="ghs-row">
+          <span class="ghs-help">{{ isZhLocale ? '工作区主文件夹：' : 'Workspace folders:' }}</span>
+          <button
+            v-for="folderName in topLevelFolders"
+            :key="folderName"
+            type="button"
+            class="ghs-btn ghs-btn--small"
+            @click="addGitTargetPath(folderName)"
+          >
+            + {{ folderName }}
+          </button>
+        </div>
+        <div v-if="settings.gitSyncTargets.length === 0" class="ghs-help">
+          {{
+            isZhLocale
+              ? '尚未添加独立同步目录。点击上方工作区主文件夹即可快速添加。'
+              : 'No independent sync folders yet. Click a workspace folder above to add it.'
+          }}
+        </div>
+
+        <div v-for="target in settings.gitSyncTargets" :key="target.id" class="ghs-card ghs-target-card">
+          <div class="ghs-row" style="justify-content: space-between; align-items: center;">
+            <label
+              class="ghs-checkbox"
+              :title="isZhLocale ? '关闭后该目录不再参与自动上传/自动下载' : 'When off, this folder is excluded from auto push/pull'"
+            >
+              <input
+                type="checkbox"
+                :checked="target.enabled"
+                @change="settings.toggleGitSyncTarget(target.id)"
+              />
+              <strong>{{ target.name }}</strong>
+            </label>
+            <span class="ghs-help">{{ targetRelativeLabel(target.localPath) }}</span>
+          </div>
+
+          <template v-if="gitTargetStatus(target.localPath)?.linked">
+            <div class="ghs-status">
+              <div>
+                <span
+                  class="ghs-dot"
+                  :class="gitTargetStatus(target.localPath)?.dirty ? 'ghs-dot--warn' : 'ghs-dot--ok'"
+                ></span>
+                <span>
+                  {{
+                    gitTargetStatus(target.localPath)?.dirty
+                      ? t('githubSync.statusDirty')
+                      : t('githubSync.statusClean')
+                  }}
+                </span>
+              </div>
+              <div v-if="(gitTargetStatus(target.localPath)?.ahead ?? 0) > 0" class="ghs-status__pill">
+                ↑ {{ gitTargetStatus(target.localPath)?.ahead }} {{ t('githubSync.ahead') }}
+              </div>
+              <div v-if="(gitTargetStatus(target.localPath)?.behind ?? 0) > 0" class="ghs-status__pill">
+                ↓ {{ gitTargetStatus(target.localPath)?.behind }} {{ t('githubSync.behind') }}
+              </div>
+              <div
+                v-if="gitTargetStatus(target.localPath)?.has_conflicts"
+                class="ghs-status__pill ghs-status__pill--err"
+              >
+                ⚠ {{ gitTargetStatus(target.localPath)?.conflicts.length }} {{ t('githubSync.conflictsBadge') }}
+              </div>
+              <div v-if="gitTargetStatus(target.localPath)?.encrypted" class="ghs-status__pill">🔒 E2EE</div>
+            </div>
+            <div class="ghs-help" style="word-break: break-all;">
+              {{ repoLabelFromUrl(gitTargetStatus(target.localPath)?.remote_url ?? '') }}
+            </div>
+            <div class="ghs-timestamps">
+              <div>{{ t('githubSync.lastPush') }}: {{ fmtAgo(gitTargetStatus(target.localPath)?.last_push_at ?? null) }}</div>
+              <div>{{ t('githubSync.lastPull') }}: {{ fmtAgo(gitTargetStatus(target.localPath)?.last_pull_at ?? null) }}</div>
+            </div>
+            <div class="ghs-row">
+              <input
+                v-model="targetDrafts[target.id].commitMsg"
+                type="text"
+                class="ghs-input"
+                :placeholder="t('githubSync.commitMsgPlaceholder')"
+                style="flex: 1;"
+              />
+              <button
+                class="ghs-btn ghs-btn--primary"
+                type="button"
+                :disabled="targetDrafts[target.id].busy === 'push'"
+                @click="pushGitTarget(target)"
+              >
+                {{ targetDrafts[target.id].busy === 'push' ? t('githubSync.pushing') : t('githubSync.pushNow') }}
+              </button>
+              <button
+                class="ghs-btn"
+                type="button"
+                :disabled="targetDrafts[target.id].busy === 'pull'"
+                @click="pullGitTarget(target)"
+              >
+                {{ targetDrafts[target.id].busy === 'pull' ? t('githubSync.pulling') : t('githubSync.pullNow') }}
+              </button>
+            </div>
+            <div class="ghs-row">
+              <label class="ghs-checkbox">
+                <input
+                  type="checkbox"
+                  :checked="gitTargetStatus(target.localPath)?.auto_push ?? false"
+                  @change="setGitTargetAutoPush(target, ($event.target as HTMLInputElement).checked)"
+                />
+                {{ t('githubSync.autoPushLabel') }}
+              </label>
+              <select
+                class="ghs-select"
+                :value="String(gitTargetStatus(target.localPath)?.auto_pull_minutes ?? 0)"
+                :title="t('githubSync.autoPullLabel')"
+                @change="setGitTargetAutoPull(target, parseInt(($event.target as HTMLSelectElement).value, 10))"
+              >
+                <option value="0">{{ t('githubSync.autoPullOff') }}</option>
+                <option value="5">5 {{ t('githubSync.minutes') }}</option>
+                <option value="15">15 {{ t('githubSync.minutes') }}</option>
+                <option value="30">30 {{ t('githubSync.minutes') }}</option>
+                <option value="60">60 {{ t('githubSync.minutes') }}</option>
+              </select>
+              <button
+                class="ghs-btn ghs-btn--ghost"
+                type="button"
+                :disabled="targetDrafts[target.id].busy === 'unlink'"
+                @click="unlinkGitTarget(target)"
+              >
+                {{ t('githubSync.unlinkBtn') }}
+              </button>
+              <button class="ghs-btn ghs-btn--ghost" type="button" @click="removeGitTarget(target)">
+                {{ isZhLocale ? '移除' : 'Remove' }}
+              </button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="ghs-row">
+              <select v-model="targetDrafts[target.id].provider" class="ghs-select">
+                <option value="github">GitHub</option>
+                <option value="gitee">{{ isZhLocale ? 'Gitee（码云）' : 'Gitee' }}</option>
+                <option value="gitlab">GitLab</option>
+                <option value="codeberg">Codeberg</option>
+                <option value="gitea">Gitea / Forgejo</option>
+                <option value="custom">{{ t('githubSync.customProvider') }}</option>
+              </select>
+              <input
+                v-model="targetDrafts[target.id].remoteUrl"
+                type="text"
+                class="ghs-input ghs-input--mono"
+                placeholder="https://github.com/owner/repo.git"
+                style="min-width: 200px;"
+              />
+            </div>
+            <div class="ghs-row">
+              <label class="ghs-checkbox">
+                <input v-model="targetDrafts[target.id].encrypted" type="checkbox" />
+                {{ t('githubSync.enableE2ee') }}
+              </label>
+              <button
+                class="ghs-btn ghs-btn--primary"
+                type="button"
+                :disabled="targetDrafts[target.id].busy === 'link' || !targetDrafts[target.id].remoteUrl.trim()"
+                @click="linkGitTarget(target)"
+              >
+                {{
+                  targetDrafts[target.id].busy === 'link'
+                    ? (isZhLocale ? '绑定中…' : 'Linking…')
+                    : (isZhLocale ? '绑定仓库' : 'Link remote')
+                }}
+              </button>
+              <button class="ghs-btn ghs-btn--ghost" type="button" @click="removeGitTarget(target)">
+                {{ isZhLocale ? '移除' : 'Remove' }}
+              </button>
+            </div>
+            <p class="ghs-help">
+              {{
+                isZhLocale
+                  ? '未绑定：请填写该目录对应的 Git 仓库克隆地址（凭据沿用上方已保存的 GitHub / Gitee / Gitea 令牌）。'
+                  : "Not linked yet: enter the clone URL for this folder's Git repo (credentials reuse the GitHub / Gitee / Gitea tokens saved above)."
+              }}
+            </p>
+          </template>
+        </div>
+      </template>
+    </div>
+
     <p v-if="sync.lastError" class="ghs-error">{{ sync.lastError }}</p>
   </section>
 </template>
@@ -1451,6 +1940,12 @@ const linkedRepoLabel = computed(() => {
 }
 .ghs-card--linked {
   border-color: var(--accent);
+}
+.ghs-targets-card {
+  margin-top: 4px;
+}
+.ghs-target-card {
+  background: var(--bg-sidebar, var(--bg-elev, var(--bg)));
 }
 .ghs-card__title {
   font-size: 12px;

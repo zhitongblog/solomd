@@ -4754,11 +4754,17 @@ fn build_windows_portable_update_script(
          $exeDir = {exe_dir_expr}\n\
          $targetExe = {target_exe_expr}\n\
          $zip = {zip_expr}\n\
+         $log = Join-Path ([System.IO.Path]::GetTempPath()) 'solomd-update.log'\n\
+         function Write-UpdateLog([string]$msg) {{\n\
+         \x20 try {{ Add-Content -LiteralPath $log -Value (('[{{0}}] {{1}}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg)) -Encoding UTF8 -ErrorAction SilentlyContinue }} catch {{}}\n\
+         }}\n\
          Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
          $srcExe = Join-Path $stage 'SoloMD.exe'\n\
+         $copyOk = $false\n\
          for ($r = 0; $r -lt 10; $r++) {{\n\
          \x20 try {{\n\
          \x20   Copy-Item -LiteralPath $srcExe -Destination $targetExe -Force -ErrorAction Stop\n\
+         \x20   $copyOk = $true\n\
          \x20   break\n\
          \x20 }} catch {{\n\
          \x20   Start-Sleep -Seconds 1\n\
@@ -4770,10 +4776,95 @@ fn build_windows_portable_update_script(
          \x20   Copy-Item -LiteralPath $src -Destination (Join-Path $exeDir $extra) -Force -ErrorAction SilentlyContinue\n\
          \x20 }}\n\
          }}\n\
+         Write-UpdateLog ('result=' + $(if ($copyOk) {{ 0 }} else {{ 1 }}))\n\
          {relaunch_block}\
          Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue\n\
          Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
     )
+}
+
+/// #896 — Location of the update helper's outcome log in `%TEMP%`.
+fn windows_update_log_file() -> PathBuf {
+    std::env::temp_dir().join("solomd-update.log")
+}
+
+/// #896 — Result written by the Windows update helper after `msiexec` (or the
+/// portable copy) finishes. Read once on the next app start so failure and
+/// cancellation are surfaced instead of looking like a silent self-close.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct UpdateOutcome {
+    pub status: String,
+    pub exit_code: i32,
+    pub version: Option<String>,
+    pub detail: Option<String>,
+}
+
+fn update_outcome_version(line: &str) -> Option<String> {
+    let after = line.split("msi=").nth(1)?;
+    let filename = after
+        .trim()
+        .trim_end_matches(')')
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("");
+    let rest = filename.strip_prefix("SoloMD_")?;
+    let ver = rest.split('_').next()?.trim();
+    if !ver.is_empty() && ver.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        Some(ver.to_string())
+    } else {
+        None
+    }
+}
+
+fn parse_update_outcome(log_text: &str) -> Option<UpdateOutcome> {
+    let mut exit_code: Option<i32> = None;
+    let mut version: Option<String> = None;
+    let mut detail: Option<String> = None;
+    for raw in log_text.lines() {
+        let line = raw.trim();
+        let msg = line
+            .rsplit_once("] ")
+            .map(|(_, m)| m.trim())
+            .unwrap_or(line);
+        if let Some(code) = msg
+            .strip_prefix("result=")
+            .and_then(|s| s.trim().parse::<i32>().ok())
+        {
+            exit_code = Some(code);
+        }
+        if let Some(ver) = update_outcome_version(msg) {
+            version = Some(ver);
+        }
+        if msg.starts_with("msiexec launch failed") || msg.starts_with("msiexec finished") {
+            detail = Some(msg.to_string());
+        }
+    }
+    let exit_code = exit_code?;
+    let status = match exit_code {
+        0 | 3010 => "success",
+        1223 | 1602 => "cancelled",
+        _ => "failed",
+    };
+    Some(UpdateOutcome {
+        status: status.to_string(),
+        exit_code,
+        version,
+        detail,
+    })
+}
+
+fn take_update_outcome_at(path: &Path) -> Option<UpdateOutcome> {
+    let text = fs::read_to_string(path).ok()?;
+    let outcome = parse_update_outcome(&text)?;
+    let _ = fs::remove_file(path);
+    Some(outcome)
+}
+
+/// #896 — Consume the last Windows update helper result, if any. Returns `None`
+/// when no update helper ran or the helper never reached a final result.
+#[tauri::command]
+pub fn take_update_outcome() -> Option<UpdateOutcome> {
+    take_update_outcome_at(&windows_update_log_file())
 }
 
 /// #896 — The helper writes a ready file before waiting on the app PID, and
@@ -4875,6 +4966,7 @@ fn build_windows_msi_update_script(
          \x20 $exitCode = 1223\n\
          \x20 Write-UpdateLog ('msiexec launch failed: ' + $_.Exception.Message)\n\
          }}\n\
+         Write-UpdateLog ('result=' + $exitCode)\n\
          {relaunch_call}\
          Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue\n"
     )
@@ -5095,6 +5187,7 @@ pub async fn download_and_install_update(
             let stage_str = clean_windows_path_for_script(&stage_dir);
             let zip_str = clean_windows_path_for_script(&dest_path);
             let target_exe_str = clean_windows_path_for_script(&current_exe);
+            let _ = std::fs::remove_file(windows_update_log_file());
             let script = build_windows_portable_update_script(
                 pid,
                 &stage_str,
@@ -5118,7 +5211,9 @@ pub async fn download_and_install_update(
         // msiexec's exit code and relaunches SoloMD on failure/cancel), and
         // only exit once the helper confirmed it is running via its ready file.
         // Previously we exited unconditionally after 800 ms, so a helper that
-        // died on startup looked like a silent self-close.
+        // died on startup looked like a silent self-close. Remove any stale
+        // outcome log first so the next launch only reports this attempt.
+        let _ = std::fs::remove_file(windows_update_log_file());
         let target_exe_str = std::env::current_exe()
             .ok()
             .map(|p| clean_windows_path_for_script(&p))
@@ -6793,6 +6888,7 @@ mod v523_regression_tests {
         assert!(msi_on.contains("/L*v"));
         assert!(msi_on.contains("$p.ExitCode"));
         assert!(msi_on.contains("solomd-update.log"));
+        assert!(msi_on.contains("Write-UpdateLog ('result=' + $exitCode)"));
         assert!(msi_on.contains("Start-SoloMD"));
         assert!(msi_on.contains("solomd-update-ready-4242.txt"));
         assert!(msi_on.contains(r"HKLM:\Software\zhitong\SoloMD"));
@@ -6856,6 +6952,26 @@ mod v523_regression_tests {
             false,
         );
         assert!(!port_off.contains("Start-Process -FilePath $targetExe"));
+
+        // #896 — outcome log parsing surfaces failure/cancel/success to the UI.
+        let failed = parse_update_outcome(
+            "[2026-12-17 10:00:00] update helper started (pid=1, msi=C:\\Users\\张三\\AppData\\Local\\Temp\\SoloMD_5.6.1_x64_en-US.msi)\r\n[2026-12-17 10:00:05] msiexec finished with exit code 1603 (log: C:\\Temp\\msi.log)\r\n[2026-12-17 10:00:05] result=1603\r\n",
+        )
+        .unwrap();
+        assert_eq!(failed.status, "failed");
+        assert_eq!(failed.exit_code, 1603);
+        assert_eq!(failed.version.as_deref(), Some("5.6.1"));
+        assert!(failed.detail.unwrap().contains("exit code 1603"));
+        let cancelled = parse_update_outcome("result=1223\n").unwrap();
+        assert_eq!(cancelled.status, "cancelled");
+        let success = parse_update_outcome("result=3010\n").unwrap();
+        assert_eq!(success.status, "success");
+        assert!(parse_update_outcome("update helper started\n").is_none());
+        let tmp = tempfile::tempdir().unwrap();
+        let log_path = tmp.path().join("solomd-update.log");
+        std::fs::write(&log_path, "result=1603\n").unwrap();
+        assert_eq!(take_update_outcome_at(&log_path).unwrap().status, "failed");
+        assert!(!log_path.exists(), "consumed outcome log must be removed");
 
         // Curly apostrophe in path falls back to Base64 UTF-8 expression safely
         let curly = ps_string_expr("D:\\User\u{2019}s Notes\\SoloMD.exe");

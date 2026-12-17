@@ -316,11 +316,17 @@ export function imeCompositionGuard(): Extension {
         ) {
           const data = event.data!;
           event.preventDefault();
-          const sel = view.state.selection.main;
-          const targetCaret = sel.from + computeWindowsPunctCaretOffset(data);
+          const offset = computeWindowsPunctCaretOffset(data);
+          // #436 — apply the punctuation to every selection range, not just
+          // the main one. Dispatching against `selection.main` collapsed a
+          // multi-cursor selection to a single caret on Windows.
+          const spec = view.state.changeByRange((range) => ({
+            changes: { from: range.from, to: range.to, insert: data },
+            range: EditorSelection.cursor(range.from + offset),
+          }));
           view.dispatch({
-            changes: { from: sel.from, to: sel.to, insert: data },
-            selection: { anchor: targetCaret },
+            changes: spec.changes,
+            selection: spec.selection,
             userEvent: 'input.type',
           });
           return true;

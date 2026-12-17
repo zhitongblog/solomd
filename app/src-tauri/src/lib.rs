@@ -245,6 +245,7 @@ pub fn run() {
             commands::copy_file,
             commands::download_and_install_update,
             commands::cancel_update_download,
+            commands::take_update_outcome,
             set_default::set_as_default_markdown_editor,
             convert::convert_file_to_markdown,
             storage_android::android_has_all_files_access,

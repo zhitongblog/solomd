@@ -1301,12 +1301,33 @@ function onHostKeydown(e: KeyboardEvent) {
   const el = scrollHostRef.value ?? (host.value?.parentElement as HTMLElement | null);
   if (!el) return;
 
+  // #437 — classic pager scroll: advance a full viewport minus exactly one
+  // rendered text line so the reader keeps their place without several lines
+  // of overlap. Derive the line height from the actual prose instead of a
+  // fixed 0.88 ratio.
+  const pageStep = () => {
+    let lineHeight = 0;
+    const probe = host.value?.querySelector<HTMLElement>('p, li, blockquote, td, h1, h2, h3, h4, h5, h6');
+    if (probe) {
+      const cs = getComputedStyle(probe);
+      const lh = parseFloat(cs.lineHeight);
+      const fs = parseFloat(cs.fontSize);
+      if (Number.isFinite(lh) && lh > 0) lineHeight = lh;
+      else if (Number.isFinite(fs) && fs > 0) lineHeight = fs * 1.6;
+    }
+    if (!lineHeight) {
+      const fs = parseFloat(getComputedStyle(el).fontSize) || 16;
+      lineHeight = fs * 1.6;
+    }
+    return Math.max(lineHeight, el.clientHeight - Math.ceil(lineHeight));
+  };
+
   if (e.key === 'PageDown' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
-    el.scrollBy({ top: Math.round(el.clientHeight * 0.88), behavior: 'smooth' });
+    el.scrollBy({ top: Math.round(pageStep()), behavior: 'smooth' });
   } else if (e.key === 'PageUp' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
-    el.scrollBy({ top: -Math.round(el.clientHeight * 0.88), behavior: 'smooth' });
+    el.scrollBy({ top: -Math.round(pageStep()), behavior: 'smooth' });
   } else if (e.key === ' ' && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     const dir = e.shiftKey ? -1 : 1;

@@ -94,8 +94,65 @@ export interface SyncVaultEntry {
   enabled: boolean;
 }
 
+/** #877 — Per-folder Git sync targets inside one workspace root. Each entry
+ *  points at a main folder linked to its own Git remote (`.solomd/sync.json`
+ *  inside that folder stores the remote URL / provider / auto flags). */
+export interface GitSyncTarget {
+  id: string;
+  name: string;
+  localPath: string;
+  enabled: boolean;
+}
+
 function normalizeVaultPath(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/** #877 — Pick the most specific enabled Git sync target that contains
+ *  `fileOrFolderPath`. Returns the target's localPath or null when no
+ *  registered target owns the path. */
+export function resolveGitSyncTargetFolder(
+  fileOrFolderPath: string | null | undefined,
+  targets: GitSyncTarget[] = [],
+): string | null {
+  if (!fileOrFolderPath) return null;
+  const matches = (targets || [])
+    .filter(
+      (t) =>
+        t &&
+        t.enabled !== false &&
+        Boolean(t.localPath?.trim()) &&
+        isPathInsideFolder(fileOrFolderPath, t.localPath),
+    )
+    .sort((a, b) => normalizeVaultPath(b.localPath).length - normalizeVaultPath(a.localPath).length);
+  return matches.length > 0 ? matches[0].localPath : null;
+}
+
+function normalizeGitSyncTargets(raw: unknown): GitSyncTarget[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GitSyncTarget[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<GitSyncTarget>;
+    const localPath = typeof rec.localPath === 'string' ? rec.localPath.trim() : '';
+    if (!localPath) continue;
+    const norm = normalizeVaultPath(localPath);
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    const fallbackName =
+      localPath.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || localPath;
+    out.push({
+      id:
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `git-target-${out.length + 1}-${Date.now()}`,
+      name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : fallbackName,
+      localPath,
+      enabled: rec.enabled !== false,
+    });
+  }
+  return out;
 }
 
 export function isPathInsideFolder(fileOrDirPath: string, folderPath: string): boolean {
@@ -191,6 +248,12 @@ interface Settings {
   paragraphSpacing: number;
   wordWrap: boolean;
   showLineNumbers: boolean;
+  /** #892 — document minimap beside the editor (desktop default on). */
+  showEditorMinimap: boolean;
+  /** #892 — block minimap beside the preview pane (default off). */
+  showPreviewMinimap: boolean;
+  /** #892 — minimap width in CSS pixels (48–140). */
+  minimapWidth: number;
   // #753 — Show line numbers automatically in Source & Split modes so users
   // collaborating with AI agents can jump directly to reported line numbers
   // without cluttering Live/WYSIWYG writing views. Default ON.
@@ -573,6 +636,9 @@ interface Settings {
   // designated vault folders and saving an external file never triggers sync.
   syncVaults: SyncVaultEntry[];
   syncOnlyRegisteredVaults: boolean;
+  /** #877 — Per-folder Git sync targets under the workspace root; each main
+   *  folder can be bound to a different Git remote/provider. */
+  gitSyncTargets: GitSyncTarget[];
   // #535 / #359 / #505 / #798 — Custom export dialog remembered directory & format.
   lastCustomExportDir: string;
   lastCustomExportFormat: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
@@ -972,6 +1038,9 @@ function defaults(): Settings {
     paragraphSpacing: 0.9,
     wordWrap: true,
     showLineNumbers: false,
+    showEditorMinimap: !isMobile(),
+    showPreviewMinimap: false,
+    minimapWidth: 72,
     sourceLineNumbers: true,
     renderStyle: 'default',
     solidCursor: false,
@@ -1181,6 +1250,7 @@ function defaults(): Settings {
     autoSnapshotOnSave: true,
     syncVaults: [],
     syncOnlyRegisteredVaults: false,
+    gitSyncTargets: [],
     lastCustomExportDir: '',
     lastCustomExportFormat: 'pdf',
     showWritingStats: true,
@@ -1419,6 +1489,10 @@ function load(): Settings {
       }
       merged.aiRewriteShortcuts = normalizeAiRewriteShortcuts(parsed.aiRewriteShortcuts);
       merged.splitRatio = clampSplitRatio(merged.splitRatio);
+      merged.minimapWidth = Number.isFinite(merged.minimapWidth)
+        ? Math.max(48, Math.min(140, Math.round(merged.minimapWidth)))
+        : 72;
+      merged.gitSyncTargets = normalizeGitSyncTargets(parsed.gitSyncTargets);
       if (!LT_MODES.includes(merged.ltMode)) merged.ltMode = 'off';
       if (merged.ltLevel !== 'picky') merged.ltLevel = 'default';
       merged.ltDisabledRules = stringList(parsed.ltDisabledRules);
@@ -1773,6 +1847,19 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleLineNumbers() {
       this.showLineNumbers = !this.showLineNumbers;
+      this.persist();
+    },
+    toggleEditorMinimap() {
+      this.showEditorMinimap = !this.showEditorMinimap;
+      this.persist();
+    },
+    togglePreviewMinimap() {
+      this.showPreviewMinimap = !this.showPreviewMinimap;
+      this.persist();
+    },
+    setMinimapWidth(n: number) {
+      if (!Number.isFinite(n)) return;
+      this.minimapWidth = Math.max(48, Math.min(140, Math.round(n)));
       this.persist();
     },
     toggleSourceLineNumbers() {
@@ -2654,6 +2741,38 @@ export const useSettingsStore = defineStore('settings', {
     toggleSyncOnlyRegisteredVaults() {
       this.syncOnlyRegisteredVaults = !this.syncOnlyRegisteredVaults;
       this.persist();
+    },
+    addGitSyncTarget(localPath: string, name?: string) {
+      const trimmed = localPath.trim();
+      if (!trimmed) return;
+      const norm = normalizeVaultPath(trimmed);
+      const existing = this.gitSyncTargets.find((t) => normalizeVaultPath(t.localPath) === norm);
+      if (existing) {
+        existing.enabled = true;
+        if (name?.trim()) existing.name = name.trim();
+        this.persist();
+        return;
+      }
+      const fallbackName =
+        trimmed.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || trimmed;
+      this.gitSyncTargets.push({
+        id: `git-target-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: (name || fallbackName).trim(),
+        localPath: trimmed,
+        enabled: true,
+      });
+      this.persist();
+    },
+    removeGitSyncTarget(id: string) {
+      this.gitSyncTargets = this.gitSyncTargets.filter((t) => t.id !== id);
+      this.persist();
+    },
+    toggleGitSyncTarget(id: string) {
+      const target = this.gitSyncTargets.find((t) => t.id === id);
+      if (target) {
+        target.enabled = !target.enabled;
+        this.persist();
+      }
     },
     togglePreviewFitWidth() {
       this.previewFitWidth = !this.previewFitWidth;

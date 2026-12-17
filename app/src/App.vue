@@ -2042,6 +2042,11 @@ onMounted(async () => {
     console.warn('drag-drop not available', e);
   }
 
+  // #896 — The Windows update helper logs the installer outcome and relaunches
+  // the app. Surface failure/cancel/success here so an update never appears as
+  // a silent restart.
+  if (!isIOS()) void notifyPreviousUpdateOutcome();
+
   // Auto-check for updates — once startup has settled; nobody waits on it,
   // and it shouldn't share the main thread with the first keystrokes.
   if (!isIOS() && settings.autoCheckUpdate) runWhenIdle(() => void checkForUpdatesNow());
@@ -2049,6 +2054,43 @@ onMounted(async () => {
   // #824 — Mark UI boot ready in the unified daily log.
   appendLocalLog('SoloMD启动就绪');
 });
+
+async function notifyPreviousUpdateOutcome(): Promise<void> {
+  try {
+    const { takeUpdateOutcome } = await import('./lib/check-update');
+    const outcome = await takeUpdateOutcome();
+    if (!outcome) return;
+    const { useToastsStore } = await import('./stores/toasts');
+    const { useI18n } = await import('./i18n');
+    const { lang } = useI18n();
+    const toastsStore = useToastsStore();
+    const isZh = lang.value === 'zh';
+    const ver = outcome.version ? ` v${outcome.version}` : '';
+    if (outcome.status === 'failed') {
+      const detail = outcome.detail ? ` (${outcome.detail})` : '';
+      toastsStore.error(
+        isZh
+          ? `更新${ver}失败：安装程序返回错误代码 ${outcome.exit_code}${detail}，当前仍为旧版本`
+          : `Update${ver} failed: installer exited with code ${outcome.exit_code}${detail}. You are still on the previous version.`,
+        12000,
+      );
+    } else if (outcome.status === 'cancelled') {
+      toastsStore.warning(
+        isZh
+          ? `更新${ver}已取消（代码 ${outcome.exit_code}），当前版本未变`
+          : `Update${ver} cancelled (code ${outcome.exit_code}); your current version is unchanged.`,
+        9000,
+      );
+    } else if (outcome.status === 'success') {
+      toastsStore.success(
+        isZh ? `已完成更新${ver}` : `Update${ver} completed`,
+        5000,
+      );
+    }
+  } catch {
+    /* non-Tauri host */
+  }
+}
 
 async function checkForUpdatesNow(): Promise<void> {
   try {

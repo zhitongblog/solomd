@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import Editor from './Editor.vue';
 import Preview from './Preview.vue';
+import Minimap from './Minimap.vue';
 import HtmlPreview from './HtmlPreview.vue';
 import ExcalidrawFileView from './ExcalidrawFileView.vue';
 import { isHtmlTab, shouldShowHtmlEditor, shouldShowHtmlPreview } from '../lib/html-preview';
@@ -37,6 +38,7 @@ const settings = useSettingsStore();
 const tiles = useTilesStore();
 const tabs = useTabsStore();
 const { t } = useI18n();
+const isZhLocale = computed(() => (settings.language || '').toLowerCase().startsWith('zh'));
 
 const editorRef = ref<InstanceType<typeof Editor> | null>(null);
 const previewRef = ref<InstanceType<typeof Preview> | null>(null);
@@ -1053,16 +1055,26 @@ function onPreviewSearchEvent(e: Event) {
         class="split-hover-band"
         :style="{ top: `${editorHoverBand.top}px`, height: `${editorHoverBand.height}px` }"
       />
-      <Editor
-        :key="editorImplementationKey"
-        ref="editorRef"
-        :tab="tab"
-        :focus-mode="settings.focusMode"
-        :typewriter-mode="settings.typewriterMode"
-        :spell-check="settings.spellCheck"
-        @cursor="onCursor"
-        @selection="onSelection"
-      />
+      <div class="editor-stage">
+        <Editor
+          :key="editorImplementationKey"
+          ref="editorRef"
+          :tab="tab"
+          :focus-mode="settings.focusMode"
+          :typewriter-mode="settings.typewriterMode"
+          :spell-check="settings.spellCheck"
+          @cursor="onCursor"
+          @selection="onSelection"
+        />
+        <Minimap
+          v-if="settings.showEditorMinimap"
+          variant="editor"
+          :text="tab.content"
+          scroller-selector=".cm-scroller, .plain-block-editor, .plain-editor"
+          :width="settings.minimapWidth"
+          :label="isZhLocale ? '文档缩略图（点击或拖动跳转，滚轮滚动）' : 'Document minimap (click or drag to jump, wheel to scroll)'"
+        />
+      </div>
     </div>
     <!-- #367 — draggable divider between editor and preview. -->
     <div
@@ -1097,14 +1109,24 @@ function onPreviewSearchEvent(e: Event) {
         v-else-if="isExcalidraw"
         :tab="tab"
       />
-      <Preview
-        v-else
-        ref="previewRef"
-        :source="previewSource"
-        :file-path="tab.filePath"
-        :tab-id="tab.id"
-        @topline="onPreviewTopline"
-      />
+      <div v-else class="preview-stage">
+        <Preview
+          ref="previewRef"
+          :source="previewSource"
+          :file-path="tab.filePath"
+          :tab-id="tab.id"
+          @topline="onPreviewTopline"
+        />
+        <Minimap
+          v-if="settings.showPreviewMinimap"
+          variant="preview"
+          :text="previewSource"
+          scroller-selector=".preview-host"
+          content-selector=".preview-content"
+          :width="settings.minimapWidth"
+          :label="isZhLocale ? '预览缩略图（点击或拖动跳转，滚轮滚动）' : 'Preview minimap (click or drag to jump, wheel to scroll)'"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -1124,6 +1146,24 @@ function onPreviewSearchEvent(e: Event) {
   min-width: 0;
   height: 100%;
   position: relative;
+}
+/* #892 — editor/preview pane + optional minimap share the pane width. */
+.editor-stage,
+.preview-stage {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.editor-stage > :deep(.cm-host),
+.editor-stage > :deep(.plain-host),
+.preview-stage > :deep(.preview-host) {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  height: 100%;
 }
 .split-hover-band {
   position: absolute;

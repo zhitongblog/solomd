@@ -880,6 +880,7 @@ pub fn run_with(initial_file: Option<String>) {
             commands::copy_file,
             commands::download_and_install_update,
             commands::cancel_update_download,
+            commands::take_update_outcome,
             image_upload::upload_image,
             commands::list_dir,
             commands::fs_create_file,

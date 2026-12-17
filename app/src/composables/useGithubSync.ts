@@ -13,9 +13,18 @@
 import { watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { confirm as tauriConfirm } from '@tauri-apps/plugin-dialog';
-import { useGithubSyncStore, isGithubAuthError, classifyPushError } from '../stores/githubSync';
+import {
+  useGithubSyncStore,
+  isGithubAuthError,
+  classifyPushError,
+  syncFolderKey,
+} from '../stores/githubSync';
 import { useWorkspaceStore } from '../stores/workspace';
-import { useSettingsStore, resolveSyncTargetFolder } from '../stores/settings';
+import {
+  useSettingsStore,
+  resolveSyncTargetFolder,
+  resolveGitSyncTargetFolder,
+} from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
@@ -78,6 +87,13 @@ export function useGithubSync() {
   let pendingPushTriggerReason = '自动同步上传';
   // #835 — Prevent overlapping guided re-auth dialogs across simultaneous push/pull triggers.
   let authGuideDialogActive = false;
+  // #877 — Pending pushes for registered per-folder Git targets and their cloud folder.
+  let pendingPushCloudFolder: string | null = null;
+  let pendingLegacyPush: { folder: string; sourcePath?: string; triggerReason: string } | null = null;
+  const pendingGitTargets = new Set<string>();
+  const pullingTargets = new Set<string>();
+  let targetPullTimer: ReturnType<typeof setInterval> | null = null;
+  const lastTargetPullAt: Record<string, number> = {};
 
   async function handleSyncAuthIssue(
     channel: SyncIssueChannel,
@@ -150,13 +166,85 @@ export function useGithubSync() {
   }
 
   /** Return the provider-specific i18n key for a toast message. */
-  function syncToast(key: string): string {
+  function syncToast(key: string, provider?: string): string {
     const gitea: Record<string, string> = {
       pushedToast: 'giteaPushedToast',
       pulledToast: 'giteaPulledToast',
     };
-    const actual = sync.status?.provider === 'gitea' ? (gitea[key] ?? key) : key;
+    const actual = provider === 'gitea' ? (gitea[key] ?? key) : key;
     return `githubSync.${actual}`;
+  }
+
+  /** #877 — Push one registered per-folder Git target if linked and auto_push is on. */
+  async function pushGitTargetIfWanted(
+    targetFolder: string,
+    opts?: { forceAllConfigured?: boolean; triggerReason?: string },
+  ): Promise<void> {
+    if (!hasGitBackend()) return;
+    const forceAll = Boolean(opts?.forceAllConfigured);
+    const status = await sync.refreshTargetStatus(targetFolder);
+    if (!status?.linked) return;
+    if (!forceAll && !status.auto_push) return;
+    try {
+      await sync.pushTarget(targetFolder);
+      toasts.success(t(syncToast('pushedToast', status.provider)));
+    } catch (e) {
+      reportSyncError(e, 'githubSync.pushFailed');
+    }
+  }
+
+  /** #877 — Pull one registered per-folder Git target, skipping dirty trees. */
+  async function pullGitTargetIfWanted(targetFolder: string): Promise<boolean> {
+    if (!hasGitBackend()) return false;
+    if (pullingTargets.has(targetFolder)) return false;
+    const status = await sync.refreshTargetStatus(targetFolder);
+    if (!status?.linked || status.dirty) return false;
+    pullingTargets.add(targetFolder);
+    try {
+      const r = await sync.pullTarget(targetFolder);
+      if (r.kind === 'fast_forward' || r.kind === 'merged') {
+        toasts.success(t(syncToast('pulledToast', status.provider)));
+        return true;
+      }
+      if (r.kind === 'conflicts') {
+        toasts.warning(t('githubSync.pullConflicts', { n: String(r.conflicts.length) }));
+      }
+      return false;
+    } catch (e) {
+      reportSyncError(e, 'githubSync.pullFailed');
+      return false;
+    } finally {
+      pullingTargets.delete(targetFolder);
+    }
+  }
+
+  /** #877 — Pull all enabled registered Git targets. `respectInterval` limits
+   *  timer ticks to targets whose auto_pull_minutes has elapsed. */
+  async function pullGitTargetsIfWanted(opts?: { respectInterval?: boolean }): Promise<boolean> {
+    if (!hasGitBackend()) return false;
+    let pulledAny = false;
+    const currentKey = workspace.currentFolder ? syncFolderKey(workspace.currentFolder) : '';
+    const targets = settings.gitSyncTargets.filter((t) => t.enabled && t.localPath?.trim());
+    for (const target of targets) {
+      const key = syncFolderKey(target.localPath);
+      if (currentKey && key === currentKey) continue;
+      if (opts?.respectInterval) {
+        const st = sync.targetStatuses[key];
+        const minutes = st?.auto_pull_minutes ?? 0;
+        if (!st?.linked || minutes <= 0) continue;
+        const last = lastTargetPullAt[key] ?? 0;
+        if (Date.now() - last < minutes * 60_000) continue;
+      }
+      lastTargetPullAt[key] = Date.now();
+      if (await pullGitTargetIfWanted(target.localPath)) pulledAny = true;
+    }
+    return pulledAny;
+  }
+
+  async function refreshRegisteredTargetStatuses(): Promise<void> {
+    if (!hasGitBackend()) return;
+    const targets = settings.gitSyncTargets.filter((t) => t.enabled && t.localPath?.trim());
+    await Promise.all(targets.map((t) => sync.refreshTargetStatus(t.localPath)));
   }
 
   let pushConflictPromptActive = false;
@@ -222,7 +310,17 @@ export function useGithubSync() {
 
   async function pushIfWanted(
     targetFolderOverride?: string | null,
-    opts?: { forceAllConfigured?: boolean; notifyOnUpload?: boolean; triggerReason?: string },
+    opts?: {
+      forceAllConfigured?: boolean;
+      notifyOnUpload?: boolean;
+      triggerReason?: string;
+      /** #877 — Path that triggered this push, used to route to a registered folder target. */
+      sourcePath?: string;
+      /** #877 — Explicit registered Git target folders to push (replaces legacy root Git). */
+      gitTargets?: string[];
+      /** #877 — Cloud-only pass: skip Git pushes entirely. */
+      skipGit?: boolean;
+    },
   ): Promise<void> {
     const folder =
       targetFolderOverride ??
@@ -373,7 +471,31 @@ export function useGithubSync() {
       await pullAllEnabledSyncs('同步上传后检测变更自动下载');
     }
 
-    if (!hasGitBackend()) return;
+    if (opts?.skipGit || !hasGitBackend()) return;
+
+    // #877 — Explicit per-folder targets queued from save/mutation events.
+    if (opts?.gitTargets) {
+      for (const targetFolder of opts.gitTargets) {
+        await pushGitTargetIfWanted(targetFolder, {
+          forceAllConfigured: forceAll,
+          triggerReason,
+        });
+      }
+      return;
+    }
+
+    // #877 — Route files inside a registered main folder to that folder's Git
+    // remote instead of falling through to the legacy workspace-root sync.
+    const sourcePath = opts?.sourcePath ?? tabs.activeTab?.filePath ?? tabs.activeTab?.textpackPath ?? folder;
+    const registeredTarget = resolveGitSyncTargetFolder(sourcePath, settings.gitSyncTargets);
+    if (registeredTarget) {
+      await pushGitTargetIfWanted(registeredTarget, {
+        forceAllConfigured: forceAll,
+        triggerReason,
+      });
+      return;
+    }
+
     if (!sync.status?.linked) return;
     if (!forceAll && !sync.status?.auto_push) return;
     try {
@@ -413,6 +535,51 @@ export function useGithubSync() {
     return false;
   }
 
+  /** #877 — Queue per-folder target pushes (plus at most one cloud/legacy pass)
+   *  on a shared debounce timer so rapid saves coalesce without dropping a target. */
+  function schedulePush(
+    folder: string | null,
+    sourcePath: string | undefined,
+    triggerReason: string,
+    delayMs: number,
+  ): void {
+    const registeredTarget = resolveGitSyncTargetFolder(sourcePath, settings.gitSyncTargets);
+    if (registeredTarget) {
+      pendingGitTargets.add(registeredTarget);
+    } else if (folder) {
+      pendingLegacyPush = { folder, sourcePath, triggerReason };
+    }
+    if (folder) pendingPushCloudFolder = folder;
+    if (pushTimer) clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => {
+      pushTimer = null;
+      const cloudFolder = pendingPushCloudFolder;
+      const targets = [...pendingGitTargets];
+      const legacy = pendingLegacyPush;
+      const reason = pendingPushTriggerReason || triggerReason;
+      pendingPushCloudFolder = null;
+      pendingLegacyPush = null;
+      pendingGitTargets.clear();
+      pendingPushTriggerReason = '自动同步上传';
+      if (targets.length > 0) {
+        if (cloudFolder && hasAnyAutoCloudSyncConfigured() && !legacy) {
+          void pushIfWanted(cloudFolder, { triggerReason: reason, skipGit: true });
+        }
+        for (const targetFolder of targets) {
+          void pushGitTargetIfWanted(targetFolder, { triggerReason: reason });
+        }
+      }
+      if (legacy) {
+        void pushIfWanted(legacy.folder, {
+          triggerReason: legacy.triggerReason || reason,
+          sourcePath: legacy.sourcePath,
+        });
+      } else if (targets.length === 0 && cloudFolder) {
+        void pushIfWanted(cloudFolder, { triggerReason: reason, skipGit: true });
+      }
+    }, delayMs);
+  }
+
   function onSaved(): void {
     const activeFile = tabs.activeTab?.textpackPath || tabs.activeTab?.filePath;
     const folder = resolveSyncTargetFolder(
@@ -421,8 +588,9 @@ export function useGithubSync() {
       settings.syncVaults,
       settings.syncOnlyRegisteredVaults,
     );
-    if (!folder) return;
-    if (activeFile && settings.autoSnapshotOnSave) {
+    const registeredTarget = resolveGitSyncTargetFolder(activeFile, settings.gitSyncTargets);
+    if (!folder && !registeredTarget) return;
+    if (folder && activeFile && settings.autoSnapshotOnSave) {
       void invoke('sync_save_file_snapshot', {
         workspace: folder,
         filePath: activeFile,
@@ -433,19 +601,15 @@ export function useGithubSync() {
       }).catch(() => {});
     }
     pendingPushTriggerReason = '文件保存触发自动上传';
-    if (hasAnyAutoCloudSyncConfigured()) {
+    if (folder && hasAnyAutoCloudSyncConfigured()) {
       void invoke('sync_mark_pending_push', {
         workspace: folder,
         reason: pendingPushTriggerReason,
       }).catch(() => {});
     }
-    if (pushTimer) clearTimeout(pushTimer);
     // 5s debounce: AutoGit has just committed; give the user a moment in
     // case they ⌘S three more times before going to lunch.
-    pushTimer = setTimeout(() => {
-      pushTimer = null;
-      void pushIfWanted(folder, { triggerReason: pendingPushTriggerReason });
-    }, 5000);
+    schedulePush(folder ?? registeredTarget, activeFile, pendingPushTriggerReason, 5000);
   }
 
   /**
@@ -459,49 +623,50 @@ export function useGithubSync() {
     )?.detail;
     const mutatedPath = detail?.path;
     const isConflictResolved = detail?.source === 'conflict-resolved';
+    const pathForRouting = mutatedPath || tabs.activeTab?.textpackPath || tabs.activeTab?.filePath;
     const folder = resolveSyncTargetFolder(
-      mutatedPath || tabs.activeTab?.textpackPath || tabs.activeTab?.filePath,
+      pathForRouting,
       detail?.workspace || workspace.currentFolder,
       settings.syncVaults,
       settings.syncOnlyRegisteredVaults,
     );
-    if (!folder) return;
+    const registeredTarget = resolveGitSyncTargetFolder(pathForRouting, settings.gitSyncTargets);
+    if (!folder && !registeredTarget) return;
     if (isConflictResolved) {
       pendingConflictUploadNotify = true;
     }
     pendingPushTriggerReason = formatMutationTriggerReason(detail?.source);
-    if (hasAnyAutoCloudSyncConfigured()) {
+    if (folder && hasAnyAutoCloudSyncConfigured()) {
       void invoke('sync_mark_pending_push', {
         workspace: folder,
         reason: pendingPushTriggerReason,
       }).catch(() => {});
     }
-    if (pushTimer) clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => {
-      pushTimer = null;
-      void pushIfWanted(folder, { triggerReason: pendingPushTriggerReason });
-    }, isConflictResolved ? 1000 : 1500);
+    schedulePush(
+      folder ?? registeredTarget,
+      pathForRouting,
+      pendingPushTriggerReason,
+      isConflictResolved ? 1000 : 1500,
+    );
   }
 
-  async function pullIfWanted(): Promise<void> {
-    if (pulling) return;
+  async function pullCurrentWorkspaceIfWanted(): Promise<boolean> {
+    if (pulling) return false;
     const folder = workspace.currentFolder;
-    if (!folder) return;
-    if (!sync.status?.linked) return;
+    if (!folder) return false;
+    if (!sync.status?.linked) return false;
     if (sync.status.dirty) {
       // Pulling onto a dirty tree would let libgit2 cancel the merge — and
       // would also confuse the user about which version is theirs. Wait
       // until AutoGit catches up.
-      return;
+      return false;
     }
     pulling = true;
     try {
       const r = await sync.pull(folder);
       if (r.kind === 'fast_forward' || r.kind === 'merged') {
         toasts.success(t(syncToast('pulledToast')));
-        // Notify the rest of the app that files changed under us so the
-        // workspace index, file tree, and active editor reload from disk.
-        window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+        return true;
       } else if (r.kind === 'conflicts') {
         toasts.warning(t('githubSync.pullConflicts', { n: String(r.conflicts.length) }));
         // The conflict panel surfaces in the History panel when
@@ -512,6 +677,19 @@ export function useGithubSync() {
     } finally {
       pulling = false;
     }
+    return false;
+  }
+
+  async function pullIfWanted(): Promise<boolean> {
+    let pulledAny = false;
+    if (await pullCurrentWorkspaceIfWanted()) pulledAny = true;
+    if (await pullGitTargetsIfWanted()) pulledAny = true;
+    if (pulledAny) {
+      // Notify the rest of the app that files changed under us so the
+      // workspace index, file tree, and active editor reload from disk.
+      window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+    }
+    return pulledAny;
   }
 
   function rescheduleTimer(): void {
@@ -522,7 +700,32 @@ export function useGithubSync() {
     const minutes = sync.status?.auto_pull_minutes ?? 0;
     if (!sync.status?.linked || minutes <= 0) return;
     pulltimer = setInterval(() => {
-      void pullIfWanted();
+      void (async () => {
+        if (await pullCurrentWorkspaceIfWanted()) {
+          window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+        }
+      })();
+    }, minutes * 60_000);
+  }
+
+  /** #877 — Periodic auto-pull for registered per-folder Git targets. */
+  function rescheduleTargetTimer(): void {
+    if (targetPullTimer) {
+      clearInterval(targetPullTimer);
+      targetPullTimer = null;
+    }
+    const intervals = settings.gitSyncTargets
+      .filter((t) => t.enabled && t.localPath?.trim())
+      .map((t) => sync.targetStatuses[syncFolderKey(t.localPath)]?.auto_pull_minutes ?? 0)
+      .filter((m) => m > 0);
+    if (intervals.length === 0) return;
+    const minutes = Math.min(...intervals);
+    targetPullTimer = setInterval(() => {
+      void (async () => {
+        if (await pullGitTargetsIfWanted({ respectInterval: true })) {
+          window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+        }
+      })();
     }, minutes * 60_000);
   }
 
@@ -544,8 +747,9 @@ export function useGithubSync() {
     if (!folder) return;
     let pulledAny = false;
 
-    if (hasGitBackend() && sync.status?.linked) {
-      await pullIfWanted();
+    if (hasGitBackend()) {
+      if (await pullCurrentWorkspaceIfWanted()) pulledAny = true;
+      if (await pullGitTargetsIfWanted()) pulledAny = true;
     }
 
     if (settings.webdavEnabled && settings.webdavAutoSync && settings.webdavUrl.trim()) {
@@ -732,6 +936,7 @@ export function useGithubSync() {
     void pushIfWanted(target ?? detail?.workspace ?? workspace.currentFolder, {
       forceAllConfigured: true,
       notifyOnUpload: true,
+      sourcePath: detail?.workspace || tabs.activeTab?.filePath || tabs.activeTab?.textpackPath,
       triggerReason:
         detail?.source === 'conflict-modal'
           ? '冲突修复窗口手工触发同步上传'
@@ -784,12 +989,31 @@ export function useGithubSync() {
       () => workspace.currentFolder,
       (f) => {
         void refreshIfLinked(f);
+        void refreshRegisteredTargetStatuses();
       },
       { immediate: true },
     );
     watch(
       () => [sync.status?.linked, sync.status?.auto_pull_minutes],
       () => rescheduleTimer(),
+      { immediate: true },
+    );
+    // #877 — Refresh registered per-folder Git targets whenever the target
+    // list changes, and keep their auto-pull timers in sync with cached status.
+    watch(
+      () => settings.gitSyncTargets.map((t) => `${t.localPath}:${t.enabled ? '1' : '0'}`).join('|'),
+      () => {
+        void refreshRegisteredTargetStatuses();
+        rescheduleTargetTimer();
+      },
+      { immediate: true },
+    );
+    watch(
+      () =>
+        Object.values(sync.targetStatuses)
+          .map((st) => `${st?.linked ? 1 : 0}:${st?.auto_pull_minutes ?? 0}`)
+          .join(','),
+      () => rescheduleTargetTimer(),
       { immediate: true },
     );
   }
@@ -813,6 +1037,14 @@ export function useGithubSync() {
       clearInterval(pulltimer);
       pulltimer = null;
     }
+    if (targetPullTimer) {
+      clearInterval(targetPullTimer);
+      targetPullTimer = null;
+    }
+    pendingGitTargets.clear();
+    pendingLegacyPush = null;
+    pendingPushCloudFolder = null;
+    pullingTargets.clear();
     if (pushTimer) {
       clearTimeout(pushTimer);
       pushTimer = null;
@@ -838,6 +1070,22 @@ export function useGithubSync() {
     if (!folder) {
       toasts.warning(t('history.noFolder'));
       return;
+    }
+    // #877 — If the active document lives in a registered main folder, push
+    // that folder's own Git remote instead of requiring a root-level link.
+    const activePath = tabs.activeTab?.textpackPath || tabs.activeTab?.filePath || folder;
+    const registeredTarget = resolveGitSyncTargetFolder(activePath, settings.gitSyncTargets);
+    if (hasGitBackend() && registeredTarget) {
+      const status = await sync.refreshTargetStatus(registeredTarget);
+      if (status?.linked) {
+        try {
+          await sync.pushTarget(registeredTarget, commitMessage);
+          toasts.success(t(syncToast('pushedToast', status.provider)));
+        } catch (e) {
+          reportSyncError(e, 'githubSync.pushFailed');
+        }
+        return;
+      }
     }
     if (!sync.status?.linked) {
       const key = sync.status?.provider === 'gitea' ? 'githubSync.giteaNotLinked' : 'githubSync.notLinked';
