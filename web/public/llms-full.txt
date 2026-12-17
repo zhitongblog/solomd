@@ -182,253 +182,263 @@ The sections below are the full text of the docs pages on https://solomd.app, co
 
 # Docs: https://solomd.app/docs/getting-started/
 
+Home / Docs / Getting started / Getting Started
+
 ## Getting Started
 
 From download to your first saved note, in about three minutes.
-### 1. Install
- | | Platform | How
- | macOS | brew install --cask zhitongblog/solomd/solomd, or download the signed universal .dmg from solomd.app and drag to Applications. macOS 10.15+.
- | Windows | Download the .msi (x64 or arm64) — installs to C:\Program Files\SoloMD. A portable ZIP is available if you prefer no installation. Windows 10+ (why not Windows 7).
- | Linux | .AppImage, .deb, or .rpm, x64 and arm64.
- | iOS / Android | iOS 15+ on the App Store; Android 7+ as a sideload APK or the Play Store beta.
+### 1. Install & One-Click Updates
+ | | Platform | How to install
+ | macOS | brew install --cask zhitongblog/solomd/solomd, or download the signed & notarized universal .dmg from solomd.app and drag to Applications (Apple Silicon & Intel, macOS 10.15+).
+ | Windows | Download the .msi (x64 or arm64) or the no-install -portable.zip (create a data/ folder next to SoloMD.exe for portable settings). Includes a Windows Explorer “New → Markdown Document” shell entry.
+ | Linux | .AppImage, .deb, or .rpm (x64 and arm64), using xdg-portal native file dialogs for smooth KDE Plasma / GNOME Wayland compatibility (distro guide).
+ | iOS / iPadOS / Android | iOS 15+ on the App Store (edits Files-app notes in place); Android 7+ signed APK (with SAF folder access and foldable support).
+
+ In-app one-click update installer: when a new release is available, click the update button in the header or Settings → About to download and launch the native installer directly inside the app.
 
 #### Windows: taskbar icon shows blank?
 
-If the taskbar button or a pinned SoloMD shows a blank icon after an
- upgrade, that's Windows' icon cache holding a stale entry — reinstalling
- doesn't clear it. Run these four lines in a Command Prompt, then re-pin:
+If a pinned taskbar icon appears blank after an upgrade, Windows’ icon cache is holding a stale entry. Run these four lines in Command Prompt to refresh it:
 
 taskkill /f /im explorer.exe
 del /f /q %LocalAppData%\IconCache.db
 del /f /q %LocalAppData%\Microsoft\Windows\Explorer\iconcache_*.db
 start explorer.exe
-### 2. Just start typing
+### 2. Open a file or a workspace folder
 
-A fresh launch opens a set of short welcome tabs — read them or close them.
- You can type immediately: content lives in memory until you save
- (Ctrl/⌘ S), and unsaved drafts survive an app restart via session
- restore. Untitled tabs ask for a filename on first save.
+- Start typing right away: unsaved drafts live in memory and survive app restarts via session restore.
+- Open a single file: File → Open (Ctrl/⌘ + O), drag & drop onto the window, or double-click a .md file. When editing a single file without a workspace open, the sidebar offers a one-click button to open its parent folder.
+- Open a folder (recommended): File → Open Folder turns that directory into your workspace — enabling the file tree, full-text search, #tags, [[backlinks]], knowledge graph, and per-workspace tab memory.
+### 3. Tabs, MRU switching & split panes
 
-### 3. Open a file or a folder
+- Drag to reorder & filter open tabs: drag tabs along the strip to reorder them; when 2+ tabs are open, click the ⌄ button at the end of the tab bar to filter and jump to any open tab.
+- Two ways to cycle tabs: press Ctrl + Tab / Ctrl + Shift + Tab to cycle in Most Recently Used (MRU) order, or ⌘⇧[ / ⌘⇧] (Ctrl + PageUp / PageDown) to move in visual tab bar order.
+- Split panes: press Ctrl/⌘ + \ (or drag a tab onto the editor) to view two notes side by side, and close any split pane with its corner close button.
+### 4. Four view modes, one click apart
 
-- One file: File → Open (Ctrl/⌘ O), drag & drop onto the window, or double-click a .md file — SoloMD registers as a Markdown editor.
-- A folder (recommended): File → Open Folder. The folder becomes your workspace: the file tree appears on the left, search / tags / backlinks / graph features index every note inside it, and each folder remembers its own open tabs.
-### 4. Tabs and panes
+Switch modes from the quiet header pill or with shortcuts — your exact viewport scroll offset and cursor position are preserved across modes: | | Mode | Shortcut | What you see
+ | Live Edit | Ctrl/⌘ + Alt + / | Default WYSIWYG mode: formatting, tables, math, Mermaid, images, and callouts render in place; the caret line reveals raw Markdown.
+ | Source | Ctrl/⌘ + Alt + / | Raw Markdown source with syntax highlighting.
+ | Split | Ctrl/⌘ + Shift + P | Source on the left, rendered preview on the right, scroll-synced with a draggable divider.
+ | Preview | Ctrl/⌘ + Alt + V | Clean reading view with per-tab scroll memory, plus presentation Slideshow mode (with light/dark theme toggle T and text zoom).
 
-- Every document is a tab. Reorder by dragging; close with Ctrl/⌘ W.
-- Split the editor right or down from the command palette (Ctrl/⌘ Shift K → “Split Editor Right”) to view two notes side by side.
-- The command palette lists every action in the app with its shortcut — when in doubt, open it and type what you want to do. It follows your interface language.
-### 5. Pick a view mode
- | | Mode | What you see
- | Edit Only | Plain Markdown source with syntax highlighting.
- | Live Edit | WYSIWYG: formatting renders in place; the caret line reveals its raw source. Tables, math, Mermaid, images and embedded HTML render as blocks.
- | Split | Source on the left, rendered preview on the right, scroll-synced pixel-accurately.
- | Preview / Reading | Rendered only; Reading is a full-bleed serif skin for long reads.
+### 5. Next steps
 
-Cycle modes with Ctrl/⌘ Shift P or click the mode buttons in the toolbar.
-### 6. Saving and safety nets
-
-- Ctrl/⌘ S writes to disk. Files changed by another program reload automatically when your tab has no unsaved edits — dirty tabs always ask first.
-- Optional auto-save on window blur and Git history (automatic snapshots with one-click rollback) live in Settings — see Sync & History.
-- Notes are plain .md files in your folder. No database, no lock-in — point any other tool at the same directory.
-### Next steps
-
-- Editor deep-dive — live rendering, images, tables, Vim mode, typewriter mode.
-- Workspace & organization — outline, search, tags, backlinks, saved views.
-- Sync, history & backup — GitHub sync with optional end-to-end encryption.
-- AI features — bring your own key or run fully local with Ollama.
+- Editor deep-dive — two-stage code block Select All, indented code fences in lists, Excel table paste, auto-numbered headings.
+- Sync, history & encrypted cloud backup — WebDAV E2EE, Local Cloud Drive Encrypted Vault, Direct Cloud OpenAPI, and GitHub sync.
+- Keyboard shortcuts — all 60+ shortcuts and the Typora / Word Writer preset.
+- Export & Copy — vector PDF, native DOCX, Copy as Word, and Rich HTML copy.
 
 ### Comments & feedback
 
 Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page Next → Feature Map: Which Guide Do I Need?
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # Docs: https://solomd.app/docs/editor/
 
+Home / Docs / Writing & editor / The Editor
+
 ## The Editor
 
-Everything between you and the text.
-### Live Edit: rendered where you write
+In-place live rendering combined with thoughtful details for code blocks, lists, tables, and long documents.
+### 1. Live Edit: rendered where you write
 
-In Live Edit mode, formatting renders in place and the line under the caret
- reveals its raw Markdown for editing — move the caret away and it renders again.
- This applies to bold / italic / strikethrough, ==highlight==, links,
- headings, quotes, task lists, and also to whole blocks:
+In Live Edit mode, formatting renders in place and only the line under the caret reveals its raw Markdown for editing — move the caret away and it renders again. In v5.2+, you can also enable Pure WYSIWYG (Hide Active Line Markers) in Settings → Editor so heading (#), bold (**), italic (*), link, and inline image syntax markers stay hidden even on the active cursor line until you select text or backspace into a delimiter (or turn on Always show Markdown syntax markers if you prefer zero marker hiding):
 
-- Tables render as real tables (malformed separator rows from AI exports are auto-repaired).
-- Math — inline $…$ and block $$…$$ via KaTeX.
-- Mermaid and PlantUML fences render as diagrams (PlantUML is opt-in — it sends diagram source to a server you configure).
-- Images — a standalone ![alt](path) line shows the image.
-- Embedded HTML — block containers (<div>, <table>, <details>…) and inline tags (<strong>, <sup>, <kbd>…) render like the preview.
-- GitHub-style callouts — > [!NOTE] / TIP / IMPORTANT / WARNING / CAUTION.
-- Whiteboards — a ```tldraw fence embeds a live drawing canvas saved back into the note.
-### Images
+- Inline formatting & selection bubble: bold, italic, strikethrough, ==highlight== (Ctrl/⌘ + Shift + H), inline code, sub/superscripts, and clean hiding of escape backslashes like \#; selecting text also brings up a floating formatting bubble.
+- Tables with exact cell click positioning: click any header or body cell in a rendered table to place the caret directly inside that row and column; supports tables inside blockquotes (> | a | b |) and auto-repairs malformed AI table separator rows.
+- Math (KaTeX & LaTeX): inline $…$ / \(…\) and block $$…$$ / \[…\].
+- Mermaid v11 & PlantUML diagrams: fences render as crisp diagrams with automatic label quoting for special characters and hover tooltips on embedded links.
+- Images everywhere: standalone images, images inside list items or blockquotes, linked images, reference-style images, and anti-hotlink external URLs (with automatic no-referrer) render directly in Live Edit.
+- GitHub-style callouts & embedded HTML: > [!NOTE] / TIP / IMPORTANT / WARNING / CAUTION and inline/block HTML tags.
+- tldraw Whiteboards: a ```tldraw fence embeds a live drawing canvas saved right inside your Markdown note.
+- Markmap mind maps: a ```markmap (or ```mm) fence renders as a mind map; hover and click ✎ Edit Mindmap to edit it in a graphical editor. See Drawing, Whiteboards & Mind Maps.
+- Drawing canvas: Insert → Draw… opens a quick sketch canvas (freehand, rectangle, square, circle). The drawing is inserted as a PNG image.
+### 2. Code block power tricks
 
-- Paste a screenshot — it's saved next to your note (or into the folder set by imageRoot in front-matter / the attachment setting) and linked automatically.
-- Drag & drop image files into the editor to insert them.
-- Image hosting — optionally upload local images to PicGo, SM.MS, S3 or GitHub from the command palette (“Upload local images to image host…”).
-### Writing helpers
+- Two-stage Ctrl/⌘ + A inside code fences: when the caret is inside a fenced code block, pressing Ctrl/⌘ + A once selects only the code block body; pressing Ctrl/⌘ + A a second time selects the entire document.
+- Indented code blocks inside list items (Shift + Enter): press Shift + Enter inside an ordered or bullet list item to create a soft line break aligned with the list item’s content, then insert a code block — it renders cleanly indented under the list item.
+- Smart copy & paste indentation:
+
+- Copying from an indented code block (via the Copy button, mouse selection, or Ctrl/⌘ + A) automatically strips the fence’s leading alignment spaces.
+- Pasting multi-line top-level code into an indented code block automatically pads every pasted line with the fence’s indentation so your code stays aligned inside the block.
+- Strict fence isolation: raw HTML tags (like <template> or <div>), math markers, and tables inside fenced code blocks never trigger outside widgets.
+### 3. Lists & automatic multi-level heading numbering
+
+- List continuation & group conversion: pressing Enter continues unordered, ordered (with auto-renumbering), and task lists; selecting multiple bullet items or contiguous non-blank lines and pressing the Ordered List shortcut converts and numbers the entire group at once; ordered lists separated by headings or horizontal rules start fresh at 1..
+- Auto-Number Headings (1 / 1.1 / 1.1.1):
+
+- One-shot command: Paragraph → Auto-Number Headings (1 / 1.1 / 1.1.1).
+- Live automatic numbering: enable “Automatically number 1–6 headings” in Settings → General so hierarchical section numbers update automatically whenever headings are added, deleted, or promoted/demoted without scrolling the viewport.
+### 4. Writing & proofreading helpers
  | | Feature | How
- | Slash commands | Type / on an empty line for block templates — table, code fence, math, callout, …
- | Wiki links | [[Note name]] with autocomplete; click to follow, and they power backlinks / the graph.
- | Tags | #tag with autocomplete; browse them in the Tags pane.
- | Find / Replace | Ctrl/⌘ F in the note; results scroll into view as you type.
- | AI rewrite | Select text → Ctrl/⌘ J. See AI features.
- | Format document | Command palette → “Format Markdown (Prettier)”.
- | Clean AI artifacts | Command palette → normalizes smart quotes, em-dashes and invisible characters.
+ | Slash commands | Type / on an empty line for block templates — table, code fence, math, callout, whiteboard…
+ | Excel / WPS table paste | Copy cells from Excel, WPS, Numbers, or web tables and press Ctrl/⌘ + V to paste a formatted Markdown table.
+ | Copy as Word | Edit or right-click → “Copy as Word” to paste formatted prose, lists, and native equations straight into Microsoft Word or WPS.
+ | LanguageTool grammar check | Enable in Settings → Language & Check for multi-language grammar and style checking (public API or self-hosted server).
+ | CJK proofreading | Flags CJK punctuation and spacing issues while ignoring filenames and ellipses.
+ | Punctuation conversion | Turn on Convert punctuation automatically when pasting in Settings → Editor, or select text and press Ctrl+Alt+; / Cmd+Alt+; to convert to your chosen Chinese or English punctuation style. Code, math, links, and front-matter are left untouched. See Settings.
+ | Snippets & script snippets | Reusable text templates with variables, or runnable JavaScript snippets that edit the current note. See Snippets & Script Snippets.
+ | AI rewrite | Select text → Ctrl/⌘ + J. See AI features.
 
-### Modes for focus
+### 5. Focus modes, scroll memory & CJK IME stability
 
-- Focus mode dims everything but the current paragraph.
-- Typewriter mode keeps the caret line vertically centered.
-- Vim mode (Settings → Editor) — modal editing incl. j/k over rendered blocks.
-- Zoom — Ctrl/⌘ +/−/0 zooms the whole app (system-webview zoom, so clicks stay accurate); the editor font size and preview font size have separate settings.
-### Appearance
-
-- Light / dark theme toggle; custom CSS file for full theming (Settings → Appearance).
-- Editor font, dedicated code font, font sizes, line numbers, word wrap, editor column width limit.
-- Solid (non-blinking) cursor option in Settings.
-### A note on Windows and Chinese/Japanese/Korean input
-
-On Windows, SoloMD uses a purpose-built plain-text editor path that avoids
- long-standing WebView2 IME bugs (dropped first characters, doubled punctuation).
- Trade-off: source-mode syntax highlighting is limited there; Live Edit, Split
- and Preview render fully. Enabling Vim mode on Windows switches to the
- CodeMirror editor.
+- Cross-tab & cross-mode scroll memory: switching between open tabs or toggling between Live Edit, Source, Split, and Preview preserves your exact viewport line offset and caret position.
+- Focus mode (F8) & Typewriter mode (F9): Focus mode dims everything except the active paragraph; Typewriter mode keeps the active line centered vertically; warm active-line highlighting is on by default.
+- Full CodeMirror editor on Windows with CJK IME safety: Windows runs the full CodeMirror Live Editor by default with Intl.Segmenter CJK double-click word selection and reliable Ctrl+Z / Y / F / A / J shortcut handling even while an input method composition is active.
 
 ### Comments & feedback
 
 Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous Linux Requirements Next → Markdown Syntax Reference
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # Docs: https://solomd.app/docs/workspace/
 
+Home / Docs / Files, images & export / Workspace & Organization
+
 ## Workspace & Organization
 
-Open a folder once; everything below works on top of it.
-### File tree
+Open a folder once; the file tree, outline, backlinks, properties table, and full-text search work on top of it immediately.
+### 1. File tree (sorting, drag-and-drop, context actions)
 
-- Toggle with Ctrl/⌘ B. Create, rename, move and delete files and folders inline (deletes go to the system trash).
-- Long names are middle-ellipsized by default — enable Full file names in Explorer in Settings to wrap them instead.
-- Non-Markdown documents (PDF, DOCX…) can be converted to Markdown on open, or opened with their default app.
-### Outline
+- Toggle: press Ctrl/⌘ + B (or click the sidebar button in the header on macOS, Windows, and Linux).
+- Four sorting modes: sort by Name, Creation Date, Modification Date, or drag files into your own custom manual order (new files go to the end).
+- Inline creation & keyboard shortcuts: create notes (Ctrl/⌘ + Alt + Shift + N) or folders right inside the selected folder; press F2 to rename and Del to move to the system Trash (with confirmation); right-click to Expand / Collapse All Subfolders or Copy Relative Path.
+- Visual indicators: open files show an indicator dot; optionally enable Folder item count badges and Double-click to open files; image attachment folders (_assets, *.assets) stay hidden unless “Show hidden files” is turned on; switching tabs automatically reveals and highlights the active file in the tree (configurable).
+### 2. Outline & keyboard jump labels
 
-- Toggle with Ctrl/⌘ Shift O. Click a heading to jump; sections collapse.
-- Jump labels: press the letter shown next to a heading to jump from the keyboard; g + line number jumps to a line. Marker style (letters / numbers / none) is configurable.
-### Right-sidebar panes
+- Toggle with Ctrl/⌘ + Shift + O. Click any heading to jump accurately in Live Edit, Split, or Preview, and collapse sections.
+- Jump labels: press the letter shown next to a heading to jump from the keyboard, or press g + line number to jump to a line.
+### 3. Right-sidebar panes
 
-Right-click the sidebar (or use the command palette) to toggle panes; drag to
- reorder and resize. Hide the whole strip with Ctrl/⌘ Alt B — opening
- any pane brings it back.
+Right-click the sidebar (or use the command palette) to toggle panes; drag to reorder and resize. Hide the whole strip with Ctrl/⌘ + Alt + B.
  | | Pane | What it shows
- | Search | Full-text search across the workspace folder.
- | Backlinks | Every note that links to the current one.
- | Relationships | Typed forward + inverse links (depends_on, part_of, … from front-matter).
- | Tags | All #tags in the workspace; click to filter.
- | Neighborhood | A per-note relationship explorer — click to navigate, pivot to any neighbor.
- | Types | Notes grouped by their type property, with per-type views.
- | History | Git snapshot timeline for the current note (see Sync & History).
- | Properties | Front-matter inspector — edit note properties as a form.
+ | Search (Ctrl/⌘+Shift+F) | Ripgrep-fast full-text search across the workspace folder (case, whole word, regex).
+ | Backlinks | Every note linking to the current one via [[note]], [[folder/note]], or [[note.md]] (ignoring code fences).
+ | Relationships & Neighborhood | Typed forward + inverse links from front-matter and an interactive neighborhood graph explorer.
+ | Tags | All #tags in the workspace (including CJK tags, while ignoring hex color codes like #fff in tables and code).
+ | History | Local Git snapshot timeline per note with one-click diff and rollback (see Sync & History).
+ | Properties | Visual form inspector for YAML front-matter properties.
  | Agent | Chat with your vault (see AI features).
 
-### Bases: your notes as a table
+### 4. Bases & Saved Views
 
-Command palette → “Workspace: Properties Table (Bases)” opens every note as a
- row in a sortable, filterable table built from front-matter properties —
- a lightweight database view over plain files.
+- Bases (your notes as a table): Command palette → “Workspace: Properties Table (Bases)” opens every note as a row in a sortable, filterable table built from front-matter properties.
+- Saved views: persistent filtered note lists stored as .solomd/views/*.yml in the workspace, listed under the file tree.
+### 5. Daily notes, Quick Capture & Inbox
 
-### Saved views
+- Daily notes (Ctrl/⌘ + D): opens today’s daily note on demand; yesterday and tomorrow are one command away.
+- Quick Capture (Ctrl/⌘ + Alt + Shift + M) & Inbox: capture thoughts from anywhere or from the Web Clipper browser extension, and triage them with “Mark Organized & Advance”.
+### 6. iPhone, iPad & Android Workspaces
 
-Persistent filtered note lists (by tag, type, property, folder…) stored as
-.solomd/views/*.yml in the workspace. Create one from the command
- palette; they appear in the left sidebar under the file tree.
-
-### Daily notes & Inbox
-
-- Ctrl/⌘ D opens today's daily note (created on demand in your configured daily folder); yesterday / tomorrow are one command away.
-- The Inbox collects quick captures — including notes sent in from the Web Clipper browser extension and the HTTP capture endpoint — and “Mark Organized & Advance” walks you through triaging them.
-### Search everywhere
-
-- In the note: Ctrl/⌘ F.
-- In the folder: the Search pane (ripgrep-fast, regex-capable).
-- Semantic (RAG): ask questions against a local vector index of your vault — see AI features.
+- iPhone & iPad: pick any folder in the Files app (iCloud Drive, On My iPhone, or third-party cloud providers) as your persistent workspace; notes opened from the Files app are edited in place; long-press or tap ⋯ in the file tree to rename, move, or delete.
+- Android: create folders in the file tree, open Daily Notes, paste/insert images into _assets/, and automatically reload externally synced notes (e.g. Syncthing) inside Android SAF vaults.
 
 ### Comments & feedback
 
 Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous Settings Reference Next → Images, Sizing & Image Hosting
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # Docs: https://solomd.app/docs/sync/
 
-## Sync, History & Backup
+Home / Docs / Sync & backup / Sync, History & Encrypted Cloud Backup
 
-Your notes are plain files in a folder — these features keep that folder safe and everywhere.
-### Git history (local snapshots)
+## Sync, History & Encrypted Cloud Backup
 
-- Settings → History → Initialize Git History turns the workspace into a local Git repo. No account needed; nothing leaves your machine.
-- With auto-commit on save on, every save becomes a snapshot. “Save Snapshot Now” commits on demand.
-- The History pane shows the timeline per note; one click compares or rolls back to any snapshot.
-### GitHub sync — setup
+Your notes remain plain .md files on disk — and before anything leaves your device for a cloud drive or remote host, Argon2id + XChaCha20-Poly1305 zero-knowledge encryption keeps it private.
 
-- Create a Personal Access Token at github.com → Settings → Developer settings → Personal access tokens. Two kinds work:
+### 1. Personal Cloud Drive End-to-End Encrypted Sync (3 Modes)
 
-- Fine-grained (recommended): select the sync repository (or “All repositories”), and under Repository permissions set Contents: Read and write. Mind the expiration date you pick.
-- Classic: check the repo scope.
-- In SoloMD: Settings → Sync → paste the token. SoloMD verifies it and shows your GitHub user.
-- Link a repository — pick an existing one, or let SoloMD create a private vault repo for you.
-- Push / pull from the toolbar pill or the command palette; optional auto-push / auto-pull run in the background.
-### End-to-end encryption (optional)
+Open Settings → Sync (or File → Sync & History) to configure any of the three personal cloud drive sync modes:
 
-Enable E2EE with a passphrase and SoloMD pushes an encrypted shadow copy
-instead of plaintext — GitHub stores ciphertext only. The passphrase never
- leaves your machine; without it the remote cannot be decrypted (there is no
- recovery). Share links are disabled for encrypted workspaces by design.
+#### Mode 1: WebDAV End-to-End Encrypted Sync (Nextcloud, Synology NAS, Nutstore, AList)
 
-### Share links
+- Open Settings → Sync → WebDAV Sync.
+- Pick a preset or enter your WebDAV server URL:
 
-“Copy Share Link for This Note” produces a URL that renders the note via the
- repo — handy for sending a single note to someone without giving repo access.
+- Nextcloud / ownCloud: https://your-domain/remote.php/dav/files/username/
+- Nutstore (坚果云): https://dav.jianguoyun.com/dav/ with your email and a generated Third-Party App Password.
+- Synology NAS / AList / OpenList: your WebDAV endpoint URL (e.g. http://host:5244/dav/).
+- Remote folder: e.g. /SoloMD.
+- Enable End-to-End Encryption (recommended): toggle on E2EE and set an encryption passphrase so every note is encrypted locally before upload.
+- Click Test Connection, then use Upload to WebDAV or Download from WebDAV across your devices.
+#### Mode 2: Local Cloud Drive Encrypted Vault Folder (OneDrive, iCloud, Dropbox, Google Drive, Baidu, Aliyun, Quark)
 
-### Troubleshooting
- | | Error | Cause and fix
- | 401 / Bad credentials | GitHub rejected the token itself. Checklist: ① token expired — fine-grained PATs default to 30–90 days, check github.com → Settings → Developer settings; ② you pasted an account password or OAuth code instead of a PAT; ③ the token was regenerated or revoked (old value stops working immediately, and GitHub auto-revokes tokens found in public code); ④ a corporate/VPN proxy strips the Authorization header. Create a fresh token and paste it again — SoloMD trims stray spaces automatically.
- | 403 / 404 on a private repo | The token is valid but lacks access: fine-grained PAT missing Contents: Read and write or not granted to that repository; classic PAT missing the repo scope; or an organization repo behind SAML SSO where the token hasn't been authorized for the org.
- | “Remote has newer commits” | Someone (or another device) pushed first. Pull, resolve if asked, then push again.
- | “Protected branch” | The target branch has protection rules — push to a different branch or relax the rule for your vault repo.
+If you already run a desktop cloud drive client that syncs a local folder on your computer:
 
-### Syncing without GitHub
+- Open Settings → Sync → Local Cloud Drive Encrypted Vault.
+- Click Auto-Detect Cloud Drive Folders (automatically finds iCloud Drive, OneDrive, Dropbox, Google Drive, Baidu Netdisk, Aliyun Drive, Quark Drive, and Nutstore folders on your machine) or pick any custom synced folder.
+- Set your encryption passphrase.
+- Click Encrypt & Backup to Vault Folder: SoloMD encrypts every note in your workspace into .enc ciphertext inside that synced folder, and your cloud client uploads it in the background.
+- Restore on another computer: select the synced vault folder, enter your passphrase, and click Decrypt & Restore to Workspace.
+#### Mode 3: Direct Cloud Drive OpenAPI Sync (Clientless & Hides Filenames)
 
-Because notes are plain files, any folder-sync tool works: iCloud Drive,
- Dropbox, Syncthing, OneDrive — point SoloMD at the synced folder on each
- device. On Android, open the same folder via the system file picker; on iOS,
- use a Files-app location.
+Want cloud backup without installing a desktop sync client — and without exposing your filenames or folder hierarchy to the cloud provider?
 
-Using iCloud? There's a fuller walkthrough — Mac and iPhone steps, cross-device
- session restore, and what to watch for when two machines edit at once:
-Sync with iCloud.
+- Open Settings → Sync → Direct Cloud Drive OpenAPI.
+- Select your provider: Microsoft OneDrive (Graph API), Dropbox API, Baidu Netdisk OpenAPI, or Aliyun Drive OpenAPI.
+- Enter your Access Token, remote bundle path (e.g. /apps/SoloMD/solomd-vault.enc), and your encryption passphrase.
+- Click Pack, Encrypt & Upload: SoloMD compresses and encrypts your entire workspace into a single solomd-vault.enc ciphertext bundle and uploads it directly via HTTPS API. Even your note titles, count, and directory tree remain completely hidden.
+- On any other device, enter the same token and passphrase and click Download & Decrypt to Workspace.
+### 2. Local Git History (Automatic Snapshots & One-Click Rollback)
+
+- Go to Settings → History → Initialize Git History to turn your workspace into a local Git repository — no account required, nothing leaves your machine.
+- Turn on Auto-commit on save so every save creates a snapshot, or trigger “Save Snapshot Now” anytime.
+- Open the History pane in the right sidebar to inspect the per-note timeline, view diffs, or roll back to any snapshot in one click.
+### 3. GitHub Sync (with Optional E2EE)
+
+- Create a Personal Access Token at github.com → Settings → Developer settings → Personal access tokens (Fine-grained with Contents: Read and write, or Classic with repo scope).
+- Paste the token in Settings → Sync → GitHub and link an existing repo or let SoloMD create a private vault repository.
+- Optional E2EE: enable a passphrase so SoloMD pushes an encrypted shadow copy to GitHub instead of plaintext.
+### 4. Mobile Sync (iCloud / Android SAF / Syncthing)
+
+- iPhone / iPad + Mac (iCloud): place your notes folder in iCloud Drive and open the same folder via the Files app on iOS/iPadOS (see Sync with iCloud).
+- Android + Desktop (Syncthing / FolderSync): grant folder access via Android’s system folder picker; SoloMD automatically reloads externally synced changes when you return to the app.
 
 ### Frequently asked questions
 
+#### Which of the three Personal Cloud Drive E2EE sync modes should I choose?
+
+(1) Choose WebDAV E2EE Sync if you use Nextcloud, Synology NAS, Nutstore (坚果云), or AList/OpenList — it syncs per-note over HTTPS without any desktop client. (2) Choose Local Cloud Drive Encrypted Vault Folder if you already have iCloud Drive, OneDrive, Dropbox, Google Drive, Baidu Netdisk, Aliyun Drive, or Quark Drive installed locally — SoloMD writes .enc ciphertext into that synced folder. (3) Choose Direct Cloud Drive OpenAPI Sync if you want a clientless single-bundle encrypted backup (solomd-vault.enc) that hides even your filenames and folder structure on OneDrive, Dropbox, Baidu Netdisk, or Aliyun Drive.
+
+#### Why does Nutstore (坚果云) return 401 / 403 on WebDAV?
+
+Nutstore requires a dedicated Third-Party App Password rather than your account login password. Go to Nutstore Web → Account Info → Security Options → Third-Party App Management → Add App to generate a password. Use https://dav.jianguoyun.com/dav/ as the server URL, your account email as username, and the generated app password.
+
+#### Can I recover my vault if I forget my E2EE passphrase?
+
+No. SoloMD uses zero-knowledge Argon2id key derivation + XChaCha20-Poly1305 authenticated encryption entirely on your device. Neither cloud providers nor GitHub ever see your plaintext or passphrase. Store your passphrase safely in a password manager.
+
 #### Why do I get a 401 error when connecting GitHub?
 
-401 means GitHub rejected the token itself. In order of likelihood: the token expired (fine-grained tokens default to 30–90 days); you pasted your GitHub account password instead of a Personal Access Token (password auth was removed by GitHub in 2021); the token was revoked (regenerating a token invalidates the old one, and GitHub auto-revokes tokens it finds in leaked code); or a proxy on your network strips the Authorization header. Fix: create a fresh token (see the checklist above), paste it again in Settings → Sync, and retry.
-
-#### Is my token stored safely?
-
-The token is stored in the operating system keychain (macOS Keychain, Windows Credential Manager, libsecret on Linux) — never in a plain-text config file, and it never leaves your machine except in requests to github.com.
-
-#### What does end-to-end encryption actually encrypt?
-
-With E2EE enabled, SoloMD pushes an encrypted shadow copy of your workspace: file contents are encrypted with a key derived from your passphrase before anything leaves your machine. GitHub only ever stores ciphertext. Losing the passphrase means the remote copy cannot be decrypted — keep it safe.
+401 means GitHub rejected the token: (1) fine-grained tokens expire after 30–90 days by default; (2) you pasted your account password instead of a Personal Access Token; (3) the token was revoked or regenerated; or (4) a network proxy stripped the Authorization header. Generate a fresh PAT with Contents: Read and write (or repo scope) and paste it into Settings → Sync.
 
 ### Comments & feedback
 
@@ -436,9 +446,17 @@ Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
 
+On this page ← Previous Export & Copy Next → Sync with iCloud
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
+
 
 
 # Docs: https://solomd.app/docs/ai/
+
+Home / Docs / AI & automation / AI Features
 
 ## AI Features
 
@@ -446,7 +464,7 @@ SoloMD works fully without AI. Turn it on and it works inside your notes — wit
 ### Two ways to connect a model
  | | Path | How
  | Cloud (BYOK) | Settings → AI → pick a provider — Anthropic Claude, OpenAI, Google Gemini, DeepSeek, MiniMax and 10+ more — and paste your own API key. Keys are stored in the OS keychain. A custom base URL field supports proxies and compatible endpoints.
- | Local (Ollama) | Settings → AI → Local: SoloMD detects a running Ollama, can pull a model for you, and everything stays on your machine — strongest privacy, zero cost.
+ | Local (Ollama & OPR Auto-Discovery) | Settings → AI → Local: SoloMD detects a running Ollama (and can pull a model for you), or click Discover Local AI (OPR) to scan ~/.open-provider-registry/providers.json and probe local OpenAI-compatible servers (Ollama :11434, LM Studio :1234, vLLM / LocalAI :8000, llama.cpp :8080, Jan :1337). Everything stays on your machine — strongest privacy, zero cost.
 
 ### Agent Panel: chat with your vault
 
@@ -486,135 +504,111 @@ Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
 
+On this page ← Previous Sync with iCloud Next → MCP Server
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
+
 
 
 # Docs: https://solomd.app/docs/settings/
 
+Home / Docs / Writing & editor / Settings Reference
+
 ## Settings Reference
 
-Open Settings from the gear icon or the command palette. The highlights, section by section.
-### Appearance
+Press Ctrl/⌘ + , to open Settings. Use the search bar at the top to filter any setting or shortcut by keyword, and click the ⌵ button next to the search box to step through matches with a visible pulse highlight.
 
-- Theme — light / dark; Custom CSS file re-skins the whole app.
-- Font family (presets or any installed font) and a separate Code font for code blocks and inline code.
-- Font size, UI font size, and a separate preview font size; Ctrl/⌘ +/−/0 zooms the whole app on top of these.
-- Language — 14 interface languages; the command palette follows it.
-### Editor
+### 1. General & File Safety
 
-- Word wrap, line numbers, limit editor width (centered readable column).
-- Solid cursor — stop the caret from blinking.
-- Vim mode, focus mode, typewriter mode, spell check.
-- Live preview toggle for edit mode, and a startup view mode override.
-- Hard line breaks — treat a single newline as a <br> (like GitHub comments).
-- Auto-number headings — promote plain 6.2 Title lines to real headings (off by default).
-- Code block wrap — soft-wrap long code lines instead of a horizontal scrollbar; code block line numbers.
-### Files & session
+- Use first line of document as tab title (off by default): displays the first non-empty line of the document (skipping YAML front-matter) in the tab bar instead of the filename — ideal for notes opened with temporary or UUID filenames.
+- Check if original file exists before saving (off by default): designed for editing temporary files opened by third-party software. When enabled, if the original file on disk has been deleted or cleaned up externally, background auto-save is skipped and manual save (Ctrl/⌘ + S) asks for confirmation before recreating the file.
+- Automatically number 1–6 headings (off by default): keeps hierarchical section numbers (1 / 1.1 / 1.1.1) updated automatically whenever headings are added, deleted, or modified.
+- Read-only file Save As guard: attempting to save a read-only file warns you and opens “Save As” pre-filled with <name>-copy.md, and closing a modified read-only tab always prompts first.
+- Restore session & per-workspace tabs: reopens your tabs and exact viewport scroll positions on launch; each workspace folder remembers its own tab set independently.
+- Auto-reload external changes: clean tabs reload automatically when updated on disk by external tools (Syncthing, Git); dirty tabs always ask before overwriting your edits.
+### 2. Writing & Editor
 
-- Restore session — reopen tabs and layout on launch; per-workspace tabs — each folder remembers its own tab set.
-- Auto-reload external changes for clean tabs; dirty tabs always ask.
-- Auto-save on window blur (off by default), open files in a new window, reveal in file tree on open.
-- Attachment folder for pasted images (shared or per-note).
-### Panels & workspace
+- Word wrap, line numbers, active-line highlight, and readable column width limit.
+- Always show Markdown syntax markers: keeps **, #, and other markers visible at all times so lines never shift when moving the caret.
+- Pasted image destination & default width: choose shared _assets/, per-note .assets/, or Typora-compatible ./images/${filename}/ templates; set a default width preset for pasted images and resize any image from the right-click menu.
+- Code block wrap, line numbers & language suggestions: soft-wrap long lines in code fences and toggle language autocomplete when typing ```.
+- Convert punctuation automatically when pasting (off by default): converts pasted text to the selected Target punctuation style — Chinese punctuation（，。；：？！“”（）【】） or English punctuation (, . ; : ? ! “” ( ) [ ]). You can also convert just the selection at any time with Ctrl+Alt+; (Cmd+Alt+; on macOS). Code, math, links, and front-matter are protected from conversion.
+- Show Snippets panel in right sidebar: toggles the Snippets panel, which supports built-in variables and :::alert-* templates as well as runnable script snippets (see Snippets & Script Snippets).
+- Vim mode, Focus mode (F8), Typewriter mode (F9), and non-blinking solid cursor.
+### 3. Appearance & Custom Themes
 
-- Defaults for the outline, file tree, and every right-sidebar pane (see the Workspace guide).
-- Outline marker style — jump letters / numbers / none; outline side left or right.
-- Daily notes folder.
-### Sync, history & AI
+- Theme: Light, Dark, or Follow OS appearance, plus built-in community themes like Ivory Amber.
+- Custom CSS & DevTools: write rules in custom.css and click “Open DevTools” (or press F12) to inspect live DOM elements. Active custom themes and CSS are also inlined automatically into HTML and PDF exports.
+- Fonts & independent font sizes: configure separate prose and code fonts, independent editor / UI / preview font sizes, and whole-app zoom (Ctrl/⌘ + +/−/0) with a centered percentage HUD. On Android, you can also load local font files from /storage/emulated/0/Fonts.
+### 4. Shortcuts & Writer Preset
 
-Covered in depth in Sync & History and
-AI features — tokens and API keys always live in the
- OS keychain, never in config files.
+- Click the “Writer (Typora / Word)” preset at the top of Settings → Shortcuts to bind Ctrl/⌘ + B to Bold (moving Toggle File Tree to Ctrl/⌘ + Shift + B).
+- All 60+ commands are individually rebindable, and native menus reflect your active bindings immediately.
+### 5. Sync, History, AI & Grammar Check
 
-### Privacy
+- Sync: WebDAV E2EE Sync, Local Cloud Drive Encrypted Vault Folder, Direct Cloud Drive OpenAPI Sync, and GitHub Sync (see the Sync & History guide).
+- Language & Check: built-in spellcheck, CJK proofreading, and optional LanguageTool grammar & style checking (public API or self-hosted server).
+- AI: 14+ BYOK cloud providers and local Ollama (see AI features). All API keys and cloud tokens are stored in the OS keychain.
+- PlantUML diagrams: off by default. When enabled, ```plantuml fences render through a PlantUML server, which receives the diagram source — point it at a self-hosted server for sensitive content.
+### 6. In-App One-Click Update Installer
 
-- Telemetry — anonymous feature-usage counts (no IP, no file content, no personal data); one switch turns it off entirely.
-- PlantUML rendering and image hosting are opt-in because they send data to a server you configure.
-### Resetting
+Clicking the update button in Settings → About (or the header update pill) downloads the native installer for your platform and architecture with live progress and launches it automatically, with automatic GitHub / Gitee mirror fallback for users in mainland China.
 
-To reset every setting to defaults, quit SoloMD and delete the app data folder —
-%APPDATA%\app.solomd on Windows, ~/Library/Application
- Support/app.solomd on macOS, ~/.config/app.solomd on Linux.
- Your notes are ordinary files elsewhere and are not touched.
+### 7. Resetting to Defaults
+
+To reset all settings to factory defaults, quit SoloMD and delete the app data directory — %APPDATA%\app.solomd on Windows (or the data/ folder next to SoloMD.exe in portable mode), ~/Library/Application Support/app.solomd on macOS, or ~/.config/app.solomd on Linux. Your notes are ordinary files elsewhere and are never touched.
 
 ### Comments & feedback
 
 Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous Keyboard Shortcuts Next → Workspace & Organization
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # Images & attachments (paste destination)
 
-## Images & Attachments
+Home / Docs / Files, images & export / Images, Sizing & Image Hosting
 
-Where pasted screenshots land — and how to put them exactly where you want.
-### What happens when you paste
+## Images, Sizing & Image Hosting
 
-Copy a screenshot to the clipboard, put the caret in a note, press
-Ctrl/⌘ V — SoloMD writes the image file to disk next to your note and
- inserts the Markdown link for you. Dragging an image file into the editor does the
- same. By default the file goes into an _assets/ folder in the same
- directory as the note:
+Where pasted screenshots land, how to control their display size, and how to upload to an image host.
+### 1. What happens when you paste
+
+Copy a screenshot to the clipboard, place the caret in a note, and press Ctrl/⌘ + V (or drag an image file into the window) — SoloMD writes the image next to your note and inserts a relative Markdown link (automatically encoding spaces and normalizing Windows backslashes):
 
 my-folder/
 ├── note.md ← you pasted here
 └── _assets/
- └── image-20260806-093012.png
+ └── image-20261102-093012.png
+### 2. Three attachment folder modes
 
-Everything stays local and relative — the vault remains a plain folder you can
- sync, zip, or open in any other editor.
+Open Settings → Writing and choose “Where to save pasted/dropped images”: | | Mode | Images go to | Best for
+ | Shared (default) | One folder per directory — _assets/ by default, or rename it to images (or any name) in the field below. | Simple vaults; _assets is hidden in the file tree by default to reduce clutter.
+ | Per-file | <note>.assets/ next to each note (e.g. foo.md gets foo.assets/). | Keeping each note self-contained; renaming foo.md in the file tree renames foo.assets/ and rewrites links automatically.
+ | Custom (Typora-style) | A path template supporting ${filename}, such as ./images/${filename}/ or ../attachments/. | Vaults migrated from Typora.
 
-### Rename _assets to images (or anything else)
+### 3. Default pasted image width & right-click resizing
 
-Open Settings → Writing. With
-“Where to save pasted/dropped images” on its default
- (Shared _assets/ folder per directory), a
-“Shared attachments folder name” field appears below it.
- Type images and you're done — every image pasted from now on is saved
- to images/ next to the note, and links are inserted as
-![](images/…).
+- Default width preset: in Settings → Writing → Default pasted image width, set a default scale (e.g. 50%, 67%, 80%, or a pixel width) so high-DPI screenshots don’t overwhelm the page.
+- Right-click resize & Copy Image: right-click any image in the editor to resize it on the spot (25% / 50% / 67% / 80% / 100%) or copy the bitmap back to the system clipboard.
+- Side-by-side inline images: multiple inline <img> tags on the same line stay side by side in both Live Edit and Preview.
+### 4. Image hosting (PicGo / SM.MS / S3 / R2 / GitHub)
 
-Slashes are stripped from this field — it's a plain folder name, not a path. For
- paths and per-note folders, use Custom mode below.
+Configure Settings → Image Upload to upload images to PicGo, SM.MS, S3-compatible object storage (AWS S3, Cloudflare R2, MinIO, OSS, COS), or a GitHub repository. You can upload automatically on paste or batch-upload local images in the current note from the command palette.
 
-### The three attachment modes
- | | Mode | Images go to | Best for
- | Shared (default) | One folder per directory — _assets/, or whatever name you set above. | Simple vaults; matches SoloMD's pre-v4.3.5 layout.
- | Per-file | <note>.assets/ next to each note — foo.md gets foo.assets/. | Keeping each note self-contained. Rename foo.md → bar.md and SoloMD renames foo.assets/ too, rewriting the links inside the note.
- | Custom (Typora-style) | A path template you write, e.g. ./images/${filename}/. | Migrated Typora vaults, or any layout the other two modes can't express.
+### 5. Anti-hotlink external images & Android SAF support
 
-### Custom path templates
-
-Switch “Where to save pasted/dropped images” to
-Custom path (Typora-style) and a “Custom image path”
-field appears. The template supports one variable —
-${filename}, the note's file name without extension
- (foo.md → foo):
- | | Template | Result for foo.md
- | ./images/ | All images in the folder go to images/ next to the note.
- | ./images/${filename}/ | Per-note subfolder: images/foo/screenshot.png.
- | ../attachments/ | A folder one level above the note.
- | /Users/you/pictures/ or C:\pictures\ | Absolute path — one central folder for every note.
-
-Relative templates resolve against the note's own directory. The inserted Markdown
- link always uses forward slashes, so links render correctly on Windows too. The
- syntax matches Typora's “copy image to custom folder” setting — vaults migrated
- from Typora can keep their existing template as-is.
-
-### Good to know
-
-- Changing the setting only affects new pastes. Existing images and
- links are left untouched. To migrate an old vault, rename the folder on disk and
- search-and-replace _assets/ → images/ across your notes
- (global search is Ctrl/⌘ ⇧ F).
-
-- Notes without a file yet (unsaved tabs) save pasted images to a
- temp folder; the link is rewritten once you save the note.
-
-- Prefer an image host? SoloMD can also upload pasted images to
- PicGo, SM.MS, S3 or GitHub and insert the URL instead — see
-the editor guide and Settings → Image upload.
+- Anti-hotlink no-referrer: SoloMD sets referrerpolicy="no-referrer" before loading external images and decodes HTML-escaped &amp; query strings, so Gitee, signed cloud URLs, and anti-hotlink image hosts render cleanly across Live Edit and Preview.
+- Android & iOS: pick photos from the system picker on Android SAF vaults and resolve relative paths (./pic/foo.png, ../assets/bar.jpg) seamlessly in Live Edit, Preview, and PDF/DOCX exports.
 
 ### Comments & feedback
 
@@ -622,58 +616,123 @@ Comments live on GitHub Discussions — sign in once with your GitHub account.
 
 Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
 
+On this page ← Previous Workspace & Organization Next → Export & Copy
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
+
 
 
 # Keyboard shortcuts
 
+Home / Docs / Writing & editor / Keyboard Shortcuts
+
 ## Keyboard Shortcuts
 
-Every SoloMD shortcut, grouped by category. Windows / Linux on the left,
- macOS on the right.
+Every shortcut in SoloMD can be rebound in Settings → Shortcuts, and pressing F1 opens a searchable live table of your active bindings.
+
+### Prefer Ctrl/⌘ + B for Bold? (Writer Preset)
+
+By default, Ctrl/⌘ + B toggles the file tree and Bold sits on Ctrl/⌘ + Shift + B.
+ If your hands expect Typora or Word, open Settings → Shortcuts and click the
+“Writer (Typora / Word)” preset at the top — it swaps the two with one click (and swaps them back whenever you like).
+
 ### File operations
  | | Action | Windows / Linux | macOS
  | New Markdown file | Ctrl + N | ⌘ N
+ | New note in selected folder | Ctrl + Alt + Shift + N | ⌘ ⌥ ⇧ N
  | New plain text file | Ctrl + Alt + N | ⌘ ⌥ N
  | Open file | Ctrl + O | ⌘ O
  | Save | Ctrl + S | ⌘ S
  | Save As… | Ctrl + Shift + S | ⌘ ⇧ S
- | Print | Ctrl + P | ⌘ P
+ | Print (native system dialog) | Ctrl + P | ⌘ P
  | Close tab | Ctrl + W | ⌘ W
+ | Reopen closed tab | Ctrl + Shift + T | ⌘ ⇧ T
  | New window | Ctrl + Shift + N | ⌘ ⇧ N
 
-### View & navigation
+### View, tabs & navigation
  | | Action | Windows / Linux | macOS
- | Toggle file tree | Ctrl + B | ⌘ B
+ | Switch tabs by Most Recently Used (MRU) | Ctrl + Tab / Ctrl + Shift + Tab | Ctrl + Tab / Ctrl + Shift + Tab
+ | Switch tabs by visual tab-bar order | Ctrl + PageUp / PageDown | ⌘ ⇧ [ / ⌘ ⇧ ]
+ | Toggle file tree (default preset) | Ctrl + B | ⌘ B
  | Toggle outline | Ctrl + Shift + O | ⌘ ⇧ O
- | Cycle view mode (edit / split / preview) | Ctrl + Shift + P | ⌘ ⇧ P
- | Split pane | Ctrl + \ | ⌘ \
- | Command palette | Ctrl + Shift + K | ⌘ ⇧ K
- | Search in folder | Ctrl + Shift + F | ⌘ ⇧ F
+ | Toggle right sidebar | Ctrl + Alt + B | ⌘ ⌥ B
+ | Cycle view mode (Live / Source / Split / Preview) | Ctrl + Shift + P | ⌘ ⇧ P
+ | Flip between Live Edit and Source mode | Ctrl + Alt + / | ⌘ ⌥ /
+ | Toggle Preview mode | Ctrl + Alt + V | ⌘ ⌥ V
+ | Split pane right | Ctrl + \ | ⌘ \
+ | Focus mode (dim other paragraphs) | F8 | F8
+ | Typewriter mode (keep caret centered) | F9 | F9
+ | Zoom UI in / out / reset (with % HUD) | Ctrl + + / - / 0 | ⌘ + / - / 0
+ | Command palette (fuzzy search all commands) | Ctrl + Shift + K | ⌘ ⇧ K
  | Settings | Ctrl + , | ⌘ ,
- | Markdown cheatsheet | F1 | F1 or ⌘ /
+ | Searchable shortcuts & Markdown cheatsheet | F1 | F1 or ⌘ /
 
-### Editing
+### Markdown formatting & folding
+
+Every formatting shortcut is a toggle: press once on a selection to apply, press again to remove; with nothing selected, it acts on the word under the caret.
+ Converting a bullet list item or a contiguous group of non-blank lines to an ordered list automatically converts and renumbers the entire contiguous group.
+ | | Action | Windows / Linux | macOS
+ | Bold (or Ctrl/⌘+B with Writer preset) | Ctrl + Shift + B (or Ctrl + B) | ⌘ ⇧ B (or ⌘ B)
+ | Italic | Ctrl + I | ⌘ I
+ | Strikethrough | Ctrl + Shift + X | ⌘ ⇧ X
+ | Highlight (==text==) | Ctrl + Shift + H | ⌘ ⇧ H
+ | Inline code (`code`) | Ctrl + E | ⌘ E
+ | Insert link | Ctrl + K | ⌘ K
+ | Insert fenced code block (```) | Ctrl + Shift + C | ⌘ ⇧ C
+ | Headings 1–6 (H1–H6) | Ctrl + 1 … 6 | ⌘ 1 … 6
+ | Promote / Demote heading level | Ctrl + = / Ctrl + - | ⌘ = / ⌘ -
+ | Convert to plain paragraph | Ctrl + 0 | ⌘ 0
+ | Blockquote (> ) | Ctrl + Shift + Q | ⌘ ⇧ Q
+ | Bullet / Ordered / Task list | Ctrl + Shift + U / O / L | ⌘ ⇧ U / O / L
+ | Fold / Unfold current section or code block | Ctrl + Shift + [ / ] (rebindable) | ⌘ ⌥ [ / ] (rebindable)
+
+### Editing, search & productivity
  | | Action | Windows / Linux | macOS
  | Undo / Redo | Ctrl + Z / Ctrl + Y | ⌘ Z / ⌘ ⇧ Z
- | Copy as rich HTML | Ctrl + Shift + C | ⌘ ⇧ C
- | Find in file | Ctrl + F | ⌘ F
+ | Select All (inside code fence: 1st press selects code, 2nd selects all) | Ctrl + A | ⌘ A
+ | Soft line break inside list item (preserves list indentation) | Shift + Enter | Shift + Enter
+ | Find in file (press again to close) | Ctrl + F | ⌘ F
  | Find & Replace | Ctrl + H | ⌘ ⌥ F
- | Toggle word wrap (settings) | — | —
+ | Search in workspace folder | Ctrl + Shift + F | ⌘ ⇧ F
+ | Open today’s daily note | Ctrl + D | ⌘ D
+ | Quick Capture window | Ctrl + Alt + Shift + M | ⌘ ⌥ ⇧ M
+ | Formula editor | Ctrl + Alt + M | ⌘ ⌥ M
+ | Convert punctuation of selection (per Settings target style) | Ctrl + Alt + ; | ⌘ ⌥ ;
+ | AI rewrite selection | Ctrl + J | ⌘ J
 
+### Mouse tips
+
+- Ctrl/⌘ + Click on a link: opens the URL directly in your default browser; a plain click places the caret inside the link text for editing.
+- Double-click CJK text: segments Chinese, Japanese, and Korean words with Intl.Segmenter so double-clicking selects the word rather than the whole clause.
+- Triple-click a line: selects the full line without its trailing newline character, so copying and pasting never inserts an unwanted blank line.
+- Click any table cell in Live Edit: places the caret directly inside that exact row and column cell.
+### Drawing & mind map shortcuts
+
+- Drawing canvas: Esc cancels and closes; Ctrl/⌘ + Z undoes the last stroke. Open it with Insert → Draw… (see Drawing, Whiteboards & Mind Maps).
+- Markmap mindmap editor: Tab adds a child topic, Enter adds a sibling, F2 or double-click renames, Delete removes a topic, arrow keys navigate, Alt+↑ / Alt+↓ reorder siblings, and Esc closes the editor.
 ### Vim mode
 
-Enable in Settings → Vim mode. Once on, standard Vim modes (normal / insert /
- visual), motions (h j k l w b e), and operators (d y c)
- are available. Leader key is \.
+Enable in Settings → Editor → Vim mode. Standard Vim modes (normal / insert / visual), motions (h j k l w b e), and operators (d y c) are available. Leader key is \.
 
-### Command palette
+### Comments & feedback
 
-Hit Ctrl + Shift + K (⌘⇧K on Mac) to open the command palette —
- fuzzy search any action. Handy for shortcuts you forgot.
+Comments live on GitHub Discussions — sign in once with your GitHub account.
+
+Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous Markdown Syntax Reference Next → Settings Reference
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # CLI (`solomd` command)
+
+Home / Docs / AI & automation / Command-Line Tool
 
 ## SoloMD CLI
 
@@ -700,6 +759,8 @@ and add it to %PATH%.
  | solomd list [folder] | List Markdown files in the workspace (or a sub-folder).
  | solomd search <query> | Grep your notes. Returns paths + matching lines.
  | solomd cat <title|path> | Print a note to stdout — pipe into pandoc, fzf, anything.
+ | solomd stats [vault] [--json] | Compute vault-wide statistics (note count, total words, CJK/Latin characters, headings, tasks, wikilinks, tags) in human-readable or JSON format.
+ | solomd export <note> [--format pdf|html|docx|epub|odt|latex|rtf] [--toc] | Headless export of any note with optional Table of Contents generation.
  | solomd help | Show the full subcommand list.
 
 ### Examples
@@ -751,9 +812,23 @@ Open a note in the app (fuzzy title match), create a note, list files, grep the 
 
 Yes — solomd cat prints raw Markdown to stdout, so it composes with pandoc, fzf, grep, or anything else in a pipeline.
 
+### Comments & feedback
+
+Comments live on GitHub Discussions — sign in once with your GitHub account.
+
+Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous MCP Server Next → Snippets & Script Snippets
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
+
 
 
 # MCP server setup
+
+Home / Docs / AI & automation / MCP Server
 
 ## SoloMD MCP server
 
@@ -788,6 +863,7 @@ Most note apps treat AI as a feature inside the editor — paste in some
  | list_tags | All #tags in the vault, with usage count.
  | get_outline | Heading tree for a note — useful before a long edit.
  | write_note | Create or overwrite a file. Off by default — see below.
+ | edit_note | Replace exact text in a note (unique match unless replace_all). Off by default.
  | append_to_note | Append text to the end of an existing note. Off by default.
 
 ### Read-only by default
@@ -846,182 +922,332 @@ The MCP server itself is local — it reads files on disk and talks to your AI c
 
 About a minute: Settings → Integrations → MCP server → Copy Claude Desktop config → paste into the Claude Desktop config file and restart. The copied block already embeds the binary path and your current workspace.
 
+### Comments & feedback
+
+Comments live on GitHub Discussions — sign in once with your GitHub account.
+
+Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous AI Features Next → Command-Line Tool
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
+
 
 
 # Markdown syntax reference
 
+Home / Docs / Writing & editor / Markdown Syntax Reference
+
 ## Markdown Syntax Reference
 
-SoloMD supports CommonMark + GFM + a few common extensions.
- This page is a quick reference for what works.
-### Headings
+SoloMD supports CommonMark, GitHub Flavored Markdown (GFM), and rich writing extensions — all rendered in-place in Live Edit as well as in Split and Preview modes.
+
+### Headings & Auto-Numbering
 
 # H1
 ## H2
 ### H3
 #### H4
+ Tip: Use Paragraph → Auto-Number Headings (1 / 1.1 / 1.1.1) for a one-shot numbering pass, or turn on “Automatically number 1–6 headings” in Settings → General so hierarchical numbers update automatically whenever headings are added, deleted, or moved.
+
 ### Table of contents
 
 [TOC]
-Put [TOC] on a line by itself. SoloMD generates a linked,
- nested table of contents from the document headings and keeps it updated
- automatically in Preview.
-### Emphasis
+Put [TOC] on a line by itself to generate a linked, nested table of contents from the document headings.
+### Emphasis, Highlights & Sub/Superscripts
 
 *italic* or _italic_
 **bold** or __bold__
 ***bold italic***
 ~~strikethrough~~
+==highlighted text== (Ctrl/⌘ + Shift + H)
 `inline code`
-### Lists
+H~2~O (subscript) and X^2^ (superscript)
+<u>underline</u> and <kbd>Ctrl+S</kbd>
+### Lists, Task Lists & Indented Code Blocks
 
 - Unordered item
-- Another
- - Nested
+ - Nested item (Tab to indent, Shift+Tab to outdent)
 
-1. Ordered
-2. Items
+1. First item (Enter continues with 2. and auto-renumbers)
+2. Second item
+ Press Shift+Enter for a soft break to insert an aligned code fence inside the list:
+ ```python
+ print("Preserves list indentation and auto-pads multi-line pastes")
+ ```
 
 - [x] Completed task
-- [ ] Pending task
-### Links and images
+- [ ] Pending task #work 📅 2026-11-05 ⏫
+ Per-section numbering: ordered lists separated by headings, horizontal rules, code fences, or tables start fresh at 1., and typing 1. manually starts a new numbering run.
 
-[Link text](https://example.com)
-[Link with title](https://example.com "Tooltip")
+### WikiLinks, Links & Images
 
-![Alt text](path/to/image.png)
-![Alt](./_assets/screenshot.png "Caption")
-### Blockquotes
+[[Another Note]]
+[[folder/note|Custom Label]]
+[External link](https://solomd.app "Tooltip")
 
-> Single-line quote.
->
-> Multi-paragraph quote continues.
->
-> > Nested quote.
-### Code blocks
+![Alt text](./_assets/screenshot.png)
 
-```python
-def hello():
- print("world")
+In Live Edit, hold Ctrl (⌘ on macOS) and click a link to open it in your browser. Standalone images, images inside list items or blockquotes, linked images, and reference-style images all render in-place.
+
+### GitHub-style Callouts & Blockquotes
+
+> [!NOTE]
+> Supports NOTE, TIP, IMPORTANT, WARNING, and CAUTION callouts.
+
+> Regular blockquotes can also contain nested GFM tables in Live Edit and Preview.
+### Code Blocks
+
+```rust
+fn main() {
+ println!("Hello, SoloMD!");
+}
 ```
-Supported syntax highlighting: Python, JavaScript, TypeScript, Rust, Go,
- Java, C, C++, HTML, CSS, JSON, YAML, SQL, XML, Bash, and more via
- highlight.js.
+
+Typing ``` offers language autocomplete. Raw HTML tags (like <div> or <template>), math delimiters, and tables inside fenced code blocks stay completely inert. Pressing Ctrl/⌘ + A once inside a code block selects only the code block body; pressing it a second time selects the whole document.
+
 ### Tables
 
 | Left | Center | Right |
 | :--- | :----: | ----: |
 | a | b | c |
-| d | e | f |
-### Horizontal rule
 
----
-### Math (KaTeX)
+Click any cell in Live Edit to place the caret directly inside that row and column. The floating table toolbar lets you add/remove rows and columns or type exact Cols × Rows dimensions. Pasting cells from Excel or WPS converts them automatically into a Markdown table.
 
-Inline: $a^2 + b^2 = c^2$
-Block:
+### Math (KaTeX — $ and LaTeX \(...\))
+
+Inline: $a^2 + b^2 = c^2$ or \(a^2 + b^2 = c^2\)
+Block (supports $$...$$ or \[...\]):
 $$
 \int_0^\infty e^{-x^2} \, dx = \frac{\sqrt\pi}{2}
 $$
-### Mermaid diagrams
+### Mermaid, PlantUML, tldraw Whiteboards & Markmap Mind Maps
 
 ```mermaid
-graph TD
- A[Start] --> B{Decision}
+flowchart LR
+ A["Start (parentheses & colons auto-quoted)"] --> B{Decision}
  B -->|Yes| C[Done]
- B -->|No| D[Retry]
 ```
-Also supports sequence, class, state, ER, flowchart, gantt, pie, and
- more Mermaid diagram types.
-### Front-matter
+- Mermaid v11: supports flowcharts, sequence, class, state, ER, gantt, pie, and mindmap diagrams, with automatic quoting for labels containing @, (), or :.
+- PlantUML: ```plantuml blocks render through a PlantUML server and are off by default; enable Render PlantUML diagrams in Settings (the source is sent to that server).
+- tldraw Whiteboards: insert a ```tldraw block (or type /whiteboard) to embed an interactive drawing canvas stored directly inside your Markdown file.
+- Markmap mind maps: a ```markmap (or ```mm) block takes a # heading plus nested - bullets; hover the rendered map and click ✎ Edit Mindmap, double-click it, or use the chart right-click menu to open the graphical editor. See Drawing, Whiteboards & Mind Maps.
+### Footnotes & YAML Front-matter
 
-SoloMD recognizes YAML front-matter at the top of a file (it's hidden
- from the rendered preview):
 ---
-title: My Article
-date: 2026-04-24
+title: Weekly Notes
+date: 2026-11-02
 tags: [markdown, notes]
 ---
 
-# Content starts here
-### Not supported (yet)
+Here is a footnote reference[^1].
 
-- Obsidian-style [[wikilinks]], callouts
- (> [!note]), and embedded queries — render as plain text.
-- Typora-style ==highlight==, ^superscript^,
-~subscript~ — not parsed.
-- HTML inside markdown works but is sanitized for security when
- exporting.
+[^1]: Footnotes render cleanly and survive DOCX and PDF export.
+
+### Comments & feedback
+
+Comments live on GitHub Discussions — sign in once with your GitHub account.
+
+Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous The Editor Next → Keyboard Shortcuts
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # Export (Pandoc)
 
+Home / Docs / Files, images & export / Export & Copy
+
 ## Export & Copy
 
-Six ways to get your Markdown out of SoloMD.
-### Export menu (toolbar → Export)
- | | Format | Best for | Notes
- | HTML | Publishing, archives | Single-file HTML with inlined CSS. KaTeX + Mermaid render via CDN or bundled.
- | PDF | Sharing, printing | Generated with html2pdf.js, no external dependency.
- | PDF (Print) | System print dialog | Uses WebviewWindow::print(). Choose a printer or "Save as PDF".
- | DOCX | Word / Office sharing | True .docx, not HTML-in-Word. Tables, headings, math, code preserved.
- | Image (PNG) | Social, screenshots | Full rendered preview captured as a single PNG.
+Get your Markdown out to PDF, Word, standalone HTML, or the clipboard — and bring tables and lists in from Excel or Word.
+### Export menu (Toolbar → Export or File → Export)
+ | | Format | Best for | Highlights
+ | PDF (Text) | Formal reports, searchable & selectable PDFs | Native vector text and math rendering across macOS, Windows, Linux, Android, and iOS. Repeats table headers across pages, supports an optional table-of-contents page with page numbers (Settings → PDF), and inlines your active custom theme and custom.css.
+ | PDF (Image) | Pixel-identical layout to the preview | Avoids slicing through lines of text or table rows at page breaks, and embeds web images and diagrams reliably.
+ | Word (.docx) | Office collaboration & formal submissions | True .docx structure: native Word math equations, ==highlight==, underline, sub/superscripts, <kbd>, callouts, footnotes, embedded local/web images, Mermaid/PlantUML diagrams, and independent ordered-list numbering per section.
+ | Standalone HTML | Offline sharing & single-file archives | Truly self-contained: local images are embedded, Mermaid diagrams are embedded as inline SVG, and KaTeX math styles/fonts plus your custom theme CSS are inlined so it opens offline instantly.
+ | Image (PNG) | Social sharing & long screenshots | Captures the full rendered document as a single high-DPI PNG.
 
-### Copy to clipboard (toolbar → Copy split-button)
- | | Format | Best for
- | Rich HTML (default) | Paste into WeChat 公众号 / Notion / Confluence / Slack — keeps styling.
- | Markdown | Paste into another Markdown editor, GitHub issue, Discord.
- | Plain text | Strip all formatting — just the prose.
- | Image | Quick visual share to Twitter / 微博.
+### Copy to clipboard (Edit menu or right-click menu)
+ | | Action | Best for
+ | Copy as Word | Pasting straight into Microsoft Word, WPS Office, or Apple Pages with native MathML equations, clean code blocks, and proper hanging-indent lists.
+ | Copy as Rich HTML | Pasting into WeChat 公众号, Notion, Confluence, Feishu, or Slack while keeping theme styling.
+ | Code block copy | Clicking Copy, dragging to select, or pressing Ctrl/⌘ A inside an indented code block automatically strips the fence’s leading alignment spaces (and normalizes to CRLF on Windows for legacy Win32 apps).
 
-### Print (Ctrl/⌘ + P)
+### Pasting & importing from Excel, WPS, and Word
 
-Opens the native system print dialog. On macOS uses NSPrintOperation;
- on Windows uses the WebView2 print controller; on Linux uses WebKitGTK's print.
- The content sent to the printer is a clean render of your Markdown — no toolbar,
- no sidebar, just the document.
+- Excel / WPS spreadsheet cells → Markdown table: copy any multi-cell range in Excel, WPS, Numbers, or a web table and press Ctrl/⌘ V in SoloMD to insert a formatted Markdown table instead of a bitmap image.
+- Word multi-level lists → Markdown lists: pasting numbered or bulleted lists from Word or WPS converts them cleanly into Markdown list syntax.
+- Open .docx / .html files directly: opening a Word or HTML document from File → Open or the file tree imports it as clean Markdown.
+### Dedicated Print (Ctrl/⌘ + P)
 
- Tip: from the print dialog, choose "Save as PDF" for a
- system-quality PDF (often better layout than the built-in PDF exporter).
+Opens the native system print dialog across all platforms, separate from “Export as PDF”. Only the clean rendered document is sent to the printer.
 
-### Image paste & embedding
+### CJK and legacy encodings
 
-When you paste or drag an image into SoloMD, it's saved to a
-_assets/ folder next to your document (if the file is saved)
- and a relative Markdown image link is inserted:
-
-![](_assets/20260423-145520.png)
-
-Works with copy-from-browser, screenshots from Snipping Tool / ⌘⇧4, and
- drag from Finder / Explorer.
-
-### CJK and encoding
-
-SoloMD auto-detects UTF-8, GBK, Big5, Shift-JIS, EUC-KR, and a few others
- when reading files. It saves in the source file's encoding by default
- (set per-tab in the status bar), so you don't accidentally convert
- legacy files to UTF-8.
+SoloMD auto-detects UTF-8, UTF-16 (LE/BE), GBK / GB18030, Big5, Shift-JIS, and EUC-KR when reading files, and saves back in the source file’s original encoding by default.
 
 ### Frequently asked questions
 
 #### Which export formats are built in, and which need Pandoc?
 
-HTML, PDF, DOCX and PNG export are built in with no external dependency. EPUB, ODT, LaTeX and RTF go through Pandoc, which SoloMD looks up on your PATH.
+HTML, PDF (vector text and image), DOCX, PNG, and TextBundle (.textpack) export are built in with zero external dependencies across desktop and mobile (Android & iOS). EPUB, ODT, LaTeX (.tex), and RTF go through Pandoc if installed on your PATH.
 
-#### Do math and diagrams survive export?
+#### Can I export a single note or an entire folder as a merged book with a Table of Contents and Bookmark Sidebar?
 
-Yes — KaTeX math and Mermaid diagrams render in HTML and PDF exports, and DOCX export preserves tables, headings, math and code as real Word structures (a true .docx, not HTML pasted into Word). Images are embedded in the .docx file.
+Yes — the Unified Export Center (File → Custom Export / Folder Export) supports all 9 formats for both single notes and folders (either 1-to-1 mirrored subfolder export or merged into a single book). Two unified toggles let you include a Bookmark Sidebar (for HTML, a collapsible hierarchical bookmark tree + offline full-text search panel; for PDF, UTF-16BE outlines) and a clickable Leading Table of Contents Page with page numbers.
 
-#### How do I paste styled content into WeChat 公众号 or Notion?
+#### Do math equations, highlights, callouts, diagrams, and custom Word templates survive DOCX export?
 
-Use the Copy split-button → Rich HTML. It carries the rendered styling with the content, so pasting into 公众号, Notion, Confluence or Slack keeps formatting.
+Yes — SoloMD generates a true .docx file where KaTeX math becomes native editable Word equations (MathML), Mermaid and PlantUML diagrams are embedded as crisp images, ==highlights==, sub/superscripts, callouts, task checkboxes (☐/☑), and footnotes are preserved, and you can mount your own custom .docx reference template to apply your organization’s fonts, heading styles, and page margins.
+
+#### How do I paste styled content with equations into Microsoft Word, WPS, Notion, or WeChat?
+
+For Word, WPS, or Pages, use Edit (or right-click) → “Copy as Word”, which promotes clean MathML equations and hanging-indent lists for Word. For WeChat 公众号, Notion, Confluence, or Slack, use “Copy as Rich HTML”.
+
+#### Why does pasting from Excel or WPS produce a Markdown table instead of a screenshot?
+
+SoloMD inspects clipboard HTML <table> and TSV data first (including multi-line cells and colspan) and converts spreadsheet ranges directly into aligned Markdown tables rather than pasting the fallback bitmap image.
+
+### Comments & feedback
+
+Comments live on GitHub Discussions — sign in once with your GitHub account.
+
+Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →
+
+On this page ← Previous Images, Sizing & Image Hosting Next → Sync, History & Encrypted Cloud Backup
+
+Still can’t find what you need?
+Tell us what you were trying to do — open an issue or start a discussion on GitHub and we will point you to the answer.
+ Open an issue Ask on GitHub Discussions
 
 
 
 # Sync setup
 
+v5.2
+## Sync & Encrypted Backup.Your Cloud Drive. Your GitHub. Free.
 
+We never wanted SoloMD to become a subscription SaaS.
+ In v5.0, alongside GitHub / Gitea sync, we added three zero-knowledge end-to-end encrypted personal cloud drive backup & sync modes (sponsored by @tyysoft 太阳雨) — whether you use OneDrive, Dropbox, iCloud, Nutstore, Baidu Netdisk, Aliyun Drive, Nextcloud, or Synology NAS, your cloud provider only ever sees XChaCha20-Poly1305 ciphertext.
+
+ Step-by-step Sync Setup Guide → v5.2 Release Notes Download SoloMD
+
+ 🛡️
+### Personal Cloud Drive E2EE Vault & Direct OpenAPI (New in v5.0)
+
+Three end-to-end encrypted (Argon2id + XChaCha20-Poly1305) personal cloud drive modes built right in:
+ (1) Local Cloud Drive Encrypted Vault (point SoloMD at any folder synced by OneDrive, iCloud Drive, Dropbox, Google Drive, Baidu Netdisk, Aliyun Drive, Quark Drive, or Nutstore to write .enc ciphertext);
+ (2) Direct Cloud Drive OpenAPI (clientless encrypted archive solomd-vault.enc hiding even filenames via OneDrive Graph API, Dropbox API, Baidu Netdisk OpenAPI, or Aliyun Drive OpenAPI);
+ (3) WebDAV E2EE Sync (Nutstore, Nextcloud, Synology NAS, AList/OpenList).
+
+Supports automatic encrypted backup on every note save and one-click decryption across all your devices with the same passphrase.
+
+ ☁️
+### GitHub-backed sync
+
+Paste a Personal Access Token (kept in your OS keychain). Pick an
+ existing repo or let SoloMD create a fresh private one. Auto-push
+ 5s after every save, auto-pull on a 5/15/30/60min interval.
+ Conflict resolver in the History panel: Use Mine / Use GitHub /
+ Keep Both, per file.
+
+Built on libgit2 + the v2.2 AutoGit foundation. No
+ system git binary needed. GitLab, Gitea, or any HTTPS git URL
+ also works — the underlying push / pull is provider-agnostic.
+
+ 🔒
+### End-to-end encrypted (optional)
+
+Tick "Encrypt before push" + set a passphrase. The remote sees
+ only ciphertext: SLMD magic, 24-byte XChaCha20
+ nonce, 16-byte Poly1305 tag. Argon2id derives the key.
+
+Plaintext stays on your device — search, RAG, AI rewrite all keep
+ working. Salt + KDF params travel inside the encrypted repo, so
+ a second device with the same passphrase derives the same key.
+
+ 🗂️
+### Already in iCloud / Dropbox / OneDrive?
+
+v3.0 detects when your workspace is inside a known cloud-sync
+ folder and surfaces a banner — Apple / Dropbox / Microsoft are
+ already doing the file-level sync.
+
+We add per-device session restore on top:
+.solomd/session.<deviceId>.json tracks open tabs;
+ another device opens the same workspace and gets a one-click
+ "Restore tabs from Mac mini" prompt.
+
+ 🌐
+### Public read-only share
+
+One command-palette entry copies a
+solomd.app/share/?repo=you/notes&path=note.md
+link. Anyone with the URL gets a clean Markdown render — fetched
+ from raw.githubusercontent.com, sanitized via
+ DOMPurify, no SoloMD server in the loop.
+
+Public repos only — for private notes, the page surfaces a clear
+ "may be private" message instead of silently 404-ing.
+
+### vs. the alternatives
+ | | | SoloMD v5.2 | Obsidian Sync | iCloud-only
+ | Data lives on | Your Cloud Drive / WebDAV / GitHub | Obsidian's servers | Apple's servers
+ | Price | Free | $96 / year | Free up to 5 GB
+ | End-to-end encrypted | ✅ Argon2id + XChaCha20-Poly1305 | ✅ optional | ❌
+ | Per-file version history | Full git log | 1 year | 30 days
+ | Multi-provider | OneDrive / Dropbox / Nutstore / Baidu / Aliyun / WebDAV / GitHub | Obsidian only | Apple only
+ | Subscription | No | Yes | Past 5 GB
+ | Public share link | ✅ built in | ✅ Obsidian Publish ($120/yr) | ❌
+
+### Get started in 60 seconds
+
+- Open SoloMD → Settings → GitHub Sync.
+- Click Get a token — opens GitHub's token page with the right scope (repo) pre-filled.
+- Paste the ghp_… token, save.
+- Pick an existing repo or click Create & link for a fresh private one.
+- (Optional) Tick Encrypt before push + set passphrase.
+- Save a note. Watch the toast: "Pushed to GitHub." That's it.
+
+### Honest answers
+
+#### What if I lose my passphrase?
+
+Your encrypted vault is unrecoverable. We can't help — that's the entire point of E2EE. Write the passphrase down somewhere safe BEFORE you encrypt anything.
+
+#### What if SoloMD shuts down?
+
+Your vault is a normal git repo on GitHub. Clone it with git clone. Open the .md files in any editor. Even with E2EE on, the format is documented above and the encryption is standard XChaCha20-Poly1305 — you can write a 30-line decrypt script if you have to.
+
+#### Why GitHub specifically?
+
+Because everyone in our user base already has a GitHub account. We considered self-hosted options (NextCloud, custom S3) — they all add a setup step we don't want to be on the hook for. GitLab + Gitea are first-class fallbacks for users who don't trust GitHub.
+
+#### Will sync ever cost money?
+
+The sync feature won't. There's no SoloMD-side infrastructure that needs paying for — your data flows between you and GitHub, and we just orchestrate. (GitHub itself charges for >1 GB private storage; that's between you and them.)
+
+#### Does sync work on iPad?
+
+SoloMD for iPad / iOS is on the App Store now. Notes live in the Files app, so any folder the Files app can reach — iCloud Drive first among them — syncs across devices; open the same folder on macOS and cloud-folder mode picks it up.
+
+#### The first time I push, macOS asks me for my password — what is that?
+
+That's macOS Keychain Access asking SoloMD's permission to read your saved GitHub token. Two prompts may appear: one for the GitHub token, one for the encryption key (only if you turned on E2EE). Click "Always Allow" (not "Allow") on each — that whitelists SoloMD permanently and you'll never see the prompt again. If you click "Allow" once, every push re-prompts because Keychain treats one-time authorization literally.
+SoloMD never sends your password anywhere. It's macOS's authorization dialog, not ours; we don't even see what you typed.
+
+#### I'm in China and push times out — what do I do?
+
+github.com is unreliable from mainland China. SoloMD has a built-in proxy field: Settings → GitHub Sync → Advanced → HTTPS proxy. Paste your local proxy URL like http://127.0.0.1:7897 (Clash/Surge default) or socks5://127.0.0.1:1080. push and pull will route through that proxy.
+Don't bother with shell HTTPS_PROXY exports — Tauri apps launched from Finder/Dock don't inherit shell env. The Settings field is the right place.
 
 
 
@@ -1032,20 +1258,38 @@ Use the Copy split-button → Rich HTML. It carries the rendered styling with th
 Last updated: 2026-04-18
 ### Summary
 
-SoloMD is a local-first Markdown editor that collects no personal data of any kind.
- Your notes never leave your device.
+SoloMD is a local-first Markdown editor. Your notes never leave your device
+unless you send them somewhere yourself. The versions downloaded from our website and other
+ stores send anonymous usage statistics, described below, which you can switch off at any time;
+ the App Store versions send none.
 
 ### Data We Collect
 
- None. SoloMD does not collect, store, transmit, or share any personal data
- or device identifiers. The app has no account system, no analytics, no advertising, and no
- telemetry.
+ Anonymous usage statistics. Unless you turn it off — Settings → Advanced →
+Send anonymous usage data — SoloMD sends a small event to our own server
+ (solomd.app) when it starts and when you use certain features: which export format, view mode
+ or theme you picked, and the Chinese proofreading tool. Each event carries the event name, the
+ app version, the operating system, the interface language and a random identifier generated
+ on your device (it changes if you clear the app's data). It never contains your notes, file
+ names or paths, and the server does not store your IP address or user agent. The app shows a
+ notice about this on first launch.
+
+ The App Store versions (iPhone, iPad and the Mac App Store) send no usage data at
+ all — the code that sends it is switched off in those builds, and they have no such
+ setting.
+
+There is no account system and no advertising, and nothing is shared with or sold to third
+ parties.
 
 ### Data You Create
 
 All text, images, and files you create or open in SoloMD are stored locally on your device —
  inside the app's sandbox on iOS, or in folders you choose on macOS, Windows, and Linux.
- SoloMD does not transmit this content to any server.
+ SoloMD does not upload this content to us.
+
+Features you set up yourself send what you choose directly to the service you chose: the AI
+ provider you configure with your own key (or a local Ollama), GitHub / Gitea sync to your own
+ repository, and an image host you configure. We never see that traffic.
 
 ### Permissions We Request
 
@@ -1056,6 +1300,15 @@ SoloMD only uses system permissions required for its core editing function:
 
 We do not request contacts, location, microphone, camera, calendar, Bluetooth, or any
  other permission.
+
+### This Website
+
+solomd.app sets no cookies and runs no third-party analytics. One exception, used only when
+ you arrive through a promoter's referral link (a link ending in ?ref=<code>,
+ see /promote): the site records that a visit — and, within 30 days, a
+ download — came from that code, together with the page path and a random identifier kept in
+ your browser's local storage. No IP address, user agent or other device information is
+ stored. Visits without a referral code send nothing.
 
 ### Third Parties
 
@@ -1461,15 +1714,846 @@ Schema is the source of truth in
 
 # What's new (v4.0 – v4.8 release notes)
 
-v4.14.8 Oct 2026
-## The editor where agents live.
+v5.6.2 Dec 2026
+## A calmer place to write.
 
-v4.0 is the agent-native author release. The
- agent goes from "external tool you run a CLI for" to a
- first-class editor surface — works continuously, across multiple
- vaults, with full visibility, replay, and rollback. Everything
- below is in core. No plugin tax. ~15 MB still.
- ⬇ Download v4.14.8 (Mac) Download (Windows) All assets →
+5.0 is a redesign of every screen — a quiet window on the desktop, a real phone app on iPhone and Android, an iPad layout that gets out of the way — plus a full regression pass across every platform before it shipped.
+ ⬇ Download v5.6.2 (Mac) Download (Windows) All assets →
+ SoloMD 5.x (Latest) 57 SoloMD 4.x Archive 51 All Releases 108
+
+SoloMD 5.3
+### Writing first. Tools out of the way.
+
+5.0 redesigns every surface: a quieter window, a centered reading column, formatting right where you select — and the same feel on all five platforms.
+
+Pure WYSIWYG
+Zero syntax flicker · YAML cards · Inline tables
+
+9-Format Export
+Vector PDF · Word .docx · Offline HTML · EPUB
+
+Free 5-Platform Sync
+iCloud · OneDrive · WebDAV · S3/R2 · Git E2EE
+
+Local AI & 16-Tool MCP
+OPR auto-detect · 20+ BYOK · On-device RAG
+
+#### A quieter window
+
+The toolbar folds into a single header row, the status bar becomes a small word-count pill, and your text sits in a centered column. Fold arrows show up only when you reach for them.
+
+#### Format what you select
+
+Select a phrase and bold, link, heading and quote float right beside it — no shortcut to remember, no menu to dig through.
+
+#### Source and preview, side by side
+
+Split puts your Markdown next to the rendered page, scrolling together. Live, Source, Split and Preview are one click apart.
+
+### Five platforms. One calm.
+
+macOS, Windows, Linux, iPhone and iPad, Android — the same window, the same shortcuts, the same Markdown files.
+ Windows
+ iPad
+ iPhone
+
+ v5.6.2
+ Dec 2026
+
+### 5.6.2 — Document minimap (#892) & full-page preview stepping (#437), per-folder Git sync targets (#877), bilingual punctuation conversion & drawing canvas, graphical Markmap editor (#887), JavaScript script snippets (#888) & new ${version} / ${winver} variables (#890), plus chart, search, rewrite, sync, platform & custom theme CSS colour fixes (#875–#897).
+
+- Minimap & Page Stepping (#892 / #437): added a document minimap beside the editor (on by default on desktop) and an optional minimap for Preview and Reading views with click/drag jump, wheel scrolling, keyboard support and an adjustable 48–140 px width; Preview PageUp / PageDown now step a full visible page (computed from line-height, overlapping one line).
+
+- Per-Folder Git Sync Targets (#877): bind different folders under one workspace root to their own Git repositories; saves and mutations route to the most specific enabled target, with per-target status, push/pull, auto-push timers and encryption support.
+
+- Writing Tools & Markmap Editor (#887): bilingual Chinese ↔ English punctuation conversion for the selection via the command palette or ⌘⌥; / Ctrl+Alt+; (skipping code, math, links, URLs and file names, optional auto-convert on paste); a new Drawing canvas (freehand, rectangle/square, circle) from the Insert menu that saves results straight to attachments as PNG; and a graphical editor for markmap code-fence mindmaps with keyboard navigation and write-back to the fence.
+
+- Script Snippets & Variables (#888 / #890): snippets can run JavaScript with async main, top-level await, editor read/mutate helpers, dialogs, commands, logs, progress and window APIs plus built-in API docs; added ${version} (SoloMD version) and ${winver} (OS version) snippet variables.
+
+- Diagrams, Search, Rewrite & Tabs (#878–#880, #884–#886, #889, #891, #894, #895): chart click-to-zoom is now opt-in with a right-click menu (Zoom, Copy as image, Edit diagram); fixed Excalidraw → PDF export sizing; filtered noisy semantic-search hits, highlighted regex results in the target note and focused an already-open tab instead of reopening; inline sidebar search with results dropdown (↑ / ↓ + Enter); AI rewrite submenus with presets, quick commands, a custom-prompt dialog and mnemonic keys; optional table toolbar that follows the active cell; double-click a tab to close it.
+
+- Sync & Platform Fixes (#875, #876, #881, #882, #893, #896): Baidu Netdisk sync speedups (batched file metadata up to 100 fs_ids, up to 4 concurrent uploads, SHA-256 reuse for local renames, concurrent chunk copy/delete); AppImage update metadata + .zsync and a glibc 2.28–compatible build; Windows trailing-dot opener deny-list bypass fix, stray command registry value removed and non-advertised .md associations so double-clicking a note works after upgrades; in-app updates surface failure and cancel outcomes; fixed Windows multi-cursor punctuation via changeByRange; PDF document-properties title resolves root folder name → first H1 → file name.
+
+- Custom Theme CSS (#897): theme variables --md-link, --md-url, --md-code, --md-list, --md-hr, --md-strong and --md-em now apply consistently in CodeMirror Live Edit, the legacy live preview, the Windows plain-block editor (including “always show markers”), the Preview pane, HTML/PDF export and bare-URL / autolink styling; task-list dashes, list prefixes and links inherit the matching variables.
+
+ v5.6.1
+ Dec 2026
+
+### 5.6.1 — Unified right-sidebar search & semantic matching (#868 / #869), GitHub Sync Windows ↔ iOS branch bootstrap (#872), tldraw diagram export everywhere (#870), Daily Notes sync ordering (#850), Mod+U underline fix (#867), rounded active-line pill & theme overrides (#871), plus context menu access keys & sidebar toggles (#863 / #873 / #874).
+
+- Unified Search & Semantic Find (#868 / #869): converged global/folder search onto the right-sidebar Search Panel with 3-way scope switching (Current Note / Current Folder / Entire Vault), collapsible file groups, and Semantic / Regex / Case / Whole-Word toggles; kept docked Search Panel open on Escape, bound F3 / Shift+F3, and added semantic matching to in-note find bars.
+
+- GitHub Sync Windows ↔ iOS (#872) & Daily Notes (#850): bootstrap unborn local workspace branches from non-empty remote HEAD, auto-clean untracked bootstrap collisions, and show a branch picker on first connect; wait for startup cloud pull to settle before auto-organizing flat daily notes into YYYY/MM folders.
+
+- Tldraw Export (#870) & Editor / Theme Polish (#867 / #871): render tldraw interactive whiteboards to standalone SVG/PNG across HTML, DOCX, PDF, PNG, and Print; filter historyKeymap so Mod+U underline is never shadowed by undoSelection; 4-corner rounded active-line highlight pill behind prose; let UI blockquote/code color pickers override custom CSS themes (leaving Callouts intact) and add quote variables across all 17 theme CSS files.
+
+- Context Menus & Right Sidebar (#863 / #873 / #874): mnemonic letter access keys on tab context menus, I/E/C/D/A/T access keys + bottom pin section in Snippets menu, and unchecking inactive panes in vertical right-sidebar tab mode.
+
+ v5.6.0
+ Dec 2026
+
+### 5.6.0 — Interactive Excalidraw canvas, multi-model AI assistant (#849), block type switcher (#851), MCP edit_note tool (#854), pinned snippets & shortcuts (#848 / #856 / #857), Edit ↔ Preview scroll sync (#864), offline rename recovery & system root cert trust (#860 / #865 / #866), plus HTML preview CDN assets & PDF TOC link fixes (#852 / #858 / #859).
+
+- Interactive Excalidraw Canvas & Block Switcher (#851): embed and edit Excalidraw whiteboards directly inside Markdown notes and standalone .excalidraw files; convert any line between headings, paragraphs, lists, tasks, and callouts via the inline block switcher.
+
+- Multi-Model AI Assistant (#849) & MCP edit_note (#854): switch saved model profiles and providers on the fly across Ask / Edit / Agent modes with @note mentions, collapsible reasoning cards, and thinking effort controls; new MCP edit_note tool for targeted exact replacements preserving BOM/CRLF.
+
+- Pinned Snippets & Shortcuts (#848 / #855 / #856 / #857): pin and unpin snippets to the top of the panel; added Mod+Alt+0 paragraph conversion, /toc slash block, Alt+1…0 right-sidebar pane switching, and fixed Mod+U underline in CodeMirror.
+
+- Cloud Sync, Self-Signed TLS & Security (#858 / #860 / #865 / #866): recover cleanly from interrupted offline directory renames; retry stale Baidu Netdisk fs_id and keep pulling on per-file errors; trust system root certificates with cached macOS HTTP clients; execute custom image uploaders without spawning a shell.
+
+- Scroll Sync, HTML CDN Preview & PDF TOC (#850 / #852 / #859 / #861–#864): aligned data-source-line across inline HTML blocks for Edit ↔ Preview scroll sync; serve desktop HTML previews via solomd-html protocol for external CDN assets under a strict sandbox; fixed PDF TOC anchor collisions, Daily Notes year/month grouping, TOC scroll-to-top, and tab/snippet menu polish.
+
+ v5.5.6
+ Dec 2026
+
+### 5.5.6 — Live Edit [TOC] and Obsidian note/block embeds (#836 / #837), Typora-style in-place code block editing (#774), folder-rename sync fixes (#839 / #843 / #845), GitHub CDN path/filename templates (#847), Windows system proxy for AI clients (#840), restore-on-open for minimized windows (#842), and a complete set of Linux packages.
+
+- Live Edit upgrades (#774 / #836 / #837): [TOC] widget, Obsidian ![[note]] and block embeds, and Typora-style in-place editing of fenced code blocks.
+
+- Folder-rename sync fixes (#839 / #843 / #845): monotonic tombstone revisions so repeated renames no longer block another device; renaming a folder on one device while editing the old path on another is handled as a per-file conflict.
+
+- GitHub CDN uploader & AI gateways (#840 / #841 / #847): custom save directory and filename templates, Windows system proxy for every AI client, and gateway model probes that work with non-standard endpoints.
+
+- Window, snippets & security (#838 / #842 / #846): double-clicking a Markdown file restores a minimized window, snippets JSON import/export, MiniMax-M4 support, and an automated Issue Security Guard against ClickFix comments.
+
+- Complete Linux packages: fixed a release-pipeline script bug in the glibc 2.28 job so .deb / .rpm / .flatpak and the Windows ARM64 MSI ship together, plus new glibc 2.28 AppImage / deb builds.
+
+ v5.5.4
+ Dec 2026
+
+### 5.5.4 — Unified cloud sync auth recovery & Baidu errno=-6 fast-fail (#834 / #835), scrollable full conflict file list & Space/Enter confirm (#831 / #832), deleted-folder resurrection guard (#833), and CommonMark HTML block / Live Edit callout / blockquote code block & PDF image scale fixes (#823 / #836).
+
+- Unified Cloud Sync Auth Recovery & Fast-Fail (#834 / #835): added unified guided recovery for expired OAuth sessions, WebDAV/R2 auth failures, encryption passphrase mismatches, and missing vault folders; fast-failed Baidu Netdisk errno=-6 auth expiry, unblocked stuck 5% sync progress UI, and added sync trigger/failure logs.
+
+- Safer Conflict Modal UX & Deleted-Folder Guard (#831 / #832 / #833): displayed the complete conflict file list with vertical scrolling, enabled Space/Enter confirmation in the conflict fix dialog, and prevented remotely deleted folders from resurrecting on partial pushes.
+
+- Markdown Rendering & PDF Image Scale (#823 / #836): fixed rendering of unclosed CommonMark HTML blocks, Live Edit callouts, and blockquote-nested fenced code blocks, and preserved natural image scale in PDF exports.
+
+ v5.5.3
+ Dec 2026
+
+### 5.5.3 — Linux startup crash fix (#828), cloud sync reliability & readable conflict guard (#817 / #818 / #821 / #827 / #829), unified daily diagnostic logs (#824), Obsidian block refs & YYYY/MM daily notes (#814 / #825 / #830), external reload scroll preservation (#820), plus MDZip, PDF HiDPI scaling, FileTree sort & Windows updater fixes (#819 / #822 / #823 / #826).
+
+- Linux Startup Crash Fix (#828): fixed the v5.5.2 Linux startup SIGSEGV in linux_a11y.rs with gio 0.18 compatibility.
+
+- Cloud Sync Reliability, Conflict Guard & Unified Logs (#817 / #818 / #821 / #824 / #827 / #829): fixed 0-upload conflict-blocked push handling, Baidu listall shard capture, cross-dir move disambiguation, folder rename order snapshots, false removed/moved alerts, and remote delete residue; upgraded SyncConflictGuardModal readability; unified daily logs to solomd(<dev_id>)_YYYY-MM-DD.log covering lifecycle, network, updater, and local file operations.
+
+- Obsidian Block Refs, Daily Notes Subfolders & Reload Scroll Preservation (#814 / #820 / #825 / #830): added Obsidian #^block-id and workspace/absolute wikilink & local image support; added YYYY/MM nested subfolder support for Daily Notes; preserved reading anchor and scroll position across AI/external file reloads via minimal diff & anchor matching.
+
+- MDZip, PDF HiDPI Scaling, FileTree Sort & Windows Updater (#819 / #822 / #823 / #826): preserved unknown producer.application fields and symlink safety in .mdz archives with shared Apple UTI org.mdzip.mdz; skipped standalone PDF TOC pages for <2-heading notes and scaled HiDPI/Retina PNG screenshots via pHYs metadata; added 1-level folder Sort submenu, expanded Unused Assets scanning, and hardened Windows 10/11 Unicode & custom-dir MSI auto-relaunch.
+
+ v5.5.2
+ Dec 2026
+
+### 5.5.2 — Auto-relaunch & one-shot session restore after updates (Discussion #816), auto-upload resolved sync conflicts & unified Device ID (#810 / #811 / #812), hardened local image fallbacks (#814), Enter/Space delete modal confirm (#813), and Virtual Workspace row layout fix (#815).
+
+- Auto-Relaunch & One-Shot Session Restore (Discussion #816): added an autoRelaunchAfterUpdate setting (default ON) that persists open tabs and split-pane tiles before installing an update, relaunches automatically (including a Windows MSI relaunch helper), and restores your exact session once.
+
+- Auto-Upload Resolved Conflicts & Unified Device ID (#810 / #811 / #812): resolving a sync conflict invalidates the local hash cache, triggers a fast cloud push with upload toast (or offers a manual upload button), and commits via AutoGit; added the uppercase ${uuid} snippet variable and unified Settings, Snippets, and Sync Log device IDs onto the same backend identifier.
+
+- Local Image Fallbacks, Keyboard Delete Confirm & Virtual Workspace (#813 / #814 / #815): hardened local ./image resolution under imageRoot with IPC binary data-URL recovery when asset:// fails; enabled Enter/Space confirmation in the FileTree delete modal; fixed Virtual Workspace multi-line subtitle clipping/overlap.
+
+ v5.5.1
+ Dec 2026
+
+### 5.5.1 — Side-by-side sync conflict diff & resizable merge modal (#804 / #809), Live Edit fenced code runner (#751), FileTree multi-select batch delete (#806), CJK proofread code/HTML/frontmatter exclusions (#805), and multi-device sync race fixes (#807 / #808).
+
+- Side-by-Side Sync Conflict Diff & Resizable Modal (#804 / #809): upgraded SyncConflictModal into a resizable, draggable, size-persisted dialog with a pinpoint side-by-side diff kernel (CJK + ASCII inline highlights, collapsible equal regions, per-hunk left/right/both choices, and manual-edit guards); all 3 command-palette manual pull actions now open it automatically on conflicts.
+
+- Live Edit Code Block Runner (#751): added an inline Run button and position-tracked output widget directly inside CodeMirror Live Edit mode that follows edits above the block while running, with one-click copy and clear.
+
+- FileTree Multi-Select Batch Delete (#806): batch-delete multi-selected files, folders, and mixed selections via context menu or keyboard Delete with nested-path pruning, batch summary confirmation, and accurate Undo restoration.
+
+- CJK Proofread Exclusions & Sync Race Fixes (#805 / #807 / #808): excluded fenced code blocks, inline code, YAML frontmatter, and HTML tags from CJK proofreading; fixed in-flight local-delete resurrection, Cloud Vault stale file cleanup, Baidu Netdisk stale fs_id shard retry, and preserved remotely removed/renamed local_base entries until Pull reconciles them.
+
+ v5.5.0
+ Dec 2026
+
+### 5.5.0 — Sharded Collaborative Sync Engine v2 (#757 / #792 / #797), full MDZip (.mdz) container support (#798), unused _assets/ cleanup (#759), image consolidation (#794), opt-in local code runner (#751), plus table/KaTeX, FileTree access keys, and Linux window geometry fixes (#791 / #793 / #796 / #799).
+
+- Sharded Collaborative Sync Engine v2 (#757 / #792 / #797): upgraded all 8 sync backends to per-device manifest_<client_id>.json shards with compatible manifest.json dual-write, clock-skew-proof logical rev / prev_sha256, concurrent fork & same-name creation (add/add) conflict protection, file/directory tombstones, stale shard GC, pre-rename sharded checks, and a v2 shard status badge.
+
+- MDZip (.mdz) Single-File Container Support (#798): full support for opening, editing (with assets/ image paste routing), §14.1 in-place preserving save, Save As, Export Center export, and OS file associations for .mdz archives, with §5.5 entry-point discovery and §13 ZIP-bomb/traversal/symlink protections.
+
+- Unused Assets Cleanup, Image Consolidation & Code Runner (#759 / #794 / #751): added a manual _assets/ unused images & attachments scanner with Trash cleanup and sync propagation; added auto-prompt & on-demand image consolidation into the configured attachments folder; added an opt-in local fenced code block runner (default OFF) with timeout/output caps and collapsible output panel.
+
+- Editor, FileTree & Cross-Platform Fixes (#791 / #793 / #796 / #799 / #795 / Discussions #627 & #762): fixed active-line highlight, table alignment, split/preview table rendering, and live-table inline KaTeX cold-open race; added single-letter FileTree context-menu access keys with Windows IME compatibility; fixed Linux/GTK (e.g. deepin 25) window geometry persistence and DPI-aware fresh-install sizes; preferred ~/.config/opencode/opencode.json on Windows and credited community promoter Alan Hsu (xsoway).
+
+ v5.4.12
+ Dec 2026
+
+### 5.4.12 — Cloud Sync Repair Upload & rename conflict protection (#782 / #786 / #787), sandboxed live HTML preview (#785), macOS Magic Trackpad tap-to-click guard (#788), white PDF print margins across all 5 dark themes (#790), Windows 150% DPI height fix (#783), and Linux updater package detection (#789).
+
+- Cloud Sync Repair Upload & Rename Conflict Protection (#782 / #786 / #787): added Repair Upload mode across Cloud API, WebDAV, and Cloud Vault to restore missing remote files safely; added file & folder rename conflict protection with a 4s-timeout pre-rename cloud guard, offline-rename upload blocker, zero dual-live pull conflict pairing, and automatic exclusion of conflict copies.
+
+- Sandboxed Live HTML Preview (#785): .html / .htm tabs now support Split, Preview, and Reading modes inside a sandboxed iframe (never granting allow-same-origin).
+
+- Cross-Platform & Print Fixes (#783 / #788 / #789 / #790): upgraded tao to 0.37.3 to stop Windows 150% DPI +43px height growth on restart; hardened macOS external Trackpad tap-to-click across FileTree, PaneTabBar, and Toolbar; auto-detected Linux deb / rpm / flatpak / AppImage package types in the updater; forced light color-scheme and white @page canvas for light PDF print across all 5 dark themes.
+
+ v5.4.11
+ Dec 2026
+
+### 5.4.11 — Windows MSI installer hotfix (#784): fixed Handlebars backslash escaping in WiX registry keys.
+
+- Windows MSI Installer Hotfix (#784): fixed unescaped single backslashes before Handlebars expressions in wix/main.wxs that caused MSI upgrades to fail writing the InstallDir registry value; includes all v5.4.10 editor, sync, export, and compatibility improvements.
+
+ v5.4.10
+ Dec 2026
+
+### 5.4.10 — Responsive scrolling wide tables & whole-word wrap (#780 / #781), hardened Windows CJK caret guard & atomic file saves, conflict-free order.json sync & delete protection (#769 / #775–#777), plus .textpack, macOS 12 launch, Slideshow Mermaid, PDF bookmarks & DOCX numbering fixes (#768 / #770–#774 / #778–#779).
+
+- Editor Layout & Input Hardening (#774 / #780 / #781): constrained wide tables, math, and Mermaid blocks to scroll horizontally within 100% width; switched Live Edit to Typora-style whole-word wrapping; hardened Windows WebView2 CJK punctuation caret guard; added smart code-fence auto-closing and fixed cross-toolbar menu overlap.
+
+- Safer Cloud Sync & Atomic Saves (#769 / #775–#777): prevented push from resurrecting remotely deleted/moved files and protected remote edits during folder renames; structurally merged .solomd/order.json across all 8 sync providers without conflict copies; auto-pulled remote updates after clean push; switched file saves to atomic temp-file + sync_all + rename with Windows lock retries.
+
+- .textpack, Slideshow, Exports & Compatibility (#768 / #770–#773 / #778–#779): preserved .textpack filename/attachments across saves and watcher reloads; removed runtime RegExp lookbehinds to fix macOS 12.7.6 white screen; rendered Mermaid in Slideshow; excluded blockquote/details headings from outlines and emitted PDF /PageMode /UseOutlines; unified custom DOCX multilevel heading numbering; fixed desktop sidebar collapsed state persistence and Windows MSI 1909/1946 upgrade warnings.
+
+ v5.4.9
+ Dec 2026
+
+### 5.4.9 — Live Edit, LaTeX & tab-switch scroll stability, Obsidian vault image embeds & export fixes (#767 / #768), recursive cloud folder order (#765), MCP extension whitelist & first standalone Flatpak bundles (#763 / #764 / #266).
+
+- Live Edit, LaTeX & Scroll/Tab Stability: split lightweight solomd:cm-measure from full-doc solomd:cm-relayout and added cached block widget heights (widgetHeightMemory + ResizeObserver) to eliminate image/diagram scroll-jump loops; fixed inline LaTeX decoration overlaps, unclosed $$ lookahead, and tab-switch caret/scroll restoration.
+
+- Obsidian Image Embeds & Export Fixes (#767 / #768): resolved Obsidian vault-root-relative image embeds with ancestor fallbacks and rewrote ![[...]] embeds in TextPack exports; fixed blockquote list indentation and stray task-list bullets in HTML/PDF exports.
+
+- Cloud Sync Order, Settings & Linux Flatpak (#763–#766 / #266): recursively snapshotted multi-level folder/file order in .solomd/order.json on push; moved Markdown render style under Basics › Rendering & Preview; enforced note-extension whitelist in solomd-mcp append_to_note; updated Linux .deb/.rpm desktop templates with %F and MIME types, and shipped standalone x86_64 & aarch64 Flatpak bundles.
+
+ v5.4.8
+ Dec 2026
+
+### 5.4.8 — Faster Baidu Netdisk uploads with 5-stage millisecond timing logs (#758 / #761), cloud-synced folder tree & ordering consistency (#760), and viewport-clamped context menus (#738).
+
+- Baidu Netdisk Push Acceleration & 5-Stage Logs (#758 / #761): added 5-stage millisecond timing breakdown logs for Baidu push; reused a pooled HTTP client and Argon2id key cache, added a stat-based LocalHashCache, batched remote archive/delete calls, enabled bounded concurrent uploads, and updated the manifest cache directly from create responses.
+
+- Cloud Sync Folder Order & Tree Consistency (#760): included .solomd/order.json and sort.json during Baidu Netdisk and WebDAV pull, synced the full recursive directory list in SyncFolderManifest across all sync providers, and normalized order.json keys in FileTree.
+
+- Viewport-Clamped Context Menus (#738): added a shared clampContextMenuPosition helper so right-click menus in the right sidebar, SnippetsPanel, PaneTabBar, TabBar, ViewsPanel, and PomodoroPill never overflow off-screen.
+
+ v5.4.7
+ Nov 2026
+
+### 5.4.7 — GitHub Markdown render style preset (#756), offline remote image LRU cache (#754), Source/Split line numbers (#753), per-workspace sync mutex & Baidu manifest cache (#743 / #744 / #750 / #752), plus FileTree multi-select drag-move, rich table copy & in-place Windows portable updates (#739–#749).
+
+- GitHub Render Style (#756), Remote Image Cache (#754) & Source Line Numbers (#753): added a built-in GitHub Markdown style preset across Preview, HTML export, and PDF exports (15 locales); added a bounded in-memory LRU cache for remote images across tab switches while preserving original URLs in copy/export; enabled automatic line numbers in Source and Split views by default.
+
+- Cloud Sync Serialization, Manifest Cache & Cleanup (#743 / #744 / #750 / #752): serialized per-workspace sync with an async mutex and per-workspace client_id to prevent rapid-save self-conflicts; optimized Baidu Netdisk pulls with listall-first manifest caching; added passive HTTP Date clock calibration and automatic cleanup of unmodified remotely deleted/moved files across all sync backends.
+
+- Editor, FileTree, Snippets & Portable UX (#739–#749): inlined computed typography/block styles when copying across tables in Preview; added in-place Windows portable ZIP updates preserving data/; added Ctrl/Shift multi-select batch drag-move with Undo and viewport-anchored horizontal scrolling in FileTree; unified menu dismissal, fixed Snippets modal i18n and delete confirmation, and clamped Home/End to the current logical line in Live Edit.
+
+ v5.4.6
+ Nov 2026
+
+### 5.4.6 — Security hardening: opaque-origin plugin sandbox, explicit workspace plugin trust approval, strict WebView CSP (no unsafe-eval), plus multi-arch Linux glibc 2.28 (#601) and Flatpak/Flathub packaging (#266).
+
+- Isolated Plugin Sandbox & Workspace Trust (CWE-693 / CWE-94): moved plugin script execution into an opaque-origin <iframe sandbox="allow-scripts"> hosting an isolated Blob Web Worker under connect-src 'none' and zero eval / new Function; workspace-supplied script and webhook plugins now require explicit user trust approval in Settings › Extensions before running.
+
+- Stricter WebView CSP: removed 'unsafe-eval' from the main application CSP in tauri.conf.json.
+
+- Linux Packaging (#601 / #266): upgraded packaging/linux-glibc228/ for both amd64 and arm64 workstations, and added Flathub-ready Flatpak manifests and build scripts under packaging/flatpak/.
+
+ v5.4.5
+ Nov 2026
+
+### 5.4.5 — Streaming large DOCX & binary exports (#735), Live Edit blank-line collapse (#737), Live Edit images inside HTML wrappers (#732), continuation image alignment (#734), and Baidu Netdisk multimedia/listall + stage timing logs (#733).
+
+- Streaming Large DOCX & Binary Exports (#735): introduced zero-JSON raw binary IPC (read_binary_file_raw / write_binary_file_chunk_raw) with 4 MiB chunked streaming writes for DOCX, PDF, PNG, and .textpack exports; bounded image prefetch concurrency (4 workers), freed image caches before post-processing, and stored word/media/* uncompressed (level: 0) so 289MB+ image-heavy documents export cleanly.
+
+- Live Edit Blank-Line Collapse (#737) & HTML Wrapper Badges (#732): added an optional Settings › Editor toggle to collapse extra blank lines in Live Edit mode; fixed Markdown images and badges ([![...](...)](...)) inside multi-line HTML blocks like <div align="center"> staying unrendered when the cursor is inside the block.
+
+- Media Alignment & Baidu Netdisk Sync (#734 / #733): ensured continuation images honor media alignment across Preview, HTML, and PDF exports; fixed Baidu Netdisk recursive listing to call xpan/multimedia?method=listall&recursion=1, upgraded fallback traversal to 4-way concurrency, and added [1/4]–[4/4] stage timing logs.
+
+ v5.4.4
+ Nov 2026
+
+### 5.4.4 — One-click Delete Table & list editing upgrades, Snippets panel fixes (#725 / #726), WebDAV Nutstore pull fix (#731) & fast Baidu Netdisk recursive pull (#733), blocking push-conflict & auto-open Conflict Manager (#728 / #729), Pure WYSIWYG & Preview spacing fixes (#730 / #732), PDF/EPUB export fixes (#727 / #734), and .textpack temp-dir cleanup + native streaming repack (#724).
+
+- Editor, Table & List Upgrades: added a one-click Delete Table button to the floating table toolbar (single-step Undo with Cmd/Ctrl+Z); pressing Enter at the start of a list soft break now promotes directly to the next sibling item without leaving a blank line; added a Settings › Editor option for multi-line pastes inside lists (soft break alignment by default, or convert each line to a sibling list item).
+
+- Snippets Panel Fixes & Redesign (#725 / #726): fixed click and double-click insertion by passing the active pane ID, restored the header + button and added a toolbar + New button, compacted snippet cards, and isolated the right-click context menu.
+
+- Cloud Sync Speed & Conflict Guard (#728 / #729 / #731 / #733): fixed WebDAV PROPFIND XML parsing on servers like Nutstore that emit attribute-less <d:response> tags; accelerated Baidu Netdisk pulls via method=listall&recursion=1 (cutting 20s+ pulls down to ~1s); upgraded push conflict protection to a blocking confirm dialog with one-click Pull Now, and auto-open Sync Conflict Manager when pulls detect conflicts.
+
+- Pure WYSIWYG, Preview, Exports & .textpack (#724 / #727 / #730 / #732 / #734): eliminated click-induced window jumps in Pure WYSIWYG mode; unified Preview list and paragraph spacing; fixed PDF HTML <img> alignment and EPUB blockquote task-list bullets/indentation; moved .textpack extraction to the OS temp directory with automatic tab-close cleanup and native Rust streaming ZIP repack to eliminate freezes and -copy.md fallbacks on 30–200+ pasted images.
+
+ v5.4.3
+ Nov 2026
+
+### 5.4.3 — Cross-channel sync conflict guard & UUID logs (#706 / #707), Android SAF sync & status-bar live progress (#718 / #720 / #721), multi-level list paste/toggle & Live Edit spacing (#709), HTML image & multi-line math alignment (#716 / #717 / #719), DOCX HTML table export (#715), lightbox sizing (#722), and Welcome Tour submenu (#723).
+
+- Cloud Sync Reliability & Live Status (#706 / #707 / #711 / #718 / #720 / #721): enabled concurrent-edit conflict blocking across all 7 sync backends with per-device solomd(<uuid>)_sync_YYYY-MM-DD.log logs; added sleep/wake clock-jump auto-pull; mapped Android SAF workspace paths to real storage paths for WebDAV/Cloud API sync; reloaded synced .solomd/order.json & sort.json immediately on remote pull; fixed solomd://sync-progress event listener to show live single-line sync status in the bottom pill.
+
+- List Editing, Paste & Live Edit Spacing (#709 / #705 / #712): aligned multi-line plain/rich-text pastes inside list items and non-empty soft-break continuations, fixed 1st-level OL/UL toggle gaps across nested sub-lists, synced child indentation on UL ↔ OL switches, and fixed Live Edit plain-line & trailing-list spacing, Windows symbol caret guard, and blockquote mixed-list bullets.
+
+- Media Alignment, Exports & Lightbox (#704 / #714 / #715 / #716 / #717 / #719 / #722): honored editorMediaAlign for standalone HTML <img> tags and multi-line KaTeX $$ display math across Live Edit, Preview, and Reading modes with flush-right Settings controls; added HTML <table> & indented pipe-table support in Word .docx export plus PDF/EPUB image align and task-list fixes; prevented clicked images in the lightbox from opening smaller than in the document.
+
+- Workflow & UI Polish (#703 / #708 / #710 / #713 / #723): added Snippets menu/settings entry, placed Custom CSS Theme right below Theme, enabled custom icons for all built-in toolbar buttons, added full .textpack unpack/repack on save, and converted Help › Welcome Tour into a 4-item submenu.
+
+ v5.4.2
+ Nov 2026
+
+### 5.4.2 — Multi-device cloud sync manifest fix (#700), routine startup pull & status-bar live progress (#701), list multi-line paste alignment & group toggle-off, Windows Pure WYSIWYG fix (#698 / PR #699), plus Custom Toolbar sync commands & enlarged icon picker (#695–#697, #702).
+
+- Multi-Device Cloud Sync Fix (#700) & Startup Auto-Pull (#701): fixed all 8 cloud/WebDAV sync backends (Baidu Netdisk, WebDAV, Local Cloud Folder, OneDrive, Dropbox, Alipan, Google Drive, Cloudflare R2) so pushing other edits on PC-B never poisons its local base manifest with unpulled remote hashes; added automatic routine pull on app launch with live download/upload progress directly in the main status bar pill.
+
+- List Editing & Windows Pure WYSIWYG (#698 / PR #699): pasting multi-line content inside list items aligns lines 2+ cleanly as soft breaks; repeating the same ordered/unordered list shortcut toggles off the entire contiguous sibling list group; kept Pure WYSIWYG syntax markers hidden on the Windows plain-block editor and cross-block selections.
+
+- Custom Toolbar & Settings Polish (#695 / #696 / #697 / #702): added Cloud Drive API and Local Cloud Folder push/pull commands under Sync & History across all 15 locales; enlarged the icon picker into a full-width panel with 42 monochrome SVGs, 24 colorful emoji presets, and custom emoji input; styled Settings header Device ID as a subtle muted label and aligned the Navigation dropdown flush-right.
+
+ v5.4.1
+ Nov 2026
+
+### 5.4.1 — Live Edit table English input fix, Windows 11 CJK punctuation & list caret-jump fixes (#693), and refined General Settings sub-tabs (#694).
+
+- Live Edit Table English Input Fix: isolated TableWidget with contentEditable = 'false' and stopped beforeinput / input propagation while editing cells so typing multiple English characters no longer collapses to 1 character.
+
+- Windows 11 Caret Jump Fixes (#693): intercepted non-composing Windows WebView2 beforeinput for fullwidth CJK punctuation (、, ，, 。, etc.) so the caret stays at from + data.length instead of jumping +1 character past ） or the next Chinese character; removed display: inline-block on active-line list markers (- / 1. ) to prevent caret jumps after creating a list.
+
+- General Settings Sub-Tab Refinement (#694): moved Line Height, Paragraph Spacing & Word First-Line Indent to Typography, Highlight Active Line to Editor, Media Alignment to Rendering, File-Tree options to Navigation, Tags/Toolbar/Tab-bar options to Layout, and Custom CSS Theme to Appearance.
+
+ v5.4.0
+ Nov 2026
+
+### 5.4.0 — Snippets panel & :::alert-* containers (#653), browser-style Tab Groups & auto-open sibling files (#672), expanded Custom Toolbar for any command (#665), 6-tab General Settings (#668), VS Code shortcut preset (#692), multi-device cloud sync polish (#673–#675), jump-free window restore (#671), Live Edit LaTeX IME fix & Codex CLI / DSH / OpenCode MCP support (#651 / PR #632).
+
+- Snippets Panel & :::alert-* Containers (#653): new right-sidebar Snippets manager with search, double-click/context-menu insert, recent auto-pin, %%/${sel} selection wrapping, @@ caret placement, and 19 built-in variables; native rendering for :::alert-info / warning / danger / success / note callouts.
+
+- Tab Groups (#672) & Expanded Custom Toolbar (#665): collapsible color-coded tab groups with drag-to-group and optional auto-opening of sibling files in the same folder; two-column toolbar customizer supporting any Command Palette action with category filtering, search, and 20 custom icons.
+
+- 6-Tab General Settings (#668), VS Code Shortcut Preset (#692) & Window Restore (#671): organized General settings into 6 sub-tabs with seamless cross-tab search; one-click VS Code shortcut preset (Mod+Shift+P Palette, Mod+B Bold); deferred window show until bounds clamping finishes to eliminate launch jump.
+
+- Cloud Sync Polish (#673–#675), LaTeX Fix & AI Ecosystem (#651 / PR #632): automatic pull on network reconnect, cross-device synced file-tree order/sort mode, and per-device UUID sync journal; fixed Live Edit LaTeX $$ + Enter + IME freeze; adopted llm-prices for accurate agent cost estimates and added Codex CLI / DSH / OpenCode MCP support.
+
+ v5.3.6
+ Nov 2026
+
+### 5.3.6 — Major CPU reduction, Live Edit table multi-cell/row drag selection (#663), Mermaid fullscreen zoom (#680), code/text syntax highlighting (#681), side-by-side Sync Conflict merge (#687 / #689), EPUB/Word/alignment fixes (#678–#691) & macOS title-bar alignment (#685).
+
+- Major CPU Reduction: added 160-entry LRU cache to highlight.js fallback, coalesced Rust workspace watcher with directory ignore list (.git, node_modules, .solomd-sync), skipped intra-line live decoration rebuilds, short-circuited tableSearchHighlighter, and eliminated per-keystroke full doc.toString().
+
+- Table Drag Select (#663), Mermaid Zoom (#680) & Code Highlighting (#681): drag across Live Edit table cells/rows (or Shift+Click) with TSV copy and batch clear; click or tap ⤢ on Mermaid diagrams to zoom/pan fullscreen; automatic syntax highlighting for .xml, .py, .json, .yaml, .sh, .lua, .toml, etc.
+
+- Export, Typography & Conflict Manager (#678–#691): fixed hard-Enter paragraph spacing (#679), blockquote list alignment (#678) & EPUB parsing (#683), Git local-timezone timestamps (#682), macOS title-bar alignment (#685), custom DOCX template duplicate heading numbers (#690), and export media alignment (#686); added editor/preview/reading media alignment setting (#684), optional DOCX 2-CJK-char first-line indent (#691), and fixed-height side-by-side Sync Conflict diff & <<<<<<<< inline merge (#687 / #689).
+
+ v5.3.5
+ Nov 2026
+
+### 5.3.5 — Live Edit code highlighting fix (#660), year/date-safe heading auto-numbering (#669), intra-document #anchor jumps (#667), immediate YAML frontmatter card rendering (#650), paragraph & HTML block spacing fixes (#652 / #654 / #655), global search highlight cleanup (#656), and 1:1 sync directory defaults (#664).
+
+- Editor & Rendering Fixes (#660 / #669 / #667 / #662 / #650 / #652 / #654 / #655): wrapped hljsFallbackExtension in Prec.highest so Live Edit code block syntax colors render properly; tightened heading numbering to preserve year/date prefixes; enabled #anchor jumps across all views and split panes; added a unicode-range circled-numeral font fallback; fixed Live Edit paragraph spacing, initial YAML frontmatter card rendering, and raw HTML block whitespace/padding.
+
+- Search, Tabs & Windows Titlebar (#656 / #649 / #657 / #670): closing Global Search clears editor highlights without clobbering Ctrl+F; opening a file replaces a clean blank Untitled.md tab in-place; cleaner bottom-accent active tab styling; Windows titlebar controls stay visible at narrow widths.
+
+- Cloud Sync & AI (#664 / #677 / #659): preserve 1:1 directory structure by default across WebDAV, Cloud Vault, and Cloud API; enlarged Sync Conflict Manager with native confirmation dialogs; attached required x-opencode-session and User-Agent headers for OpenCode Go.
+
+ v5.3.4
+ Nov 2026
+
+### 5.3.4 — Vertical multi-tab Right Sidebar (#647), daily sync log files & export (#636), Sync Conflict & Snapshot Manager (#637), YAML Frontmatter tag search (#648), CodeMirror script highlighting & nested list polish (#638 / #640), and Tasks panel ordering & filter (#642).
+
+- Vertical Multi-Tab Right Sidebar (#647): slim 36px outer icon rail gives each right-sidebar panel full vertical height, with one-click toggle back to stacked mode from the rail or context menu.
+
+- Daily Sync Logs (#636) & Conflict Manager (#637): automatic daily sync-YYYY-MM-DD.log files (30-day retention, portable-mode aware) with Help → Open Log Directory & Export Logs to Desktop (.zip), plus a Sync Conflict & Snapshot Manager modal with line-level diff and keep/overwrite/manual-merge actions.
+
+- Frontmatter Tag Search (#648) & Tasks Panel (#642): global #tag / tag: search now surfaces YAML frontmatter tags: / tag: notes; Tasks panel preserves document & file-tree order with an inline filter box.
+
+- Editor & UI Fixes (#638–#644): fixed CodeMirror live-mode syntax colors for ahk / awk / bash / lua, uniform nested list bullet spacing with per-level bullets (• / ◦ / ▪), Git quick push auto-commit, AI Rewrite prompt history dropdown, and Toolbar customization & Windows titlebar docking.
+
+ v5.3.3
+ Nov 2026
+
+### 5.3.3 — Full YAML Frontmatter support, customizable toolbar & titlebar docking, main-UI Git quick actions, batch create notes, AI prompt history, and Windows polish.
+
+- Full YAML Frontmatter Support (#626): native YAML syntax highlighting, collapsible properties card in Live Edit, polished preview rendering, and Insert YAML Frontmatter command.
+
+- Customizable Toolbar (#622) & Git Quick Actions (#620): dock the toolbar next to the Windows menubar to free the full tab-bar width; customize pinned actions freely; quick git add / pull / push buttons in the sidebar footer and toolbar.
+
+- Batch Create Notes (#629), AI Prompt History (#634) & Script Highlighters (#635): create multiple notes per line from folder context menu; 15-item custom prompt history with full-text hover bubble; added ahk, awk, bash, and lua highlighting.
+
+- Key Fixes (#628 / #630 / #631 / #633): fixed CJK folder rename UTF-8 boundary panic and stale tree refresh, Windows tab-bar click-through, calmer active tab styling, and Windows 11 taskbar icon initialization.
+
+ v5.3.2
+ Nov 2026
+
+### 5.3.2 — List continuation & toggle fixes across fenced code blocks, tighter ordered list marker spacing, and deleted-file tab cleanup + Android SAF delete fix.
+
+- List Continuation & Toggle Across Code Blocks: pressing Enter right after a closing fence inside a list item now skips the fenced block cleanly and creates the next sibling item even when the code contains - or 1. lines; toggling ordered/unordered lists now spans across indented fenced code blocks inside list items.
+
+- Tighter Ordered List Spacing: tightened 1-digit (1.15em) and 2-digit (1.65em) ordered marker widths in Live Edit to match unordered bullets.
+
+- Deleted File Cleanup & Android SAF Delete: deleting a file or folder in the file tree now closes matching open tabs, background auto-save checks fs_exists before writing so deleted daily notes / blank drafts are never resurrected, and Android SAF vaults route deletes through native saf_delete.
+
+ v5.3.1
+ Nov 2026
+
+### 5.3.1 — Soft-break table paste alignment & indented live rendering, precise PDF bookmark jump coordinates (#625), immediate tag index cleanup (#621), export media & math alignment (#624), high-contrast active tab highlight (#623), pre-update unsaved-docs Save All prompt, Windows menubar focus fix, and Baidu Netdisk empty folder cleanup (#619).
+
+- Editor, Table & Menubar Polish (#623): pasting a Markdown table onto a list/blockquote soft-break line auto-aligns every row and renders indented in Live Edit; fixed ordered-list Shift+Enter → Enter continuation for no-space CJK, post-renumber indents, and tabs; added high-contrast active tab highlight; prevented Windows menubar triggers from stealing editor focus and added a Formatting Toolbar toggle to the View menu.
+
+- PDF Bookmark Precision & Export Media Alignment (#625, #624): write real MediaBox-based vertical /XYZ coordinates into vector PDF bookmarks across Windows, Linux, and macOS; added Left / Center / Right alignment control for images, diagrams, and display math across HTML, EPUB, PDF, and DOCX exports.
+
+- Instant Tag Cleanup, Safe Updates & Baidu Sync (#621, #619): normalized workspace index keys and re-indexed synchronously on save so deleted tags vanish immediately; added one-click Save All prompt before in-app updates when unsaved tabs are open; cleaned up empty remote folders on Baidu Netdisk after local folder rename/delete.
+
+ v5.3.0
+ Nov 2026
+
+### 5.3.0 — Capability-scoped sandboxed plugin scripting API (#173), WikiLink Hover Preview popover, cross-platform WebView CSP hardening (#311), Atlas Cloud aggregator (#549), Linux glibc 2.28 & AUR packaging (#601, #181), plus Baidu Netdisk sync reliability & tighter live list spacing (#618, #617).
+
+- Capability-Scoped Sandboxed Plugin Scripting API (#173): plugins can declare explicit capabilities (doc:read, doc:write, frontmatter:read, frontmatter:write, ui:toast, net:fetch) and run kind: "script" transforms inside an isolated sandbox with shadowed globals and capability badges in Settings; ships two built-in starter scripts (Reading Stats Frontmatter Updater & Link Reference Collector).
+
+- WikiLink Hover Preview Popover & Cross-Platform WebView CSP (#311): hover any [[WikiLink]] across Live Edit, Preview, Reading View, or Agent Panel to inspect a rendered Markdown excerpt with one-click open; enabled cross-platform Content Security Policy in tauri.conf.json.
+
+- Baidu Netdisk Sync Retry & Rename Cleanup, Tighter List Spacing, Atlas Cloud & Linux Tooling (#618, #617, #549, #601, #181): added 4-attempt exponential backoff retry, Connection: close on retry, token redaction, and remote deletion of renamed/deleted files in Baidu Netdisk direct API sync; tightened ordered/unordered list marker spacing in Live Edit; added Atlas Cloud aggregator gateway, Debian 10 (glibc 2.28) container build scripts, and Arch AUR PKGBUILD automation.
+
+ v5.2.4
+ Nov 2026
+
+### 5.2.4 — Configurable line height & paragraph spacing (#612), full-width editor tables (#613), high-contrast search highlighting, live table cell caret & drag selection (#616), PDF TOC page-break & HTML no-TOC empty section fixes (#614, #615), and Android 16 / ColorOS 16 synced folder visibility (#611).
+
+- Configurable Line Height & Paragraph Spacing + Full-Width Tables (#612, #613): added Line Height (1.20–2.60) and Paragraph Spacing (0.00em–2.00em) sliders with one-click reset in Settings › Basics across Live Edit, Source, Preview, Reading View, and all 15 locales; Markdown and HTML tables in Live Edit and Windows Plain Live Editor now expand to width: 100% to match Preview and exports.
+
+- Clearer Search Highlighting & Live Table Cell Caret / Selection (#616): upgraded search match and active-match highlights across CodeMirror, Preview, live tables, and Global Search jumps; restored native click-to-place caret, mouse-drag selection, cell-scoped Cmd/Ctrl+A, and macOS WKWebView focus handling inside live table cells.
+
+- PDF / HTML Export Fixes & Android 16 / ColorOS 16 Synced Vault Support (#611, #614, #615): forced a clean page break after TOC pages in merged/batch PDF exports so body text never shares the final TOC page; removed the empty leading <section> when exporting standalone HTML without a TOC page; added All Files Access support with direct /storage/emulated/0 fallbacks and a one-tap permission prompt in sideload Android APKs (while keeping the Google Play .aab policy-clean).
+
+ v5.2.3
+ Nov 2026
+
+### 5.2.3 — Cross-platform vector-text PDF export & outlines (#607, #595), custom Word template heading mapping (#603), standalone HTML dedicated TOC & topic navigation (#594, #596–#598), strict Pure WYSIWYG (#605), list soft-break & international keyboard shortcuts (#609, #610), Mermaid bold & theme polish (#588, #589, #600), plus Always-on-Top, pasted image formats, Android 16 SAF fix & Gitee sync (#602, #604, #606, #608).
+
+- Cross-Platform Vector-Text PDF, Custom Word Template Mapping & Book Export Polish (#594–#598, #603, #607): folder batch and single-note “PDF (Text)” exports now generate crisp, selectable vector-text PDFs with UTF-16BE /Outlines bookmarks across macOS, Windows, and Linux (~10× smaller than raster PDFs, while keeping “PDF (Image)” as an explicit option); custom .docx templates map Heading 1–6 to actual w:styleId definitions (including WPS numeric IDs); cleaned up duplicate EPUB TOC counters and redundant merged-book root headings; standalone HTML exports gain a dedicated TOC page and optional < Previous / Next > topic navigation.
+
+- Strict Zero-Syntax Pure WYSIWYG, List Soft-Break Continuation, Mermaid Bold & Theme Polish (#588, #589, #600, #605, #609, #610): Pure WYSIWYG keeps Markdown markers hidden on hover, caret movement, and text selection; pressing Enter on a Shift+Enter list continuation line creates the next sibling item cleanly; layout-aware shortcut matching supports German QWERTZ and non-US keyboards with an AltGraph guard; Mermaid diagrams render **bold** labels across preview and exports; separated blockquote and code backgrounds and added highlight.js fallback highlighting in the editor.
+
+- Always-on-Top Window, Pasted Image Formats, Android 16 SAF Fix & Native Gitee Sync (#602, #604, #606, #608): added desktop Window Always-on-Top (View menu, Windows titlebar pin button, Command Palette & shortcuts across 15 locales); configurable PNG / WebP / JPG pasted image encoding in Settings › Writing; fixed Android 16 / ColorOS 16 SAF translucent folder picker completion and new-note creation/tree refresh; and added first-class Gitee support in Git Sync.
+
+ v5.2.2
+ Nov 2026
+
+### 5.2.2 — Instant in-document search (20x+ faster on large notes), stable first-click focus (#586), and PDF / EPUB / Word export fixes (#590–#593).
+
+- Instant In-Document Search: re-engineered the Markdown find pipeline across Live Edit, Source, Preview, and Reading modes — 20x+ faster jump-to-match on large notes, correct jumps into collapsed tables and diagram blocks, and Ctrl/Cmd+F in Reading View. Renaming files in large vaults now updates links in the background without stalling the editor, and Global Search handles CJK IME Enter correctly.
+
+- Stable First-Click Focus (#586): the first click after opening a long note no longer scrolls to a stale caret position at the end of the document.
+
+- Reliable PDF, EPUB & Word Exports (#590–#593): fixed unreadable PDFs when exporting multi-chapter books with outlines; footer text after --- no longer renders as a narrow table in EPUB; DOCX paragraphs default to left alignment and ship a pre-populated, clickable Table of Contents that works in Word, WPS, and Pages.
+
+ v5.2.1
+ Nov 2026
+
+### 5.2.1 — Workspace-wide link auto-update on rename & move (#571), VS Code-style multi-cursor editing (#436, #90), configurable Today button toggle, =WxH & ![[img|size]] image sizing (#379), full keyboard scrolling in Reading Mode (#437), collapsible Replace row in Find (#419), and merged-book continuous chapter renumbering & export fixes (#574–#585).
+
+- Workspace-Wide Link Auto-Update on File/Folder Rename & Move (#571): renaming or moving a note or folder in the sidebar now automatically updates inbound [[WikiLinks]], [[folder/Note#Heading|Alias]], ![[attachment.png|300]] embeds, and relative Markdown/reference/HTML links across all workspace .md files while skipping inline backticks and fenced code blocks. Clean open tabs reload automatically, Ctrl/Cmd+Z move undo restores links back, and a toggle is available in Settings › Advanced.
+
+- VS Code-Style Multi-Cursor Editing & Configurable “Today” Button (#436, #90): enabled full multi-selection in CodeMirror (Alt+Click / Mod+Click to add cursors, Alt+Drag column selection, Mod+Alt+G for next occurrence, Mod+Alt+Shift+G for all occurrences, and Mod+Alt+Up/Down to add cursors above/below); added a “Show Today daily note button” toggle in Settings › Writing so users who don’t keep a journal can hide the Today button in desktop/mobile sidebars and tags panels — automatically freeing Ctrl/Cmd+D for multi-cursor Select Next Occurrence.
+
+- Extended Image Sizing =WxH & ![[img|size]], Reading Mode Keyboard Scrolling & Safer Find (#379, #437, #419): native support for ![alt](url =300x200), =300x, =x200, =50% and ![[img.png|300]] / ![[img.png|caption|400x250]] across Live Edit, Preview/Reading, HTML/PDF, and Word .docx export; entering Reading or Preview mode auto-focuses the reading pane for PageUp/PageDown, Space / Shift+Space, ArrowUp/Down, Home/End, Ctrl+Home/End, and Cmd+Up/Down; Ctrl/Cmd+F now keeps the Replace row collapsed behind a ▸ toggle by default while Ctrl+H / Opt+Cmd+F expands it automatically.
+
+- Continuous Merged-Book Chapter Renumbering & 11 Export / Explorer Fixes (#574–#585): merged folder book exports now continuously renumber hierarchical prefixes (1.1, 1.2.1, …) across files (#585); standalone HTML export adds optional page-card pagination, empty subfolder headings, adaptive bookmark toolbar wrapping, and custom content column width (#574, #584); fixed PDF outline bookmark Y-coordinate jumps (#580); pre-rendered Mermaid fences to high-DPI PNG data URIs and bundled code/table CSS for Pandoc EPUB (#578, #579, #583); remembered last export directory with non-overwriting (1) / (2) filename suggestions (#581, #582); and fixed deep subfolder tree expansion (#576).
+
+ v5.2.0
+ Nov 2026
+
+### 5.2.0 — Unified 9-Format Export Center (#566, #572), Zero-Syntax Pure WYSIWYG edit mode (#303), OPR local AI auto-discovery (#286), lightweight declarative JSON user extensions (#173), CLI v2 vault stats & headless export (#266), and inline fraction math polish (#573).
+
+- Unified 9-Format Export Center (#566, #572): single-note and folder batch/merged book exports now share one unified Custom Export dialog across 9 formats (PDF, standalone HTML, Word .docx, EPUB, ODT, LaTeX .tex, RTF, PNG Long Image, and TextBundle .textpack) with two unified top-level toggles — Include Bookmark Sidebar (HTML includes Search Panel) and Include Leading Table of Contents Page (with Page Numbers) — plus smooth multi-page PDF TOC pagination without mid-row clipping.
+
+- Zero-Syntax “Pure WYSIWYG” Edit Mode (#303): added an opt-in “Pure WYSIWYG (Hide Active Line Markers)” setting in Settings › Editor that keeps heading (#), bold (**), italic (*), strikethrough (~~), highlight (==), link ([label](url)), and inline image markers hidden even when a collapsed cursor is on the active line, expanding only when selecting text or backspacing into a marker boundary.
+
+- Open Provider Registry (OPR) Local AI Auto-Discovery (#286): added one-click local AI discovery in Settings › AI that reads ~/.open-provider-registry/providers.json (or $OPR_HOME) and probes running local OpenAI-compatible servers (Ollama :11434, LM Studio :1234, vLLM / LocalAI :8000, llama.cpp :8080, and Jan :1337), populating base URLs and available models automatically.
+
+- Lightweight Declarative JSON User Extensions (#173): load custom JSON plugins in Settings › Extensions or <workspace>/.solomd/plugins/*.json to add custom / slash templates (with {{date}}, {{time}}, {{title}}, {{clipboard}}, {{selection}}, {{cursor}} tokens), regex/template text transforms in the Command Palette (Cmd/Ctrl+P), and one-click Webhook note publishers.
+
+- CLI v2, Flathub Manifest & Inline Fraction Polish (#266, #573): added solomd stats [--json] and solomd export --toc across 7 formats in the CLI, added the Linux Flathub packaging manifest, and fixed vertical overlap when consecutive lines or list items contain tall inline fractions (\dfrac / \frac, #573).
+
+ v5.1.0
+ Nov 2026
+
+### 5.1.0 — Standalone HTML Navigation & Search sidebar + merged folder books (#562, #568, #569, #570), UTF-16BE PDF outlines & clickable TOC with accurate page numbers (#552, #563, #565, #566), editor PDF page-break guides (#567), custom Word (.docx) reference templates (#560), and Live Edit & Explorer refinements (#551, #553, #554, #556–#559, #561, #564).
+
+- Standalone HTML Navigation & Search sidebar + merged book export (#562, #568, #569, #570): standalone HTML exports now include an optional left sidebar with a collapsible Navigation bookmark tree and offline Global Search with highlighted context snippets; merged folder exports generate a hierarchical folder + 3-level note TOC, embed subfolder relative images, HTML <img> tags, and .gif animations as Base64 data URIs, and support single-file .epub book export.
+
+- UTF-16BE PDF outlines, interactive TOC links & editor page-break guides (#552, #563, #565–#567): fixed CJK encoding in native PDF bookmarks via UTF-16BE BOM strings, upgraded the generated PDF Table of Contents with leader dots, accurate page numbers, and clickable internal links, and added optional dashed PDF Page-Break Guide Lines with page numbers right inside the editor.
+
+- Custom Word (.docx) reference templates & export workflow polish (#553, #554, #560): attach a custom .docx reference template in Export settings to reuse its heading/body styles, fonts, margins, and page setup; Custom Export now defaults its source folder to your active Explorer selection and offers a one-click “Open Folder” action when finished.
+
+- Live Edit stability, collapsible <details> blocks, Markdown AI replies & Explorer polish (#551, #556–#559, #561, #564): eliminated image source line jumping and off-screen table arrow-key scrolling in Live mode, added native <details><summary> folding support, rendered AI assistant responses as rich Markdown, and fixed Explorer filtered rename scrolling and modal drag-outside dismissal.
+
+ v5.0.21
+ Nov 2026
+
+### 5.0.21 — Virtual Workspace with file aliases & notes (#205), Excalidraw & Whiteboard visual quick-insert (Gitee #IK9BC3), .textbundle / .textpack import & export (#505), interactive Markmap mindmaps (#363), non-image file attachments (#152), Outline drag-and-drop section reordering (#418), optional toolbar text labels (#318), expandable Global Search modal (#198), and status bar & shortcut polish (#548, #492, #481, #479, #359, #208, #145, #146).
+
+- Virtual Workspace with duplicate-filename disambiguation, custom aliases & notes (#205): collect individual Markdown files and folders from anywhere on disk into a unified sidebar Virtual Workspace without opening an entire parent folder; duplicate filenames automatically display their parent folder badge, and right-clicking lets you set a custom display alias or hover note.
+
+- Excalidraw & Whiteboard one-click visual drawing (Gitee #IK9BC3): added a Format Bar button and command to insert ready-to-render ```excalidraw hand-drawn diagrams, plus interactive “Edit Diagram” and “Open Whiteboard (tldraw)” action buttons on rendered Excalidraw cards.
+
+- TextBundle / TextPack import & export and non-image attachments (#505, #152): import and export self-contained .textbundle and compressed .textpack archives with embedded local assets; insert or drag-and-drop PDFs, Office docs, archives, audio, and video into _assets/ with automatic Markdown links.
+
+- Interactive Markmap mindmaps & Outline drag-and-drop section reordering (#363, #418): convert any note’s heading hierarchy into an interactive, zoomable Markmap mindmap or insert a ```markmap block; drag headings in the Outline panel to reorder entire document sections along with their nested sub-headings.
+
+- Toolbar text labels, expandable Global Search & 10+ quality-of-life fixes (#318, #198, #548, #492, #481, #479, #146): opt-in text labels next to top toolbar icons; expand Global Search into a wide centered modal with multi-line context previews; live character/word count and reading time in the bottom bar, plus fixes for Ctrl+Tab shortcut recording, bare-domain link opening, and persistent Agent approval receipts (decision.json).
+
+ v5.0.20
+ Nov 2026
+
+### 5.0.20 — Custom & Batch Export dialog (#535, #359), Sync Vault Manager & designated-vault guard (#531), manual-only Mermaid/PlantUML source toggle & zero-jump marker rendering (#530, #536), Windows 10/11 Live Edit line numbers (#532), uniform empty table row height (#533), default themes/ directory for Custom CSS (#534), and /code slash command & code fence first-line protection (#537).
+
+- Custom & Batch Export dialog (#535, #359): added “Custom / Batch Export…” (⌘⇧E / Ctrl+Shift+E) under File › Export to choose export scope (Current Note, All Open Tabs, or Entire Workspace Vault), format (PDF, HTML, Word .docx, PNG Image, or Markdown copy), and target output directory with live batch progress.
+
+- Sync Vault Manager & designated-vault sync guard (#531): register one or more designated sync vaults in Settings › Sync › Vault Manager, pick a primary sync vault, and guard background Git/Cloud sync so opening an unregistered folder never triggers unintended syncs.
+
+- Manual-only Mermaid / PlantUML source expansion & zero-jump marker rendering (#530, #536): Mermaid and PlantUML blocks stay folded as rendered diagrams when the caret moves across fence lines and only expand when clicking the top-right + / </> Source button; “Always Show Markdown Markers” now keeps all inline markers visible in the Windows block editor with identical box metrics for zero-pixel click transitions.
+
+- Windows 10/11 Live Edit line numbers, uniform empty table rows, default themes/ picker & /code command (#532, #533, #534, #537): rendered block line numbers in the Windows native block editor when “Show Line Numbers” is enabled; kept empty table rows the exact same height as populated rows; defaulted the “Load Custom CSS…” file dialog to the app’s themes/ folder; added the /code slash command and preserved the first content line of language-less code fences.
+
+ v5.0.19
+ Nov 2026
+
+### 5.0.19 — Standalone block source folding & on-demand source toggle, Windows 10/11 table & block editor fixes, Outline Expand/Collapse All & heading wrap (#124), Note Templates (#285), Split-view hover line sync (#377), Reading width capsule (#145), vault-wide tag rename/delete (#397), multi-select file tree (#380), global search filters (#129), and idle-debounced Git auto-commit (#530, #322, #208, #492, #479).
+
+- Standalone block source folding & on-demand toggle: decoupled table and Mermaid diagram rendering from “Always Show Markdown Markers” into a dedicated “Render and fold table / Mermaid block source” setting. Keep inline markers visible so headings and lists never jump on click while tables and Mermaid diagrams stay rendered with a top-right </> Source / − fold button.
+
+- Windows 10/11 table rendering & native block editor fixes: fixed CRLF (\r\n), list-indented tables, 4-space indented tables, and blockquote tables in Live Edit and Split Preview; fixed heading height jump when clicking H1–H6 blocks in the Windows native block editor.
+
+- Outline Expand All / Collapse All & heading wrap (#124): added one-click Expand All and Collapse All buttons plus a heading text wrap toggle in the Outline header.
+
+- Note Templates system (#285): create notes or insert snippets from 5 built-in templates (Meeting Notes, Reading Notes, Weekly Review, Project Plan, Blank Card) or your workspace templates/ folder with {{date}}, {{time}}, {{datetime}}, {{title}}, and {{weekday}} placeholders.
+
+- Split-view hover line sync & Reading View width capsule (#377, #145): hovering a line or block in Split mode highlights the corresponding line in the opposite pane; added a 600px / 760px / 960px / 100% width pill in Reading View.
+
+- Vault-wide tag rename/delete, multi-select file tree & search filters (#397, #380, #129): rename or delete tags across all vault notes (both Front Matter and inline #tag) from the Tag Tree context menu; multi-select files with Cmd/Ctrl+Click and Shift+Click for bulk move/delete; filter global search by path/filename and modified date.
+
+- Idle-debounced Git auto-commit, top-hover toolbar & shortcut improvements (#530, #322, #208, #492, #479): Git auto-commit now waits for typing idle to eliminate input stutter; hover the top window edge in Fullscreen/Focus mode to reveal the toolbar; bind Ctrl+Tab and Cmd/Ctrl+1..9 in custom shortcuts; improved bare-domain link opening.
+
+ v5.0.18
+ Nov 2026
+
+### 5.0.18 — Direct inline table editing & dimension picker (#500, #382, #526), fine-grained image W×H resize (#499), custom highlight & active-line colors (#384), formatting toolbar & Mermaid templates (#497, #372), native PDF outline bookmarks (#515), list Tab indent fixes (#110, #159), searchable AI model selector (#299), and Sync settings cleanup (#524, #525, #528, #529).
+
+- Direct inline table cell editing, interactive dimension picker & context menu (#500, #382, #526): tables in Live Edit stay rendered as interactive spreadsheet-like widgets when clicked—edit cells directly in place with arrow keys and Tab / Shift+Tab navigation without dropping back to raw pipe syntax; inserting a table from the menu or shortcut opens an interactive row×column grid and numeric picker; added full table context-menu row/column/alignment actions.
+
+- Fine-grained image W×H resize dialog (#499): added a “Custom Size...” option in the image context menu to set exact width and height in px or %, emitting clean <img width="..." height="..."> markup.
+
+- Custom highlight color & active-line color overrides (#384, #327, #358): added Light and Dark custom color pickers in Settings › General for ==highlight== / <mark> backgrounds and the active editor line, plus the eye-friendly green “Lucius” community theme.
+
+- Persistent formatting toolbar, Mermaid diagram templates & Live Edit rendering (#497, #415, #372): added an optional formatting bar above the editor with bold, headings, lists, sub/superscript, code, links, images, interactive table grid, 8 one-click Mermaid diagram templates, and undo/redo; fixed Mermaid code blocks in Live Edit so diagrams render immediately when the cursor is outside the fence.
+
+- Native PDF outline bookmark tree (#515) & cross-view Undo preservation (#512): upgraded desktop “Export as PDF (Text)” to generate a native PDF /Outlines bookmark hierarchy from document headings alongside searchable text; preserved the CodeMirror Ctrl/⌘+Z undo stack across Live Edit and Preview switches.
+
+- List Tab/Shift+Tab nesting & indented code fence paste (#110, #159, #140): pressing Tab or Shift+Tab anywhere on an ordered, bullet, or task list line reliably indents or outdents the list item and renumbers hierarchical lists; pasting multi-line code inside an indented list code block preserves fence alignment spaces.
+
+- Searchable AI model combobox (#299), tablet menu dismissal (#518) & Sync settings polish (#528, #529): replaced the plain AI model text field with a searchable preset/custom combobox that remembers your chosen model per provider; fixed tablet/compact More and Appearance menus so tapping outside or pressing Back closes them cleanly; removed duplicate bottom Save buttons and untranslated English strings in Sync settings.
+
+ v5.0.17
+ Nov 2026
+
+### 5.0.17 — Secondary Sync navigation tree & isolated sub-pages (#524), WebDAV provider presets & E2EE passphrase confirmation (#525), cursor position history queue with Alt+Left/Right navigation (#491), and non-blocking Quick Capture window creation.
+
+- Secondary Sync navigation tree & isolated sub-pages (#524): expanded Settings › Sync with a collapsible sidebar sub-tree (Git Sync, Direct Cloud API, Local Synced Folder, WebDAV Sync, and Snapshot History) synchronized with a top branch bar so each sync method renders on its own dedicated page instead of crowding a single scroll view.
+
+- Streamlined WebDAV & Cloud Sync layout with E2EE passphrase confirmation (#525): compacted sync checkboxes into a 2-column grid with descriptive hover tooltips; disabled all WebDAV inputs via <fieldset> until “Enable WebDAV Sync” is checked; added a WebDAV Server Type selector (Nutstore / 坚果云, Nextcloud, AList / OpenList, Custom WebDAV) with URL templates; and added a mandatory “Confirm Encryption Passphrase” field with red mismatch highlighting, sync blocking guard, and a prominent zero-knowledge warning box across WebDAV, Local Folder Vault, and Direct Cloud API modes.
+
+- Cursor position history queue & Back/Forward navigation (#491): added a per-tab 10-slot cursor history queue that coalesces same-line movements, rebases offsets through document edits, and lets you jump backward (Alt+Left) and forward (Alt+Right) across editing locations.
+
+- Non-blocking Quick Capture window & full-regression hardening: moved desktop Quick Capture window creation onto Tauri’s async runtime thread pool to prevent menu-invocation deadlocks, and hardened live-preview toggle state and synchronous Inbox frontmatter saves.
+
+ v5.0.16
+ Nov 2026
+
+### 5.0.16 — Viewport-gated lazy Mermaid rendering & scroll anchoring (#522), secondary sub-navigation for Cloud Sync settings (#524), Baidu Netdisk xpan per-file encryption re-sync fix, Windows 10 CodeMirror IME custom phrase fix, and Outline highlight badges.
+
+- Lazy Mermaid rendering, shared LRU SVG cache & scroll position preservation (#522): added a page-wide serial render queue yielding to the main thread between jobs and a 200-entry theme + source LRU cache shared across Live Edit, Preview, and exports; Live Edit now starts Mermaid renders only from MermaidWidget.toDOM() for mounted viewport blocks and coalesces relayout events, while Preview prioritizes viewport-adjacent diagrams via IntersectionObserver and preserves saved scroll positions until rendering settles.
+
+- Secondary sub-navigation for Cloud Sync settings (#524): organized the Personal Cloud Drive sync section in Settings › Sync into four focused sub-tabs (Direct Cloud API, Local Synced Folder Vault, WebDAV Sync, and Version History & Logs) and placed the E2EE passphrase input directly beneath each encryption checkbox.
+
+- Per-file encryption toggle re-upload & Baidu Netdisk xpan directory auto-creation: toggling per-file E2EE now compares remote_rel and encrypted state in the sync manifest so unchanged plaintext files are re-encrypted and uploaded as .enc (removing stale plaintext copies); added official Baidu Netdisk xpan 3-step upload (precreate → superfile2 → create) so deleting a remote workspace folder automatically recreates parent directories and re-syncs cleanly.
+
+- Windows 10 CodeMirror multi-line IME custom phrase fix & Outline highlights: guarded CodeMirror Enter/soft-break commands and the floating table toolbar against active IME composition while restoring standard Markdown keymap handling (#521); the Outline panel now renders ==highlight== and <mark> spans inside headings.
+
+ v5.0.15
+ Nov 2026
+
+### 5.0.15 — Native Google Drive & Cloudflare R2 (S3) direct sync, plus full Tier-1 parity (keyless 1-click OAuth, dedicated workspace folders, categorized multi-file incremental sync, 3-way conflict protection & snapshot version history) across Aliyun Drive, OneDrive, Dropbox, and WebDAV.
+
+- Native Google Drive & Cloudflare R2 (S3) Direct Sync: added Google Drive REST API v3 direct folder/bundle sync (with 1-click keyless browser OAuth, device-code flow, and automatic local My Drive folder detection) and pure-Rust AWS4-HMAC-SHA256 Cloudflare R2 / S3-compatible object storage sync with zero egress fees.
+
+- Full Tier-1 Cloud Provider Parity: upgraded Aliyun Drive (阿里云盘), Microsoft OneDrive, Dropbox, Google Drive, Cloudflare R2, and WebDAV (Nutstore / Nextcloud / Synology NAS / AList) with built-in default OAuth client IDs for 1-click browser login, dedicated per-workspace directories (/SoloMD/<Workspace>/), automatic root-file categorization (笔记文档/, 图片素材/, 文献附件/), SHA-256 manifest incremental sync, 3-way multi-device conflict protection, and .solomd-sync/versions/ snapshot version history.
+
+ v5.0.14
+ Nov 2026
+
+### 5.0.14 — Keyless Baidu Netdisk OAuth, categorized multi-file cloud sync, cross-platform snapshot version history with 3-way conflict protection, Save All shortcut, floating table toolbar & inline cell editing, and issues #515–#521 fixes.
+
+- Keyless Baidu Netdisk authorization, dedicated workspace folders & categorized multi-file incremental sync: built-in default OAuth client ID with one-click browser authorization and automatic URL token extraction so users no longer need to apply for developer keys; automatically detects local Baidu Netdisk, Aliyun Drive, OneDrive, iCloud, Dropbox, Nutstore, and Quark Drive sync directories; automatically creates a dedicated workspace folder (/apps/SoloMD/<Workspace>/) and syncs notes/images/attachments as categorized multi-file directories (笔记文档/, 图片素材/, 文献附件/) while preserving custom subfolder hierarchies 1:1 with SHA-256 incremental skipping.
+
+- Cross-platform Snapshot Version History & 3-way multi-device conflict protection: added a Git-free Snapshots version manager (.solomd-sync/versions/) in the History panel alongside Git history, supporting auto-snapshots on save, pre-sync cloud/local backups (including zero-bandwidth server-side copies on Baidu Netdisk), LCS line diff viewer, one-click version restore, and configurable retention pruning across Desktop, Android, and iOS; three-way manifest baseline comparison prevents stale devices from overwriting newer cloud files, generates side-by-side conflict copies ( (冲突副本 ...)) on concurrent edits, and union-merges index.json across devices.
+
+- Save All shortcut & menu button: added Save All (Ctrl+Alt+Shift+S / ⌘⌥⇧S) in the File menu, top toolbar Save dropdown, Command Palette, and Settings › Shortcuts across all 15 languages.
+
+- Floating table toolbar, inline cell editing & 6 malformed table rendering fixes: added an interactive floating table toolbar and inline cell editor in Live Edit (#500, #382 — thanks to @chenghaitao), plus automatic normalization for single-line merged tables, missing outer pipes, uneven column counts, and malformed blockquote table delimiter cells.
+
+- List continuation, Copy File Path, Open in New Window, Android tablet menu & Windows bounds fixes: fixed pressing Enter clearing short lines or inserting extra blank lines in lazy list continuations (#521) and added multi-level numbered list continuation (1.1 → 1.2); added a rebindable Copy File Path shortcut and “Open in New Window” tab action (#520); fixed Android tablet More menu backdrop and Back button closing (#518); clamped Windows window bounds against monitor.work_area() (#517); and enabled PDF export TOC by default (#515).
+
+ v5.0.13
+ Nov 2026
+
+### 5.0.13 — View-mode undo/focus/line alignment, blockquote list toggles, symmetric list group conversion, default export directory, Codeberg sync, WebDAV desktop fix, and Community Thanks wall.
+
+- Preserved Undo/Redo history, focus & exact line offset across Preview and Reading Mode: switching between Live Edit, Source, Preview, and Reading Mode now keeps the editor instance mounted so your Undo/Redo history stack (Ctrl/⌘+Z) is never cleared (#512), your active editing line aligns at the exact same vertical offset relative to the viewport top when entering Preview Mode (#487), and switching back to Live Edit restores your exact scroll position and focus (#516).
+
+- Blockquote list formatting, symmetric unordered list group toggle & code-fence caret placement: toggling ordered, unordered, or task lists inside a blockquote (> ) keeps the quote marker in front (> 1. , > - , > - [ ] ) and converts contiguous quote lines together (#513); pressing the unordered list shortcut on an ordered/task list item or contiguous plain lines converts the entire group symmetrically; inserting a fenced code block via shortcut places the caret directly on the inner code body line.
+
+- Nested ordered-list hierarchy & clean Plain Text / Word clipboard copy: normalized ordered list markers missing a space before CJK characters (e.g. 1.当...) so multi-level numbered lists (2.1–2.3 followed by outer 3.) stay aligned between Live Edit and Preview; “Copy as Plain Text” and “Copy as Word” now strip Markdown backslash escapes (\#, \*, 1\.) while keeping code spans verbatim.
+
+- Default export directory, WebDAV desktop registration, Codeberg sync, FileTree horizontal scroll & heading sizes: added a “Default export directory” setting in Settings › Export (#503); registered all WebDAV and Cloud Sync commands in the desktop runner (#510); added Codeberg to the Git sync provider selector (#478); enabled horizontal scrolling for long filenames in the file tree when wrapping is off (#495); and set a 1em floor on h5/h6 headings so no heading is smaller than body text (#490).
+
+- Community Thanks & Contributors Wall: launched solomd.app/thanks and updated the in-app About dialog to honor all sponsors, senior testers (张工, tyysoft 太阳雨, 冰瞬若风), promoters, and 26 code/theme/package contributors.
+
+ v5.0.12
+ Nov 2026
+
+### 5.0.12 — Personal cloud drive end-to-end encrypted backup & sync (3 modes), one-click in-app update installer with China Gitee auto-routing, missing-file save guard, and 9 editor indentation/list/selection improvements.
+
+- Personal Cloud Drive End-to-End Encrypted Backup & Multi-Device Sync (sponsored by @tyysoft 太阳雨): built on Argon2id + XChaCha20-Poly1305 zero-knowledge encryption with three flexible modes in Settings › Sync: (1) WebDAV E2EE Sync (Nutstore / 坚果云, Nextcloud, Synology NAS, AList/OpenList); (2) Local Cloud Drive Encrypted Vault Folder (auto-detects Baidu Netdisk, Aliyun Drive, Quark Drive, Nutstore, OneDrive, iCloud Drive, Dropbox & Google Drive folders and writes .enc ciphertext); (3) Direct Cloud Drive OpenAPI Sync (clientless encrypted bundle solomd-vault.enc hiding even filenames via Baidu Netdisk OpenAPI, Aliyun Drive OpenAPI, Microsoft OneDrive Graph API, and Dropbox API).
+
+- In-app one-click update download & install + China Gitee mirror auto-switch: clicking update now downloads the native platform installer directly in-app with progress feedback and launches it automatically, routing mainland China (CN) visitors to Gitee releases with automatic cross-mirror fallback.
+
+- Optional missing-file check before saving, 2-digit ordered list alignment & large-file drag-selection stability: added an opt-in setting (“Check if original file exists before saving”, off by default) that prompts before recreating a deleted or cleaned-up external temporary file; widened top-level ordered list prefix boxes with white-space: pre so 10.+ items never wrap content onto the next line; and froze live block rebuilds while retaining the last valid drag head so dragging across hundreds of lines in large files never loops back to the anchor line.
+
+- List conversion, indented code block copy/paste, triple-click, escape rendering & fold shortcut polish: converting a bullet list item or contiguous non-blank lines to an ordered list converts and renumbers the entire contiguous group; manual drag-copy or Ctrl+A inside an indented code block strips fence alignment spaces while pasting multi-line code into an indented fence automatically pads every line with the fence indentation; triple-click selects the line without its trailing newline; \# escape backslashes hide cleanly in Live Edit; Ctrl/⌘+Click opens links in the browser; rebinding fold shortcuts (e.g. to Alt+Shift+[) no longer leaves Ctrl+Shift+[ triggering folds.
+
+- Thank you to our sponsors: special thanks to tyysoft (太阳雨) for sponsoring personal cloud drive encrypted backup & sync.
+
+ v5.0.11
+ Nov 2026
+
+### 5.0.11 — iPadOS Home Screen cold-start fix, Live mode network image rendering, exact table-cell click positioning, Debian 13 KDE dialog fix, and Ctrl+Tab MRU tab switching.
+
+- iPadOS Home Screen cold-start black-screen fix: added explicit UILaunchScreen configuration to Info.plist and scoped native WebView background clearing strictly to the TaoUIWindow hosting WKWebView without mutating UIWindow.backgroundColor or scrollView.backgroundColor during cold launch (#509).
+
+- Live mode network image rendering & anti-hotlink no-referrer: set referrerpolicy="no-referrer" on ImageWidget DOM elements before assigning img.src, skipped overlapping inline hide decorations inside Image nodes, and expanded Live mode image detection to cover images inside list items, blockquotes, links, reference-style definitions, and HTML-escaped &amp; URLs such as signed Baidu Wenxin / BOS links (#506).
+
+- Exact table-cell click positioning in Live mode: clicking any cell in a rendered Live mode table now places the caret inside that exact row and column cell instead of always jumping to the header row (#504).
+
+- Linux KDE Plasma / Wayland file dialog stability: switched tauri-plugin-dialog on Linux to xdg-portal so opening files or folders on Debian 13 + KDE Plasma no longer freezes the window (#507).
+
+- Ctrl+Tab / Ctrl+Shift+Tab MRU tab switching: added Most Recently Used tab cycling on Ctrl+Tab and Ctrl+Shift+Tab while keeping ⌘⇧[ / ⌘⇧] (and Ctrl+PageUp / Ctrl+PageDown) for visual tab bar order (#508).
+
+- Thank you to our promoters: lcfactorization (#430).
+
+ v5.0.10
+ Oct 2026
+
+### 5.0.10 — iPadOS 26 black-screen fix, steady auto-numbering headings, exact tab-switch scroll anchoring, Android SAF folder/image/Syncthing support, and Gitee/stock-code link fixes.
+
+- iPadOS 26 & iOS black-screen fix: stopped recursing into internal WKWebView subviews when applying native window background colors and added explicit TaoSceneDelegate scene configuration in Info.plist (#498).
+
+- Steady auto-numbering headings & exact tab-switch scroll anchoring: autoNumberHeadings now dispatches a minimal diff range and preserves viewport scroll (#489); switching tabs records and restores the exact visual viewport offset of the active line, aligns wrapped ordered-list lines with tabular prefix boxes, and normalizes copied code blocks to CRLF on Windows for Win32 apps (#486).
+
+- Android SAF folder creation, Daily Notes, image paste & Syncthing reload: creating folders in the file tree, opening Daily Notes, pasting/inserting images into _assets/, and auto-reloading externally synced notes on focus now work natively inside Android SAF vaults (#502, #488).
+
+- External image no-referrer, stock-code linkify & Windows backslash image paths: added referrerpolicy="no-referrer" on rendered images so Gitee and anti-hotlink hosts load on Windows (#493), disabled fuzzy TLD auto-linking so stock tickers like 00700.HK and 600519.SH stay plain text (#504), normalized Windows backslash image paths in Markdown (#496 — thanks to @lizhen789), and completed missing FileTree context-menu translations (#494).
+
+ v5.0.9
+ Oct 2026
+
+### 5.0.9 — Android & iOS PDF export fixes, list soft-break code block alignment, code-block Ctrl+A, first-line tab titles, highlight shortcut, and live auto-numbering headings.
+
+- Android & iOS PDF and file export fixes: Android now writes directly to content:// SAF URIs returned by the system save dialog (fixing PDF, DOCX, HTML, and PNG exports on Android); implemented native WebView vector print/PDF export on Android (PrintManager) and iOS (UIPrintInteractionController) for “Export as PDF (Text)”, and inlined local/SAF images as data URLs before capture so canvases are never tainted.
+
+- List soft-break (Shift+Enter) code block indentation & two-stage Ctrl/⌘+A in code fences: pressing Shift+Enter or inserting a code block inside a list item preserves the list item’s content indentation and renders indented in Live Edit; pressing Ctrl/⌘+A with the caret inside a fenced code block selects the code block body first and selects the whole document on a second press.
+
+- Optional first-line tab title & ==Highlight== shortcut: added an opt-in setting (“Use first line of document as tab title”) for notes opened with temporary/UUID filenames, plus a Ctrl+Shift+H / ⌘⇧H shortcut and selection-bubble button to toggle ==highlight== syntax.
+
+- Blockquote tables in Live Edit & automatic multi-level heading numbering: tables nested inside blockquotes (> | a | b |) now render as live table widgets in Live Edit (#480); added an opt-in “Automatically number 1–6 headings” setting that refreshes hierarchical section numbers whenever headings are added, deleted, or modified (#484).
+
+ v5.0.8
+ Oct 2026
+
+### 5.0.8 — Hotfix for CodeMirror active-line selector crash and Android relative local image loading.
+
+- Fixed CodeMirror blank editor crash on v5.0.7: replaced the invalid &dark selector in activeLineExtension with &.cm-dark .cm-content .cm-line.cm-activeLine and clamped cursor selection bounds so switching tabs or modes never crashes editor initialization (#477).
+
+- Android SAF relative & local image loading: added native saf_read_base64 resolution with in-memory data-URL caching so relative image paths (./pic/foo.png, ../assets/bar.jpg) and /storage/emulated/0/... images render reliably across Android Live Edit, Preview, and exports (#476).
+
+ v5.0.7
+ Oct 2026
+
+### 5.0.7 — Cross-tab/mode scroll persistence, read-only Save As guard, list hanging indent, auto-number headings, zoom HUD, and Ivory Amber theme.
+
+- Cross-tab & cross-mode scroll/caret persistence: switching tabs or toggling between Live Edit, Source, Split, and Preview preserves your exact scroll and cursor position, with warm active-line highlighting enabled by default (#467, #406).
+
+- Read-only file Save As guard & close prompt: saving a read-only file warns and opens “Save As” pre-filled with <name>-copy.md, and closing the window with unsaved edits on a read-only note always prompts (#468).
+
+- List hanging indent, Auto-Number Headings & Zoom HUD: multi-line ordered and bullet list items wrap with a clean hanging indent (#469); added “Paragraph › Auto-Number Headings (1 / 1.1 / 1.1.1)” (#474) and a centered zoom percentage pill when zooming (#475); kept HTML/math/table widgets inert inside fenced code blocks (#457, PR #473 — thanks to @DarkModest).
+
+- File tree, tab bar & table editor upgrades: Clear Recent Folders (#405), optional folder item count badge (#404), double-click to open files & pin tabs (#403), Expand/Collapse All Subfolders (#400), open-file dot indicator (#399), filterable open-tabs dropdown (#398), Copy Relative Path (#385), Ctrl/⌘+F toggle close (#389), and direct Cols × Rows inputs + Insert shortcuts in the Table Editor (#387, #383).
+
+- Ivory Amber theme & MiniMax M3.1-Flash: added the Ivory Amber community theme (PR #452 — thanks to @xu-qian123) and updated MiniMax to MiniMax-M3.1-Flash (PR #445 — thanks to @octo-patch).
+
+ v5.0.6
+ Oct 2026
+
+### 5.0.6 — Excel/WPS table paste to Markdown, WebDAV workspace sync, per-section ordered lists, Toggle Preview shortcut, and Settings modal polish.
+
+- Paste Excel / WPS / spreadsheet cells as Markdown tables: copying cells from Excel, WPS, Numbers, or web tables now converts clipboard HTML <table> and TSV data directly into formatted Markdown tables instead of pasting the spreadsheet’s fallback bitmap screenshot (#460).
+
+- WebDAV workspace sync: configure WebDAV servers (Nutstore / 坚果云, Nextcloud, ownCloud, AList / OpenList, Synology NAS) in Settings › Sync and trigger uploads or downloads from File › Sync & History or the Command Palette (#458).
+
+- Ordered list numbering across headings & tables after blockquotes: ordered lists separated by headings, horizontal rules, code fences, or tables now number independently instead of continuing across sections, and manually typing 1. starts a fresh numbering run (#466); GFM tables immediately following a blockquote without a blank line now terminate the quote in Preview just like Live Edit (#464).
+
+- Live-edit vue / html code fences & Mermaid hover tooltips: HTML tags such as <template> inside fenced code blocks are no longer hijacked by live HTML block widgets when the cursor leaves the block (#457); Mermaid diagrams now bind interactive hover tooltips and inject native SVG <title> tooltips on embedded links (#462).
+
+- Per-tab Preview scroll memory & Toggle Preview shortcut: Preview mode remembers and restores each tab’s reading scroll position independently when switching tabs (#456); added a rebindable “Toggle Preview Mode” shortcut (⌘⌥V / Ctrl+Alt+V by default, #459).
+
+- Compact fixed-height Settings modal, search step-to-match & iPad polish: the desktop Settings modal now uses a steady half-screen height and a 7px corner radius so switching categories never resizes the window (#455); stepping through Settings search hits with ⌵ scrolls individual shortcut rows and tall panels directly into view with a visible multi-pulse highlight (#465); removed the bottom black bar on iPadOS 18 and sped up cold launch (#461).
+
+ v5.0.5
+ Oct 2026
+
+### 5.0.5 — Live-edit list continuation, pointer tab reordering, richer DOCX export, pasted image sizing, and Android 15 / iPhone Fold polish.
+
+- List continuation & strikethrough in headings: pressing Enter in CodeMirror live preview now continues unordered, ordered (with auto-renumbering), and task lists and exits on an empty item (#454); ~~strikethrough~~ inside headings renders properly in live preview (#450).
+
+- Pointer-based tab reordering & Markdown-only file associations: tabs can be dragged to reorder smoothly across Windows WebView2 and macOS WKWebView with edge auto-scrolling (#447); removed .txt from default OS file associations so system plain-text defaults stay untouched (#453).
+
+- Richer DOCX export & cleaner HTML/DOCX import: exporting to .docx now preserves <mark>, <u>, <sub>, <sup>, <kbd>, callouts, footnotes, and HTML <img> tags (#451); importing HTML or DOCX strips empty headings and empty links (#448).
+
+- Pasted image width presets & outline/table tracking: configure a default width for pasted images and resize images from the context menu (#446); the outline highlights the very first and last headings accurately (#449); the floating table toolbar stays anchored while scrolling (#443); fixed Chinese/English localization strings (#442, #444).
+
+- Android R8 & Edge-to-Edge + iPhone Fold/Duo: enabled R8 shrinking and modern Android 15+ Edge-to-Edge window insets, and adapted the iOS layout for unfolded iPhone Fold / dual-screen viewports.
+
+ v5.0.4
+ Oct 2026
+
+### 5.0.4 — Dedicated Print, custom theme exports, LaTeX delimiters, Mermaid v11 label quoting, and Android custom fonts.
+
+- Dedicated Print action & shortcut: restored a standalone “Print” command (⌘P / Ctrl+P) that opens the native print dialog across all platforms, separate from “Export as PDF”.
+
+- Custom theme & CSS in HTML/PDF exports: standalone HTML exports and Print/PDF exports now inline your active custom theme variables and custom.css rules. (#439)
+
+- LaTeX \[...\] & \(...\) math delimiters: supported across preview, live edit, and split-view sync alongside $$...$$ and $...$. (#433)
+
+- Word list paste & live-edit link styling: pasting lists from Word or WPS converts cleanly into Markdown lists (#432); regular links, WikiLinks, and reference links share consistent color and underline styling in live edit (#431).
+
+- Mermaid v11 label auto-quoting & Android custom fonts: unquoted flowchart labels containing @, (), or : are automatically quoted before Mermaid v11 parsing (#276); Android users can pick local font files from /storage/emulated/0/Fonts or any folder (#438).
+
+- Windows window & IME stability: fixed the top-right corner click target on maximized Windows windows (#434), removed the 24px top padding mismatch between editor and preview (#435, #440), and recovered from stuck CJK IME composition when switching windows mid-input.
+
+ v5.0.3
+ Oct 2026
+
+### 5.0.3 — Source mode fix, slideshow light theme & zoom, Copy as Word, and LanguageTool grammar checking.
+
+- Source & split modes show raw Markdown again: fixed a regression in 5.0.2 where the CodeMirror editor kept live-preview decorations active in Source and Split modes.
+
+- Slideshow light theme & font zoom: toggle between dark and light (white background, black text) slideshow themes with T, and zoom slide text from 50% to 200% with + / - / 0 or the header controls.
+
+- Copy as Word & ordered-list numbering in DOCX: a new “Copy as Word” action in the Edit and context menus copies rich HTML ready to paste straight into Word, WPS or Pages; separate ordered lists in .docx exports now restart at 1 instead of continuing the previous list’s numbering. (#427)
+
+- LanguageTool grammar & style checking: optional multi-language grammar checking via the public LanguageTool API or a self-hosted server, preserving exact character offsets across fenced code, inline code and math. (#408, PR #409 — thanks to @SmartKeyerror.)
+
+- Platform polish across macOS, iPadOS & Windows: macOS security-scoped folder bookmarks persist across app restarts (#428); the Settings modal header on iPadOS 26 no longer overlaps the window controls (#426) and the native keyboard & status bar follow the app’s light/dark appearance (#425); Windows Explorer’s right-click “New” menu can create a Markdown document (#429); press F12 or click “Open DevTools” in Settings › Appearance › Custom CSS to inspect styles (#423).
+
+- Thank you to our promoters: Garfield (#420) and lcfactorization (#421, #422).
+
+ v5.0.2
+ Oct 2026
+
+### 5.0.2 — CJK word selection, IME shortcuts, and split-view polish.
+
+- CJK word selection on double-click: the CodeMirror editor now segments Chinese, Japanese and Korean text with Intl.Segmenter, so double-clicking selects the word under the pointer instead of the whole clause. (Thanks to 张工.)
+
+- Reliable shortcuts under Windows IME: Ctrl+Z / Y / F / A / J now fire even when the input method intercepts the keystroke as Process (229), undo/redo syncs the active paragraph immediately, and the menu bar’s Undo/Redo works across every view. (#416)
+
+- Steadier split view & outline jumps: jumping from the outline in split view no longer snaps the left pane back to the top, and the 8px top offset between source and preview is gone. (#414)
+
+- Open parent folder in one click: when editing a single file without a workspace folder open, the sidebar offers a one-click button to open its parent folder. (Thanks to 张工.)
+
+- UI & editor polish: switching or opening a note tab closes any open Inbox / Bases / View overlay (#411); side-by-side inline <img> tags stay on the same line in live edit (#257); the window remains draggable during PDF export (#378); Chinese proofreading asks before applying “Fix all”; non-editable chrome suppresses the browser context menu; the settings search focus ring is no longer clipped; Help › About is shortened on Windows and Linux. (Thanks to 张工.)
+
+ v5.0.1
+ Oct 2026
+
+### 5.0.1 — File tree and sidebar fixes.
+
+- File tree: opening a file inside the current workspace or clicking in the tree no longer switches the root workspace folder (#402); clicking a folder’s chevron caret toggles it directly (#401).
+
+- Sidebar toggle on Windows & Linux: the sidebar collapse button now appears in the header on Windows and Linux too, matching macOS.
+
+- MCP backlinks: get_backlinks now matches [[folder/note]] and [[note.md]] links and ignores fenced code blocks. (#407)
+
+- Thank you tyysoft(太阳雨) for detailed file-tree and workspace testing.
+
+ v5.0.0
+ Oct 2026
+
+### 5.0 — A calmer place to write.
+
+- New window a quiet header with Live / Source / Split / Preview one click apart, a sidebar for folders and notes, pill-shaped tabs, a word-count pill instead of a status bar; light, dark or follow the system.
+
+- Phone a notes home screen, search and a new-note button at the bottom, a full-screen editor, Android’s back button returns to your notes, and notes you have not saved yet are listed so you can always get back to them.
+
+- iPad in portrait the sidebar slides over the page; one tap switches tabs; ⌘ shortcuts with a keyboard.
+
+- Find bar stays out of the way, keeps your place; match case, whole word, regular expressions; Ctrl/⌘+H for replace.
+
+- Writing a formatting bubble on selected text, a keyboard bar on phones and tablets, fold headings from the gutter, menus and shortcuts reorganized and every shortcut rebindable, a fuzzy command palette.
+
+- Faster and lighter math and code highlighting load after the page appears; on Windows a minimized window gives memory back.
+
+- iOS 27 built on the new scene lifecycle, ready for the latest iPhones and iPads.
+
+- Thank you 张工 — weeks of careful testing shaped this release.
+
+ v4.14.11
+ Oct 2026
+
+### 4.14.11 — Fixes from a full test pass, several of which protect your text.
+
+- Safer edits Chinese proofreading no longer flags file names (文档.md, 压缩包.tar.gz) or an ellipsis, so “Fix all” can’t rewrite them; UTF-16 files are saved back as UTF-16; Simplified/Traditional conversion keeps what you just typed; text typed right before quitting survives (Windows, Linux).
+
+- Word import bold stays where it was, and numbered lists, task lists and links come back. Word export marks tasks with ☐ / ☑.
+
+- Linux Ctrl+B no longer undoes itself; no more false “file changed on disk” prompts eating keystrokes; quitting after Quick Capture really quits; image paste, image export and math in text PDFs work; Edit has Undo/Redo.
+
+- Shortcuts redo (⌘⇧Z) no longer starts a writing session; Quick Capture moves to Ctrl+Alt+Shift+M so Ctrl+Alt+M opens the formula editor again.
+
+- Also the find bar follows the app language; closing a second window asks about unsaved edits; backlinks jump to the right line; split view stays level through lists; a broken Mermaid diagram no longer shifts the window; the phone view menu fits on screen.
+
+- Security the MCP server can no longer write files without --allow-write.
+
+- Thank you 张工 — this release follows from that testing.
+
+ v4.14.10
+ Oct 2026
+
+### 4.14.10 — Find works in the editor again, and the file tree keeps up on Windows.
+
+- Find: ⌘F / Ctrl+F opens the find bar in the editor again — the shortcut had stopped responding in 4.14.8.
+
+- Windows file tree: it follows the open file even when Windows hands over the path with different capitalization, and the same file no longer opens in two tabs.
+
+- Thank you 张工 — both fixes came out of his latest reports.
+
+ v4.14.9
+ Oct 2026
+
+### 4.14.9 — the full editor on Windows again, a faster start, and every command in the menus.
+
+- Windows uses the full editor again on current Windows (WebView2 154 and newer), with Microsoft Pinyin, Sogou and other input methods typing correctly in our tests. If you picked the native editor yourself, that choice is kept.
+
+- Faster start: about half the work SoloMD did while starting is gone.
+
+- Menus hold everything: every command in the command palette now also has a menu entry — Quick Capture, daily notes, Inbox, Sync & History, case and Chinese conversion.
+
+- File tree: the × now hides the tree instead of closing your document (Close Folder moved into the folder name’s menu), and “reveal file’s folder on open” no longer brings back a tree you hid.
+
+- Windows: Ctrl+J runs AI rewrite instead of opening a downloads page, and F5 no longer reloads the app.
+
+- Thank you 张工 — this release answers his latest test report.
 
  v4.14.8
  Oct 2026
@@ -1516,7 +2600,7 @@ v4.0 is the agent-native author release. The
 
 - Menus: Settings moved to the File menu, Edit has Find and Replace, the zoom commands sit in View › Zoom, Help lists the Markdown cheatsheet, keyboard shortcuts and the command line separately, and the Insert menu gains headings 4–6.
 
-- Also: shortcuts typed while a Chinese input method is active are recognised more robustly on Windows (Ctrl+, for Settings). After a few days of use SoloMD asks once — only once — whether you’d like to star it on GitHub.
+- Also: shortcuts typed while a Chinese input method is active are recognised more robustly on Windows (Ctrl+, for Settings). And after a few days of use SoloMD asks once — only once — whether you’d like to star it on GitHub.
 
  v4.14.5
  Oct 2026
@@ -2500,3 +3584,9 @@ Thanks to everyone who filed issues, opened PRs, and ran the
  v4.0 shipped because dogfooding caught the bugs that
  integration tests didn't.
  Earlier: browse the blog →
+
+### Comments & feedback
+
+Comments live on GitHub Discussions — sign in once with your GitHub account.
+
+Comments load from GitHub Discussions. If you see this message instead, the maintainer has not finished the one-time giscus.app setup yet — see web/COMMUNITY-SETUP.md.Open on GitHub Discussions →

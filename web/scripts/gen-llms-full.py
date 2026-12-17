@@ -32,7 +32,7 @@ DOCS = [
 
 def extract(path: str) -> str:
     h = Path(path).read_text()
-    m = re.search(r'<main>(.*?)</main>', h, re.S) or re.search(r'<article[^>]*>(.*?)</article>', h, re.S)
+    m = re.search(r'<main[^>]*>(.*?)</main>', h, re.S) or re.search(r'<article[^>]*>(.*?)</article>', h, re.S)
     if not m:
         return ''
     t = m.group(1)

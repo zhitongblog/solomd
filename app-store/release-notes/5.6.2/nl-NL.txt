@@ -1,0 +1,8 @@
+Nieuw in SoloMD 5.6.2:
+- Minimap voor editor en voorbeeld: documentminimap naast de editor (standaard aan op desktop) en optionele minimap voor voorbeeld/lezen, met klik-en-sleep navigatie, scrollwiel en instelbare breedte; PageUp/PageDown bladeren in het voorbeeld nu een hele pagina.
+- Git-syncdoelen per map: koppel mappen binnen één werkruimte aan eigen Git-repositories, met status, push/pull, automatische push en versleuteling per doel.
+- Schrijfhulpmiddelen: Chinese/Engelse interpunctie voor de selectie in één klik omzetten (optioneel automatisch bij plakken) en een nieuw teken-canvas (vrije hand, rechthoek, cirkel) dat PNG's als bijlagen invoegt.
+- Markmap-editor en scriptfragmenten: bewerk Markmap-mindmaps grafisch; voer JavaScript uit in fragmenten (editor-, dialoog-, opdracht- en venster-API's) en nieuwe variabelen ${version} en ${winver}.
+- Diagrammen, zoeken en navigatie: klik-zoom op grafieken is nu optioneel, met rechtsklikmenu zoom/kopiëren/bewerken; Excalidraw-pdf-formaat gecorrigeerd, ruis in semantisch zoeken gefilterd, regex-resultaten gemarkeerd in het doeldocument en inline zoeken met resultatenlijst in de zijbalk.
+- Sync- en platformfixes: snellere Baidu Netdisk-sync, AppImage-updatemetadata en glibc 2.28-compatibiliteit, Windows-.md-koppeling en veiliger padopenen gerepareerd, fout-/annuleringsmeldingen voor in-app-updates, AI-herschrijfactiemenu's met presets, tabelbalk volgt de actieve cel, tabbladen sluiten met dubbelklik en betere pdf-documenttitels.
+- Eigen thema-CSS: --md-link, --md-url, --md-code, --md-list, --md-hr, --md-strong en --md-em worden nu consistent toegepast in live bewerken, live voorbeeld, de Windows tekstblok-editor (inclusief ‘markeringen altijd tonen’), het voorbeeldpaneel en HTML-/pdf-export.

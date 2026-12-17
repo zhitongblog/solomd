@@ -1,0 +1,8 @@
+What is new in SoloMD 5.6.2:
+- Editor and Preview Minimap: a document minimap beside the editor (on by default on desktop) and an optional minimap in preview and reading views, with click-drag jump, wheel scrolling and adjustable width; PageUp/PageDown now step a full page in preview.
+- Per-Folder Git Sync Targets: bind folders under one workspace to their own Git repositories, with per-target status, push/pull, auto-push and encryption.
+- Writing Tools: one-click Chinese/English punctuation conversion for the selection (with an optional convert-on-paste mode) and a new drawing canvas (freehand, rectangle, circle) that inserts results as PNG attachments.
+- Markmap Editor and Script Snippets: edit Markmap mindmaps graphically; run JavaScript in snippets with editor, dialog, command and window APIs, plus new ${version} and ${winver} variables.
+- Charts, Search and Navigation: chart click-to-zoom is now opt-in with a right-click menu for zoom, copy and edit, Excalidraw PDF export sizing is fixed, semantic-search noise is filtered, regex hits are highlighted in the target note and sidebar search gets an inline field with a results dropdown.
+- Sync and Platform Fixes: faster Baidu Netdisk sync, AppImage update metadata and glibc 2.28 compatibility, Windows .md association and opener-safety fixes, update failure/cancel feedback, AI rewrite submenu presets, a table toolbar that follows the active cell, double-click tab close and better PDF document titles.
+- Custom Theme CSS: theme variables --md-link, --md-url, --md-code, --md-list, --md-hr, --md-strong and --md-em now apply consistently in live edit, live preview, the Windows plain-block editor (including "always show markers"), the preview pane and HTML/PDF export.
