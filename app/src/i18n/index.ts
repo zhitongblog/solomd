@@ -20,8 +20,9 @@ import { tr } from './tr';
 import { sv } from './sv';
 import { uk } from './uk';
 import { ru } from './ru';
+import { ar } from './ar';
 
-const dicts = { en, zh, ja, ko, de, fr, es, pt, it, pl, nl, tr, sv, uk, ru } as const;
+const dicts = { en, zh, ja, ko, de, fr, es, pt, it, pl, nl, tr, sv, uk, ru, ar } as const;
 type Lang = keyof typeof dicts;
 
 /** The raw dictionaries, for features that search translations (#352 settings

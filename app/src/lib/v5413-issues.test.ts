@@ -134,8 +134,8 @@ describe('#757 (v5.5) — Sharded collaborative sync engine & shard observabilit
     assert.match(runnerRs, /webdav_sync::sync_get_workspace_shard_info/);
   });
 
-  it('provides syncShard i18n keys across all 15 locale files', () => {
-    const locales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh'];
+  it('provides syncShard i18n keys across all 16 locale files', () => {
+    const locales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh', 'ar'];
     for (const loc of locales) {
       const src = readFileSync(resolve(appSrc, `i18n/${loc}.ts`), 'utf8');
       assert.match(src, /syncShard:\s*\{[\s\S]*badge:[\s\S]*shardLabel:[\s\S]*tooltip:[\s\S]*trackedFiles:/, `missing syncShard in ${loc}.ts`);
@@ -251,7 +251,7 @@ describe('#794 — Consolidate note images into configured attachments folder', 
     assert.match(libRs, /commands::consolidate_note_images/);
     assert.match(runnerRs, /commands::consolidate_note_images/);
 
-    const locales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh'];
+    const locales = ['de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh', 'ar'];
     for (const loc of locales) {
       const src = readFileSync(resolve(appSrc, `i18n/${loc}.ts`), 'utf8');
       assert.match(src, /imageConsolidate:\s*\{[\s\S]*cmdTitle:[\s\S]*promptBody:[\s\S]*doneToast:/, `missing imageConsolidate in ${loc}.ts`);
