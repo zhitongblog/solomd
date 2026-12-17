@@ -17,12 +17,14 @@ input.value = 'task';
 input.dispatchEvent(new InputEvent('input', { bubbles: true }));
 await sleep(150);
 const count = () => $('.cm-find__count', panel).textContent;
-R.eq(count(), '0/4', 'count before the first Enter (caret at the end)');
+// Incremental find (#first-match autoselect): typing wraps from the caret at
+// the end to the first match, so the counter reads 1/4 before any Enter.
+R.eq(count(), '1/4', 'first match auto-selected while typing (caret at the end wraps to the top)');
 const seq = [];
 for (let i = 0; i < 5; i++) { key(input, 'Enter'); await sleep(80); seq.push(count()); }
-R.eq(seq, ['1/4', '2/4', '3/4', '4/4', '1/4'], 'Enter cycles and wraps');
+R.eq(seq, ['2/4', '3/4', '4/4', '1/4', '2/4'], 'Enter cycles and wraps');
 key(input, 'Enter', { shift: true }); await sleep(80);
-R.eq(count(), '4/4', 'Shift+Enter goes back (wraps)');
+R.eq(count(), '1/4', 'Shift+Enter goes back (wraps)');
 R.t(document.activeElement === input, 'focus stays in the query while cycling');
 key(input, 'Escape'); await sleep(150);
 R.t(!$('.cm-find'), 'Esc closes the bar');

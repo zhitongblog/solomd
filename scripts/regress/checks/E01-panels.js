@@ -4,6 +4,8 @@
 const R = checks();
 await open('README.md');
 settings.rightSidebarHidden = false;
+// The default 'tabs' layout renders only the active pane; stack shows all four.
+settings.rightSidebarLayout = 'stack';
 if (!settings.showTasksPanel) act('view.toggleTasksPanel');
 const pane = (id) => $(`[data-rs-pane=${id}]`);
 await sleep(300);
