@@ -36,8 +36,7 @@ describe('#860 — Baidu stale fs_id must not abort the whole pull', () => {
 
   it('records per-file failures, keeps pulling, and reports them in the result', () => {
     assert.match(syncRs, /let mut failed_downloads: Vec<\(String, String\)> = Vec::new\(\);/);
-    assert.match(syncRs, /failed_downloads\.push\(\(local_rel\.clone\(\), reason\)\);/);
-    assert.match(syncRs, /continue;\s*\}\s*\}\s*\}\s*\};/);
+    assert.match(syncRs, /failed_downloads\.push\(\(local_rel(?:\.clone\(\))?, reason\)\);\s*continue;/);
     assert.match(syncRs, /个文件下载失败（详见同步日志）/);
     assert.match(syncRs, /\{conflict_note\}\{failed_note\}/);
   });

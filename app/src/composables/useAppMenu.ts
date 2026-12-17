@@ -65,6 +65,7 @@ export function useAppMenu() {
         },
       },
       aiAvailable: !IS_APP_STORE_BUILD,
+      aiShortcuts: [...(settings.aiRewriteShortcuts ?? [])],
       updateCheckAvailable: !isMasBuild(),
       gitAvailable: hasGitBackend(),
     });

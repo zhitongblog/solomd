@@ -46,6 +46,7 @@ import { useSessionRestore } from './composables/useSessionRestore';
 import SessionRestoreDialog from './components/SessionRestoreDialog.vue';
 import WhiteboardOverlay from './components/WhiteboardOverlay.vue';
 import ExcalidrawOverlay from './components/ExcalidrawOverlay.vue';
+import MindmapEditorOverlay from './components/MindmapEditorOverlay.vue';
 import AIRewriteOverlay from './components/AIRewriteOverlay.vue';
 const BasesView = defineAsyncComponent(() => import('./components/BasesView.vue'));
 import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT } from './composables/useBasesView';
@@ -84,6 +85,7 @@ import { ensureCustomFontLoaded } from './lib/custom-font';
 import { isIOS, isMacOS, isAndroid, isMobile, isWindowsDesktop } from './lib/platform';
 import { useViewport, useTabletOverlay } from './composables/useViewport';
 import { toNativeSpec } from './lib/app-menu';
+import { parseAiRewriteCommandId } from './lib/ai-rewrite-shortcuts';
 import { themeFamily } from './lib/themes';
 import type { Theme, ViewMode } from './types';
 import { useAppMenu } from './composables/useAppMenu';
@@ -222,6 +224,19 @@ function onImageUrlConfirm(url: string, alt: string) {
 const insertTableDialogOpen = ref(false);
 function onOpenInsertTableDialog() {
   insertTableDialogOpen.value = true;
+}
+// Hand-drawn / shape image dialog (Insert menu / command palette).
+const drawingDialogOpen = ref(false);
+function onOpenDrawingDialog() {
+  drawingDialogOpen.value = true;
+}
+function onDrawingInsert(bytes: Uint8Array) {
+  drawingDialogOpen.value = false;
+  window.dispatchEvent(
+    new CustomEvent('solomd:insert-image-bytes', {
+      detail: { bytes, paneId: tiles.focusedPaneId },
+    }),
+  );
 }
 // #535 & #359 & #572 — "Custom / Batch Export" dialog
 const customExportDialogOpen = ref(false);
@@ -443,6 +458,8 @@ const { component: ImageUrlDialogC, open: imageUrlLazyOpen } = useLazyComponent(
   () => import('./components/ImageUrlDialog.vue'), () => imageUrlDialogOpen.value);
 const { component: InsertTableDialogC, open: insertTableLazyOpen } = useLazyComponent(
   () => import('./components/InsertTableDialog.vue'), () => insertTableDialogOpen.value);
+const { component: DrawingCanvasC, open: drawingLazyOpen } = useLazyComponent(
+  () => import('./components/DrawingCanvas.vue'), () => drawingDialogOpen.value);
 const { component: CustomExportDialogC, open: customExportLazyOpen } = useLazyComponent(
   () => import('./components/CustomExportDialog.vue'), () => customExportDialogOpen.value);
 const { component: AndroidFolderPickerC, open: androidPickerLazyOpen } = useLazyComponent(
@@ -1420,6 +1437,16 @@ function dispatchMenuAction(id: string) {
     case 'editor.aiRewrite':
       window.dispatchEvent(new CustomEvent('solomd:toolbar-ai-rewrite'));
       return;
+    // #884 — submenu commands of 编辑 → AI 改写选中文字. The toolbar owns
+    // selection capture and turns the detail into an overlay open event.
+    default:
+      if (parseAiRewriteCommandId(id)) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:toolbar-ai-rewrite', { detail: { commandId: id } }),
+        );
+        return;
+      }
+      break;
     // Same routing as the Ctrl+F shortcut: preview / reading has its own find,
     // every editor mode opens the editor's find/replace bar.
     case 'edit.find':
@@ -1907,6 +1934,7 @@ onMounted(async () => {
   window.addEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.addEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
   window.addEventListener('solomd:open-insert-table-dialog', onOpenInsertTableDialog);
+  window.addEventListener('solomd:open-drawing-dialog', onOpenDrawingDialog);
   window.addEventListener('solomd:open-custom-export', onOpenCustomExportDialog);
 
   // Initialize tile layout: validate persisted state or create default
@@ -2289,6 +2317,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.removeEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
   window.removeEventListener('solomd:open-insert-table-dialog', onOpenInsertTableDialog);
+  window.removeEventListener('solomd:open-drawing-dialog', onOpenDrawingDialog);
   window.removeEventListener('solomd:open-custom-export', onOpenCustomExportDialog);
   if (unlistenOpened) {
     unlistenOpened();
@@ -3304,6 +3333,13 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       @cancel="insertTableDialogOpen = false"
     />
     <component
+      :is="DrawingCanvasC"
+      v-if="DrawingCanvasC"
+      :open="drawingLazyOpen"
+      @insert="onDrawingInsert"
+      @cancel="drawingDialogOpen = false"
+    />
+    <component
       :is="CustomExportDialogC"
       v-if="CustomExportDialogC"
       :open="customExportLazyOpen"
@@ -3316,6 +3352,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <TemplatePickerDialog />
     <WhiteboardOverlay />
     <ExcalidrawOverlay />
+    <MindmapEditorOverlay />
     <FileChangedDialog
       :open="fileChangedOpen"
       :file-name="fileChangedFileName"

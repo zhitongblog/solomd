@@ -61,6 +61,7 @@ import {
 
 import { stripMarkdownFormatting } from '../lib/clean-ai';
 import { getPlainSelection } from '../lib/plain-selection';
+import { resolvePdfDocumentTitle } from '../lib/pdf-title';
 
 /** Strip Markdown syntax (and unescape `\#`, `\*`, etc.) to produce plain prose. */
 function stripMarkdown(src: string): string {
@@ -509,6 +510,10 @@ export function useExport() {
         expandedContent,
         userTouchedPdfDefaults(settings.pdfDefaults),
       );
+      const documentTitle = resolvePdfDocumentTitle({
+        markdown: expandedContent,
+        fileName: ctx.filePath || ctx.baseName,
+      });
       const blob = await markdownToPdfBlob(
         expandedContent,
         ctx.baseName,
@@ -520,6 +525,7 @@ export function useExport() {
           includeOutline: settings.exportHtmlWithNav,
           includeTocPage: settings.exportIncludeTocPage,
           tocTitle: t('settings.pdfDefaults.tocTitle'),
+          documentTitle,
           renderStyle: settings.renderStyle,
         },
       );
@@ -614,6 +620,10 @@ export function useExport() {
     // Strip YAML front matter before rendering — users don't want the
     // metadata block to show up in the printed output.
     const expandedContent = await expandEmbeds(ctx.content, ctx.filePath);
+    const pdfDocumentTitle = resolvePdfDocumentTitle({
+      markdown: expandedContent,
+      fileName: ctx.filePath || ctx.baseName,
+    });
     const pdfOpts = resolvePdfOptions(
       settings.pdfDefaults,
       expandedContent,
@@ -754,6 +764,7 @@ export function useExport() {
                 ]
               : [mmToPt(15), mmToPt(15), mmToPt(15), mmToPt(15)],
             outlines: printOutlines,
+            title: pdfDocumentTitle,
           });
         } finally {
           toasts.dismiss(tid);
@@ -1010,6 +1021,7 @@ export function useExport() {
     includeBookmarks: boolean;
     includeTocPage?: boolean;
     isMergedBook?: boolean;
+    documentTitle?: string;
   }): Promise<void> {
     const prev = vectorPdfMutex;
     let release!: () => void;
@@ -1019,6 +1031,13 @@ export function useExport() {
     await prev;
     try {
       const expandedContent = await expandEmbeds(opts.content, opts.filePath);
+      const documentTitle =
+        opts.documentTitle?.trim() ||
+        resolvePdfDocumentTitle({
+          rootFolderName: opts.isMergedBook ? opts.baseName : undefined,
+          markdown: expandedContent,
+          fileName: opts.filePath || opts.baseName,
+        });
       const pdfOpts = resolvePdfOptions(
         settings.pdfDefaults,
         expandedContent,
@@ -1138,6 +1157,7 @@ export function useExport() {
               ]
             : [mmToPt(15), mmToPt(15), mmToPt(15), mmToPt(15)],
           outlines: opts.includeBookmarks ? printOutlines : [],
+          title: documentTitle,
         });
       } finally {
         cleanup();
@@ -1182,6 +1202,14 @@ export function useExport() {
       format === 'textpack' || format === 'mdz'
         ? content
         : await expandEmbeds(content, filePath);
+    const pdfDocumentTitle =
+      format === 'pdf' || format === 'pdf-image'
+        ? resolvePdfDocumentTitle({
+            rootFolderName: isMergedBook ? baseName : undefined,
+            markdown: resolvedContent,
+            fileName: filePath || baseName,
+          })
+        : '';
     if (format === 'epub' || format === 'odt' || format === 'latex' || format === 'rtf') {
       const { preprocessMarkdown } = await import('../lib/markdown');
       const { buildPandocFromArg, prepareMarkdownForPandoc } = await import('../lib/pandoc-markdown');
@@ -1337,6 +1365,7 @@ export function useExport() {
         includeBookmarks,
         includeTocPage,
         isMergedBook,
+        documentTitle: pdfDocumentTitle,
       });
       return;
     }
@@ -1358,6 +1387,7 @@ export function useExport() {
           includeTocPage,
           tocTitle: t('settings.pdfDefaults.tocTitle'),
           coverTitle: isMergedBook ? baseName : undefined,
+          documentTitle: pdfDocumentTitle,
           renderStyle: settings.renderStyle,
         },
       );

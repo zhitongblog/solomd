@@ -126,7 +126,9 @@ test('C1 section 四 / 六 / Part-1 commands all have a menu entry', () => {
     // Edit
     'edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.selectAll', 'editor.caseCycle',
     'editor.selectWord', 'editor.deleteWord', 'editor.selectLine', 'editor.jumpToSelection',
-    'editor.aiRewrite', 'clean.aiArtifacts', 'proofread.cjk', 'format.markdown',
+    'ai.rewrite.rewrite', 'ai.rewrite.shorten', 'ai.rewrite.expand', 'ai.rewrite.translateEn',
+    'ai.rewrite.translateZh', 'ai.rewrite.explain', 'ai.rewrite.custom',
+    'clean.aiArtifacts', 'proofread.cjk', 'format.markdown',
     // Paragraph
     'fmt.h1', 'fmt.h2', 'fmt.h3', 'fmt.h4', 'fmt.h5', 'fmt.h6', 'heading.promote', 'heading.demote',
     'heading.paragraph', 'fmt.ul', 'fmt.ol', 'fmt.task', 'fmt.quote', 'fmt.codeblock',
@@ -163,6 +165,9 @@ test('every menu id is something App.vue can dispatch', () => {
     'export.html', 'export.docx', 'export.pdf', 'export.image', 'clean.aiArtifacts',
     'view.toggleSpellCheck', 'view.toggleLivePreview', 'view.toggleFitWidth', 'view.toggleFormatBar', 'pomodoro.open',
     'editor.insertImage', 'editor.insertImageUrl',
+    // #884 — AI rewrite presets (dispatched via the ai.rewrite.* branch)
+    'ai.rewrite.rewrite', 'ai.rewrite.shorten', 'ai.rewrite.expand', 'ai.rewrite.translateEn',
+    'ai.rewrite.translateZh', 'ai.rewrite.explain', 'ai.rewrite.custom',
     // palette commands reached through the dispatchMenuAction fallback
     ...PALETTE_MENU_IDS,
   ]);
@@ -305,13 +310,53 @@ test('menu coverage: pane / wrap / line-number / auto-commit check marks follow 
 });
 
 test('menu coverage: AI and git entries follow their availability flags', () => {
-  const store = ids(buildAppMenu(ctx({ aiAvailable: false })));
+  const storeMenus = buildAppMenu(ctx({ aiAvailable: false }));
+  const store = ids(storeMenus);
   assert.ok(!store.includes('view.toggleAgentPanel'), 'App Store builds have no AI panel');
-  assert.ok(!store.includes('editor.aiRewrite'));
+  assert.equal(submenu(storeMenus, 'editor.aiRewrite'), undefined);
   const android = buildAppMenu(ctx({ gitAvailable: false }));
   assert.equal(submenu(android, 'syncHistory'), undefined, 'no git backend → no 同步与历史');
   assert.ok(!ids(android).some((id) => id.startsWith('sync.') || id.startsWith('history.')));
   assert.ok(submenu(buildAppMenu(ctx()), 'syncHistory'));
+});
+
+test('#884 AI rewrite submenu: presets, quick commands, custom, and mnemonics', async () => {
+  const { aiRewriteShortcutCommandId } = await import('./ai-rewrite-shortcuts.ts');
+  const shortcuts = [
+    { id: 's1', title: '润色为专业风格', prompt: 'Make this formal' },
+    { id: 's2', title: '缩写', prompt: 'Shorten drastically' },
+  ];
+  const m = buildAppMenu(ctx({ aiShortcuts: shortcuts }));
+  const sub = submenu(m, 'editor.aiRewrite');
+  assert.ok(sub, 'edit menu has an AI rewrite submenu');
+  assert.deepEqual(itemIds(sub.items), [
+    'ai.rewrite.rewrite', 'ai.rewrite.shorten', 'ai.rewrite.expand', 'ai.rewrite.translateEn',
+    'ai.rewrite.translateZh', 'ai.rewrite.explain',
+    aiRewriteShortcutCommandId('s1'), aiRewriteShortcutCommandId('s2'),
+    'ai.rewrite.custom',
+  ]);
+  assert.equal(find(m, 'ai.rewrite.rewrite').mnemonic, 'R');
+  assert.equal(find(m, 'ai.rewrite.custom').mnemonic, 'C');
+  assert.equal(find(m, aiRewriteShortcutCommandId('s1')).mnemonic, '1');
+  assert.equal(find(m, aiRewriteShortcutCommandId('s2')).mnemonic, '2');
+  const c = ctx({ platform: 'linux', aiShortcuts: shortcuts });
+  const spec = toNativeSpec(buildAppMenu(c), c);
+  const editTop = spec.find((top) => top.text === 'Edit');
+  assert.ok(editTop);
+  const node = editTop.items.find(
+    (n) => n.kind === 'submenu' && n.items.some((x) => x.kind === 'item' && x.id === 'ai.rewrite.rewrite'),
+  );
+  assert.ok(node && node.kind === 'submenu');
+  assert.match(node.text, /\(&A\)$/, 'submenu carries its access key');
+  const preset = node.items.find((n) => n.kind === 'item' && n.id === 'ai.rewrite.rewrite');
+  assert.ok(preset && preset.kind === 'item');
+  assert.match(preset.text, /\(&R\)$/);
+  const custom = node.items.find((n) => n.kind === 'item' && n.id === 'ai.rewrite.custom');
+  assert.ok(custom && custom.kind === 'item');
+  assert.match(custom.text, /\(&C\)$/);
+  const quick = node.items.find((n) => n.kind === 'item' && n.id === aiRewriteShortcutCommandId('s1'));
+  assert.ok(quick && quick.kind === 'item');
+  assert.match(quick.text, /\(&1\)$/);
 });
 
 test('menu coverage: every fallback id really is a palette command (useCommands.ts)', () => {

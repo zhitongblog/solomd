@@ -188,6 +188,7 @@ export const KEY_ACTIONS: KeyActionDef[] = [
   // ⌘H hides the app on a Mac; ⌥⌘F is where Mac editors keep Replace.
   { id: 'editor.replace', label: 'Replace…', category: 'edit', defaults: ['Mod+Alt+F'], platforms: ['mac'] },
   { id: 'editor.caseCycle', label: 'Cycle Case of Selection', category: 'edit', defaults: [] },
+  { id: 'editor.convertPunctuation', label: 'Convert Punctuation of Selection', category: 'edit', defaults: ['Mod+Alt+Semicolon'] },
   // ---- Typora-style selection commands (B4) ----
   // Each one works in all three editors (lib/editor-commands.ts decides the
   // range; Editor.vue applies it). Bound by default only where the chord was

@@ -22,6 +22,7 @@ import { useFiles } from '../composables/useFiles';
 import { useViewport } from '../composables/useViewport';
 import { shortcutLabel } from '../lib/keybindings';
 import { itemShortcut, type MenuNode, type TopMenu } from '../lib/app-menu';
+import { parseAiRewriteCommandId } from '../lib/ai-rewrite-shortcuts';
 import { useAppMenu } from '../composables/useAppMenu';
 import { useExport } from '../composables/useExport';
 import { useToastsStore } from '../stores/toasts';
@@ -232,7 +233,8 @@ function onCleanAI() {
  * builders the same `solomd:ai-rewrite-open` event off the active editor's
  * selection so both routes funnel into AIRewriteOverlay.
  */
-function onAIRewrite() {
+function onAIRewrite(ev?: Event) {
+  const detail = (ev as CustomEvent | undefined)?.detail as { commandId?: string } | undefined;
   if (!tabs.activeTab) {
     toasts.warning(t('toast.noActiveDoc'));
     return;
@@ -297,8 +299,24 @@ function onAIRewrite() {
     toasts.info(t('toast.selectTextForAi', { chord: jChord }));
     return;
   }
+  // #884 — submenu / context-menu picks carry the command id they chose; the
+  // overlay starts presets immediately and prefills quick commands.
+  const openDetail: Record<string, unknown> = { ...picked };
+  const parsed = detail?.commandId ? parseAiRewriteCommandId(detail.commandId) : null;
+  if (parsed?.kind === 'preset') {
+    openDetail.actionId = parsed.actionId;
+  } else if (parsed?.kind === 'shortcut') {
+    const shortcut = (settings.aiRewriteShortcuts || []).find((s) => s.id === parsed.shortcutId);
+    // The command was removed between rendering the submenu and clicking it.
+    if (!shortcut) return;
+    openDetail.actionId = 'custom';
+    openDetail.prompt = shortcut.prompt;
+    openDetail.autoStart = true;
+  } else if (parsed?.kind === 'custom') {
+    openDetail.actionId = 'custom';
+  }
   window.dispatchEvent(
-    new CustomEvent('solomd:ai-rewrite-open', { detail: picked }),
+    new CustomEvent('solomd:ai-rewrite-open', { detail: openDetail }),
   );
 }
 
@@ -545,6 +563,11 @@ function openImageUrlDialog() {
   window.dispatchEvent(new CustomEvent('solomd:open-image-url-dialog'));
 }
 
+function openDrawingDialog() {
+  closeAllDropdowns();
+  window.dispatchEvent(new CustomEvent('solomd:open-drawing-dialog'));
+}
+
 function openInsertTableDialog() {
   closeAllDropdowns();
   window.dispatchEvent(new CustomEvent('solomd:open-insert-table-dialog'));
@@ -628,9 +651,8 @@ const menubarItems = computed<MenuNode[]>(
 // a child of the menu: the menu scrolls (max-height), which would clip it.
 const menubarSub = ref<{ key: string; top: number; left: number } | null>(null);
 const SUBMENU_WIDTH = 240;
-function openMenubarSub(key: string, e: MouseEvent) {
+function openMenubarSubAt(key: string, r: { right: number; left: number; top: number }) {
   cancelMenubarSubClose();
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   // Open to the right; flip left when the window has no room there.
   const left = r.right + SUBMENU_WIDTH > window.innerWidth - 8 ? r.left - SUBMENU_WIDTH : r.right - 2;
   menubarSub.value = { key, top: r.top - 4, left: Math.max(8, left) };
@@ -643,6 +665,45 @@ function openMenubarSub(key: string, e: MouseEvent) {
     const fitTop = Math.max(8, window.innerHeight - 8 - el.scrollHeight);
     if (fitTop < sub.top) menubarSub.value = { ...sub, top: fitTop };
   });
+}
+function openMenubarSub(key: string, e: MouseEvent) {
+  openMenubarSubAt(key, (e.currentTarget as HTMLElement).getBoundingClientRect());
+}
+// #884 — access keys: with a menubar menu open, pressing a item's mnemonic
+// letter ((R) / (S) / … / (1)–(9)) runs it, matching the native menu bar.
+function onMenubarAccessKey(e: KeyboardEvent) {
+  if (!menubarOpen.value) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    return;
+  }
+  const key = e.key.toUpperCase();
+  const matches = (n: MenuNode) =>
+    (n.type === 'item' || n.type === 'submenu') && !!n.mnemonic && n.mnemonic.toUpperCase() === key;
+  const subItems = menubarSubItems.value;
+  if (subItems) {
+    const hit = subItems.find((n) => matches(n) && (n.type !== 'item' || n.enabled !== false));
+    if (hit) {
+      e.preventDefault();
+      e.stopPropagation();
+      menuAction(hit);
+      return;
+    }
+  }
+  const entry = menubarItems.value.find(matches);
+  if (!entry) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (entry.type === 'item') {
+    menuAction(entry);
+    return;
+  }
+  if (entry.type !== 'submenu') return;
+  const btn = document.querySelector<HTMLElement>(
+    `.menubar__menu [data-sub="${CSS.escape(entry.id)}"]`,
+  );
+  if (btn) openMenubarSubAt(entry.id, btn.getBoundingClientRect());
 }
 const menubarSubEl = ref<HTMLElement | null>(null);
 // Moving diagonally from the row to the submenu crosses the rows below it;
@@ -952,6 +1013,7 @@ onMounted(() => {
   document.addEventListener('mousedown', onDocClick, true);
   document.addEventListener('contextmenu', onDocClick, true);
   document.addEventListener('keydown', onEscapeKey, true);
+  document.addEventListener('keydown', onMenubarAccessKey, true);
   window.addEventListener('resize', onViewportChange);
   window.addEventListener('scroll', onScrollAnywhere, true);
   window.addEventListener('popstate', onMenuPopState);
@@ -972,6 +1034,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocClick, true);
   document.removeEventListener('contextmenu', onDocClick, true);
   document.removeEventListener('keydown', onEscapeKey, true);
+  document.removeEventListener('keydown', onMenubarAccessKey, true);
   window.removeEventListener('resize', onViewportChange);
   window.removeEventListener('scroll', onScrollAnywhere, true);
   window.removeEventListener('solomd:open-pomodoro', onOpenPomodoroEvent);
@@ -1015,6 +1078,7 @@ onBeforeUnmount(() => {
             >
               <span class="dropdown__check"></span>
               <span class="dropdown__name">{{ entry.label }}</span>
+              <span v-if="entry.mnemonic" class="dropdown__mnemonic">({{ entry.mnemonic }})</span>
               <span class="dropdown__shortcut"><Icon name="chevron-right" :size="12" /></span>
             </button>
             <button
@@ -1028,6 +1092,7 @@ onBeforeUnmount(() => {
             >
               <span class="dropdown__check">{{ entry.checked ? '✓' : '' }}</span>
               <span class="dropdown__name">{{ entry.label }}</span>
+              <span v-if="entry.mnemonic" class="dropdown__mnemonic">({{ entry.mnemonic }})</span>
               <span v-if="menuShortcut(entry)" class="dropdown__shortcut">{{ menuShortcut(entry) }}</span>
             </button>
           </template>
@@ -1051,6 +1116,7 @@ onBeforeUnmount(() => {
             >
               <span class="dropdown__check">{{ entry.checked ? '✓' : '' }}</span>
               <span class="dropdown__name">{{ entry.label }}</span>
+              <span v-if="entry.mnemonic" class="dropdown__mnemonic">({{ entry.mnemonic }})</span>
               <span v-if="menuShortcut(entry)" class="dropdown__shortcut">{{ menuShortcut(entry) }}</span>
             </button>
           </template>
@@ -1727,6 +1793,10 @@ onBeforeUnmount(() => {
                 <span class="dropdown__check"></span>
                 <span class="dropdown__name">{{ t('toolbar.insertNetworkImage') }}</span>
               </button>
+              <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="openDrawingDialog()">
+                <span class="dropdown__check"></span>
+                <span class="dropdown__name">{{ t('toolbar.insertDrawing') }}</span>
+              </button>
               <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="dispatchFormat('quote')">
                 <span class="dropdown__check"></span>
                 <span class="dropdown__name">{{ t('toolbar.insertQuote') }}</span>
@@ -2279,6 +2349,12 @@ onBeforeUnmount(() => {
 }
 .dropdown__item--back .dropdown__name {
   font-weight: 600;
+}
+.dropdown__mnemonic {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .dropdown__shortcut {
   margin-left: auto;

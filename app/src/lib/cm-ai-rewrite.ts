@@ -46,6 +46,16 @@ export interface AIRewriteOpenDetail {
   selection: string;
   from: number;
   to: number;
+  /**
+   * #884 — preset action to start right away ('rewrite' / 'shorten' / …), or
+   * 'custom' to open the custom-prompt dialog. Omitted when the overlay was
+   * opened by the plain shortcut (it then shows the command picker).
+   */
+  actionId?: string;
+  /** #884 — prompt prefilled for a quick command (used with actionId 'custom'). */
+  prompt?: string;
+  /** #884 — start the prefilled custom prompt immediately (quick command click). */
+  autoStart?: boolean;
 }
 
 export interface AIRewriteStreamDetail {

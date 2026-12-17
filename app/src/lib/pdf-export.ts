@@ -24,6 +24,7 @@ import { renderPlantumlForExport } from './plantuml';
 import { renderTldrawBlocksInContainer } from './diagram-export';
 import { buildPagedCanvas, searchWindowPx } from './pdf-paginate';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
+import { resolvePdfDocumentTitle } from './pdf-title';
 
 const EXPORT_TIMEOUT_MS = 30_000;
 
@@ -445,6 +446,8 @@ export interface JsPdfLinkTargetOptions {
 export interface JsPdfLinkLike {
   setPage(page: number): unknown;
   link(x: number, y: number, w: number, h: number, options: JsPdfLinkTargetOptions): unknown;
+  setProperties?: (props: { title?: string }) => unknown;
+  setDocumentProperties?: (props: { title?: string }) => unknown;
   internal?: { getNumberOfPages?: () => number };
 }
 
@@ -940,6 +943,8 @@ export interface PdfExportFlags {
   tocTitle?: string;
   /** #597 — Optional cover page title for merged folder books (rendered as a non-heading div so it never enters bookmarks/TOC). */
   coverTitle?: string;
+  /** #876 — PDF document-properties title (defaults to root folder → first H1 → file name). */
+  documentTitle?: string;
   /** #756 — Markdown rendering preset ('default' or 'github'). */
   renderStyle?: RenderStylePreset;
 }
@@ -956,6 +961,9 @@ export async function capturePdfRaster(
   await loadRenderDeps(); // rendered once — no placeholder math / plain code
   const imageRoot = extractImageRoot(source || '');
   const stripped = (source || '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const documentTitle =
+    exportFlags?.documentTitle?.trim() ||
+    resolvePdfDocumentTitle({ markdown: stripped, fileName: title });
   const wantToc =
     typeof exportFlags?.includeTocPage === 'boolean'
       ? exportFlags.includeTocPage
@@ -1320,6 +1328,17 @@ export async function capturePdfRaster(
       async finish(): Promise<Blob> {
         await worker.toPdf();
         const pdf = prop?.pdf;
+        if (pdf) {
+          try {
+            if (typeof pdf.setProperties === 'function') {
+              pdf.setProperties({ title: documentTitle });
+            } else if (typeof pdf.setDocumentProperties === 'function') {
+              pdf.setDocumentProperties({ title: documentTitle });
+            }
+          } catch (err) {
+            console.warn('[pdf] title metadata skipped', err);
+          }
+        }
         const totalPages =
           typeof pdf?.internal?.getNumberOfPages === 'function'
             ? pdf.internal.getNumberOfPages()

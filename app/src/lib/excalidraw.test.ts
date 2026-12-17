@@ -14,6 +14,7 @@ import {
   renderExcalidrawSvg,
   replaceExcalidrawFence,
 } from './excalidraw.ts';
+import { renderMarkdown } from './markdown.ts';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -161,4 +162,110 @@ test('Interactive Excalidraw editor plugin is lazy-loaded and wired across all e
   assert.ok(cmLive.includes('solomd:excalidraw-open'), 'CodeMirror ExcalidrawWidget must dispatch solomd:excalidraw-open');
   assert.ok(editorVue.includes('solomd:excalidraw-open'), 'Windows Plain Editor must dispatch solomd:excalidraw-open');
   assert.ok(previewVue.includes('solomd:excalidraw-open'), 'Preview pane must dispatch solomd:excalidraw-open');
+});
+
+test('#891: invisible and unsupported elements do not inflate the SVG viewBox', () => {
+  const raw = JSON.stringify({
+    type: 'excalidraw',
+    version: 2,
+    elements: [
+      { id: 'r1', type: 'rectangle', x: 0, y: 0, width: 100, height: 50, strokeColor: '#1e1e1e' },
+      // Unsupported frame-like element far away — skipped by the renderer, so
+      // it must be skipped by the bounds calculation too.
+      { id: 'f1', type: 'frame', x: -5000, y: -5000, width: 10000, height: 10000 },
+      { id: 'e1', type: 'embeddable', x: 3000, y: 3000, width: 900, height: 700 },
+      // Image without embedded binary data cannot render.
+      { id: 'i1', type: 'image', x: 2000, y: 2000, width: 800, height: 600, fileId: 'missing' },
+      // Hidden opacity 0 / empty text / fully transparent shape.
+      { id: 'r0', type: 'rectangle', x: -900, y: -900, width: 400, height: 400, opacity: 0 },
+      { id: 't0', type: 'text', x: 5000, y: -5000, text: '', width: 300, height: 40 },
+      {
+        id: 'r2',
+        type: 'rectangle',
+        x: 4000,
+        y: 4000,
+        width: 500,
+        height: 500,
+        strokeColor: 'transparent',
+        backgroundColor: 'transparent',
+      },
+    ],
+  });
+  const svg = renderExcalidrawSvg(raw);
+  assert.ok(svg.includes('viewBox="-24 -24 148 98"'), svg.slice(0, 220));
+  assert.ok(svg.includes('<rect x="0" y="0" width="100" height="50"'));
+  assert.ok(!svg.includes('x="2000"'));
+  assert.ok(!svg.includes('x="-5000"'));
+  assert.ok(!svg.includes('opacity="0.1"'));
+});
+
+test('#891: arrow-bound text renders at the arrow midpoint and ignores stale stored coordinates', () => {
+  const raw = JSON.stringify({
+    type: 'excalidraw',
+    version: 2,
+    elements: [
+      {
+        id: 'a1',
+        type: 'arrow',
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 0,
+        points: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
+      {
+        id: 'label',
+        type: 'text',
+        x: -900,
+        y: 800,
+        width: 40,
+        height: 20,
+        text: '标签',
+        fontSize: 16,
+        textAlign: 'center',
+        containerId: 'a1',
+      },
+    ],
+  });
+  const svg = renderExcalidrawSvg(raw);
+  assert.ok(svg.includes('viewBox="76 66 148 80"'), svg.slice(0, 220));
+  assert.ok(svg.includes('<text x="150"'));
+  assert.ok(svg.includes('>标签</text>'));
+});
+
+test('#891: transparent strokes stay transparent instead of falling back to currentColor', () => {
+  const svg = renderExcalidrawSvg(
+    JSON.stringify({
+      type: 'excalidraw',
+      elements: [
+        {
+          type: 'rectangle',
+          x: 0,
+          y: 0,
+          width: 60,
+          height: 30,
+          strokeColor: 'transparent',
+          backgroundColor: '#ff0000',
+        },
+      ],
+    }),
+  );
+  assert.ok(svg.includes('stroke="none"'));
+  assert.ok(svg.includes('fill="#ff0000"'));
+  assert.ok(!svg.includes('stroke="currentColor"'));
+});
+
+test('#891: ```excalidraw fences with an id attribute render as Excalidraw blocks, not code blocks', () => {
+  const scene = JSON.stringify({
+    type: 'excalidraw',
+    version: 2,
+    elements: [{ id: 'b1', type: 'rectangle', x: 0, y: 0, width: 80, height: 40 }],
+  });
+  const html = renderMarkdown('```excalidraw id="ex-123"\n' + scene + '\n```');
+  assert.ok(html.includes('class="excalidraw-block"'), html);
+  assert.ok(html.includes('<svg class="solomd-excalidraw"'), html);
+  assert.ok(!html.includes('<pre><code'), html);
 });

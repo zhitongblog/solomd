@@ -270,6 +270,10 @@ mod windows {
             .create_subkey(format!("{}\\shell\\open\\command", progid_root))
             .map_err(|e| format!("Can't create ProgId open command: {e}"))?;
         progid_cmd_key.set_value("", &command_value).ok();
+        // Delete the stray value named "command" that older advertised-verb
+        // installers left behind (it breaks double-clicking associated files
+        // with "This action is only valid for products that are currently installed").
+        let _ = progid_cmd_key.delete_value("command");
 
         Ok(())
     }

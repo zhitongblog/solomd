@@ -29,7 +29,9 @@ import { useInbox } from '../composables/useInbox';
 import { useInboxView } from '../composables/useInboxView';
 import { useDailyNotes } from '../composables/useDailyNotes';
 import { useGitQuickActions } from '../composables/useGitQuickActions';
+import { useRecentEditsStore } from '../stores/recentEdits';
 import { shortcutLabel } from '../lib/keybindings';
+import { samePath } from '../lib/path-key';
 import { isMobile, usesCommandKey } from '../lib/platform';
 import { isSafPath, safRecoverVaultForPath } from '../lib/saf-fs';
 import { parentDirOf } from '../lib/new-file-target';
@@ -80,6 +82,107 @@ watch(
 const switcherChord = computed(
   () => shortcutLabel('quickSwitcher.open', settings.keybindings, usesCommandKey()) || '',
 );
+
+// #885 — inline search in the sidebar: click the field, type in place, and
+// pick from a dropdown of filtered workspace notes (Ctrl+P still opens the
+// centered quick-switcher dialog).
+const recentEdits = useRecentEditsStore();
+const INLINE_SEARCH_LIMIT = 30;
+const inlineSearchOpen = ref(false);
+const inlineQuery = ref('');
+const inlineSelected = ref(0);
+const inlineInputRef = ref<HTMLInputElement | null>(null);
+const inlineSearchWrap = ref<HTMLElement | null>(null);
+
+const inlineResults = computed<string[]>(() => {
+  const openTabPaths = tabs.tabs
+    .map((tb) => tb.filePath)
+    .filter((p): p is string => !!p);
+  const extra = [...openTabPaths, ...idx.entries.map((e) => e.path)];
+  return recentEdits
+    .topN(INLINE_SEARCH_LIMIT, inlineQuery.value, workspace.recentFiles, extra)
+    .slice(0, INLINE_SEARCH_LIMIT);
+});
+watch(inlineResults, () => {
+  inlineSelected.value = 0;
+});
+watch(
+  () => workspace.currentFolder,
+  () => {
+    inlineQuery.value = '';
+    inlineSearchOpen.value = false;
+  },
+);
+
+function inlineBasename(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+function inlineDirname(path: string): string {
+  const key = path.replace(/\\/g, '/');
+  const at = key.lastIndexOf('/');
+  return at > 0 ? path.slice(0, at).replace(/\\/g, '/') : '';
+}
+function openInlineSearch() {
+  if (phone.value) {
+    emit('open-quick-switcher');
+    return;
+  }
+  inlineSearchOpen.value = true;
+  void nextTick(() => {
+    inlineInputRef.value?.focus();
+    inlineInputRef.value?.select();
+  });
+}
+function closeInlineSearch(clear = false) {
+  inlineSearchOpen.value = false;
+  if (clear) inlineQuery.value = '';
+}
+function onInlineSearchInput(e: Event) {
+  inlineQuery.value = (e.target as HTMLInputElement).value;
+  inlineSearchOpen.value = true;
+}
+function moveInlineSelection(delta: number) {
+  const n = inlineResults.value.length;
+  if (n === 0) return;
+  inlineSelected.value = (inlineSelected.value + delta + n) % n;
+}
+function openInlineResult(path: string) {
+  inlineSearchOpen.value = false;
+  inlineSelected.value = 0;
+  inlineQuery.value = '';
+  const existing = tabs.tabs.find((tb) => tb.filePath && samePath(tb.filePath, path));
+  if (existing) {
+    tabs.activate(existing.id);
+    return;
+  }
+  void files.openPath(path, { bypassNewWindow: true });
+}
+function onInlineSearchKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeInlineSearch(true);
+    inlineInputRef.value?.blur();
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    moveInlineSelection(1);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    moveInlineSelection(-1);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const path = inlineResults.value[inlineSelected.value];
+    if (path) openInlineResult(path);
+  }
+}
+function onInlineSearchOutsidePointer(e: Event) {
+  if (!inlineSearchOpen.value) return;
+  const wrap = inlineSearchWrap.value;
+  if (wrap && e.target instanceof Node && wrap.contains(e.target)) return;
+  inlineSearchOpen.value = false;
+}
 
 // ── nav rows ────────────────────────────────────────────────────────────────
 /** 今天 reads as selected while today's note is the open document. */
@@ -326,6 +429,7 @@ onMounted(() => {
   window.addEventListener('contextmenu', onWindowPointerDown, true);
   window.addEventListener('keydown', onWindowKey);
   window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
+  window.addEventListener('pointerdown', onInlineSearchOutsidePointer, true);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('click', onWindowClick);
@@ -333,6 +437,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('contextmenu', onWindowPointerDown, true);
   window.removeEventListener('keydown', onWindowKey);
   window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
+  window.removeEventListener('pointerdown', onInlineSearchOutsidePointer, true);
 });
 </script>
 
@@ -363,12 +468,57 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div class="sb__search-wrap">
-      <button class="sb__search" type="button" @click="emit('open-quick-switcher')">
+    <div ref="inlineSearchWrap" class="sb__search-wrap">
+      <button v-if="phone" class="sb__search" type="button" @click="openInlineSearch()">
         <Icon name="search" :size="14" class="sb__search-icon" />
         <span class="sb__search-ph">{{ t('sidebar.search') }}</span>
-        <kbd v-if="switcherChord && !phone" class="sb__chord">{{ switcherChord }}</kbd>
       </button>
+      <div
+        v-else
+        class="sb__search-field"
+        :class="{ 'sb__search-field--open': inlineSearchOpen }"
+      >
+        <Icon name="search" :size="14" class="sb__search-icon" />
+        <input
+          ref="inlineInputRef"
+          class="sb__search-input"
+          type="text"
+          :value="inlineQuery"
+          :placeholder="t('sidebar.search')"
+          :aria-label="t('sidebar.search')"
+          spellcheck="false"
+          autocomplete="off"
+          @input="onInlineSearchInput"
+          @keydown="onInlineSearchKey"
+          @focus="inlineSearchOpen = true"
+        />
+        <kbd v-if="switcherChord && !inlineQuery" class="sb__chord">{{ switcherChord }}</kbd>
+      </div>
+      <div
+        v-if="inlineSearchOpen && !phone"
+        class="sb__search-drop"
+        role="listbox"
+        :aria-label="t('sidebar.search')"
+      >
+        <button
+          v-for="(path, i) in inlineResults"
+          :key="path"
+          type="button"
+          class="sb__search-item"
+          :class="{ 'sb__search-item--active': i === inlineSelected }"
+          role="option"
+          :aria-selected="i === inlineSelected"
+          :title="path"
+          @mouseenter="inlineSelected = i"
+          @click="openInlineResult(path)"
+        >
+          <span class="sb__search-item-name">{{ inlineBasename(path) }}</span>
+          <span v-if="inlineDirname(path)" class="sb__search-item-path">{{ inlineDirname(path) }}</span>
+        </button>
+        <div v-if="inlineResults.length === 0" class="sb__search-empty">
+          {{ inlineQuery.trim() ? t('quickSwitcher.noMatch') : t('quickSwitcher.empty') }}
+        </div>
+      </div>
     </div>
 
     <div class="sb__scroll">
@@ -732,6 +882,7 @@ onBeforeUnmount(() => {
   height: var(--sp-3);
 }
 .sb__search-wrap {
+  position: relative;
   flex: none;
   padding: 0 var(--sp-2) var(--sp-2);
 }
@@ -753,6 +904,102 @@ onBeforeUnmount(() => {
 }
 .sb__search:hover {
   background: var(--fill-2);
+}
+/* #885 — inline sidebar search field + results dropdown. */
+.sb__search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--fill-1);
+  color: var(--text-3);
+  font-size: 13px;
+}
+.sb__search-field:hover {
+  background: var(--fill-2);
+}
+.sb__search-field:focus-within,
+.sb__search-field--open {
+  background: var(--bg-pop, var(--bg));
+  border-color: var(--accent, var(--border));
+  box-shadow: var(--ring);
+  color: var(--text);
+}
+.sb__search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.sb__search-input::placeholder {
+  color: var(--text-3);
+}
+.sb__search-drop {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: var(--sp-2);
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(380px, 60vh);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-pop, var(--bg));
+  color: var(--text);
+  border: var(--bd-hair, 1px solid var(--border));
+  border-radius: 10px;
+  box-shadow: var(--sh-modal, 0 10px 30px rgba(0, 0, 0, 0.22));
+  z-index: 200;
+}
+.sb__search-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.sb__search-item--active,
+.sb__search-item:hover {
+  background: var(--fill-2, var(--fill-1));
+}
+.sb__search-item-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb__search-item-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: right;
+  direction: rtl;
+}
+.sb__search-empty {
+  padding: 8px;
+  color: var(--text-3);
+  font-size: 12px;
 }
 .sb__search:focus-visible,
 .sb__row:focus-visible,

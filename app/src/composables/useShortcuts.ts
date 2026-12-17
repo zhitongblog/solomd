@@ -159,6 +159,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     'heading.demote': () => editorCommand('headingDemote'),
     'heading.paragraph': () => editorCommand('headingParagraph'),
     'heading.autoNumber': () => editorCommand('headingAutoNumber'),
+    'editor.convertPunctuation': () => editorCommand('convertPunctuation'),
     // #296 — one entry per kind, generated: the ids are `fmt.<kind>` on both
     // sides, so a kind added to FORMAT_KINDS cannot be bound but unhandled.
     ...Object.fromEntries(

@@ -26,6 +26,12 @@ import { SearchQuery, getSearchQuery, searchPanelOpen, setSearchQuery } from '@c
 import { syntaxTree } from '@codemirror/language';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { openImageOverlay } from './image-overlay';
+import {
+  copyDiagramSvgToClipboard,
+  findDiagramFenceRange,
+  openChartContextMenu,
+  openDiagramSourceDialog,
+} from './diagram-actions';
 import { frozenFieldDuringComposition, isImeSafeFlushTransaction } from './cm-ime-guard';
 import { applySearchMarksIn, clearSearchMarksIn, findPreviewHitsInText } from './preview-search-hits';
 import {
@@ -36,6 +42,24 @@ import {
 } from '@codemirror/view';
 
 export const setExternalSearchQueryEffect = StateEffect.define<string>();
+/** #879 — regex / case flags for the external search highlight. */
+export const setExternalSearchOptionsEffect = StateEffect.define<{
+  regex: boolean;
+  caseSensitive: boolean;
+}>();
+export const externalSearchOptionsField = StateField.define<{
+  regex: boolean;
+  caseSensitive: boolean;
+}>({
+  create: () => ({ regex: false, caseSensitive: false }),
+  update(value, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setExternalSearchOptionsEffect)) return e.value;
+    }
+    if (tr.docChanged || searchPanelOpen(tr.state)) return { regex: false, caseSensitive: false };
+    return value;
+  },
+});
 
 // ---------------------------------------------------------------------------
 // #626 — Collapsible YAML Frontmatter Properties Widget for Live Edit.
@@ -275,10 +299,16 @@ export function externalSearchHighlightExtension() {
       update(update: ViewUpdate) {
         const prev = update.startState.field(externalSearchQueryField, false) ?? '';
         const next = update.state.field(externalSearchQueryField, false) ?? '';
+        const prevOpts = update.startState.field(externalSearchOptionsField, false);
+        const nextOpts = update.state.field(externalSearchOptionsField, false);
+        const optsChanged =
+          prevOpts?.regex !== nextOpts?.regex ||
+          prevOpts?.caseSensitive !== nextOpts?.caseSensitive;
         const prevPanel = searchPanelOpen(update.startState);
         const nextPanel = searchPanelOpen(update.state);
         if (
           prev !== next ||
+          optsChanged ||
           prevPanel !== nextPanel ||
           (next && (update.docChanged || update.selectionSet || update.viewportChanged))
         ) {
@@ -289,7 +319,22 @@ export function externalSearchHighlightExtension() {
         if (searchPanelOpen(view.state)) return Decoration.none;
         const ext = view.state.field(externalSearchQueryField, false) ?? '';
         if (!ext) return Decoration.none;
-        const sq = new SearchQuery({ search: ext });
+        const opts = view.state.field(externalSearchOptionsField, false) ?? {
+          regex: false,
+          caseSensitive: false,
+        };
+        if (opts.regex) {
+          try {
+            new RegExp(ext);
+          } catch {
+            return Decoration.none;
+          }
+        }
+        const sq = new SearchQuery({
+          search: ext,
+          regexp: opts.regex,
+          caseSensitive: opts.caseSensitive,
+        });
         if (!sq.valid) return Decoration.none;
         const builder = new RangeSetBuilder<Decoration>();
         const ranges = view.visibleRanges;
@@ -326,22 +371,27 @@ export function externalSearchHighlightExtension() {
     },
   ]);
 
-  return [externalSearchQueryField, Prec.low(highlighter), clearOnEscape];
+  return [externalSearchQueryField, externalSearchOptionsField, Prec.low(highlighter), clearOnEscape];
 }
 
 function activeEditorSearchSpec(
   state: EditorState,
-): { search: string; caseSensitive: boolean } | null {
+): { search: string; caseSensitive: boolean; regexp: boolean } | null {
   if (searchPanelOpen(state)) {
     const q = getSearchQuery(state);
     if (q.valid && q.search.trim()) {
-      return { search: q.search, caseSensitive: q.caseSensitive };
+      return { search: q.search, caseSensitive: q.caseSensitive, regexp: q.regexp };
     }
     return null;
   }
   const ext = state.field(externalSearchQueryField, false);
   if (ext && ext.trim()) {
-    return { search: ext.trim(), caseSensitive: false };
+    const opts = state.field(externalSearchOptionsField, false);
+    return {
+      search: ext.trim(),
+      caseSensitive: opts?.caseSensitive === true,
+      regexp: opts?.regex === true,
+    };
   }
   return null;
 }
@@ -1729,7 +1779,10 @@ function syncTableWidgetSearchMarks(wrap: HTMLElement, state: EditorState): HTML
     clearSearchMarksIn(wrap);
     return null;
   }
-  const marks = applySearchMarksIn(wrap, spec.search, { caseSensitive: spec.caseSensitive });
+  const marks = applySearchMarksIn(wrap, spec.search, {
+    caseSensitive: spec.caseSensitive,
+    regex: spec.regexp,
+  });
   if (marks.length === 0) return null;
   const from = Number(wrap.dataset.tableFrom ?? -1);
   const to = Number(wrap.dataset.tableTo ?? -1);
@@ -1765,7 +1818,13 @@ function syncTableWidgetSearchMarks(wrap: HTMLElement, state: EditorState): HTML
         const beforeInCell = beforeInLine.slice(lastPipe + 1);
         const ord = Math.min(
           cellMarks.length - 1,
-          findPreviewHitsInText(beforeInCell, spec.search, Infinity, spec.caseSensitive).hits.length,
+          findPreviewHitsInText(
+            beforeInCell,
+            spec.search,
+            Infinity,
+            spec.caseSensitive,
+            spec.regexp,
+          ).hits.length,
         );
         const chosen = cellMarks[ord] ?? cellMarks[0];
         chosen.classList.add('ps-mark--current');
@@ -2842,10 +2901,10 @@ class TableFoldToggleWidget extends WidgetType {
   }
 }
 
-function openMermaidZoomOverlay(wrap: HTMLElement): void {
+function openMermaidZoomOverlay(wrap: HTMLElement, zhOverride?: boolean): void {
   const svg = wrap.querySelector('svg');
   if (!svg) return;
-  const zh = typeof document !== 'undefined' && document.documentElement.lang?.startsWith('zh');
+  const zh = zhOverride ?? (typeof document !== 'undefined' && document.documentElement.lang?.startsWith('zh'));
   openImageOverlay({
     source: svg,
     strings: {
@@ -2859,18 +2918,95 @@ function openMermaidZoomOverlay(wrap: HTMLElement): void {
   });
 }
 
+// #889 / #886 — shared chart interactions for live-editor diagram widgets:
+// setting-gated click-to-zoom plus a right-click menu (zoom / copy / edit).
+function chartWidgetZh(opts?: BlockOptions): boolean {
+  const locale =
+    opts?.getBoardTheme?.().locale ||
+    (typeof document !== 'undefined' ? document.documentElement.lang : '') ||
+    'en';
+  return locale.toLowerCase().startsWith('zh');
+}
+
+function chartClickToZoomEnabled(opts?: BlockOptions): boolean {
+  return opts?.chartClickToZoom?.() === true;
+}
+
+function openChartSourceEditor(wrap: HTMLElement, source: string, zh: boolean): void {
+  openDiagramSourceDialog({
+    source,
+    zh,
+    onSave: (next) => {
+      const view = EditorView.findFromDOM(wrap);
+      if (!view) return;
+      const current = view.state.doc.toString();
+      const range = findDiagramFenceRange(current, source);
+      if (!range) return;
+      view.dispatch({
+        changes: { from: range.bodyFrom, to: range.bodyTo, insert: next },
+      });
+    },
+  });
+}
+
+function bindChartWidgetInteractions(
+  wrap: HTMLElement,
+  source: string,
+  opts: BlockOptions | undefined,
+  zoom: () => void,
+  filePath?: string,
+  onEditMindmap?: () => void,
+): void {
+  wrap.addEventListener('mousedown', (ev) => {
+    if ((ev.target as Element | null)?.closest?.('a, button')) return;
+    if (ev.button === 0) {
+      // Keep the widget mounted: keep the caret out of the fenced body.
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  });
+  wrap.addEventListener('click', (ev) => {
+    const anchor = (ev.target as Element | null)?.closest?.('a');
+    if (anchor) {
+      openRenderedLink(anchor, ev, filePath);
+      return;
+    }
+    if ((ev.target as Element | null)?.closest?.('button')) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (chartClickToZoomEnabled(opts)) zoom();
+  });
+  wrap.addEventListener('contextmenu', (ev) => {
+    if ((ev.target as Element | null)?.closest?.('a')) return;
+    const svg = wrap.querySelector('svg');
+    const zh = chartWidgetZh(opts);
+    openChartContextMenu(ev, {
+      zh,
+      hasSvg: !!svg,
+      onZoom: zoom,
+      onCopy: () => {
+        if (svg) void copyDiagramSvgToClipboard(svg, zh);
+      },
+      onEdit: () => openChartSourceEditor(wrap, source, zh),
+      ...(onEditMindmap ? { onEditMindmap } : {}),
+    });
+  });
+}
+
 class MermaidWidget extends WidgetType {
   /** Whether the cache held a finished result when this widget was built. */
   private readonly settled: boolean;
   private readonly source: string;
   private readonly theme: MermaidTheme;
   private readonly filePath?: string;
+  private readonly chartOpts?: BlockOptions;
 
-  constructor(source: string, theme: MermaidTheme, filePath?: string) {
+  constructor(source: string, theme: MermaidTheme, filePath?: string, chartOpts?: BlockOptions) {
     super();
     this.source = source;
     this.theme = theme;
     this.filePath = filePath;
+    this.chartOpts = chartOpts;
     const cached = peekMermaidSvg(theme, source);
     this.settled = !!(cached && (cached.svg || cached.error));
   }
@@ -2899,46 +3035,37 @@ class MermaidWidget extends WidgetType {
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid';
+    const clickZoom = chartClickToZoomEnabled(this.chartOpts);
+    if (clickZoom) wrap.classList.add('cm-live-block--chart-zoomable');
     const cached = peekMermaidSvg(this.theme, this.source);
     if (cached?.svg) {
       wrap.innerHTML = cached.svg;
       bindMermaidInteractions(wrap, cached.bindFunctions);
-      const zoomBtn = document.createElement('button');
-      zoomBtn.type = 'button';
-      zoomBtn.className = 'cm-mermaid-zoom-btn';
-      zoomBtn.title = '放大查看 / Zoom';
-      zoomBtn.setAttribute('aria-label', 'Zoom diagram');
-      zoomBtn.textContent = '⤢';
-      zoomBtn.addEventListener('mousedown', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-      });
-      zoomBtn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        openMermaidZoomOverlay(wrap);
-      });
-      wrap.appendChild(zoomBtn);
-      wrap.addEventListener('mousedown', (ev) => {
-        if ((ev.target as Element | null)?.closest?.('a, button')) return;
-        // Prevent CodeMirror from moving the caret into the fenced body on click
-        // (unfolding is handled by the `+` / `−` button on the opening fence line).
-        if (ev.button === 0) {
+      if (clickZoom) {
+        const zoomBtn = document.createElement('button');
+        zoomBtn.type = 'button';
+        zoomBtn.className = 'cm-mermaid-zoom-btn';
+        zoomBtn.title = '放大查看 / Zoom';
+        zoomBtn.setAttribute('aria-label', 'Zoom diagram');
+        zoomBtn.textContent = '⤢';
+        zoomBtn.addEventListener('mousedown', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-        }
-      });
-      wrap.addEventListener('click', (ev) => {
-        const anchor = (ev.target as Element | null)?.closest?.('a');
-        if (anchor) {
-          openRenderedLink(anchor, ev, this.filePath);
-          return;
-        }
-        if ((ev.target as Element | null)?.closest?.('button')) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        openMermaidZoomOverlay(wrap);
-      });
+        });
+        zoomBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts));
+        });
+        wrap.appendChild(zoomBtn);
+      }
+      bindChartWidgetInteractions(
+        wrap,
+        this.source,
+        this.chartOpts,
+        () => openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts)),
+        this.filePath,
+      );
     } else if (cached?.error) {
       wrap.classList.add('cm-live-block--broken');
       wrap.textContent = `Mermaid: ${cached.error}`;
@@ -2969,7 +3096,10 @@ class MermaidWidget extends WidgetType {
   ignoreEvent(ev: Event): boolean {
     const target = ev.target as Element | null;
     if (target?.closest?.('.cm-mermaid-zoom-btn')) return true;
-    if (this.settled && (ev.type === 'mousedown' || ev.type === 'click' || ev.type === 'dblclick')) {
+    if (
+      this.settled &&
+      (ev.type === 'mousedown' || ev.type === 'click' || ev.type === 'dblclick' || ev.type === 'contextmenu')
+    ) {
       return !target?.closest?.('a');
     }
     return false;
@@ -3035,10 +3165,12 @@ class PlantumlWidget extends WidgetType {
 // #363 — ```markmap fenced mindmap rendered synchronously as a vector SVG tree.
 class MarkmapWidget extends WidgetType {
   readonly source: string;
+  readonly chartOpts?: BlockOptions;
 
-  constructor(source: string) {
+  constructor(source: string, chartOpts?: BlockOptions) {
     super();
     this.source = source;
+    this.chartOpts = chartOpts;
   }
 
   private get heightKey(): string {
@@ -3057,7 +3189,50 @@ class MarkmapWidget extends WidgetType {
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid cm-live-block--markmap';
+    if (chartClickToZoomEnabled(this.chartOpts)) {
+      wrap.classList.add('cm-live-block--chart-zoomable');
+    }
     wrap.innerHTML = renderMarkmapSvg(this.source);
+
+    // #887 — graphical mindmap editor entry (hover button, double-click, and
+    // the chart context menu's "Mindmap editor" item).
+    const zh = chartWidgetZh(this.chartOpts);
+    const openMindmapEditor = (ev?: Event) => {
+      ev?.preventDefault();
+      ev?.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent('solomd:mindmap-open', {
+          detail: {
+            tabId: this.chartOpts?.getTabId?.() ?? '',
+            source: this.source,
+          },
+        }),
+      );
+    };
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm-markmap-edit-btn';
+    editBtn.textContent = zh ? '✎ 编辑思维导图' : '✎ Edit Mindmap';
+    editBtn.title = zh ? '在图形化思维导图编辑器中打开' : 'Open in the graphical mindmap editor';
+    editBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    editBtn.addEventListener('click', openMindmapEditor);
+    wrap.appendChild(editBtn);
+    wrap.addEventListener('dblclick', (ev) => {
+      if ((ev.target as Element | null)?.closest?.('a, button')) return;
+      openMindmapEditor(ev);
+    });
+
+    bindChartWidgetInteractions(
+      wrap,
+      this.source,
+      this.chartOpts,
+      () => openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts)),
+      undefined,
+      () => openMindmapEditor(),
+    );
     observeWidgetHeight(this.heightKey, wrap);
     return wrap;
   }
@@ -3066,8 +3241,15 @@ class MarkmapWidget extends WidgetType {
     unobserveWidgetHeight(dom);
   }
 
-  ignoreEvent(): boolean {
-    return false;
+  ignoreEvent(ev: Event): boolean {
+    const target = ev.target as Element | null;
+    if (target?.closest?.('a')) return false;
+    return (
+      ev.type === 'mousedown' ||
+      ev.type === 'click' ||
+      ev.type === 'dblclick' ||
+      ev.type === 'contextmenu'
+    );
   }
 }
 
@@ -3385,6 +3567,11 @@ interface BlockOptions {
    * Markdown syntax or `</> 源码` buttons.
    */
   pureWysiwyg?: () => boolean;
+  /**
+   * #889 — Clicking a rendered chart opens the zoom overlay. Off by default;
+   * the right-click menu always offers zoom / copy / edit.
+   */
+  chartClickToZoom?: () => boolean;
 }
 
 function buildBlockDecorations(state: EditorState, opts: BlockOptions): DecorationSet {
@@ -3854,7 +4041,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   bodyFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.()),
+                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.(), opts),
                     block: true,
                   }),
                 );
@@ -3866,7 +4053,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.()),
+                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.(), opts),
                     block: true,
                     side: 1,
                   }),
@@ -3923,7 +4110,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   bodyFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new MarkmapWidget(body),
+                    widget: new MarkmapWidget(body, opts),
                     block: true,
                   }),
                 );
@@ -3932,7 +4119,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new MarkmapWidget(body),
+                    widget: new MarkmapWidget(body, opts),
                     block: true,
                     side: 1,
                   }),
@@ -4856,6 +5043,9 @@ export const liveBlocksTheme = EditorView.theme({
     boxSizing: 'border-box',
     overflowX: 'auto',
     textAlign: 'var(--media-align, left)',
+  },
+  // #889 — Only show the zoom cursor when click-to-zoom is enabled.
+  '.cm-live-block--chart-zoomable': {
     cursor: 'zoom-in',
   },
   '.cm-live-block--mermaid svg': {
@@ -5003,6 +5193,33 @@ export const liveBlocksTheme = EditorView.theme({
     opacity: '1',
     borderColor: 'var(--accent, #3b82f6)',
     color: 'var(--accent, #3b82f6)',
+  },
+  // #887 — markmap widget: hover edit button into the graphical editor.
+  '.cm-live-block--markmap': {
+    position: 'relative',
+  },
+  '.cm-markmap-edit-btn': {
+    position: 'absolute',
+    top: '8px',
+    right: '8px',
+    zIndex: '4',
+    appearance: 'none',
+    border: '1px solid var(--border)',
+    background: 'var(--bg)',
+    color: 'var(--text)',
+    borderRadius: '6px',
+    padding: '3px 9px',
+    fontSize: '12px',
+    fontWeight: '500',
+    lineHeight: '1.3',
+    cursor: 'pointer',
+    opacity: '0.88',
+    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+  },
+  '.cm-markmap-edit-btn:hover': {
+    opacity: '1',
+    borderColor: 'var(--accent, #2563eb)',
+    color: 'var(--accent, #2563eb)',
   },
 });
 

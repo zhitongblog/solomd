@@ -10,6 +10,12 @@ import { useRenderDepsVersion } from '../composables/useRenderDepsVersion';
 import { plantumlSvgUrl } from '../lib/plantuml';
 import { installSvgImageFallbacks, rewriteImageUrls } from '../lib/image-resolve';
 import { openImageOverlay, type OverlayStrings } from '../lib/image-overlay';
+import {
+  copyDiagramSvgToClipboard,
+  openChartContextMenu,
+  openDiagramSourceDialog,
+  replaceDiagramSource,
+} from '../lib/diagram-actions';
 import { svgToPngBlob, diagramBackground } from '../lib/mermaid-export';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { documentDir, join } from '@tauri-apps/api/path';
@@ -671,10 +677,103 @@ function overlayStrings(): OverlayStrings {
   };
 }
 
+// #887 — markmap blocks get a hover edit button, double-click and right-click
+// entry that open the graphical mindmap editor.
+function attachMarkmapOverlayHandlers() {
+  if (!host.value) return;
+  const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+  const blocks = Array.from(host.value.querySelectorAll<HTMLElement>('.markmap-block'));
+  blocks.forEach((block, fenceIndex) => {
+    if (block.dataset.mmBound === '1') return;
+    block.dataset.mmBound = '1';
+    let source = block.dataset.markmapSource || '';
+    try {
+      source = decodeURIComponent(source);
+    } catch {
+      /* keep raw */
+    }
+    const openEditor = (e?: Event) => {
+      e?.preventDefault();
+      e?.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent('solomd:mindmap-open', {
+          detail: { tabId: props.tabId, fenceIndex, source },
+        }),
+      );
+    };
+    const openZoom = () => {
+      const svg = block.querySelector('svg');
+      if (!svg) return;
+      openImageOverlay({
+        source: svg,
+        strings: overlayStrings(),
+        actions: [
+          { label: t('overlay.exportPng'), onClick: () => exportDiagramPng(svg) },
+          { label: t('overlay.copyImage'), onClick: () => copyDiagramPng(svg) },
+        ],
+      });
+    };
+    block.classList.add('markmap-block--editable');
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'markmap-block__edit-btn';
+    editBtn.textContent = isZh ? '✎ 编辑思维导图' : '✎ Edit Mindmap';
+    editBtn.title = isZh ? '在图形化思维导图编辑器中打开' : 'Open in the graphical mindmap editor';
+    editBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    editBtn.addEventListener('click', openEditor);
+    block.appendChild(editBtn);
+    block.addEventListener('dblclick', (e) => {
+      if ((e.target as Element | null)?.closest?.('a, button')) return;
+      openEditor(e);
+    });
+    block.addEventListener('click', (e) => {
+      if ((e.target as Element | null)?.closest?.('a, button')) return;
+      if (!settings.chartClickToZoom) return;
+      e.stopPropagation();
+      e.preventDefault();
+      openZoom();
+    });
+    block.addEventListener('contextmenu', (e) => {
+      if ((e.target as Element | null)?.closest?.('a')) return;
+      const svg = block.querySelector('svg');
+      openChartContextMenu(e as MouseEvent, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: openZoom,
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEditMindmap: openEditor,
+        onEdit: source
+          ? () => {
+              openDiagramSourceDialog({
+                source,
+                zh: isZh,
+                language: 'markmap',
+                onSave: (next) => {
+                  const tab = tabs.tabs.find((x) => x.id === props.tabId);
+                  if (!tab || !props.tabId) return;
+                  const updated = replaceDiagramSource(tab.content || '', source, next);
+                  if (updated !== null && updated !== tab.content) {
+                    tabs.setContent(props.tabId, updated);
+                  }
+                },
+              });
+            }
+          : undefined,
+      });
+    });
+  });
+}
+
 function attachImageOverlayHandlers() {
   if (!host.value) return;
 
   installSvgImageFallbacks(host.value);
+  attachMarkmapOverlayHandlers();
 
   const images = host.value.querySelectorAll('img');
   for (const img of Array.from(images)) {
@@ -713,13 +812,8 @@ function attachImageOverlayHandlers() {
   for (const block of Array.from(blocks)) {
     if ((block as HTMLElement).dataset.overlayBound === '1') continue;
     (block as HTMLElement).dataset.overlayBound = '1';
-    block.addEventListener('click', ((e: MouseEvent) => {
-      // #462 — Let clicks on embedded links inside a Mermaid diagram pass
-      // through to `handleLinkClick` instead of opening the zoom overlay.
-      if ((e.target as Element | null)?.closest?.('a')) return;
-      e.stopPropagation();
-      e.preventDefault();
-      const svg = block.querySelector('svg');
+    const openMermaidOverlay = (el: Element) => {
+      const svg = el.querySelector('svg');
       if (!svg) return;
       openImageOverlay({
         source: svg,
@@ -730,6 +824,50 @@ function attachImageOverlayHandlers() {
           { label: t('overlay.exportPng'), onClick: () => exportDiagramPng(svg) },
           { label: t('overlay.copyImage'), onClick: () => copyDiagramPng(svg) },
         ],
+      });
+    };
+    block.addEventListener('click', ((e: MouseEvent) => {
+      // #462 — Let clicks on embedded links inside a Mermaid diagram pass
+      // through to `handleLinkClick` instead of opening the zoom overlay.
+      if ((e.target as Element | null)?.closest?.('a')) return;
+      // #889 — Click-to-zoom is opt-in (default off): accidental clicks on a
+      // chart must not interrupt reading. Zoom stays available via the chart
+      // context menu (图片放大(&Z)) or the setting toggle.
+      if (!settings.chartClickToZoom) return;
+      e.stopPropagation();
+      e.preventDefault();
+      openMermaidOverlay(block);
+    }) as EventListener);
+    block.addEventListener('contextmenu', ((e: Event) => {
+      const me = e as MouseEvent;
+      const el = block as HTMLElement;
+      const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+      const svg = el.querySelector('svg');
+      const source = el.dataset.mermaidSource || '';
+      openChartContextMenu(me, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: () => openMermaidOverlay(el),
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEdit: source
+          ? () => {
+              openDiagramSourceDialog({
+                source,
+                zh: isZh,
+                language: 'mermaid',
+                onSave: (next) => {
+                  const tab = tabs.tabs.find((x) => x.id === props.tabId);
+                  if (!tab || !props.tabId) return;
+                  const updated = replaceDiagramSource(tab.content || '', source, next);
+                  if (updated !== null && updated !== tab.content) {
+                    tabs.setContent(props.tabId, updated);
+                  }
+                },
+              });
+            }
+          : undefined,
       });
     }) as EventListener);
   }
@@ -1244,7 +1382,11 @@ function stepSearch(dir: 1 | -1) {
  * (where N is the nearest line ≤ the requested line) is brought to the top.
  * Used by the outline and Global Search when viewMode === 'preview' / 'reading' / 'split'.
  */
-function scrollToLine(line: number, highlightQuery?: string) {
+function scrollToLine(
+  line: number,
+  highlightQuery?: string,
+  highlightOpts?: { regex?: boolean; caseSensitive?: boolean },
+) {
   explicitLineJumped = true;
   const article = host.value;
   if (!article) return;
@@ -1276,7 +1418,11 @@ function scrollToLine(line: number, highlightQuery?: string) {
   if (!searchOpen.value) {
     const q = (highlightQuery || '').trim();
     if (q) {
-      const marks = applySearchMarksIn(article, q);
+      // #879 — regex + case flags ride along with the highlight query.
+      const marks = applySearchMarksIn(article, q, {
+        regex: highlightOpts?.regex === true,
+        caseSensitive: highlightOpts?.caseSensitive === true,
+      });
       if (marks.length > 0) {
         const insideTarget = marks.find((m) => target.contains(m));
         const currentMark =
@@ -1385,6 +1531,7 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
       class="preview-content"
       :class="{
         'preview-content--fit': settings.previewFitWidth,
+        'preview-content--chart-click-zoom': settings.chartClickToZoom,
         'preview-content--reading': skin === 'reading',
         'preview-content--github': settings.renderStyle === 'github',
         'cb-numbered-on': settings.codeBlockLineNumbers,
@@ -1709,8 +1856,11 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
   display: flex;
   justify-content: var(--media-justify, flex-start);
   margin: 1.5em 0;
-  cursor: zoom-in;
   transition: opacity 0.15s;
+}
+/* #889 — only show the zoom-in cursor when click-to-zoom is enabled. */
+:where(.preview-content.preview-content--chart-click-zoom) .mermaid-block {
+  cursor: zoom-in;
 }
 /* v4.10 #163 — PlantUML server-rendered diagrams. */
 :where(.preview-content) .plantuml-block {
@@ -1776,8 +1926,23 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
 :where(.preview-content) .whiteboard-block {
   position: relative;
 }
+:where(.preview-content) .markmap-block {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 1.5em 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+:where(.preview-content) .markmap-block svg {
+  max-width: 100%;
+  height: auto;
+}
 :where(.preview-content) .whiteboard-block__edit-btn,
-:where(.preview-content) .excalidraw-block__edit-btn {
+:where(.preview-content) .excalidraw-block__edit-btn,
+:where(.preview-content) .markmap-block__edit-btn {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -1796,7 +1961,8 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 :where(.preview-content) .whiteboard-block__edit-btn:hover,
-:where(.preview-content) .excalidraw-block__edit-btn:hover {
+:where(.preview-content) .excalidraw-block__edit-btn:hover,
+:where(.preview-content) .markmap-block__edit-btn:hover {
   opacity: 1;
   border-color: var(--accent, #ff9f40);
   color: var(--accent, #ff9f40);
@@ -1825,7 +1991,8 @@ defineExpose({ scrollToLine, openSearch, stepSearch });
 }
 @media print {
   .whiteboard-block__edit-btn,
-  .excalidraw-block__edit-btn {
+  .excalidraw-block__edit-btn,
+  .markmap-block__edit-btn {
     display: none !important;
   }
 }

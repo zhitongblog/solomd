@@ -1872,6 +1872,64 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="editor">
           <label>
+            <input
+              type="checkbox"
+              :checked="settings.tableToolbarFollowCell"
+              @change="settings.toggleTableToolbarFollowCell()"
+            />
+            {{ isZhLocale ? '表格工具栏跟随活动单元格' : 'Table toolbar follows the active cell' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '开启后，编辑表格时工具栏会悬浮在当前单元格上方（而不是固定在整个表格正上方），鼠标操作距离更短。默认关闭，避免快速移动时干扰写作。'
+              : 'When enabled, the floating table toolbar anchors to the cell you are editing instead of the center of the whole table, keeping it within easy mouse reach. Off by default so fast keyboard navigation stays calm.' }}
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
+              :checked="settings.chartClickToZoom"
+              @change="settings.toggleChartClickToZoom()"
+            />
+            {{ isZhLocale ? '点击图表弹出图片放大窗口' : 'Click a chart to open the zoom overlay' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '默认关闭：鼠标经过图表时不再显示放大图标，单击也不会弹出放大窗口。仍可右键图表选择「图片放大(&Z)」或「复制为图片(&G)」。开启后单击图表即可放大查看。'
+              : 'Off by default: hovering no longer shows a zoom icon and clicking a chart does not open the overlay. Use the chart right-click menu ("Zoom image" / "Copy as image") instead. Turn on to restore click-to-zoom.' }}
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
+              :checked="settings.punctuationAutoConvert"
+              @change="settings.togglePunctuationAutoConvert()"
+            />
+            {{ isZhLocale ? '粘贴时自动转换中英文标点' : 'Convert punctuation automatically when pasting' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '默认关闭。开启后，粘贴文本会自动转换为下方选择的标点风格（中文或英文）；也可选中文本后按 Ctrl+Alt+;（Mac 上 Cmd+Alt+;）手动转换。'
+              : 'Off by default. When enabled, pasted text is converted to the punctuation style selected below; you can also convert the selection manually with Ctrl+Alt+; (Cmd+Alt+; on macOS).' }}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+            <span style="font-size:12px;">{{ isZhLocale ? '目标标点风格' : 'Target punctuation style' }}</span>
+            <select
+              :value="settings.punctuationTarget"
+              @change="settings.setPunctuationTarget(($event.target as HTMLSelectElement).value as 'zh' | 'en')"
+            >
+              <option value="zh">{{ isZhLocale ? '中文标点（，。；：？！""（）【】）' : 'Chinese punctuation' }}</option>
+              <option value="en">{{ isZhLocale ? '英文标点 (,.;:?!""()[])' : 'English punctuation' }}</option>
+            </select>
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
             <input type="checkbox" :checked="settings.collapseBlockSource" @change="settings.toggleCollapseBlockSource()" />
             {{ t('settings.collapseBlockSource') }}
           </label>

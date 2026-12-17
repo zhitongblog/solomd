@@ -25,6 +25,7 @@ import { useSettingsStore } from '../stores/settings';
 import { useRagStore } from '../stores/rag';
 import { useI18n } from '../i18n';
 import { sourceFolderFor, treeSelection, type TreeSelection } from '../lib/new-file-target';
+import { samePath } from '../lib/path-key';
 import { searchTextLines } from '../lib/saf-search';
 import { charOffsetToLine, semanticSearchText } from '../lib/semantic-search';
 import Icons from './Icons.vue';
@@ -525,18 +526,33 @@ async function openHit(hit: SearchHit) {
   try {
     const rawQ = query.value.trim();
     const tagBare = !useRegex.value ? rawQ.match(/^(?:#|tag:#?)([^\s#]+)$/i)?.[1] : undefined;
-    const highlightQuery =
-      titleOnly.value || useRegex.value
-        ? ''
-        : semanticMode.value
-          ? hit.snippet.slice(0, 48).trim()
-          : hit.line === 1 && hit.snippet.startsWith('tags: ') && tagBare
-            ? tagBare
-            : rawQ;
+    // #879 — regex hits highlight in the target document via the regex flag.
+    const regexHighlight = useRegex.value && !semanticMode.value && !titleOnly.value;
+    let highlightQuery = '';
+    if (regexHighlight) {
+      highlightQuery = rawQ;
+    } else if (semanticMode.value) {
+      highlightQuery = hit.snippet.slice(0, 48).trim();
+    } else if (titleOnly.value) {
+      highlightQuery = '';
+    } else if (hit.line === 1 && hit.snippet.startsWith('tags: ') && tagBare) {
+      highlightQuery = tagBare;
+    } else {
+      highlightQuery = rawQ;
+    }
+    const highlightCaseSensitive =
+      caseSensitive.value && !semanticMode.value && !titleOnly.value;
     const isActiveBufferOnly =
       scope.value === 'note' && !tabs.activeTab?.filePath;
     if (!isActiveBufferOnly) {
-      await files.openPath(hit.file);
+      // #880 — clicking a hit for a file that is already open just focuses
+      // that tab: no re-read from disk, no duplicate open, no repeated toast.
+      const existing = tabs.tabs.find((tab) => tab.filePath && samePath(tab.filePath, hit.file));
+      if (existing) {
+        tabs.activate(existing.id);
+      } else {
+        await files.openPath(hit.file);
+      }
     }
     await nextTick();
     window.dispatchEvent(
@@ -545,6 +561,8 @@ async function openHit(hit: SearchHit) {
           line: hit.line,
           paneId: tiles.focusedPaneId,
           query: highlightQuery,
+          regex: regexHighlight,
+          caseSensitive: highlightCaseSensitive,
         },
       }),
     );

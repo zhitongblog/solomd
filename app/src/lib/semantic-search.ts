@@ -77,6 +77,36 @@ function expandQueryTerms(normalizedQuery: string): string[] {
   return extras;
 }
 
+/**
+ * #878 — True when the line shares actual text with the query (substring,
+ * Latin word / 5-char prefix, or CJK bigram). Hash-projection cosine alone
+ * produces false positives on short queries (e.g. "开发" vs "其中") due to
+ * 256-bucket collisions; requiring lexical overlap (or a synonym hit) keeps
+ * semantic ranking focused on plausible matches.
+ */
+function hasLexicalOverlap(queryLower: string, lineLower: string): boolean {
+  if (!queryLower) return false;
+  if (lineLower.includes(queryLower)) return true;
+  const words = queryLower.match(/[a-z0-9_]{2,}/g) ?? [];
+  for (const w of words) {
+    if (lineLower.includes(w)) return true;
+    const prefix = w.slice(0, Math.min(5, w.length));
+    if (prefix.length >= 4 && lineLower.includes(prefix)) return true;
+  }
+  const cjkRuns = queryLower.match(/[\u3400-\u9fff\uf900-\ufaff]+/g) ?? [];
+  for (const run of cjkRuns) {
+    const chars = [...run];
+    if (chars.length === 1) {
+      if (lineLower.includes(run)) return true;
+      continue;
+    }
+    for (let i = 0; i + 1 < chars.length; i++) {
+      if (lineLower.includes(chars[i] + chars[i + 1])) return true;
+    }
+  }
+  return false;
+}
+
 export function embedSemantic(text: string, expandSynonyms = false): Float32Array {
   const v = new Float32Array(EMBED_DIM);
   const trimmed = text.trim();
@@ -219,10 +249,13 @@ export function semanticSearchText(
     const lineVec = embedSemantic(stripped, false);
     let score = cosineSimilarity(qVec, lineVec);
     const lowerLine = stripped.toLowerCase();
-    if (lowerLine.includes(qLower)) {
+    if (hasLexicalOverlap(qLower, lowerLine)) {
       score = Math.min(1, Math.max(score, 0.55) + 0.25);
     } else if (synTerms.some((t) => lowerLine.includes(t))) {
       score = Math.min(0.95, Math.max(score, 0.32) + 0.14);
+    } else if (score < 0.4) {
+      // #878 — No lexical/synonym signal and weak cosine: hash-collision noise.
+      continue;
     }
 
     if (score >= minScore) {

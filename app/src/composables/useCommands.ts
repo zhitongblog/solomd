@@ -687,6 +687,13 @@ export function useCommands(): Command[] {
       shortcut: kb('editor.caseCycle'),
       run: () => window.dispatchEvent(new CustomEvent('solomd:transform-case', { detail: { mode: 'cycle' } })),
     },
+    {
+      id: 'editor.convertPunctuation',
+      title: 'Convert Punctuation of Selection',
+      hint: 'Convert selected text to the Chinese / English punctuation style configured in Settings',
+      shortcut: kb('editor.convertPunctuation'),
+      run: () => window.dispatchEvent(new CustomEvent('solomd:editor-command', { detail: { cmd: 'convertPunctuation' } })),
+    },
     // B4 — Typora-style selection and heading commands. Editor.vue applies
     // them on whichever of its three editors the active pane runs.
     ...(
@@ -734,6 +741,13 @@ export function useCommands(): Command[] {
       title: 'Image from URL…',
       hint: 'Insert a Markdown image link for an external image URL (image host / 图床)',
       run: () => window.dispatchEvent(new CustomEvent('solomd:open-image-url-dialog')),
+    },
+
+    {
+      id: 'editor.drawing',
+      title: 'Draw image…',
+      hint: 'Open a drawing canvas (freehand + rectangle / square / circle) and insert the result as an image',
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-drawing-dialog')),
     },
 
     {

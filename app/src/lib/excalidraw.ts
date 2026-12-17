@@ -361,42 +361,80 @@ export function parseExcalidrawScene(raw: string): ExcalidrawScene | null {
   }
 }
 
+type ExcalidrawPoint = [number, number];
+
+interface ExcalidrawDrawItem {
+  el: ExcalidrawElement;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  points: ExcalidrawPoint[];
+  stroke: string;
+  fill: string;
+  opacity: number;
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function validPoints(el: ExcalidrawElement): ExcalidrawPoint[] {
+  if (!Array.isArray(el.points)) return [];
+  const out: ExcalidrawPoint[] = [];
+  for (const point of el.points) {
+    if (!Array.isArray(point) || point.length < 2) continue;
+    const px = finiteOrNull(point[0]);
+    const py = finiteOrNull(point[1]);
+    if (px === null || py === null) continue;
+    out.push([px, py]);
+  }
+  return out;
+}
+
+function elementSize(el: ExcalidrawElement): { w: number; h: number } {
+  const rawFont = finiteOrNull(el.fontSize);
+  const fontSize = rawFont !== null && rawFont > 0 ? rawFont : 16;
+  const fallbackW =
+    el.type === 'text' ? Math.max(1, (el.text || '').length) * fontSize * 0.6 : 80;
+  const fallbackH = el.type === 'text' ? fontSize * 1.4 : 40;
+  const w = finiteOrNull(el.width);
+  const h = finiteOrNull(el.height);
+  return { w: w !== null ? w : fallbackW, h: h !== null ? h : fallbackH };
+}
+
+function boundArrowTextOrigin(
+  el: ExcalidrawElement,
+  byId: Map<string, ExcalidrawElement>,
+): { x: number; y: number } | null {
+  if (el.type !== 'text' || !el.containerId) return null;
+  const container = byId.get(el.containerId);
+  if (!container || (container.type !== 'arrow' && container.type !== 'line')) return null;
+  const cx = finiteOrNull(container.x);
+  const cy = finiteOrNull(container.y);
+  if (cx === null || cy === null) return null;
+  const pts = validPoints(container);
+  if (pts.length < 2) return null;
+  const globals = pts.map(([px, py]) => [cx + px, cy + py] as ExcalidrawPoint);
+  let mid: ExcalidrawPoint;
+  if (globals.length % 2 === 1) {
+    mid = globals[Math.floor(globals.length / 2)];
+  } else {
+    const i = globals.length / 2 - 1;
+    mid = [(globals[i][0] + globals[i + 1][0]) / 2, (globals[i][1] + globals[i + 1][1]) / 2];
+  }
+  const { w, h } = elementSize(el);
+  return { x: mid[0] - w / 2, y: mid[1] - h / 2 };
+}
+
+const EXCALIDRAW_DATA_IMAGE_RE =
+  /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml);base64,/i;
+
 export function renderExcalidrawSvg(raw: string): string {
   const scene = parseExcalidrawScene(raw);
   if (!scene || scene.elements.length === 0) {
     return `<svg class="solomd-excalidraw solomd-excalidraw--empty" viewBox="0 0 360 120" width="100%" style="max-width:360px;height:auto;display:block;margin:8px auto;" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="4" width="352" height="112" rx="8" fill="none" stroke="currentColor" stroke-dasharray="5 4" opacity="0.38"/><text x="180" y="65" text-anchor="middle" fill="currentColor" opacity="0.65" font-size="13" font-family="system-ui, sans-serif">Excalidraw</text></svg>`;
   }
-
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  for (const el of scene.elements) {
-    const x = el.x ?? 0;
-    const y = el.y ?? 0;
-    const w = el.width ?? (el.text ? el.text.length * ((el.fontSize ?? 16) * 0.6) : 40);
-    const h = el.height ?? (el.text ? (el.fontSize ?? 16) * 1.4 : 30);
-    if (Array.isArray(el.points) && el.points.length > 0) {
-      for (const [px, py] of el.points) {
-        minX = Math.min(minX, x + px);
-        minY = Math.min(minY, y + py);
-        maxX = Math.max(maxX, x + px);
-        maxY = Math.max(maxY, y + py);
-      }
-    } else {
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x + w);
-      maxY = Math.max(maxY, y + h);
-    }
-  }
-
-  const pad = 24;
-  const vbX = Math.floor(minX - pad);
-  const vbY = Math.floor(minY - pad);
-  const vbW = Math.max(120, Math.ceil(maxX - minX + pad * 2));
-  const vbH = Math.max(80, Math.ceil(maxY - minY + pad * 2));
 
   // Detect whether the user explicitly chose a custom non-white canvas background.
   // When using Excalidraw's default white/transparent canvas, map default black ink
@@ -409,6 +447,98 @@ export function renderExcalidrawSvg(raw: string): string {
       : '';
   const hasCustomCanvasBg =
     Boolean(rawBg) && !/^(?:#fff(?:fff)?|white|transparent)$/i.test(rawBg);
+
+  const resolveStrokeColor = (el: ExcalidrawElement): string => {
+    const c = typeof el.strokeColor === 'string' ? el.strokeColor.trim() : '';
+    if (!c) return 'currentColor';
+    if (/^(?:transparent|none)$/i.test(c)) return 'none';
+    if (!hasCustomCanvasBg && /^(?:#1e1e1e|#000000|#000|black)$/i.test(c)) {
+      return 'currentColor';
+    }
+    return c;
+  };
+  const resolveFillColor = (el: ExcalidrawElement): string => {
+    const c = typeof el.backgroundColor === 'string' ? el.backgroundColor.trim() : '';
+    if (!c || /^(?:transparent|none)$/i.test(c)) return 'none';
+    return c;
+  };
+
+  const byId = new Map<string, ExcalidrawElement>();
+  for (const el of scene.elements) {
+    if (el.id && !byId.has(el.id)) byId.set(el.id, el);
+  }
+
+  // #891 — bounds and rendering must consider the exact same elements. Any
+  // element the SVG renderer skips (hidden opacity, unsupported frame/embed
+  // types, images with missing binary data, empty text, transparent shapes)
+  // must not contribute to the viewBox, otherwise a single stray element
+  // far from the drawing shrinks the visible diagram and floods the PDF page
+  // with blank space.
+  const items: ExcalidrawDrawItem[] = [];
+  for (const el of scene.elements) {
+    const x = finiteOrNull(el.x);
+    const y = finiteOrNull(el.y);
+    if (x === null || y === null) continue;
+    const rawOpacity = finiteOrNull(el.opacity);
+    const opacity = rawOpacity === null ? 1 : Math.max(0, Math.min(1, rawOpacity / 100));
+    if (opacity <= 0) continue;
+    const { w, h } = elementSize(el);
+    if (!Number.isFinite(w) || !Number.isFinite(h)) continue;
+
+    if (el.type === 'rectangle' || el.type === 'ellipse' || el.type === 'diamond') {
+      const stroke = resolveStrokeColor(el);
+      const fill = resolveFillColor(el);
+      if (stroke === 'none' && fill === 'none') continue;
+      items.push({ el, x, y, w, h, points: [], stroke, fill, opacity });
+    } else if (el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw') {
+      const points = validPoints(el);
+      if (points.length < 2) continue;
+      const stroke = resolveStrokeColor(el);
+      if (stroke === 'none') continue;
+      items.push({ el, x, y, w, h, points, stroke, fill: 'none', opacity });
+    } else if (el.type === 'image') {
+      const dataUrl = el.fileId ? scene.files?.[el.fileId]?.dataURL || '' : '';
+      if (!EXCALIDRAW_DATA_IMAGE_RE.test(dataUrl)) continue;
+      items.push({ el, x, y, w, h, points: [], stroke: 'none', fill: 'none', opacity });
+    } else if (el.type === 'text') {
+      if (typeof el.text !== 'string' || !el.text.trim()) continue;
+      const stroke = resolveStrokeColor(el);
+      if (stroke === 'none') continue;
+      const origin = boundArrowTextOrigin(el, byId) ?? { x, y };
+      items.push({ el, x: origin.x, y: origin.y, w, h, points: [], stroke, fill: 'none', opacity });
+    }
+  }
+
+  if (items.length === 0) {
+    return `<svg class="solomd-excalidraw solomd-excalidraw--empty" viewBox="0 0 360 120" width="100%" style="max-width:360px;height:auto;display:block;margin:8px auto;" xmlns="http://www.w3.org/2000/svg"><rect x="4" y="4" width="352" height="112" rx="8" fill="none" stroke="currentColor" stroke-dasharray="5 4" opacity="0.38"/><text x="180" y="65" text-anchor="middle" fill="currentColor" opacity="0.65" font-size="13" font-family="system-ui, sans-serif">Excalidraw</text></svg>`;
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const item of items) {
+    if (item.points.length > 0) {
+      for (const [px, py] of item.points) {
+        minX = Math.min(minX, item.x + px);
+        minY = Math.min(minY, item.y + py);
+        maxX = Math.max(maxX, item.x + px);
+        maxY = Math.max(maxY, item.y + py);
+      }
+    } else {
+      minX = Math.min(minX, item.x, item.x + item.w);
+      minY = Math.min(minY, item.y, item.y + item.h);
+      maxX = Math.max(maxX, item.x, item.x + item.w);
+      maxY = Math.max(maxY, item.y, item.y + item.h);
+    }
+  }
+
+  const pad = 24;
+  const vbX = Math.floor(minX - pad);
+  const vbY = Math.floor(minY - pad);
+  const vbW = Math.max(120, Math.ceil(maxX - minX + pad * 2));
+  const vbH = Math.max(80, Math.ceil(maxY - minY + pad * 2));
 
   let hash = 2166136261;
   for (let i = 0; i < raw.length; i += Math.max(1, Math.floor(raw.length / 64))) {
@@ -427,30 +557,16 @@ export function renderExcalidrawSvg(raw: string): string {
     );
   }
 
-  const resolveStrokeColor = (c?: string): string => {
-    if (!c || c === 'transparent') return 'currentColor';
-    if (!hasCustomCanvasBg && /^(?:#1e1e1e|#000000|#000|black)$/i.test(c.trim())) {
-      return 'currentColor';
-    }
-    return c;
-  };
-
-  for (const el of scene.elements) {
-    const stroke = resolveStrokeColor(el.strokeColor);
-    const fill =
-      el.backgroundColor && el.backgroundColor !== 'transparent' ? el.backgroundColor : 'none';
-    const sw = el.strokeWidth ?? 1.8;
-    const op = typeof el.opacity === 'number' ? Math.max(0.1, Math.min(1, el.opacity / 100)) : 1;
+  for (const item of items) {
+    const el = item.el;
+    const { x, y, w, h, stroke, fill, opacity: op } = item;
+    const sw = finiteOrNull(el.strokeWidth) ?? 1.8;
     const dashAttr =
       el.strokeStyle === 'dashed'
         ? ' stroke-dasharray="8 6"'
         : el.strokeStyle === 'dotted'
           ? ' stroke-dasharray="2 5"'
           : '';
-    const x = el.x;
-    const y = el.y;
-    const w = el.width ?? 80;
-    const h = el.height ?? 40;
     const deg = typeof el.angle === 'number' && el.angle !== 0 ? (el.angle * 180) / Math.PI : 0;
     const rotAttr = deg ? ` transform="rotate(${deg.toFixed(2)} ${x + w / 2} ${y + h / 2})"` : '';
 
@@ -470,32 +586,30 @@ export function renderExcalidrawSvg(raw: string): string {
       );
     } else if (
       (el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw') &&
-      Array.isArray(el.points) &&
-      el.points.length >= 2
+      item.points.length >= 2
     ) {
-      const d = el.points
+      const d = item.points
         .map(([px, py], idx) => `${idx === 0 ? 'M' : 'L'} ${x + px} ${y + py}`)
         .join(' ');
       const markerEnd = el.type === 'arrow' ? ` marker-end="url(#${arrowId})"` : '';
       body.push(
         `<path d="${d}" fill="none" stroke="${escapeXml(stroke)}" stroke-width="${sw}"${dashAttr} stroke-linecap="round" stroke-linejoin="round" opacity="${op}"${markerEnd}${rotAttr}/>`,
       );
-    } else if (el.type === 'image' && el.fileId && scene.files?.[el.fileId]?.dataURL) {
-      const dataUrl = scene.files[el.fileId].dataURL || '';
-      if (/^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|svg\+xml);base64,/i.test(dataUrl)) {
-        body.push(
-          `<image href="${escapeXml(dataUrl)}" x="${x}" y="${y}" width="${w}" height="${h}" opacity="${op}" preserveAspectRatio="none"${rotAttr}/>`,
-        );
-      }
+    } else if (el.type === 'image' && el.fileId) {
+      const dataUrl = scene.files?.[el.fileId]?.dataURL || '';
+      body.push(
+        `<image href="${escapeXml(dataUrl)}" x="${x}" y="${y}" width="${w}" height="${h}" opacity="${op}" preserveAspectRatio="none"${rotAttr}/>`,
+      );
     } else if (el.type === 'text' && el.text) {
-      const fs = el.fontSize ?? 16;
+      const rawFont = finiteOrNull(el.fontSize);
+      const fs = rawFont !== null && rawFont > 0 ? rawFont : 16;
       const align = el.textAlign || (el.containerId ? 'center' : 'left');
       const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
       const tx =
         align === 'center' && el.width
-          ? x + el.width / 2
+          ? x + w / 2
           : align === 'right' && el.width
-            ? x + el.width
+            ? x + w
             : x;
       const lines = el.text.split(/\r?\n/);
       lines.forEach((line, idx) => {

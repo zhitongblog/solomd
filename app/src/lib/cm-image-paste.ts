@@ -58,6 +58,21 @@ export interface ImagePasteOptions {
   getPastedImageFormat?: () => 'png' | 'webp' | 'jpg';
   /** Multi-line paste behavior inside list items (`'softBreak'` default or `'listItems'`). */
   getListMultiLinePasteMode?: () => 'softBreak' | 'listItems';
+  /** Extra text transform for pasted clipboard text (e.g. punctuation
+   *  conversion when the user enabled it). Applied to plain, rich and table
+   *  clipboard text; generated image Markdown is left alone. */
+  transformPastedText?: (text: string) => string;
+}
+
+function transformPasteText(opts: ImagePasteOptions, text: string): string {
+  const fn = opts.transformPastedText;
+  if (!fn) return text;
+  try {
+    const out = fn(text);
+    return typeof out === 'string' ? out : text;
+  } catch {
+    return text;
+  }
 }
 
 /** Minimal front-matter imageRoot parser (kept local to avoid import cycles). */
@@ -825,7 +840,7 @@ export async function handleTextareaImagePaste(
     }
     const fallbackText = await readClipboardTextFallback();
     if (fallbackText) {
-      insert(fallbackText);
+      insert(transformPasteText(opts, fallbackText));
       return true;
     }
     return false;
@@ -842,7 +857,7 @@ export async function handleTextareaImagePaste(
     );
     if (mdTable) {
       event.preventDefault();
-      insert(mdTable);
+      insert(transformPasteText(opts, mdTable));
       return true;
     }
   } catch {
@@ -860,12 +875,13 @@ export async function handleTextareaImagePaste(
     // #308 — Rich-text HTML paste (from web pages, Word, Docs, Notion, etc.)
     // converted to clean Markdown when no image file is on the clipboard.
     try {
-      const mdHtml = clipboardHtmlToMarkdown(
+      let mdHtml = clipboardHtmlToMarkdown(
         cd.getData?.('text/html'),
         plainFromCd,
       );
       if (mdHtml) {
         event.preventDefault();
+        mdHtml = transformPasteText(opts, mdHtml);
         const el = event.currentTarget as HTMLTextAreaElement | null;
         const out = el
           ? indentCodeBlockPaste(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, mdHtml, {
@@ -884,13 +900,13 @@ export async function handleTextareaImagePaste(
     if (!stdPlain) {
       if (plainFromCd) {
         event.preventDefault();
-        insert(plainFromCd);
+        insert(transformPasteText(opts, plainFromCd));
         return true;
       }
       event.preventDefault();
       const fallbackText = await readClipboardTextFallback();
       if (fallbackText) {
-        insert(fallbackText);
+        insert(transformPasteText(opts, fallbackText));
         return true;
       }
       return false;
@@ -1245,8 +1261,9 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
           }
           const fallbackText = await readClipboardTextFallback();
           if (fallbackText) {
+            const converted = transformPasteText(opts, fallbackText);
             view.dispatch({
-              ...view.state.replaceSelection(fallbackText),
+              ...view.state.replaceSelection(converted),
               userEvent: 'input.paste',
               scrollIntoView: true,
             });
@@ -1269,8 +1286,9 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
           );
           if (mdTable) {
             event.preventDefault();
+            const out = transformPasteText(opts, mdTable);
             view.dispatch({
-              ...view.state.replaceSelection(mdTable),
+              ...view.state.replaceSelection(out),
               userEvent: 'input.paste',
               scrollIntoView: true,
             });
@@ -1295,12 +1313,13 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
           const sel = view.state.selection.main;
           const lineStart = view.state.doc.lineAt(sel.from).from;
           if (!insideFence(view.state.doc.toString(), lineStart)) {
-            const mdHtml = clipboardHtmlToMarkdown(
+            let mdHtml = clipboardHtmlToMarkdown(
               cd.getData?.('text/html'),
               plainFromCd,
             );
             if (mdHtml) {
               event.preventDefault();
+              mdHtml = transformPasteText(opts, mdHtml);
               const out = indentCodeBlockPaste(view.state.doc.toString(), sel.from, sel.to, mdHtml, {
                 listMultiLineMode: opts.getListMultiLinePasteMode?.(),
               });
@@ -1322,8 +1341,9 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
         if (!stdPlain) {
           if (plainFromCd) {
             event.preventDefault();
+            const converted = transformPasteText(opts, plainFromCd);
             view.dispatch({
-              ...view.state.replaceSelection(plainFromCd),
+              ...view.state.replaceSelection(converted),
               userEvent: 'input.paste',
               scrollIntoView: true,
             });
@@ -1333,8 +1353,9 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
           void (async () => {
             const fallbackText = await readClipboardTextFallback();
             if (fallbackText) {
+              const converted = transformPasteText(opts, fallbackText);
               view.dispatch({
-                ...view.state.replaceSelection(fallbackText),
+                ...view.state.replaceSelection(converted),
                 userEvent: 'input.paste',
                 scrollIntoView: true,
               });

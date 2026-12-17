@@ -7962,19 +7962,35 @@ async fn baidu_delete_remote_files(
     if full_remote_paths.is_empty() {
         return;
     }
+    use futures_util::StreamExt as _;
     let url = format!(
         "https://pan.baidu.com/rest/2.0/xpan/file?method=filemanager&opera=delete&access_token={}",
         percent_encode_segment(token)
     );
-    for chunk in full_remote_paths.chunks(100) {
-        let filelist = serde_json::json!(chunk).to_string();
-        let _ = client
-            .post(&url)
-            .header("User-Agent", "pan.baidu.com")
-            .form(&[("async", "1"), ("filelist", filelist.as_str())])
-            .send()
-            .await;
-    }
+    // #893 — Delete chunks of 100 concurrently (bounded) instead of serially; each call is
+    // `async=1` so most of the wall time is API round-trip latency.
+    let chunks: Vec<Vec<String>> = full_remote_paths
+        .chunks(100)
+        .map(|chunk| chunk.to_vec())
+        .collect();
+    let mut stream = Box::pin(
+        futures_util::stream::iter(chunks.into_iter())
+            .map(|chunk| {
+                let client_c = client.clone();
+                let url_c = url.clone();
+                async move {
+                    let filelist = serde_json::json!(chunk).to_string();
+                    let _ = client_c
+                        .post(&url_c)
+                        .header("User-Agent", "pan.baidu.com")
+                        .form(&[("async", "1"), ("filelist", filelist.as_str())])
+                        .send()
+                        .await;
+                }
+            })
+            .buffer_unordered(3),
+    );
+    while stream.next().await.is_some() {}
 }
 
 #[allow(dead_code)]
@@ -8229,31 +8245,45 @@ async fn baidu_archive_remote_versions(
         "https://pan.baidu.com/rest/2.0/xpan/file?method=filemanager&opera=copy&access_token={}",
         percent_encode_segment(token)
     );
-    for chunk in items.chunks(50) {
-        let specs: Vec<serde_json::Value> = chunk
-            .iter()
-            .map(|(src_full_path, rel_path, old_sha8)| {
-                let safe_name: String = rel_path
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
-                    .collect();
-                let new_name = format!("{safe_name}_{ts}_{old_sha8}.bak");
-                serde_json::json!({
-                    "path": src_full_path,
-                    "dest": dest_dir,
-                    "newname": new_name,
-                    "ondup": "overwrite"
-                })
+    use futures_util::StreamExt as _;
+    // #893 — Copy archive chunks (50 per call) with bounded concurrency.
+    let chunks: Vec<Vec<(String, String, String)>> =
+        items.chunks(50).map(|chunk| chunk.to_vec()).collect();
+    let mut stream = Box::pin(
+        futures_util::stream::iter(chunks.into_iter())
+            .map(|chunk| {
+                let client_c = client.clone();
+                let url_c = url.clone();
+                let dest_dir_c = dest_dir.clone();
+                async move {
+                    let specs: Vec<serde_json::Value> = chunk
+                        .iter()
+                        .map(|(src_full_path, rel_path, old_sha8)| {
+                            let safe_name: String = rel_path
+                                .chars()
+                                .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
+                                .collect();
+                            let new_name = format!("{safe_name}_{ts}_{old_sha8}.bak");
+                            serde_json::json!({
+                                "path": src_full_path,
+                                "dest": dest_dir_c.clone(),
+                                "newname": new_name,
+                                "ondup": "overwrite"
+                            })
+                        })
+                        .collect();
+                    let filelist = serde_json::Value::Array(specs).to_string();
+                    let _ = client_c
+                        .post(&url_c)
+                        .header("User-Agent", "pan.baidu.com")
+                        .form(&[("async", "1"), ("filelist", filelist.as_str())])
+                        .send()
+                        .await;
+                }
             })
-            .collect();
-        let filelist = serde_json::Value::Array(specs).to_string();
-        let _ = client
-            .post(&url)
-            .header("User-Agent", "pan.baidu.com")
-            .form(&[("async", "1"), ("filelist", filelist.as_str())])
-            .send()
-            .await;
-    }
+            .buffer_unordered(3),
+    );
+    while stream.next().await.is_some() {}
 }
 
 fn sanitize_sync_error_message(msg: &str) -> String {
@@ -8464,6 +8494,280 @@ async fn baidu_download_by_fsid(
     baidu_download_by_fsid_timed(client, token, fs_id)
         .await
         .map(|(bytes, _, _)| bytes)
+}
+
+const BAIDU_FILEMETAS_BATCH_SIZE: usize = 100;
+
+/// #893 — Split fsids into chunks accepted by Baidu `xpan/multimedia?method=filemetas`
+/// (at most 100 fsids per request).
+fn baidu_dlink_batch_chunks(fs_ids: &[u64]) -> Vec<&[u64]> {
+    fs_ids.chunks(BAIDU_FILEMETAS_BATCH_SIZE).collect()
+}
+
+fn extract_baidu_dlinks_from_filemetas(json: &serde_json::Value) -> HashMap<u64, String> {
+    let mut links = HashMap::new();
+    let Some(list) = json.get("list").and_then(|v| v.as_array()) else {
+        return links;
+    };
+    for item in list {
+        let Some(fs_id) = item.get("fs_id").and_then(|v| v.as_u64()) else {
+            continue;
+        };
+        let Some(dlink) = item
+            .get("dlink")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        links.insert(fs_id, dlink.to_string());
+    }
+    links
+}
+
+/// #893 — Resolve download links for many fsids with batched `filemetas` calls instead
+/// of one round-trip per file. Failures are tolerated: any missing fs_id falls back to
+/// the per-file resolution path inside `baidu_download_for_pull`.
+async fn baidu_resolve_dlinks_batched(
+    client: &reqwest::Client,
+    token: &str,
+    fs_ids: &[u64],
+) -> HashMap<u64, String> {
+    let mut links = HashMap::new();
+    let mut unique_ids: Vec<u64> = Vec::new();
+    let mut seen: HashSet<u64> = HashSet::new();
+    for fs_id in fs_ids {
+        if seen.insert(*fs_id) {
+            unique_ids.push(*fs_id);
+        }
+    }
+    for chunk in baidu_dlink_batch_chunks(&unique_ids) {
+        let fsids_joined = chunk
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        let url = format!(
+            "https://pan.baidu.com/rest/2.0/xpan/multimedia?method=filemetas&fsids=[{fsids_joined}]&dlink=1&access_token={}",
+            percent_encode_segment(token)
+        );
+        let resp = match client
+            .get(&url)
+            .header("User-Agent", "pan.baidu.com")
+            .send()
+            .await
+        {
+            Ok(resp) => {
+                update_network_clock_from_response(&resp);
+                resp
+            }
+            Err(e) => {
+                append_sync_log(
+                    "cloud_api",
+                    "pull",
+                    &format!(
+                        "批量获取百度网盘下载直链失败（{} 个文件），将回退逐个获取: {}",
+                        chunk.len(),
+                        sanitize_sync_error_message(&e.to_string())
+                    ),
+                );
+                continue;
+            }
+        };
+        let json: serde_json::Value = match resp.json().await {
+            Ok(json) => json,
+            Err(e) => {
+                append_sync_log(
+                    "cloud_api",
+                    "pull",
+                    &format!(
+                        "解析百度网盘批量直链响应失败（{} 个文件），将回退逐个获取: {e}",
+                        chunk.len()
+                    ),
+                );
+                continue;
+            }
+        };
+        let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
+        if errno != 0 {
+            let errmsg = json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
+            // Auth failures surface per-file in the fallback path; stop hammering the API.
+            if baidu_auth_error_message(errno, errmsg).is_some() {
+                break;
+            }
+            append_sync_log(
+                "cloud_api",
+                "pull",
+                &format!(
+                    "批量获取百度网盘下载直链失败（{} 个文件，errno={errno} {errmsg}），将回退逐个获取",
+                    chunk.len()
+                ),
+            );
+            continue;
+        }
+        links.extend(extract_baidu_dlinks_from_filemetas(&json));
+    }
+    links
+}
+
+const BAIDU_DLINK_MAX_ATTEMPTS: usize = 3;
+
+async fn baidu_download_from_dlink(
+    client: &reqwest::Client,
+    token: &str,
+    dlink: &str,
+) -> Result<Vec<u8>, String> {
+    let backoff_ms = [350u64, 900];
+    let sep = if dlink.contains('?') { '&' } else { '?' };
+    let dl_url = format!("{dlink}{sep}access_token={}", percent_encode_segment(token));
+    let mut last_err = String::new();
+    for attempt in 0..BAIDU_DLINK_MAX_ATTEMPTS {
+        if attempt > 0 {
+            let delay = backoff_ms.get(attempt - 1).copied().unwrap_or(900);
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        }
+        let mut req = client.get(&dl_url).header("User-Agent", "pan.baidu.com");
+        if attempt > 0 {
+            // #618 — Avoid reusing dropped/stale keep-alive sockets on d.pcs.baidu.com.
+            req = req.header("Connection", "close");
+        }
+        match req.send().await {
+            Ok(resp) => {
+                if !resp.status().is_success() {
+                    last_err = format!("下载百度网盘文件返回 HTTP {}", resp.status());
+                    continue;
+                }
+                match resp.bytes().await {
+                    Ok(bytes) => return Ok(bytes.to_vec()),
+                    Err(e) => {
+                        last_err = sanitize_sync_error_message(&format!("读取百度网盘文件字节失败: {e}"));
+                    }
+                }
+            }
+            Err(e) => {
+                last_err = sanitize_sync_error_message(&format!("下载百度网盘文件失败: {e}"));
+            }
+        }
+    }
+    Err(last_err)
+}
+
+/// #893 — Download one file with a pre-resolved dlink, falling back to the per-file
+/// `filemetas` + dlink flow (and the #860 stale-fs_id refresh) when needed.
+async fn baidu_download_for_pull(
+    client: &reqwest::Client,
+    token: &str,
+    server_path: &str,
+    rel_from_ws: &str,
+    fs_id: u64,
+    prefetched_dlink: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let mut prefetched_err: Option<String> = None;
+    if let Some(dlink) = prefetched_dlink {
+        match baidu_download_from_dlink(client, token, dlink).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(err) => prefetched_err = Some(err),
+        }
+    }
+    let first_err = match baidu_download_by_fsid(client, token, fs_id).await {
+        Ok(bytes) => return Ok(bytes),
+        Err(err) => err,
+    };
+    let combined_err = match prefetched_err {
+        Some(err) => format!("{err}；{first_err}"),
+        None => first_err.clone(),
+    };
+    // #860 — A stale fs_id (file replaced on another device between listing and download)
+    // makes `filemetas` return errno=0 with an empty list. Re-resolve the fs_id from the
+    // parent directory listing and retry once.
+    let refreshed = match server_path.rsplit_once('/') {
+        Some((parent, name)) => baidu_list_single_file_meta(client, token, parent, name)
+            .await
+            .filter(|meta| meta.fs_id != fs_id)
+            .map(|meta| meta.fs_id),
+        None => None,
+    };
+    let retried = match refreshed {
+        Some(new_fs_id) => {
+            append_sync_log(
+                "cloud_api",
+                "pull",
+                &format!("文件 {rel_from_ws} 的 fs_id 已过期，刷新为 {new_fs_id} 后重试下载"),
+            );
+            baidu_download_by_fsid(client, token, new_fs_id).await
+        }
+        None => Err(first_err.clone()),
+    };
+    match retried {
+        Ok(bytes) => Ok(bytes),
+        Err(retry_err) => {
+            let reason = if retry_err == first_err {
+                combined_err
+            } else {
+                format!("{combined_err}；刷新 fs_id 后重试仍失败: {retry_err}")
+            };
+            Err(reason)
+        }
+    }
+}
+
+/// #893 — Index local files from the previous baseline whose remote path vanished from
+/// the new manifest, keyed by plaintext SHA-256. Only files that are no longer live in
+/// the new remote tree qualify as rename-reuse sources.
+fn build_reusable_local_sources(
+    local_base: Option<&SyncFolderManifest>,
+    remote_manifest: &SyncFolderManifest,
+    remote_to_entry: &BTreeMap<String, SyncFileManifestEntry>,
+) -> HashMap<String, Vec<String>> {
+    let Some(base) = local_base else {
+        return HashMap::new();
+    };
+    let mut sources: HashMap<String, Vec<String>> = HashMap::new();
+    for (old_local_rel, old_entry) in &base.files {
+        if old_entry.sha256.is_empty()
+            || remote_manifest.files.contains_key(old_local_rel)
+            || remote_to_entry.contains_key(&old_entry.remote_rel)
+            || is_sync_tree_meta(Path::new(old_local_rel))
+        {
+            continue;
+        }
+        sources
+            .entry(old_entry.sha256.clone())
+            .or_default()
+            .push(old_local_rel.clone());
+    }
+    sources
+}
+
+/// #893 — Pick an unclaimed local file whose bytes still match the expected plaintext
+/// SHA-256 and size, so a folder rename can be applied locally instead of re-downloading.
+fn find_reusable_local_source(
+    workspace: &Path,
+    candidates: &[String],
+    expected_sha256: &str,
+    expected_size: u64,
+    claimed: &HashSet<String>,
+) -> Option<String> {
+    for old_local_rel in candidates {
+        if claimed.contains(old_local_rel) {
+            continue;
+        }
+        let old_path = workspace.join(old_local_rel);
+        let Ok(meta) = std::fs::metadata(&old_path) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() != expected_size || !should_sync_file(&old_path) {
+            continue;
+        }
+        let Ok(old_bytes) = std::fs::read(&old_path) else {
+            continue;
+        };
+        if sha256_hex(&old_bytes) != expected_sha256 {
+            continue;
+        }
+        return Some(old_local_rel.clone());
+    }
+    None
 }
 
 async fn baidu_list_single_file_meta(
@@ -9345,71 +9649,72 @@ async fn baidu_push_folder(
         );
     }
 
-    const UPLOAD_CONCURRENCY: usize = 3;
-    let mut pending_iter = pending_uploads.into_iter();
-    loop {
-        let batch: Vec<PendingBaiduUpload> = pending_iter.by_ref().take(UPLOAD_CONCURRENCY).collect();
-        if batch.is_empty() {
-            break;
-        }
-        let mut handles = Vec::with_capacity(batch.len());
-        for item in batch {
-            let client_c = client.clone();
-            let token_c = token.to_string();
-            let ws_c = workspace.to_path_buf();
-            let ws_remote_root_c = ws_remote_root.clone();
-            let this_client_id_c = this_client_id.clone();
-            handles.push(async move {
-                let plain_bytes = match item.loaded_bytes {
-                    Some(b) => b,
-                    None => std::fs::read(&item.full_path)
-                        .map_err(|e| format!("读取本地文件 {} 失败: {e}", item.rel))?,
-                };
-                let snap_label = if item.is_first_sync {
-                    "首次同步百度网盘快照"
-                } else {
-                    "百度网盘同步快照"
-                };
-                let _ = save_local_version_snapshot(&ws_c, &item.rel, &plain_bytes, snap_label, max_versions);
+    // #893 — Bounded concurrent upload with streaming dispatch (4 parallel files): keeps
+    // request pressure well under Baidu Open Platform limits while fast files no longer
+    // wait for the slowest member of a fixed batch.
+    const UPLOAD_CONCURRENCY: usize = 4;
+    {
+        use futures_util::StreamExt as _;
+        let mut upload_stream = Box::pin(
+            futures_util::stream::iter(pending_uploads.into_iter())
+                .map(|item| {
+                    let client_c = client.clone();
+                    let token_c = token.to_string();
+                    let ws_c = workspace.to_path_buf();
+                    let ws_remote_root_c = ws_remote_root.clone();
+                    let this_client_id_c = this_client_id.clone();
+                    async move {
+                        let plain_bytes = match item.loaded_bytes {
+                            Some(b) => b,
+                            None => std::fs::read(&item.full_path)
+                                .map_err(|e| format!("读取本地文件 {} 失败: {e}", item.rel))?,
+                        };
+                        let snap_label = if item.is_first_sync {
+                            "首次同步百度网盘快照"
+                        } else {
+                            "百度网盘同步快照"
+                        };
+                        let _ = save_local_version_snapshot(&ws_c, &item.rel, &plain_bytes, snap_label, max_versions);
 
-                let t_enc = std::time::Instant::now();
-                let upload_bytes = if let Some(ref key) = enc_key {
-                    super::crypto::encrypt_bytes(key, &item.rel, &plain_bytes)?
-                } else {
-                    plain_bytes.clone()
-                };
-                let enc_ms = t_enc.elapsed().as_millis();
-                let upload_len = upload_bytes.len();
-                let remote_full_path = format!("{ws_remote_root_c}/{}", item.remote_rel);
-                let timing = baidu_upload_single_file_timed(
-                    &client_c,
-                    &token_c,
-                    &remote_full_path,
-                    upload_bytes,
-                )
-                .await?;
-                let entry = SyncFileManifestEntry {
-                    local_rel: item.rel.clone(),
-                    remote_rel: item.remote_rel,
-                    sha256: item.sha,
-                    size: item.size,
-                    updated_at: now_unix_secs(),
-                    encrypted,
-                    client_id: Some(this_client_id_c),
-                    rev: 0,
-                    prev_sha256: None,
-                };
-                Ok::<(String, SyncFileManifestEntry, usize, u128, BaiduUploadTiming), String>((
-                    item.rel,
-                    entry,
-                    upload_len,
-                    enc_ms,
-                    timing,
-                ))
-            });
-        }
-        let results = futures_util::future::join_all(handles).await;
-        for res in results {
+                        let t_enc = std::time::Instant::now();
+                        let upload_bytes = if let Some(ref key) = enc_key {
+                            super::crypto::encrypt_bytes(key, &item.rel, &plain_bytes)?
+                        } else {
+                            plain_bytes.clone()
+                        };
+                        let enc_ms = t_enc.elapsed().as_millis();
+                        let upload_len = upload_bytes.len();
+                        let remote_full_path = format!("{ws_remote_root_c}/{}", item.remote_rel);
+                        let timing = baidu_upload_single_file_timed(
+                            &client_c,
+                            &token_c,
+                            &remote_full_path,
+                            upload_bytes,
+                        )
+                        .await?;
+                        let entry = SyncFileManifestEntry {
+                            local_rel: item.rel.clone(),
+                            remote_rel: item.remote_rel,
+                            sha256: item.sha,
+                            size: item.size,
+                            updated_at: now_unix_secs(),
+                            encrypted,
+                            client_id: Some(this_client_id_c),
+                            rev: 0,
+                            prev_sha256: None,
+                        };
+                        Ok::<(String, SyncFileManifestEntry, usize, u128, BaiduUploadTiming), String>((
+                            item.rel,
+                            entry,
+                            upload_len,
+                            enc_ms,
+                            timing,
+                        ))
+                    }
+                })
+                .buffer_unordered(UPLOAD_CONCURRENCY),
+        );
+        while let Some(res) = upload_stream.next().await {
             let (rel, mut entry, upload_len, enc_ms, timing) = res?;
             let (next_rev, prev_sha256) = next_entry_revision(
                 manifest.files.get(&rel),
@@ -10012,106 +10317,194 @@ async fn baidu_pull_folder(
     // modal needs to surface.
     let mut failed_downloads: Vec<(String, String)> = Vec::new();
 
+    // #893 — Build SHA-256 index of old local files whose remote paths disappeared from
+    // the new manifest (e.g. after a folder rename on another device). When content is
+    // byte-identical we move the local file into its new path instead of re-downloading.
+    let reusable_local_sources: HashMap<String, Vec<String>> = match manifest_opt.as_ref() {
+        Some(new_manifest) => {
+            build_reusable_local_sources(local_base.as_ref(), new_manifest, &remote_to_entry)
+        }
+        None => HashMap::new(),
+    };
+    let mut claimed_reused_old_rels: HashSet<String> = HashSet::new();
+    let mut locally_reused = 0usize;
+
+    struct PendingBaiduDownload {
+        server_path: String,
+        rel_from_ws: String,
+        fs_id: u64,
+        local_rel: String,
+        local_target: PathBuf,
+        expected_sha: Option<String>,
+    }
+    let mut pending_downloads: Vec<PendingBaiduDownload> = Vec::new();
+
     for (server_path, fs_id) in remote_files {
         let rel_from_ws = server_path
             .strip_prefix(&ws_remote_root)
             .unwrap_or(&server_path)
-            .trim_start_matches('/');
+            .trim_start_matches('/')
+            .to_string();
 
-            let manifest_entry = remote_to_entry.get(rel_from_ws);
-            let local_rel = if let Some(me) = manifest_entry {
-                me.local_rel.clone()
-            } else {
-                let stripped = rel_from_ws.strip_suffix(".enc").unwrap_or(rel_from_ws);
-                unmap_categorized_rel_path(stripped, categorize_files)
-            };
-            // #827 — Never re-download stale cloud objects that are already
-            // deleted/tombstoned in the authoritative remote manifest.
-            if manifest_entry.is_none() {
-                if let Some(ref fm) = manifest_opt {
-                    if is_tombstoned_orphan_in_manifest(fm, &local_rel) {
+        let manifest_entry = remote_to_entry.get(&rel_from_ws);
+        let local_rel = if let Some(me) = manifest_entry {
+            me.local_rel.clone()
+        } else {
+            let stripped = rel_from_ws.strip_suffix(".enc").unwrap_or(&rel_from_ws);
+            unmap_categorized_rel_path(stripped, categorize_files)
+        };
+        // #827 — Never re-download stale cloud objects that are already
+        // deleted/tombstoned in the authoritative remote manifest.
+        if manifest_entry.is_none() {
+            if let Some(ref fm) = manifest_opt {
+                if is_tombstoned_orphan_in_manifest(fm, &local_rel) {
+                    skipped += 1;
+                    continue;
+                }
+            }
+        }
+
+        let local_target = workspace.join(&local_rel);
+        if !should_sync_file(&local_target) {
+            continue;
+        }
+
+        // Incremental check: skip download if local file already matches remote manifest SHA-256
+        if let Some(me) = manifest_entry {
+            if should_skip_pull_for_local_delete(
+                workspace,
+                &local_target,
+                &local_rel,
+                Some(me.sha256.as_str()),
+                local_base.as_ref(),
+            ) {
+                skipped += 1;
+                continue;
+            }
+            if local_target.exists() {
+                if let Ok(existing_bytes) = std::fs::read(&local_target) {
+                    if sha256_hex(&existing_bytes) == me.sha256 {
+                        downloaded_or_matched.insert(local_rel.clone());
                         skipped += 1;
                         continue;
                     }
                 }
             }
+        }
 
-            let local_target = workspace.join(&local_rel);
-            if !should_sync_file(&local_target) {
-                continue;
-            }
-
-            // Incremental check: skip download if local file already matches remote manifest SHA-256
-            if let Some(me) = manifest_entry {
-                if should_skip_pull_for_local_delete(
-                    workspace,
-                    &local_target,
-                    &local_rel,
-                    Some(me.sha256.as_str()),
-                    local_base.as_ref(),
-                ) {
-                    skipped += 1;
-                    continue;
-                }
-                if local_target.exists() {
-                    if let Ok(existing_bytes) = std::fs::read(&local_target) {
-                        if sha256_hex(&existing_bytes) == me.sha256 {
+        // #893 — Reuse a locally renamed/moved file (same plaintext SHA-256) instead of
+        // downloading the identical bytes again from Baidu Netdisk.
+        if !local_target.exists() && !is_sync_tree_meta(Path::new(&local_rel)) {
+            if let Some(me) = manifest_entry.filter(|me| !me.sha256.is_empty()) {
+                if let Some(candidates) = reusable_local_sources.get(&me.sha256) {
+                    let reused_source = find_reusable_local_source(
+                        workspace,
+                        candidates,
+                        &me.sha256,
+                        me.size,
+                        &claimed_reused_old_rels,
+                    );
+                    if let Some(old_local_rel) = reused_source {
+                        let old_path = workspace.join(&old_local_rel);
+                        let target_parent_ok = local_target
+                            .parent()
+                            .map(|parent| std::fs::create_dir_all(parent).is_ok())
+                            .unwrap_or(false);
+                        if target_parent_ok && std::fs::rename(&old_path, &local_target).is_ok() {
+                            claimed_reused_old_rels.insert(old_local_rel.clone());
                             downloaded_or_matched.insert(local_rel.clone());
-                            skipped += 1;
+                            locally_reused += 1;
+                            append_sync_log(
+                                "cloud_api",
+                                "pull",
+                                &format!("本地重命名复用（免下载）: {old_local_rel} → {local_rel}"),
+                            );
                             continue;
                         }
                     }
                 }
             }
+        }
 
-            if downloaded > 0 {
-                // #618 — Gentle pacing avoids d.pcs.baidu.com burst connection resets.
-                tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-            }
-            let raw_bytes = match baidu_download_by_fsid(client, token, fs_id).await {
-                Ok(bytes) => bytes,
-                Err(first_err) => {
-                    // #860 — A stale fs_id (file replaced on another device
-                    // between listing and download) makes `filemetas` return
-                    // errno=0 with an empty list. Re-resolve the fs_id from
-                    // the parent directory listing and retry once.
-                    let refreshed = match server_path.rsplit_once('/') {
-                        Some((parent, name)) => baidu_list_single_file_meta(client, token, parent, name)
-                            .await
-                            .filter(|meta| meta.fs_id != fs_id)
-                            .map(|meta| meta.fs_id),
-                        None => None,
-                    };
-                    let retried = match refreshed {
-                        Some(new_fs_id) => {
-                            append_sync_log(
-                                "cloud_api",
-                                "pull",
-                                &format!(
-                                    "文件 {rel_from_ws} 的 fs_id 已过期，刷新为 {new_fs_id} 后重试下载"
-                                ),
-                            );
-                            baidu_download_by_fsid(client, token, new_fs_id).await
-                        }
-                        None => Err(first_err.clone()),
-                    };
-                    match retried {
-                        Ok(bytes) => bytes,
-                        Err(retry_err) => {
-                            let reason = if retry_err == first_err {
-                                first_err
-                            } else {
-                                format!("{first_err}；刷新 fs_id 后重试仍失败: {retry_err}")
-                            };
-                            append_sync_log(
-                                "cloud_api",
-                                "pull",
-                                &format!("下载失败 {local_rel}：{reason}"),
-                            );
-                            failed_downloads.push((local_rel.clone(), reason));
-                            continue;
-                        }
+        pending_downloads.push(PendingBaiduDownload {
+            server_path,
+            rel_from_ws,
+            fs_id,
+            local_rel,
+            local_target,
+            expected_sha: manifest_entry.map(|me| me.sha256.clone()),
+        });
+    }
+
+    // #893 — Batch-resolve download links (up to 100 fs_id per xpan filemetas call) so
+    // dozens of small notes don't pay one metadata round-trip per file, then download
+    // with bounded concurrency (kept conservative to respect Baidu API rate limits).
+    const DOWNLOAD_CONCURRENCY: usize = 4;
+    let total_download_tasks = pending_downloads.len();
+    let dlink_map = if total_download_tasks > 0 {
+        let fs_ids: Vec<u64> = pending_downloads.iter().map(|task| task.fs_id).collect();
+        let t_dlinks = std::time::Instant::now();
+        let map = baidu_resolve_dlinks_batched(client, token, &fs_ids).await;
+        append_sync_log(
+            "cloud_api",
+            "pull",
+            &format!(
+                "[3/4] 待下载 {total_download_tasks} 个文件（本地复用 {locally_reused} 个），已批量解析 {}/{} 个直链（耗时 {}ms），开始并发下载（并发数 {DOWNLOAD_CONCURRENCY}）",
+                map.len(),
+                fs_ids.len(),
+                t_dlinks.elapsed().as_millis(),
+            ),
+        );
+        map
+    } else {
+        HashMap::new()
+    };
+
+    {
+        use futures_util::StreamExt as _;
+        let total_est = remote_to_entry
+            .len()
+            .max(downloaded + skipped + locally_reused + total_download_tasks);
+        let mut download_stream = Box::pin(
+            futures_util::stream::iter(pending_downloads.into_iter())
+                .map(|task| {
+                    let client_c = client.clone();
+                    let token_c = token.to_string();
+                    let dlink = dlink_map.get(&task.fs_id).cloned();
+                    async move {
+                        let result = baidu_download_for_pull(
+                            &client_c,
+                            &token_c,
+                            &task.server_path,
+                            &task.rel_from_ws,
+                            task.fs_id,
+                            dlink.as_deref(),
+                        )
+                        .await;
+                        (task, result)
                     }
+                })
+                .buffer_unordered(DOWNLOAD_CONCURRENCY),
+        );
+        while let Some((task, result)) = download_stream.next().await {
+            let PendingBaiduDownload {
+                server_path: _,
+                rel_from_ws,
+                fs_id: _,
+                local_rel,
+                local_target,
+                expected_sha,
+            } = task;
+            let raw_bytes = match result {
+                Ok(bytes) => bytes,
+                Err(reason) => {
+                    append_sync_log(
+                        "cloud_api",
+                        "pull",
+                        &format!("下载失败 {local_rel}：{reason}"),
+                    );
+                    failed_downloads.push((local_rel, reason));
+                    continue;
                 }
             };
             let plain_bytes = if rel_from_ws.ends_with(".enc") {
@@ -10120,7 +10513,7 @@ async fn baidu_pull_folder(
                 };
                 super::crypto::decrypt_bytes(key, &local_rel, &raw_bytes)
                     .or_else(|_| {
-                        let s = rel_from_ws.strip_suffix(".enc").unwrap_or(rel_from_ws);
+                        let s = rel_from_ws.strip_suffix(".enc").unwrap_or(&rel_from_ws);
                         super::crypto::decrypt_bytes(key, s, &raw_bytes)
                     })?
             } else {
@@ -10178,7 +10571,7 @@ async fn baidu_pull_folder(
             } else {
                 plain_bytes.clone()
             };
-            let expected_sha = manifest_entry.map(|me| me.sha256.as_str());
+            let expected_sha = expected_sha.as_deref();
             if !verify_and_write_pulled_file(
                 &local_rel,
                 &local_target,
@@ -10192,14 +10585,14 @@ async fn baidu_pull_folder(
             }
             downloaded_or_matched.insert(local_rel.clone());
             downloaded += 1;
-            let total_est = remote_to_entry.len().max(downloaded + skipped);
             emit_sync_progress(
                 "cloud_api",
                 "pull",
-                downloaded + skipped,
+                downloaded + skipped + locally_reused,
                 total_est,
                 format!("已下载还原: {local_rel}"),
             );
+        }
     }
 
     let mut removed_stale = 0usize;
@@ -17377,5 +17770,148 @@ mod tests {
         // Once push completes cleanly, `clear_pending_local_push` clears the marker.
         clear_pending_local_push(pc_a);
         assert!(!has_pending_local_push(pc_a));
+    }
+
+    #[test]
+    fn issue_893_baidu_batch_filemetas_chunks_and_parses_dlinks() {
+        let ids: Vec<u64> = (1..=250).collect();
+        let chunks = baidu_dlink_batch_chunks(&ids);
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(chunks[0].len(), 100);
+        assert_eq!(chunks[1].len(), 100);
+        assert_eq!(chunks[2].len(), 50);
+        assert_eq!(chunks[2][0], 201);
+        assert!(baidu_dlink_batch_chunks(&[]).is_empty());
+
+        let json = serde_json::json!({
+            "errno": 0,
+            "list": [
+                {"fs_id": 11, "dlink": "https://d.pcs.baidu.com/file/aaa?fid=1"},
+                {"fs_id": 12},
+                {"dlink": "https://d.pcs.baidu.com/file/bbb?fid=2"},
+                {"fs_id": 13, "dlink": ""},
+                {"fs_id": 14, "dlink": "https://d.pcs.baidu.com/file/ccc?fid=3"}
+            ]
+        });
+        let map = extract_baidu_dlinks_from_filemetas(&json);
+        assert_eq!(map.len(), 2);
+        assert_eq!(
+            map.get(&11).map(String::as_str),
+            Some("https://d.pcs.baidu.com/file/aaa?fid=1")
+        );
+        assert_eq!(
+            map.get(&14).map(String::as_str),
+            Some("https://d.pcs.baidu.com/file/ccc?fid=3")
+        );
+        assert!(!map.contains_key(&12));
+        assert!(!map.contains_key(&13));
+
+        // Non-zero errno / missing list yields no links (caller falls back per-file).
+        assert!(extract_baidu_dlinks_from_filemetas(&serde_json::json!({"errno": 31034})).is_empty());
+        assert!(extract_baidu_dlinks_from_filemetas(&serde_json::json!({"errno": 0, "list": []})).is_empty());
+    }
+
+    #[test]
+    fn issue_893_pull_reuses_locally_renamed_files_by_sha_without_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let content = b"# moved note\nsame bytes";
+        let sha = sha256_hex(content);
+        std::fs::create_dir_all(ws.join("old_dir")).unwrap();
+        std::fs::create_dir_all(ws.join("new_dir")).unwrap();
+        std::fs::write(ws.join("old_dir/note.md"), content).unwrap();
+        // Same recorded sha/size in the baseline, but the local bytes were modified:
+        // the content verification must refuse to reuse it.
+        std::fs::write(ws.join("old_dir/corrupt.md"), b"different").unwrap();
+
+        let mut base = SyncFolderManifest::default();
+        base.files.insert(
+            "old_dir/note.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "old_dir/note.md".into(),
+                remote_rel: "old_dir/note.md".into(),
+                sha256: sha.clone(),
+                size: content.len() as u64,
+                ..Default::default()
+            },
+        );
+        base.files.insert(
+            "old_dir/corrupt.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "old_dir/corrupt.md".into(),
+                remote_rel: "old_dir/corrupt.md".into(),
+                sha256: sha.clone(),
+                size: content.len() as u64,
+                ..Default::default()
+            },
+        );
+        base.files.insert(
+            "old_dir/stale_index.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "old_dir/stale_index.md".into(),
+                // Its remote path is still live (e.g. local copy deleted on this device):
+                // it must never be moved away as a rename source.
+                remote_rel: "live.md".into(),
+                sha256: sha.clone(),
+                size: content.len() as u64,
+                ..Default::default()
+            },
+        );
+
+        let new_entry = SyncFileManifestEntry {
+            local_rel: "new_dir/note.md".into(),
+            remote_rel: "new_dir/note.md".into(),
+            sha256: sha.clone(),
+            size: content.len() as u64,
+            ..Default::default()
+        };
+        let live_entry = SyncFileManifestEntry {
+            local_rel: "live.md".into(),
+            remote_rel: "live.md".into(),
+            sha256: sha.clone(),
+            size: content.len() as u64,
+            ..Default::default()
+        };
+        let mut new_manifest = SyncFolderManifest::default();
+        new_manifest.files.insert("new_dir/note.md".into(), new_entry.clone());
+        new_manifest.files.insert("live.md".into(), live_entry.clone());
+        let mut remote_to_entry = BTreeMap::new();
+        remote_to_entry.insert("new_dir/note.md".to_string(), new_entry);
+        remote_to_entry.insert("live.md".to_string(), live_entry);
+
+        let sources = build_reusable_local_sources(Some(&base), &new_manifest, &remote_to_entry);
+        let candidates = sources.get(&sha).expect("sha bucket");
+        assert!(!candidates.iter().any(|rel| rel == "live.md"));
+        assert!(!candidates.iter().any(|rel| rel == "old_dir/stale_index.md"));
+
+        let claimed = HashSet::new();
+        let picked =
+            find_reusable_local_source(ws, candidates, &sha, content.len() as u64, &claimed);
+        assert_eq!(picked.as_deref(), Some("old_dir/note.md"));
+
+        // A different expected size must not reuse the file.
+        assert_eq!(
+            find_reusable_local_source(ws, candidates, &sha, content.len() as u64 + 1, &claimed),
+            None
+        );
+        // Once claimed, the source is no longer offered.
+        let mut claimed = HashSet::new();
+        claimed.insert("old_dir/note.md".to_string());
+        assert_eq!(
+            find_reusable_local_source(ws, candidates, &sha, content.len() as u64, &claimed),
+            None
+        );
+        // After the local move, the candidate path no longer exists on disk.
+        std::fs::rename(ws.join("old_dir/note.md"), ws.join("new_dir/note.md")).unwrap();
+        assert_eq!(
+            find_reusable_local_source(
+                ws,
+                candidates,
+                &sha,
+                content.len() as u64,
+                &HashSet::new()
+            ),
+            None
+        );
     }
 }

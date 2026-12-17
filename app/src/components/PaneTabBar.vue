@@ -550,6 +550,15 @@ function onTabClick(tabId: string) {
   tiles.setActiveTab(props.paneId, tabId);
 }
 
+// #895 — Double-clicking a tab closes it, matching the middle-click /
+// close-button behavior every tabbed editor offers.
+function onTabDblClick(e: MouseEvent, tabId: string) {
+  if (suppressClick) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.tab__close')) return;
+  files.closeTabSafe(tabId);
+}
+
 // ---- Horizontal scroll: mouse wheel over the tab strip (#106) ----
 // The bar hides its scrollbar, so without this hidden/overflowing tabs are
 // unreachable on a trackpad/mouse. Translate vertical wheel deltas into
@@ -675,6 +684,7 @@ onBeforeUnmount(() => {
         role="tab"
         :aria-selected="tab.id === activeTabId"
         @click="onTabClick(tab.id)"
+        @dblclick="onTabDblClick($event, tab.id)"
         @pointerdown="onTabPointerDown($event, tab.id)"
         @mousedown.middle="onMiddlePointerDown($event, tab.id)"
         @contextmenu="onContextMenu($event, tab.id)"

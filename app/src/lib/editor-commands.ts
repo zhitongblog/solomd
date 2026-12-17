@@ -24,7 +24,8 @@ export type EditorCommand =
   | 'headingPromote'
   | 'headingDemote'
   | 'headingParagraph'
-  | 'headingAutoNumber';
+  | 'headingAutoNumber'
+  | 'convertPunctuation';
 
 export const EDITOR_COMMANDS: EditorCommand[] = [
   'selectWord',
@@ -41,6 +42,7 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
   'headingDemote',
   'headingParagraph',
   'headingAutoNumber',
+  'convertPunctuation',
 ];
 
 /** Commands that change the text (the rest only move the selection). */
@@ -50,6 +52,7 @@ export const EDITING_COMMANDS = new Set<EditorCommand>([
   'headingDemote',
   'headingParagraph',
   'headingAutoNumber',
+  'convertPunctuation',
 ]);
 
 /** Commands that only make sense in a Markdown document. */

@@ -10,10 +10,18 @@ export interface SnippetItem {
   content: string;
   category?: string;
   updatedAt: number;
+  /** #888 — `script` snippets run their content as JavaScript instead of inserting text. */
+  type?: 'text' | 'script';
   /** #857 — pinned snippets sit above the unpinned list and keep their order. */
   pinned?: boolean;
   /** When the item was pinned; the most recent pin sits highest. */
   pinnedAt?: number;
+}
+
+export type SnippetType = 'text' | 'script';
+
+export function snippetTypeOf(item: Pick<SnippetItem, 'type'> | null | undefined): SnippetType {
+  return item?.type === 'script' ? 'script' : 'text';
 }
 
 export interface SnippetExpandContext {
@@ -24,6 +32,10 @@ export interface SnippetExpandContext {
   filebasenext: string;
   /** #811 — Current device ID (formatted as 8-char uppercase for `${uuid}`). */
   uuid?: string;
+  /** #890 — Running SoloMD version (e.g. `5.6.1`) for `${version}`. */
+  version?: string;
+  /** #890 — OS version string (e.g. `Microsoft Windows 10 专业版(10.0.19045)`) for `${winver}`. */
+  winver?: string;
   now?: Date;
 }
 
@@ -111,6 +123,8 @@ export const SNIPPET_VARIABLES: Array<{ token: string; descZh: string; descEn: s
   { token: '${weekday}', descZh: '英文星期', descEn: 'English weekday' },
   { token: '${weekdaycn}', descZh: '中文星期', descEn: 'Chinese weekday' },
   { token: '${uuid}', descZh: '当前设备 ID（8 位大写）', descEn: 'Current device ID (8-char uppercase)' },
+  { token: '${version}', descZh: 'SoloMD 版本号', descEn: 'SoloMD version' },
+  { token: '${winver}', descZh: '操作系统版本（Windows 为 Caption(Version)）', descEn: 'OS version (Caption(Version) on Windows)' },
 ];
 
 /**
@@ -179,6 +193,8 @@ export function expandSnippet(
     filebaseprev: ctx.filebaseprev,
     filebasenext: ctx.filebasenext,
     uuid: formatSnippetDeviceUuid(ctx.uuid),
+    version: ctx.version ?? '',
+    winver: ctx.winver ?? '',
   };
 
   // Replace `%%` (selection alias) and `${varName}` tokens.
@@ -222,6 +238,7 @@ export function serializeSnippetsJson(
       id: s.id,
       name: s.name,
       ...(s.category ? { category: s.category } : {}),
+      ...(s.type === 'script' ? { type: 'script' as const } : {}),
       content: s.content,
       updatedAt: s.updatedAt,
       // #857 — pins are a local list preference; the export dialog omits
@@ -259,6 +276,7 @@ function normalizeSnippetCandidate(
     id,
     name,
     ...(rawCategory ? { category: rawCategory } : {}),
+    ...(rec.type === 'script' ? { type: 'script' as const } : {}),
     content,
     updatedAt,
     ...(keepPins && rec.pinned === true ? { pinned: true, ...(pinnedAt !== undefined ? { pinnedAt } : {}) } : {}),
@@ -324,6 +342,7 @@ export function mergeImportedSnippets(
       if (
         cur.name === item.name &&
         (cur.category || '') === (item.category || '') &&
+        snippetTypeOf(cur) === snippetTypeOf(item) &&
         cur.content === item.content
       ) {
         skipped += 1;
@@ -345,6 +364,7 @@ export function mergeImportedSnippets(
       (s) =>
         s.name === item.name &&
         (s.category || '') === (item.category || '') &&
+        snippetTypeOf(s) === snippetTypeOf(item) &&
         s.content === item.content,
     );
     if (dup) {

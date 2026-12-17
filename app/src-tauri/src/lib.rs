@@ -233,6 +233,7 @@ pub fn run() {
             commands::write_binary_file,
             commands::write_binary_file_chunk_raw,
             commands::get_temp_dir,
+            commands::get_os_version,
             commands::cleanup_temp_dir,
             commands::extract_textpack,
             commands::repack_textpack,
@@ -532,6 +533,7 @@ pub fn run() {
             commands::convert_image_format,
             commands::read_snippets_file,
             commands::write_snippets_file,
+            commands::append_script_log,
             html_preview::html_preview_register,
             html_preview::html_preview_release,
         ])

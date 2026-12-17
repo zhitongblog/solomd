@@ -668,6 +668,127 @@ pub fn rag_reindex_inner(folder: String) -> Result<RagStatus, String> {
     rag_index_status_inner(folder)
 }
 
+/// #878 — Bilingual synonym clusters mirrored from
+/// `app/src/lib/semantic-search.ts` so short queries can still reach
+/// vocabulary-related chunks without letting hash-collision noise through.
+const SYNONYM_CLUSTERS: &[&[&str]] = &[
+    &["发布", "上线", "部署", "发版", "分发", "打包", "release", "deploy", "deployment", "publish", "ship"],
+    &["搜索", "查找", "检索", "查询", "过滤", "search", "find", "query", "filter", "rag"],
+    &["同步", "备份", "云端", "网盘", "拉取", "推送", "sync", "backup", "cloud", "pull", "push"],
+    &["配置", "设置", "选项", "偏好", "参数", "config", "configuration", "settings", "preferences", "options"],
+    &["错误", "异常", "故障", "崩溃", "报错", "修复", "bug", "error", "crash", "exception", "fix"],
+    &["性能", "速度", "卡顿", "优化", "延迟", "内存", "performance", "latency", "optimize", "speed", "memory"],
+    &["快捷键", "热键", "按键", "绑定", "shortcut", "hotkey", "keybinding", "keymap"],
+    &["导出", "打印", "转换", "保存", "export", "print", "convert", "pdf", "docx", "html"],
+    &["目录", "文件夹", "路径", "归档", "笔记库", "folder", "directory", "workspace", "vault", "path"],
+    &["安全", "加密", "密码", "令牌", "权限", "security", "encrypt", "encryption", "password", "token", "auth"],
+    &["人工智能", "模型", "大模型", "提示词", "助手", "语义", "ai", "llm", "model", "prompt", "semantic", "agent"],
+    &["图片", "图像", "截图", "图床", "白板", "流程图", "image", "screenshot", "diagram", "mermaid", "tldraw", "excalidraw"],
+];
+
+fn expand_query_terms(query_lower: &str) -> Vec<&'static str> {
+    let mut extras: Vec<&'static str> = Vec::new();
+    for cluster in SYNONYM_CLUSTERS {
+        if cluster.iter().any(|term| query_lower.contains(term)) {
+            for term in cluster.iter() {
+                if !query_lower.contains(term) && !extras.contains(term) {
+                    extras.push(term);
+                }
+            }
+        }
+    }
+    extras
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum LexicalSignal {
+    Direct,
+    Synonym,
+    None,
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}')
+}
+
+/// #878 — Lexical relevance between the query and a chunk snippet: direct
+/// substring / Latin word (or 5-char stem prefix) / CJK bigram, else a
+/// bilingual synonym hit, else None (only high cosine passes).
+fn lexical_signal(query_lower: &str, syn_terms: &[&str], snippet_lower: &str) -> LexicalSignal {
+    if query_lower.is_empty() {
+        return LexicalSignal::None;
+    }
+    if snippet_lower.contains(query_lower) {
+        return LexicalSignal::Direct;
+    }
+    for word in query_lower.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if word.len() < 2 {
+            continue;
+        }
+        if snippet_lower.contains(word) {
+            return LexicalSignal::Direct;
+        }
+        let prefix_len = word.chars().count().min(5);
+        if prefix_len >= 4 {
+            let prefix: String = word.chars().take(prefix_len).collect();
+            if snippet_lower.contains(&prefix) {
+                return LexicalSignal::Direct;
+            }
+        }
+    }
+    let qchars: Vec<char> = query_lower.chars().collect();
+    let mut i = 0;
+    while i < qchars.len() {
+        if !is_cjk(qchars[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < qchars.len() && is_cjk(qchars[i]) {
+            i += 1;
+        }
+        let run = &qchars[start..i];
+        if run.len() == 1 {
+            let one: String = run.iter().collect();
+            if snippet_lower.contains(&one) {
+                return LexicalSignal::Direct;
+            }
+        } else {
+            for pair in run.windows(2) {
+                let bg: String = pair.iter().collect();
+                if snippet_lower.contains(&bg) {
+                    return LexicalSignal::Direct;
+                }
+            }
+        }
+    }
+    if syn_terms.iter().any(|t| snippet_lower.contains(t)) {
+        return LexicalSignal::Synonym;
+    }
+    LexicalSignal::None
+}
+
+/// #878 — Fuse cosine similarity with the lexical/synonym signal. Returns
+/// `None` for hash-collision noise that has no textual anchor.
+fn relevance_score(
+    query_lower: &str,
+    syn_terms: &[&str],
+    snippet_lower: &str,
+    raw_cosine: f32,
+) -> Option<f32> {
+    match lexical_signal(query_lower, syn_terms, snippet_lower) {
+        LexicalSignal::Direct => Some((raw_cosine.max(0.55) + 0.25).min(1.0)),
+        LexicalSignal::Synonym => Some((raw_cosine.max(0.32) + 0.14).min(0.95)),
+        LexicalSignal::None => {
+            if raw_cosine >= 0.38 {
+                Some(raw_cosine)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 pub fn rag_search_inner(
     folder: String,
     query: String,
@@ -688,6 +809,8 @@ pub fn rag_search_inner(
     }
     let conn = open_db(&db_p)?;
     let qv = embed(q);
+    let q_lower = q.to_lowercase();
+    let syn_terms = expand_query_terms(&q_lower);
 
     let mut stmt = conn
         .prepare(
@@ -712,7 +835,11 @@ pub fn rag_search_inner(
     for row in rows.flatten() {
         let (path, idx, cs, ce, snippet, blob) = row;
         let v = bytes_to_vec(&blob);
-        let s = cosine(&qv, &v);
+        let raw = cosine(&qv, &v);
+        let snippet_lower = snippet.to_lowercase();
+        let Some(s) = relevance_score(&q_lower, &syn_terms, &snippet_lower, raw) else {
+            continue;
+        };
         let name = Path::new(&path)
             .file_name()
             .and_then(|s| s.to_str())
@@ -860,6 +987,20 @@ mod tests {
             s_rel > s_unrel,
             "expected related>unrelated, got rel={s_rel} unrel={s_unrel}"
         );
+    }
+
+    #[test]
+    fn relevance_drops_hash_collision_noise_but_keeps_direct_and_synonym() {
+        // #878 — "开发" must not match unrelated lines like "其中" / "第2节".
+        let syn = expand_query_terms("开发");
+        assert_eq!(relevance_score("开发", &syn, "其中", 0.25), None);
+        assert_eq!(relevance_score("开发", &syn, "第2节 概述", 0.3), None);
+        let direct = relevance_score("开发", &syn, "开发笔记应用", 0.1).unwrap();
+        assert!(direct >= 0.8, "direct hit should rank high, got {direct}");
+        let syn_terms = expand_query_terms("发布");
+        let synonym = relevance_score("发布", &syn_terms, "生产环境打包上线与部署流程", 0.05).unwrap();
+        assert!(synonym >= 0.459, "synonym hit should pass threshold, got {synonym}");
+        assert!(relevance_score("发布", &syn_terms, "今天天气不错", 0.2).is_none());
     }
 
     #[test]

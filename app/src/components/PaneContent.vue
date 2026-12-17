@@ -128,14 +128,19 @@ function onSelection(text: string) {
 
 let markScrollDriver: ((which: 'editor' | 'preview', ms?: number) => void) | null = null;
 
-function gotoLine(line: number, highlightQuery?: string) {
+interface HighlightOptions {
+  regex?: boolean;
+  caseSensitive?: boolean;
+}
+
+function gotoLine(line: number, highlightQuery?: string, highlightOpts?: HighlightOptions) {
   if (settings.viewMode === 'preview' || settings.viewMode === 'reading') {
-    previewRef.value?.scrollToLine(line, highlightQuery);
+    previewRef.value?.scrollToLine(line, highlightQuery, highlightOpts);
   } else {
     markScrollDriver?.('editor', 400);
-    editorRef.value?.gotoLine(line, highlightQuery);
+    editorRef.value?.gotoLine(line, highlightQuery, highlightOpts);
     if (settings.viewMode === 'split') {
-      previewRef.value?.scrollToLine(line, highlightQuery);
+      previewRef.value?.scrollToLine(line, highlightQuery, highlightOpts);
     }
   }
 }
@@ -734,8 +739,10 @@ onMounted(() => {
   window.addEventListener('solomd:outline-goto', onOutlineGotoEvent);
   window.addEventListener('solomd:anchor-goto', onAnchorGotoEvent);
   window.addEventListener('solomd:insert-markdown', onInsertMarkdownEvent);
+  window.addEventListener('solomd:script-editor-call', onScriptEditorCallEvent);
   window.addEventListener('solomd:insert-image-path', onInsertImagePathEvent);
   window.addEventListener('solomd:insert-image-url', onInsertImageUrlEvent);
+  window.addEventListener('solomd:insert-image-bytes', onInsertImageBytesEvent);
   window.addEventListener('solomd:upload-local-images', onUploadLocalImagesEvent);
   window.addEventListener('solomd:editor-find', onEditorFindEvent);
   window.addEventListener('solomd:preview-search', onPreviewSearchEvent);
@@ -762,8 +769,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:outline-goto', onOutlineGotoEvent);
   window.removeEventListener('solomd:anchor-goto', onAnchorGotoEvent);
   window.removeEventListener('solomd:insert-markdown', onInsertMarkdownEvent);
+  window.removeEventListener('solomd:script-editor-call', onScriptEditorCallEvent);
   window.removeEventListener('solomd:insert-image-path', onInsertImagePathEvent);
   window.removeEventListener('solomd:insert-image-url', onInsertImageUrlEvent);
+  window.removeEventListener('solomd:insert-image-bytes', onInsertImageBytesEvent);
   window.removeEventListener('solomd:upload-local-images', onUploadLocalImagesEvent);
   window.removeEventListener('solomd:editor-find', onEditorFindEvent);
   window.removeEventListener('solomd:preview-search', onPreviewSearchEvent);
@@ -784,9 +793,13 @@ function onPreviewTopline(line: number) {
 }
 
 function onOutlineGotoEvent(e: Event) {
-  const { line, paneId, query } = (e as CustomEvent).detail;
+  const { line, paneId, query, regex, caseSensitive } = (e as CustomEvent).detail;
   if (paneId !== props.paneId) return;
-  gotoLine(line, typeof query === 'string' ? query : undefined);
+  gotoLine(
+    line,
+    typeof query === 'string' ? query : undefined,
+    regex || caseSensitive ? { regex: !!regex, caseSensitive: !!caseSensitive } : undefined,
+  );
 }
 
 /** #667 — Resolve `#anchor` intra-document heading/footnote links across
@@ -894,6 +907,32 @@ function onInsertMarkdownEvent(e: Event) {
   }
 }
 
+// #888 — script snippet runtime asks the active editor to read/modify content.
+function onScriptEditorCallEvent(e: Event) {
+  const detail = ((e as CustomEvent).detail ?? {}) as {
+    id?: string;
+    paneId?: string;
+    method?: string;
+    args?: unknown;
+  };
+  const paneId = typeof detail.paneId === 'string' && detail.paneId ? detail.paneId : null;
+  if (paneId ? paneId !== props.paneId : !isFocused.value) return;
+  const id = String(detail.id ?? '');
+  if (!id) return;
+  let response: { id: string; ok: boolean; result?: unknown; error?: string };
+  try {
+    const ed = editorRef.value as unknown as {
+      scriptApi?: (method: string, args?: unknown) => unknown;
+    } | null;
+    if (!ed?.scriptApi) throw new Error('Editor is not ready');
+    const result = ed.scriptApi(String(detail.method ?? ''), detail.args);
+    response = { id, ok: true, result };
+  } catch (err) {
+    response = { id, ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  window.dispatchEvent(new CustomEvent('solomd:script-editor-response', { detail: response }));
+}
+
 function onInsertImagePathEvent(e: Event) {
   const { path, paneId } = (e as CustomEvent).detail;
   if (paneId !== props.paneId) return;
@@ -906,6 +945,14 @@ function onInsertImageUrlEvent(e: Event) {
   if (paneId !== props.paneId) return;
   const ed = editorRef.value as unknown as { insertImageUrl?: (u: string, a?: string) => void } | null;
   ed?.insertImageUrl?.(url, alt || '');
+}
+
+function onInsertImageBytesEvent(e: Event) {
+  const detail = ((e as CustomEvent).detail ?? {}) as { bytes?: unknown; paneId?: string };
+  if (detail.paneId && detail.paneId !== props.paneId) return;
+  if (!(detail.bytes instanceof Uint8Array)) return;
+  const ed = editorRef.value as unknown as { insertDrawing?: (bytes: Uint8Array) => void } | null;
+  ed?.insertDrawing?.(detail.bytes);
 }
 
 function onUploadLocalImagesEvent(e: Event) {

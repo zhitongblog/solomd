@@ -708,6 +708,7 @@ function isValidFenceInfoString(rawInfo: string): boolean {
     firstWord === 'mermaid' ||
     firstWord === 'markmap' ||
     firstWord === 'tldraw' ||
+    firstWord === 'excalidraw' ||
     firstWord === 'plantuml' ||
     firstWord === 'puml'
   ) {
@@ -746,7 +747,9 @@ md.renderer.rules.fence = function (tokens, idx, options, env, self) {
   if (!treatInfoAsCodeLine && (lang === 'markmap' || lang === 'mm')) {
     const line = resolveTokenSourceLine(tok.map, env);
     const lineAttr = line ? ` data-source-line="${line}"` : '';
-    return `<div class="markmap-block"${lineAttr}>${renderMarkmapSvg(origContent)}</div>\n`;
+    // #887 — keep the fence body on the wrapper so the Preview pane can open
+    // the graphical mindmap editor and splice edits back into this fence.
+    return `<div class="markmap-block"${lineAttr} data-markmap-source="${encodeURIComponent(origContent)}">${renderMarkmapSvg(origContent)}</div>\n`;
   }
   if (!treatInfoAsCodeLine && lang === 'excalidraw') {
     const line = resolveTokenSourceLine(tok.map, env);

@@ -338,3 +338,22 @@ export function cellStart(markdown: string, row: number, col: number): number {
   while (i < line.length && line[i] === ' ') i++;
   return base + Math.min(i, line.length);
 }
+
+
+/**
+ * #894 — Content range `{ start, end }` of cell (`row`, `col`) inside
+ * `markdown`, trimmed of surrounding spaces, for positioning the table
+ * toolbar over the active cell in plain-markup mode.
+ */
+export function cellRange(markdown: string, row: number, col: number): { start: number; end: number } {
+  const start = cellStart(markdown, row, col);
+  let end = start;
+  while (end < markdown.length) {
+    const ch = markdown[end];
+    if (ch === '\n') break;
+    if (ch === '|' && !isEscaped(markdown, end)) break;
+    end++;
+  }
+  while (end > start && markdown[end - 1] === ' ') end--;
+  return { start, end };
+}

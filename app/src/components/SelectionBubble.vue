@@ -22,6 +22,7 @@ import { useSettingsStore } from '../stores/settings';
 import { shortcutLabel } from '../lib/keybindings';
 import { isMobile, usesCommandKey } from '../lib/platform';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { aiRewriteCommandGroups, type AiRewriteCommand } from '../lib/ai-rewrite-shortcuts';
 import type { FormatKind } from '../lib/md-format';
 import {
   headingLevelAt,
@@ -62,6 +63,7 @@ const below = ref(false);
 const pos = ref<{ left: number; top: number } | null>(null);
 const sel = ref<BubbleSelection | null>(null);
 const headingOpen = ref(false);
+const aiOpen = ref(false);
 /** The heading menu opens away from the selection, unless that runs off the top. */
 const menuBelow = ref(false);
 const barEl = ref<HTMLElement | null>(null);
@@ -103,6 +105,7 @@ function hide() {
   clearTimer();
   visible.value = false;
   headingOpen.value = false;
+  aiOpen.value = false;
   pos.value = null;
   shownKey = null;
 }
@@ -210,8 +213,9 @@ function onWindowPointerUp(e: PointerEvent) {
 const MODIFIERS = new Set(['Shift', 'Meta', 'Control', 'Alt', 'CapsLock', 'Fn', 'OS']);
 function onKeyDown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    if (headingOpen.value) {
+    if (headingOpen.value || aiOpen.value) {
       headingOpen.value = false;
+      aiOpen.value = false;
       e.preventDefault();
       e.stopPropagation();
       return;
@@ -320,14 +324,23 @@ function run(kind: FormatKind) {
 }
 const MENU_ROOM = 3 * 28 + 2 * 4 + 16;
 function toggleHeadingMenu() {
+  aiOpen.value = false;
   menuBelow.value = below.value || (pos.value?.top ?? 0) < MENU_ROOM;
   headingOpen.value = !headingOpen.value;
 }
-function aiRewrite() {
+// #884 — the AI button opens a submenu of rewrite commands instead of going
+// straight to the overlay with its button grid.
+const aiGroups = computed(() => aiRewriteCommandGroups(t, settings.aiRewriteShortcuts));
+function toggleAiMenu() {
+  headingOpen.value = false;
+  menuBelow.value = below.value || (pos.value?.top ?? 0) < MENU_ROOM;
+  aiOpen.value = !aiOpen.value;
+}
+function runAi(cmd: AiRewriteCommand) {
   hide();
-  // Toolbar.vue owns AI rewrite (reads the selection from either editor and
-  // opens the overlay); this is the same event the menu bar uses.
-  window.dispatchEvent(new CustomEvent('solomd:toolbar-ai-rewrite'));
+  window.dispatchEvent(
+    new CustomEvent('solomd:toolbar-ai-rewrite', { detail: { commandId: cmd.commandId } }),
+  );
 }
 
 const style = computed(() =>
@@ -455,13 +468,61 @@ defineExpose({ hide });
 
       <template v-if="aiAvailable">
         <span class="sel-bubble__sep" aria-hidden="true"></span>
-        <button
-          class="sel-bubble__btn"
-          :title="tip('cmd.editor.aiRewrite', 'editor.aiRewrite')"
-          :aria-label="t('cmd.editor.aiRewrite')"
-          data-kind="ai"
-          @click="aiRewrite"
-        ><Icon name="sparkle" :size="16" /></button>
+        <div class="sel-bubble__menu-anchor">
+          <button
+            class="sel-bubble__btn"
+            :class="{ 'is-on': aiOpen }"
+            :title="tip('cmd.editor.aiRewrite', 'editor.aiRewrite')"
+            :aria-label="t('cmd.editor.aiRewrite')"
+            aria-haspopup="menu"
+            :aria-expanded="aiOpen"
+            data-kind="ai"
+            @click="toggleAiMenu"
+          ><Icon name="sparkle" :size="16" /></button>
+          <div
+            v-if="aiOpen"
+            class="sel-bubble__menu sel-bubble__menu--right"
+            :class="{ 'sel-bubble__menu--below': menuBelow }"
+            role="menu"
+          >
+            <button
+              v-for="c in aiGroups.presets"
+              :key="c.commandId"
+              class="sel-bubble__item"
+              role="menuitem"
+              :data-ai="c.commandId"
+              @click="runAi(c)"
+            >
+              <span class="sel-bubble__name">{{ c.label }}</span>
+              <span class="sel-bubble__chord">({{ c.mnemonic }})</span>
+            </button>
+            <template v-if="aiGroups.shortcuts.length">
+              <div class="sel-bubble__menu-sep" aria-hidden="true" />
+              <button
+                v-for="c in aiGroups.shortcuts"
+                :key="c.commandId"
+                class="sel-bubble__item"
+                role="menuitem"
+                :data-ai="c.commandId"
+                :title="c.prompt"
+                @click="runAi(c)"
+              >
+                <span class="sel-bubble__name">{{ c.label }}</span>
+                <span v-if="c.mnemonic" class="sel-bubble__chord">({{ c.mnemonic }})</span>
+              </button>
+            </template>
+            <div class="sel-bubble__menu-sep" aria-hidden="true" />
+            <button
+              class="sel-bubble__item"
+              role="menuitem"
+              :data-ai="aiGroups.custom.commandId"
+              @click="runAi(aiGroups.custom)"
+            >
+              <span class="sel-bubble__name">{{ aiGroups.custom.label }}</span>
+              <span class="sel-bubble__chord">({{ aiGroups.custom.mnemonic }})</span>
+            </button>
+          </div>
+        </div>
       </template>
     </div>
   </Teleport>
@@ -553,6 +614,19 @@ defineExpose({ hide });
   bottom: auto;
   top: calc(100% + 8px);
   transform-origin: top left;
+}
+.sel-bubble__menu--right {
+  left: auto;
+  right: -4px;
+  transform-origin: bottom right;
+}
+.sel-bubble__menu--right.sel-bubble__menu--below {
+  transform-origin: top right;
+}
+.sel-bubble__menu-sep {
+  height: var(--hair-w, 1px);
+  margin: var(--sp-1) var(--sp-2);
+  background: var(--hairline);
 }
 @keyframes sel-bubble-menu-in {
   from { opacity: 0; transform: scale(0.98); }

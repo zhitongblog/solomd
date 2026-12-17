@@ -8,6 +8,12 @@ import {
   QUICK_CAPTURE_DEFAULT_SHORTCUT,
   migrateQuickCaptureShortcut,
 } from '../lib/quick-capture-shortcut';
+import {
+  addAiRewriteShortcut,
+  normalizeAiRewriteShortcuts,
+  removeAiRewriteShortcut,
+  type AiRewriteShortcut,
+} from '../lib/ai-rewrite-shortcuts';
 
 const LS_KEY = 'solomd.settings.v1';
 const DEVICE_ID_KEY = 'solomd.deviceId.v1';
@@ -385,6 +391,19 @@ interface Settings {
   // links only (file-tree double-click keeps converting). Default on — a
   // link click reads as "open this file". Turn off to convert instead.
   openLinkedFilesExternally: boolean;
+  // #894 — Float the table toolbar over the active cell instead of the table
+  // center, so editing cells at the edges doesn't require a long mouse trip.
+  // Default off because a bar that jumps with fast keyboard navigation can
+  // distract some writers.
+  tableToolbarFollowCell: boolean;
+  // #889 — Clicking a rendered chart opens the lightbox zoom overlay.
+  // Default off: accidental clicks were interrupting reading; zoom is still
+  // reachable from the chart context menu.
+  chartClickToZoom: boolean;
+  // 自动转换中英文标点 — when on, pasting text converts punctuation to the
+  // configured style (`punctuationTarget`). Default off.
+  punctuationAutoConvert: boolean;
+  punctuationTarget: 'zh' | 'en';
   // First-launch welcome tour: opened automatically once. Don't reopen.
   welcomeShown: boolean;
   // v4.0 first-run agent setup wizard. Shown once after the welcome tour to
@@ -455,6 +474,9 @@ interface Settings {
   aiActiveProfileId: string;
   aiThinkingEffort: ThinkingEffort;
   aiAssistantMode: AiAssistantMode;
+  // #884 — user-added quick commands (命令标题 + 提示词) shown in the AI
+  // rewrite submenus and the custom-prompt dialog.
+  aiRewriteShortcuts: AiRewriteShortcut[];
   // #327: Optional custom background, text, highlight & active-line color overrides for light and dark theme families.
   customBgLight: string;
   customTextLight: string;
@@ -1052,6 +1074,10 @@ function defaults(): Settings {
     openFileInNewWindow: false,
     revealInFileTreeOnOpen: false,
     openLinkedFilesExternally: true,
+    tableToolbarFollowCell: false,
+    chartClickToZoom: false,
+    punctuationAutoConvert: false,
+    punctuationTarget: 'zh',
     welcomeShown: false,
     agentWizardSeen: false,
     showBacklinks: true,
@@ -1088,6 +1114,7 @@ function defaults(): Settings {
     aiActiveProfileId: '',
     aiThinkingEffort: 'default',
     aiAssistantMode: 'agent',
+    aiRewriteShortcuts: [],
     customBgLight: '',
     customTextLight: '',
     customBgDark: '',
@@ -1390,6 +1417,7 @@ function load(): Settings {
       if (typeof parsed.aiActiveProfileId !== 'string') {
         merged.aiActiveProfileId = '';
       }
+      merged.aiRewriteShortcuts = normalizeAiRewriteShortcuts(parsed.aiRewriteShortcuts);
       merged.splitRatio = clampSplitRatio(merged.splitRatio);
       if (!LT_MODES.includes(merged.ltMode)) merged.ltMode = 'off';
       if (merged.ltLevel !== 'picky') merged.ltLevel = 'default';
@@ -2130,6 +2158,22 @@ export const useSettingsStore = defineStore('settings', {
       this.openLinkedFilesExternally = !this.openLinkedFilesExternally;
       this.persist();
     },
+    toggleTableToolbarFollowCell() {
+      this.tableToolbarFollowCell = !this.tableToolbarFollowCell;
+      this.persist();
+    },
+    toggleChartClickToZoom() {
+      this.chartClickToZoom = !this.chartClickToZoom;
+      this.persist();
+    },
+    togglePunctuationAutoConvert() {
+      this.punctuationAutoConvert = !this.punctuationAutoConvert;
+      this.persist();
+    },
+    setPunctuationTarget(target: 'zh' | 'en') {
+      this.punctuationTarget = target === 'en' ? 'en' : 'zh';
+      this.persist();
+    },
     markWelcomeShown() {
       this.welcomeShown = true;
       this.persist();
@@ -2414,6 +2458,16 @@ export const useSettingsStore = defineStore('settings', {
     },
     setAiAssistantMode(mode: AiAssistantMode) {
       this.aiAssistantMode = mode;
+      this.persist();
+    },
+    addAiRewriteShortcut(title: string, prompt: string): AiRewriteShortcut | null {
+      const { list, added } = addAiRewriteShortcut(this.aiRewriteShortcuts || [], title, prompt);
+      this.aiRewriteShortcuts = list;
+      if (added) this.persist();
+      return added;
+    },
+    removeAiRewriteShortcut(id: string) {
+      this.aiRewriteShortcuts = removeAiRewriteShortcut(this.aiRewriteShortcuts || [], id);
       this.persist();
     },
     upsertAiProfile(profile: Omit<SavedAiModelProfile, 'id'> & { id?: string }): SavedAiModelProfile {

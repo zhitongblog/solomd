@@ -23,6 +23,10 @@ import {
   toTauriAccelerator,
   type KeyOverrides,
 } from './keybindings';
+import {
+  aiRewriteCommandGroups,
+  type AiRewriteShortcut,
+} from './ai-rewrite-shortcuts';
 
 export type MenuPlatform = 'mac' | 'windows' | 'linux';
 
@@ -44,6 +48,8 @@ export interface MenuItemNode {
   fixedNativeAccel?: string;
   /** Show the chord but never put it on a native menu item (see below). */
   noNativeAccel?: boolean;
+  /** #884 — single access-key character shown as "(&X)" beside the label. */
+  mnemonic?: string;
   checked?: boolean;
   enabled?: boolean;
 }
@@ -51,6 +57,8 @@ export interface MenuSubmenuNode {
   type: 'submenu';
   id: string;
   label: string;
+  /** #884 — access-key character for the submenu title itself. */
+  mnemonic?: string;
   items: MenuNode[];
 }
 export interface MenuPredefinedNode {
@@ -115,6 +123,8 @@ export interface MenuContext {
   state: MenuState;
   /** App Store builds ship without AI rewrite. */
   aiAvailable: boolean;
+  /** #884 — user-defined quick commands for the AI rewrite submenu. */
+  aiShortcuts?: AiRewriteShortcut[];
   /** Mac App Store builds may not check for updates themselves. */
   updateCheckAvailable: boolean;
   /** Git history / GitHub sync need libgit2, which Android does not ship. */
@@ -131,6 +141,33 @@ function baseName(p: string): string {
 
 export const RECENT_LIMIT = 10;
 export const VIEW_MODES = ['edit', 'split', 'liveEdit', 'preview', 'reading'] as const;
+
+/**
+ * #884 — submenu under 编辑 → AI 改写选中文字: preset commands, then the
+ * user's quick commands, then 自定义提示词…. Each entry carries an access key
+ * (mnemonic) so native menus and the in-app menubar can expose it.
+ */
+function aiRewriteSubmenu(ctx: MenuContext): MenuNode[] {
+  const { presets, shortcuts, custom } = aiRewriteCommandGroups(ctx.t, ctx.aiShortcuts);
+  const nodes: MenuNode[] = [];
+  for (const c of presets) {
+    nodes.push({ type: 'item', id: c.commandId, label: c.label, mnemonic: c.mnemonic });
+  }
+  if (shortcuts.length) {
+    nodes.push(sep);
+    for (const c of shortcuts) {
+      nodes.push({
+        type: 'item',
+        id: c.commandId,
+        label: c.label,
+        ...(c.mnemonic ? { mnemonic: c.mnemonic } : {}),
+      });
+    }
+  }
+  nodes.push(sep);
+  nodes.push({ type: 'item', id: custom.commandId, label: custom.label, mnemonic: custom.mnemonic });
+  return nodes;
+}
 
 /** Build the whole menu bar for one platform. */
 export function buildAppMenu(ctx: MenuContext): TopMenu[] {
@@ -309,7 +346,17 @@ export function buildAppMenu(ctx: MenuContext): TopMenu[] {
     item('editor.addCursorBelow', t('cmd.editor.addCursorBelow')),
     sep,
     // AI first, then plain text processing — two different kinds of command.
-    ...(ctx.aiAvailable ? [item('editor.aiRewrite', t('cmd.editor.aiRewrite'))] : []),
+    // #884 — the rewrite commands live in a submenu so the path is
+    // menu → submenu item instead of menu → overlay → button.
+    ...(ctx.aiAvailable
+      ? [{
+          type: 'submenu' as const,
+          id: 'editor.aiRewrite',
+          label: t('cmd.editor.aiRewrite'),
+          mnemonic: 'A',
+          items: aiRewriteSubmenu(ctx),
+        }]
+      : []),
     item('clean.aiArtifacts', t('toolbar.cleanAiMarks')),
     sep,
     item('clean.stripMarkdown', t('menubar.stripMarkdown')),
@@ -619,10 +666,12 @@ const OS_EDIT_CHORDS = new Set(['Mod+Z', 'Mod+Shift+Z', 'Mod+X', 'Mod+C', 'Mod+V
  * muda reads `&` in a label as a mnemonic marker on every platform (GTK and
  * Windows turn it into an access key, macOS strips it), so "Sync & History"
  * came out as "Sync  History" in all 15 languages. `&&` is muda's escape for
- * a literal ampersand. None of our labels use `&` as a mnemonic on purpose.
+ * a literal ampersand. Labels don't use `&` as a mnemonic on purpose; the
+ * #884 access keys are appended explicitly as "(&X)" from `mnemonic`.
  */
-export function nativeMenuText(label: string): string {
-  return label.replace(/&/g, '&&');
+export function nativeMenuText(label: string, mnemonic?: string): string {
+  const escaped = label.replace(/&/g, '&&');
+  return mnemonic ? `${escaped} (&${mnemonic})` : escaped;
 }
 
 export type NativeNode =
@@ -665,9 +714,9 @@ export function toNativeSpec(menus: TopMenu[], ctx: Pick<MenuContext, 'overrides
       if (n.type === 'predefined') {
         return { kind: 'predefined', role: n.role, ...(n.label !== undefined ? { text: nativeMenuText(n.label) } : {}) };
       }
-      if (n.type === 'submenu') return { kind: 'submenu', text: nativeMenuText(n.label), items: convert(n.items) };
+      if (n.type === 'submenu') return { kind: 'submenu', text: nativeMenuText(n.label, n.mnemonic), items: convert(n.items) };
       const accelerator = accelFor(n);
-      const base = { id: n.id, text: nativeMenuText(n.label), enabled: n.enabled !== false, ...(accelerator ? { accelerator } : {}) };
+      const base = { id: n.id, text: nativeMenuText(n.label, n.mnemonic), enabled: n.enabled !== false, ...(accelerator ? { accelerator } : {}) };
       return n.checked === undefined ? { kind: 'item', ...base } : { kind: 'check', ...base, checked: n.checked };
     });
   return menus.map((m) => ({ text: nativeMenuText(m.label), items: convert(m.items) }));

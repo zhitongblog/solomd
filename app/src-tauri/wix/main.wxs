@@ -173,13 +173,32 @@
                     </RegistryKey>
                 </RegistryKey>
                 {{/each~}}
+                {{#each file_associations as |association| ~}}
+                {{#each association.ext as |ext| ~}}
+                <!-- Clean up the stray advertised "command" value older
+                     advertised-verb installs left under shell\open\command; it
+                     shadows the real command and triggers the "only valid for
+                     products that are currently installed" error on double-click. -->
+                <RemoveRegistryValue Id="RemoveStrayVerbCommand_{{ext}}" Root="HKLM" Key="Software\Classes\\{{../../product_name}}.{{ext}}\shell\open\command" Name="command" />
+                {{/each~}}
+                {{/each~}}
             </Component>
             <Component Id="Path" Guid="{{path_component_guid}}" Win64="$(var.Win64)">
                 <File Id="Path" Source="{{main_binary_path}}" KeyPath="yes" Checksum="yes"/>
                 {{#each file_associations as |association| ~}}
                 {{#each association.ext as |ext| ~}}
-                <ProgId Id="{{../../product_name}}.{{ext}}" Advertise="yes" Description="{{association.description}}">
-                    <Extension Id="{{ext}}" Advertise="yes">
+                <!-- File associations must NOT be advertised. An advertised Verb
+                     is written to HKLM\SOFTWARE\Classes\SoloMD.<ext>\shell\open\command
+                     as an MSI shortcut descriptor (a REG_MULTI_SZ naming
+                     ShortcutsFeature), so after an upgrade/uninstall left the key
+                     orphaned, double-clicking a .md file fails with "This action is
+                     only valid for products that are currently installed."
+                     Non-advertised extensions write a plain REG_SZ command pointing
+                     at [!Path], which works regardless of MSI product state.
+                     Advertise="no" also lets the Registry table own and remove the
+                     keys cleanly on uninstall. -->
+                <ProgId Id="{{../../product_name}}.{{ext}}" Advertise="no" Description="{{association.description}}">
+                    <Extension Id="{{ext}}" Advertise="no">
                         <Verb Id="open" Command="Open with {{../../product_name}}" Argument="&quot;%1&quot;" />
                     </Extension>
                 </ProgId>

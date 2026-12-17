@@ -25,7 +25,14 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ACTIONS, providerById, type AIAction, type ProviderId } from '../lib/ai-providers';
+import { actionById, providerById, type AIAction, type ProviderId } from '../lib/ai-providers';
+import {
+  AI_SHORTCUTS_MAX,
+  aiRewriteCommandGroups,
+  deriveAiRewriteShortcutTitle,
+  flattenAiRewriteCommands,
+  type AiRewriteCommand,
+} from '../lib/ai-rewrite-shortcuts';
 import {
   AI_REWRITE_OPEN_EVENT,
   AI_REWRITE_ACCEPT_EVENT,
@@ -74,6 +81,52 @@ const streaming = ref(false);
 const streamingError = ref<string | null>(null);
 const requestId = ref<string | null>(null);
 const sentBanner = ref(false);
+
+// #884 — quick commands (自定义快捷命令) and the custom-prompt dialog state.
+const shortcutTitle = ref('');
+const selectedShortcutId = ref('');
+const shortcutList = computed(() => settingsStore.aiRewriteShortcuts || []);
+const pickerCommands = computed<AiRewriteCommand[]>(() =>
+  flattenAiRewriteCommands(aiRewriteCommandGroups(t, settingsStore.aiRewriteShortcuts)),
+);
+const showResult = computed(
+  () =>
+    !!action.value &&
+    (!action.value.custom || !!proposed.value || streaming.value || !!streamingError.value),
+);
+
+function chooseCommand(cmd: AiRewriteCommand): void {
+  if (cmd.kind === 'preset') {
+    const a = actionById(cmd.actionId);
+    if (a) void startAction(a);
+    return;
+  }
+  const custom = actionById('custom');
+  if (!custom) return;
+  action.value = custom;
+  if (cmd.kind === 'shortcut' && cmd.prompt) {
+    customPrompt.value = cmd.prompt;
+    if (cmd.autoStart) void startAction(custom);
+  }
+}
+
+function addShortcutFromPrompt(): void {
+  const prompt = customPrompt.value.trim();
+  if (!prompt) return;
+  const title = shortcutTitle.value.trim() || deriveAiRewriteShortcutTitle(prompt);
+  const added = settingsStore.addAiRewriteShortcut(title, prompt);
+  if (added) {
+    selectedShortcutId.value = added.id;
+    shortcutTitle.value = '';
+  }
+}
+
+function removeSelectedShortcut(): void {
+  const id = selectedShortcutId.value;
+  if (!id) return;
+  settingsStore.removeAiRewriteShortcut(id);
+  selectedShortcutId.value = '';
+}
 
 // #634 / #643 — Persist the 15 most-recent custom rewrite prompts.
 const PROMPT_HISTORY_KEY = 'solomd.aiRewritePromptHistory';
@@ -172,20 +225,44 @@ function close(): void {
   range.value = null;
   action.value = null;
   customPrompt.value = '';
+  shortcutTitle.value = '';
+  selectedShortcutId.value = '';
+  historyOpen.value = false;
   reset();
 }
 
 function onOpenEvent(ev: Event): void {
   const ce = ev as CustomEvent<AIRewriteOpenDetail>;
-  if (!ce.detail || !ce.detail.selection) return;
+  const detail = ce.detail;
+  if (!detail || !detail.selection) return;
   if (!props.enabled) return;
-  range.value = { ...ce.detail };
+  range.value = { selection: detail.selection, from: detail.from, to: detail.to };
   action.value = null;
   customPrompt.value = '';
+  shortcutTitle.value = '';
+  selectedShortcutId.value = '';
+  historyOpen.value = false;
   reset();
   open.value = true;
-  // Authoritative key check now, in case the prop is stale.
-  void refreshLiveHasKey();
+  // Authoritative key check first — the prop can be stale right after the
+  // user adds a key in Settings, and auto-started commands check needsKey.
+  void (async () => {
+    await refreshLiveHasKey();
+    if (!open.value || !range.value) return;
+    if (detail.actionId && detail.actionId !== 'custom') {
+      const preset = actionById(detail.actionId);
+      if (preset && !preset.custom) void startAction(preset);
+      return;
+    }
+    if (detail.actionId === 'custom') {
+      const custom = actionById('custom');
+      if (!custom) return;
+      action.value = custom;
+      if (typeof detail.prompt === 'string') customPrompt.value = detail.prompt;
+      if (detail.autoStart && customPrompt.value.trim()) void startAction(custom);
+    }
+    // No actionId (plain shortcut / toolbar button): leave the command picker.
+  })();
 }
 
 function onKeydown(ev: KeyboardEvent): void {
@@ -195,10 +272,30 @@ function onKeydown(ev: KeyboardEvent): void {
     onReject();
     return;
   }
+  // #884 — Alt+Enter runs the custom prompt dialog's 改写 button.
+  if (ev.altKey && ev.key === 'Enter') {
+    if (action.value?.custom && !streaming.value && customPrompt.value.trim()) {
+      ev.preventDefault();
+      void startAction(action.value);
+    }
+    return;
+  }
   if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
     if (proposed.value && !streaming.value && !streamingError.value) {
       ev.preventDefault();
       onAccept();
+    }
+    return;
+  }
+  // #884 — shortcut → shortcut: with the command picker open, the access-key
+  // letter (R / S / X / E / Z / P / C / 1–9) runs the matching command.
+  if (!action.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1) {
+    const key = ev.key.toUpperCase();
+    const hit = pickerCommands.value.find((c) => c.mnemonic && c.mnemonic.toUpperCase() === key);
+    if (hit) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      chooseCommand(hit);
     }
   }
 }
@@ -419,28 +516,25 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- Action picker ------------------------------------------------ -->
-      <!-- #95 fix: previously this used `!customPrompt` in the condition,
-           which flipped to false the moment the user typed the FIRST
-           character into the textarea, hiding the picker (and the
-           textarea with it) and snapping straight to the streaming
-           view — so the rewrite kicked off with a one-character prompt
-           on every first keypress. The textarea only needs to disappear
-           once the rewrite has actually produced a `proposed` block to
-           display; until then keep the picker. -->
-      <div v-else-if="!action || (action.custom && !proposed)" class="ai-overlay__picker">
+      <!-- Command picker (#884) ---------------------------------------- -->
+      <div v-else-if="!action" class="ai-overlay__picker">
         <button
-          v-for="a in ACTIONS"
-          :key="a.id"
+          v-for="c in pickerCommands"
+          :key="c.commandId"
           class="ai-overlay__action"
-          :class="{ 'ai-overlay__action--active': action?.id === a.id }"
-          @click="startAction(a)"
+          :data-ai="c.commandId"
+          @click="chooseCommand(c)"
         >
-          {{ t(a.labelKey) }}
+          <span class="ai-overlay__action-label">{{ c.label }}</span>
+          <span v-if="c.mnemonic" class="ai-overlay__kbd">({{ c.mnemonic }})</span>
         </button>
-        <div v-if="action?.custom" class="ai-overlay__custom">
+      </div>
+
+      <!-- Custom prompt dialog (#884) ---------------------------------- -->
+      <div v-else-if="action.custom && !showResult" class="ai-overlay__picker">
+        <div class="ai-overlay__custom">
           <div class="ai-overlay__custom-head">
-            <label class="ai-overlay__label">{{ t('ai.customPrompt') }}</label>
+            <label class="ai-overlay__label">{{ t('ai.customPromptLabel') }}</label>
             <div class="ai-overlay__history-wrap">
               <button
                 type="button"
@@ -480,16 +574,73 @@ onBeforeUnmount(() => {
             class="ai-overlay__textarea"
             rows="3"
             :placeholder="t('ai.customPrompt')"
-            @keydown.meta.enter.prevent="action && startAction(action)"
-            @keydown.ctrl.enter.prevent="action && startAction(action)"
           ></textarea>
-          <button
-            class="ai-overlay__btn ai-overlay__btn--primary"
-            :disabled="!customPrompt.trim()"
-            @click="action && startAction(action)"
-          >
-            {{ t('ai.rewrite') }}
-          </button>
+          <div class="ai-overlay__custom-actions">
+            <button
+              type="button"
+              class="ai-overlay__btn ai-overlay__btn--primary"
+              data-action="run-custom"
+              :disabled="!customPrompt.trim() || streaming"
+              @click="startAction(action)"
+            >
+              {{ t('ai.rewrite') }}
+              <span class="ai-overlay__kbd">Alt+↵</span>
+            </button>
+          </div>
+          <div class="ai-overlay__shortcut-add">
+            <input
+              v-model="shortcutTitle"
+              type="text"
+              class="ai-overlay__input"
+              maxlength="60"
+              :placeholder="t('ai.shortcutTitle')"
+              @keydown.enter.prevent="addShortcutFromPrompt"
+            />
+            <button
+              type="button"
+              class="ai-overlay__btn"
+              data-action="add-shortcut"
+              :disabled="!customPrompt.trim() || shortcutList.length >= AI_SHORTCUTS_MAX"
+              @click="addShortcutFromPrompt"
+            >
+              {{ t('ai.addShortcut') }}
+            </button>
+          </div>
+          <div class="ai-overlay__shortcut-list-wrap">
+            <div class="ai-overlay__custom-head">
+              <label class="ai-overlay__label">
+                {{ t('ai.shortcutList') }} ({{ shortcutList.length }})
+              </label>
+              <button
+                type="button"
+                class="ai-overlay__btn ai-overlay__btn--small"
+                data-action="delete-shortcut"
+                :disabled="!selectedShortcutId"
+                @click="removeSelectedShortcut"
+              >
+                {{ t('ai.deleteShortcut') }}
+              </button>
+            </div>
+            <div v-if="shortcutList.length === 0" class="ai-overlay__shortcut-empty">
+              {{ t('ai.noShortcuts') }}
+            </div>
+            <div v-else class="ai-overlay__shortcut-list" role="listbox">
+              <button
+                v-for="s in shortcutList"
+                :key="s.id"
+                type="button"
+                class="ai-overlay__shortcut-item"
+                :class="{ 'ai-overlay__shortcut-item--active': selectedShortcutId === s.id }"
+                role="option"
+                :aria-selected="selectedShortcutId === s.id"
+                :title="s.prompt"
+                @click="selectedShortcutId = s.id"
+              >
+                <span class="ai-overlay__shortcut-name">{{ s.title }}</span>
+                <span class="ai-overlay__shortcut-prompt">{{ s.prompt }}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -618,6 +769,9 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .ai-overlay__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -655,6 +809,90 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
+}
+.ai-overlay__custom-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-overlay__shortcut-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ai-overlay__input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.ai-overlay__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.ai-overlay__shortcut-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.ai-overlay__shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.ai-overlay__shortcut-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-overlay__shortcut-item:hover {
+  background: var(--fill-1);
+}
+.ai-overlay__shortcut-item--active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ai-overlay__shortcut-name {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.ai-overlay__shortcut-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.ai-overlay__shortcut-empty {
+  padding: 6px 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ai-overlay__btn--small {
+  padding: 3px 9px;
+  font-size: 11.5px;
 }
 
 .ai-overlay__custom-head {

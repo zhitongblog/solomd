@@ -109,7 +109,7 @@ function estimateTextWidth(text: string, fontSize: number): number {
   return Math.max(44, Math.ceil(units * fontSize) + 24);
 }
 
-interface LayoutNode {
+export interface MarkmapLayoutNode {
   label: string;
   depth: number;
   x: number;
@@ -117,17 +117,23 @@ interface LayoutNode {
   width: number;
   height: number;
   color: string;
-  children: LayoutNode[];
+  children: MarkmapLayoutNode[];
+}
+
+export interface MarkmapLayout {
+  root: MarkmapLayoutNode;
+  width: number;
+  height: number;
 }
 
 /**
- * Render a Markdown mindmap source string into a standalone SVG string.
+ * Compute the horizontal tree layout (node boxes + canvas size) shared by the
+ * SVG renderer and the graphical mindmap editor (#887).
  */
-export function renderMarkmapSvg(source: string): string {
-  const root = parseMarkmapTree(source);
+export function layoutMarkmapTree(root: MarkmapNode): MarkmapLayout {
   const colWidths = new Map<number, number>();
 
-  function buildLayout(node: MarkmapNode, depth: number, branchIdx: number): LayoutNode {
+  function buildLayout(node: MarkmapNode, depth: number, branchIdx: number): MarkmapLayoutNode {
     const fontSize = depth === 0 ? 15 : depth === 1 ? 13.5 : 12.5;
     const width = estimateTextWidth(node.label, fontSize);
     const height = depth === 0 ? 34 : 28;
@@ -166,7 +172,7 @@ export function renderMarkmapSvg(source: string): string {
   let nextLeafY = 24;
   const rowGap = 14;
 
-  function assignCoords(n: LayoutNode): void {
+  function assignCoords(n: MarkmapLayoutNode): void {
     n.x = colX.get(n.depth) ?? 24;
     if (n.children.length === 0) {
       n.y = nextLeafY;
@@ -188,7 +194,7 @@ export function renderMarkmapSvg(source: string): string {
   let minY = Infinity;
   let maxX = 0;
   let maxY = 0;
-  function measureBounds(n: LayoutNode) {
+  function measureBounds(n: MarkmapLayoutNode) {
     minY = Math.min(minY, n.y);
     maxX = Math.max(maxX, n.x + n.width);
     maxY = Math.max(maxY, n.y + n.height);
@@ -197,7 +203,7 @@ export function renderMarkmapSvg(source: string): string {
   measureBounds(tree);
   if (minY < 16) {
     const shift = 16 - minY;
-    const shiftAll = (n: LayoutNode) => {
+    const shiftAll = (n: MarkmapLayoutNode) => {
       n.y += shift;
       for (const c of n.children) shiftAll(c);
     };
@@ -207,11 +213,22 @@ export function renderMarkmapSvg(source: string): string {
 
   const totalWidth = Math.max(240, maxX + 28);
   const totalHeight = Math.max(80, maxY + 24);
+  return { root: tree, width: totalWidth, height: totalHeight };
+}
+
+/**
+ * Render a Markdown mindmap source string into a standalone SVG string.
+ */
+export function renderMarkmapSvg(source: string): string {
+  const layout = layoutMarkmapTree(parseMarkmapTree(source));
+  const tree = layout.root;
+  const totalWidth = layout.width;
+  const totalHeight = layout.height;
 
   const paths: string[] = [];
   const nodes: string[] = [];
 
-  function emitSvg(n: LayoutNode) {
+  function emitSvg(n: MarkmapLayoutNode) {
     const x1 = n.x + n.width;
     const y1 = Math.round(n.y + n.height / 2);
     for (const c of n.children) {

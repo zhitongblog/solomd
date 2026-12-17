@@ -206,10 +206,10 @@ describe('v5.6.1 post-release regression suite (#855, #850, #863, #868, #869, #8
     assert.equal(settings.activeRightTab, 'backlinks');
   });
 
-  it('#874: SnippetsPanel context menu has mnemonic access keys I/E/C/D/A/T with Pin moved to bottom group', () => {
+  it('#874: SnippetsPanel context menu has mnemonic access keys R/I/E/C/D/A/T with Pin moved to bottom group', () => {
     const panel = readFileSync(resolve(appSrc, 'components/SnippetsPanel.vue'), 'utf8');
     const keys = [...panel.matchAll(/data-accesskey="([A-Z])"/g)].map((m) => m[1]);
-    assert.deepEqual(keys, ['I', 'E', 'C', 'D', 'A', 'T']);
+    assert.deepEqual(keys, ['R', 'I', 'E', 'C', 'D', 'A', 'T']);
     // Import / Export / Reveal must NOT have access keys, and Pin (T) must sit after revealSnippetsConfig
     const revealPos = panel.indexOf('revealSnippetsConfig()');
     const pinPos = panel.indexOf('data-accesskey="T"');
