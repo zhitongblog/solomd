@@ -974,11 +974,12 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     --ink-muted: var(--text-muted, #59636e);
     --rule: var(--border, #e4e6e9);
     --paper: var(--bg, #ffffff);
-    --code-bg: var(--fill-1, var(--md-code-bg, #f6f8fa));
+    --code-bg: var(--md-code-bg, var(--fill-1, #f6f8fa));
     --code-key: var(--syn-keyword, #cf222e);
     --row-alt: #f9fafb;
     --thead-bg: #f3f4f6;
-    --quote-bg: #f9fafb;
+    --quote-bg: var(--md-quote-bg, #f9fafb);
+    --quote-border: var(--md-quote-border, var(--md-h1, var(--accent, #3d444d)));
   }
   html, body { background: var(--paper); }
   body {
@@ -1020,7 +1021,8 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   }
   h3 { font-size: 1.25em; color: var(--md-h3, var(--ink)); }
   h4 { font-size: 1.05em; color: var(--md-h4, var(--ink)); }
-  h5, h6 { font-size: 1em; color: var(--md-h5, var(--ink-muted)); }
+  h5 { font-size: 1em; color: var(--md-h5, var(--ink-muted)); }
+  h6 { font-size: 1em; color: var(--md-h6, var(--ink-muted)); }
   p { margin: .9em 0; }
   a {
     color: var(--link);
@@ -1088,7 +1090,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   pre code .hljs-tag { color: var(--syn-variable, var(--code-key, #383a42)); }
   pre code .hljs-deletion { color: #d64545; }
   blockquote {
-    border-left: 4px solid var(--accent-rule);
+    border-left: 4px solid var(--quote-border);
     background: var(--quote-bg);
     margin: 1.4em 0;
     padding: .5em 1.2em;

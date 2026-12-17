@@ -133,8 +133,11 @@ const PDF_CSS = `
   }
   :where(.pdf-page) h3 { font-size: 1.2em; color: var(--md-h3, var(--text, #1f2328)); }
   :where(.pdf-page) h4 { font-size: 1.05em; color: var(--md-h4, var(--text, #1f2328)); }
-  :where(.pdf-page) h5, :where(.pdf-page) h6 { font-size: 1em; color: var(--md-h5, #59636e); }
+  :where(.pdf-page) h5 { font-size: 1em; color: var(--md-h5, #59636e); }
+  :where(.pdf-page) h6 { font-size: 1em; color: var(--md-h6, #59636e); }
   :where(.pdf-page) p { margin: .85em 0; }
+  :where(.pdf-page) strong { color: var(--md-strong, var(--text, #1f2328)); }
+  :where(.pdf-page) em { color: var(--md-em, var(--text, #1f2328)); }
   :where(.pdf-page) a {
     color: var(--md-link, var(--accent-text, #0b5cad));
     text-decoration: none;
@@ -146,13 +149,13 @@ const PDF_CSS = `
   :where(.pdf-page) code {
     font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
     font-size: .88em;
-    background: var(--fill-1, var(--md-code-bg, #f6f8fa));
+    background: var(--md-code-bg, var(--fill-1, #f6f8fa));
     padding: .15em .45em;
     border-radius: 4px;
     color: var(--md-code, #1f2328);
   }
   :where(.pdf-page) pre {
-    background: var(--fill-1, var(--md-code-bg, #f6f8fa));
+    background: var(--md-code-bg, var(--fill-1, #f6f8fa));
     padding: 14px 18px;
     border-radius: 8px;
     /* #211 — paper can't scroll, so long code lines MUST wrap or they get
@@ -236,12 +239,12 @@ const PDF_CSS = `
     -webkit-user-select: none;
   }
   :where(.pdf-page) blockquote {
-    border-left: 4px solid var(--accent, #3d444d);
+    border-left: 4px solid var(--md-quote-border, var(--accent, #3d444d));
     margin: 1.3em 0;
     padding: .5em 1.1em;
     color: var(--md-quote, #59636e);
     font-style: italic;
-    background: #f9fafb;
+    background: var(--md-quote-bg, #f9fafb);
     border-radius: 0 4px 4px 0;
     page-break-inside: avoid;
     break-inside: avoid;

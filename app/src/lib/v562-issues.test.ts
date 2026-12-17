@@ -66,12 +66,23 @@ describe('v5.6.2 post-release regression suite (#897 custom theme CSS colours)',
 
     const html = readFileSync(resolve(appSrc, 'lib/html-export.ts'), 'utf8');
     assert.match(html, /--link: var\(--md-link, var\(--accent-text, #0b5cad\)\);/);
+    assert.match(html, /--code-bg: var\(--md-code-bg, var\(--fill-1, #f6f8fa\)\);/);
+    assert.match(html, /--quote-bg: var\(--md-quote-bg, #f9fafb\);/);
+    assert.match(html, /--quote-border: var\(--md-quote-border, var\(--md-h1, var\(--accent, #3d444d\)\)\);/);
+    assert.match(html, /h5 \{ font-size: 1em; color: var\(--md-h5, var\(--ink-muted\)\); \}/);
+    assert.match(html, /h6 \{ font-size: 1em; color: var\(--md-h6, var\(--ink-muted\)\); \}/);
     assert.match(html, /a\.md-url \{ color: var\(--md-url, var\(--link\)\); \}/);
     assert.match(html, /li::marker \{ color: var\(--md-list, var\(--ink-muted\)\); \}/);
 
     const pdf = readFileSync(resolve(appSrc, 'lib/pdf-export.ts'), 'utf8');
     assert.match(pdf, /:where\(\.pdf-page\) a \{[\s\S]{0,160}color: var\(--md-link, var\(--accent-text, #0b5cad\)\)/);
     assert.match(pdf, /:where\(\.pdf-page\) a\.md-url \{[\s\S]{0,160}color: var\(--md-url, var\(--md-link, var\(--accent-text, #0b5cad\)\)\)/);
+    assert.match(pdf, /:where\(\.pdf-page\) h5 \{ font-size: 1em; color: var\(--md-h5, #59636e\); \}/);
+    assert.match(pdf, /:where\(\.pdf-page\) h6 \{ font-size: 1em; color: var\(--md-h6, #59636e\); \}/);
+    assert.match(pdf, /:where\(\.pdf-page\) strong \{ color: var\(--md-strong, var\(--text, #1f2328\)\); \}/);
+    assert.match(pdf, /:where\(\.pdf-page\) em \{ color: var\(--md-em, var\(--text, #1f2328\)\); \}/);
+    assert.match(pdf, /:where\(\.pdf-page\) code \{[\s\S]{0,200}background: var\(--md-code-bg, var\(--fill-1, #f6f8fa\)\)/);
+    assert.match(pdf, /:where\(\.pdf-page\) blockquote \{[\s\S]{0,120}border-left: 4px solid var\(--md-quote-border, var\(--accent, #3d444d\)\)[\s\S]{0,200}background: var\(--md-quote-bg, #f9fafb\)/);
     assert.match(pdf, /:where\(\.pdf-page\) li::marker \{ color: var\(--md-list, var\(--text-muted, #59636e\)\); \}/);
     assert.match(pdf, /border-top: 1px solid var\(--md-hr, #e4e6e9\);/);
   });
