@@ -1,0 +1,296 @@
+---
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import '../styles/docs.css';
+import {
+  DOC_CATEGORIES,
+  DOC_DEFS,
+  docsHref,
+  docsHomeHref,
+  docsSearchHref,
+  findDoc,
+  getDocsLocale,
+  type DocSlug,
+} from '../data/docs';
+import type { Lang } from '../i18n/translations';
+
+interface Props {
+  lang: Lang;
+  slug: DocSlug;
+}
+
+const { lang, slug } = Astro.props;
+const msg = getDocsLocale(lang);
+const ui = msg.ui;
+const def = findDoc(slug);
+if (!def) throw new Error(`Unknown docs slug: ${slug}`);
+const meta = msg.docs[slug];
+const categoryLabel = msg.categories[def.category];
+const homeHref = lang === 'en' ? '/' : `/${lang}/`;
+const docsHome = docsHomeHref(lang);
+const searchAction = docsSearchHref(lang);
+const index = DOC_DEFS.findIndex((d) => d.slug === slug);
+const prevDoc = index > 0 ? DOC_DEFS[index - 1] : null;
+const nextDoc = index >= 0 && index < DOC_DEFS.length - 1 ? DOC_DEFS[index + 1] : null;
+const issuesUrl = 'https://github.com/zhitongblog/solomd/issues/new';
+const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
+---
+
+<Header lang={lang} />
+<div class="docs-shell" data-docs-shell>
+    <div class="docs-mobile-bar">
+      <button
+        type="button"
+        class="docs-menu-btn"
+        data-docs-menu-open
+        aria-controls="docs-sidebar"
+        aria-expanded="false"
+        aria-label={ui.browseMenu}
+      >
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+        <span>{ui.browseDocs}</span>
+      </button>
+    </div>
+
+    <div class="docs-backdrop" data-docs-backdrop hidden></div>
+
+    <aside id="docs-sidebar" class="docs-sidebar" aria-label={ui.browseMenu}>
+      <div class="docs-sidebar-inner">
+        <form class="docs-sidebar-search" action={searchAction} method="get" role="search">
+          <input
+            type="search"
+            name="q"
+            placeholder={ui.searchPlaceholder}
+            aria-label={ui.searchLabel}
+            autocomplete="off"
+            data-docs-search-input
+          />
+          <button type="submit" aria-label={ui.searchButton}>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+            </svg>
+          </button>
+        </form>
+
+        <a class="docs-sidebar-home" href={docsHome}>
+          <span aria-hidden="true">🏠</span>
+          <span>{ui.allDocs}</span>
+        </a>
+
+        <nav class="docs-sidebar-nav" aria-label={ui.browseDocs}>
+          {DOC_CATEGORIES.map((cat) => (
+            <div class="docs-nav-group">
+              <div class="docs-nav-cat">
+                <span aria-hidden="true">{cat.icon}</span>
+                <span>{msg.categories[cat.id]}</span>
+              </div>
+              <ul>
+                {DOC_DEFS.filter((d) => d.category === cat.id).map((d) => (
+                  <li>
+                    <a
+                      href={docsHref(lang, d.slug)}
+                      class={d.slug === slug ? 'is-active' : ''}
+                      aria-current={d.slug === slug ? 'page' : undefined}
+                    >
+                      <span>{msg.docs[d.slug].title}</span>
+                      {'badge' in d && d.badge && (
+                        <span class={`docs-badge docs-badge--${d.badge}`}>
+                          {d.badge === 'new' ? ui.newBadge : ui.updatedBadge}
+                        </span>
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+      </div>
+    </aside>
+
+    <main id="main" class="docs-main">
+      <div class="docs-main-inner">
+        <nav class="docs-breadcrumbs" aria-label="Breadcrumb">
+          <a href={homeHref}>{ui.home}</a>
+          <span class="sep" aria-hidden="true">/</span>
+          <a href={docsHome}>{ui.navDocs}</a>
+          <span class="sep" aria-hidden="true">/</span>
+          <a href={`${docsHome}#cat-${def.category}`}>{categoryLabel}</a>
+          <span class="sep" aria-hidden="true">/</span>
+          <span aria-current="page">{meta.title}</span>
+        </nav>
+
+        {lang !== 'en' && lang !== 'zh' && (
+          <div class="docs-lang-notice" role="note">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <line x1="12" y1="11" x2="12" y2="16"></line>
+              <circle cx="12" cy="8" r="0.5" fill="currentColor"></circle>
+            </svg>
+            <span>{ui.languageNotice}</span>
+          </div>
+        )}
+
+        <div class="docs-layout" data-docs-layout>
+          <div class="docs-content" data-docs-content>
+            <slot />
+          </div>
+          <aside class="docs-toc" data-docs-toc hidden aria-label={ui.onThisPage}>
+            <div class="docs-toc-inner">
+              <div class="docs-toc-title">{ui.onThisPage}</div>
+              <ul class="docs-toc-list" data-docs-toc-list></ul>
+            </div>
+          </aside>
+        </div>
+
+        {(prevDoc || nextDoc) && (
+          <nav class="docs-pager" aria-label="Pagination">
+            {prevDoc && (
+              <a href={docsHref(lang, prevDoc.slug)} rel="prev">
+                <span class="docs-pager-label">← {ui.prev}</span>
+                <span class="docs-pager-title">{msg.docs[prevDoc.slug].title}</span>
+              </a>
+            )}
+            {nextDoc && (
+              <a href={docsHref(lang, nextDoc.slug)} rel="next" class="docs-pager-next">
+                <span class="docs-pager-label">{ui.next} →</span>
+                <span class="docs-pager-title">{msg.docs[nextDoc.slug].title}</span>
+              </a>
+            )}
+          </nav>
+        )}
+
+        <section class="docs-help-cta">
+          <div class="docs-help-cta__text">
+            <p class="docs-help-cta__title">{ui.stillNeedHelp}</p>
+            <p class="docs-help-cta__desc">{ui.stillNeedHelpText}</p>
+          </div>
+          <div class="docs-help-actions">
+            <a class="btn btn--primary" href={issuesUrl} target="_blank" rel="noopener">{ui.openIssue}</a>
+            <a class="btn btn--secondary" href={discussionsUrl} target="_blank" rel="noopener">{ui.askGithub}</a>
+          </div>
+        </section>
+      </div>
+</main>
+</div>
+<Footer lang={lang} />
+
+<script>
+  import { normalizeHeadingText, uniqueHeadingId } from '../lib/docs-search-shared';
+
+  const shell = document.querySelector<HTMLElement>('[data-docs-shell]');
+  if (shell) {
+    const menuBtn = shell.querySelector<HTMLButtonElement>('[data-docs-menu-open]');
+    const backdrop = shell.querySelector<HTMLElement>('[data-docs-backdrop]');
+    const sidebar = shell.querySelector<HTMLElement>('#docs-sidebar');
+    const searchInput = shell.querySelector<HTMLInputElement>('[data-docs-search-input]');
+
+    const setSidebar = (open: boolean) => {
+      shell.classList.toggle('is-sidebar-open', open);
+      if (backdrop) backdrop.hidden = !open;
+      if (menuBtn) menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+
+    menuBtn?.addEventListener('click', () => {
+      setSidebar(!shell.classList.contains('is-sidebar-open'));
+    });
+    backdrop?.addEventListener('click', () => setSidebar(false));
+    sidebar?.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('a') && window.matchMedia('(max-width: 1024px)').matches) setSidebar(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && shell.classList.contains('is-sidebar-open')) {
+        setSidebar(false);
+        menuBtn?.focus();
+      }
+    });
+
+    // ---- Table of contents built from rendered headings ----
+    const content = shell.querySelector<HTMLElement>('[data-docs-content]');
+    const layout = shell.querySelector<HTMLElement>('[data-docs-layout]');
+    const toc = shell.querySelector<HTMLElement>('[data-docs-toc]');
+    const tocList = shell.querySelector<HTMLElement>('[data-docs-toc-list]');
+
+    if (content && layout && toc && tocList) {
+      const headings = Array.from(content.querySelectorAll<HTMLHeadingElement>('h2, h3')).filter(
+        (el) => !el.closest('.giscus-wrap') && normalizeHeadingText(el.textContent || '')
+      );
+      const seen = new Set<string>();
+      const links: { id: string; el: HTMLHeadingElement; link: HTMLAnchorElement }[] = [];
+
+      for (const el of headings) {
+        const text = normalizeHeadingText(el.textContent || '');
+        let id = el.id.trim();
+        if (id) {
+          seen.add(id);
+        } else {
+          id = uniqueHeadingId(text, seen);
+          el.id = id;
+        }
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = `#${id}`;
+        a.textContent = text;
+        if (el.tagName === 'H3') a.classList.add('is-h3');
+        li.appendChild(a);
+        tocList.appendChild(li);
+        links.push({ id, el, link: a });
+      }
+
+      if (links.length) {
+        toc.hidden = false;
+        layout.classList.add('has-toc');
+
+        let activeLink: HTMLAnchorElement | null = null;
+        const updateActive = () => {
+          let current = links[0];
+          for (const item of links) {
+            if (item.el.getBoundingClientRect().top <= 120) current = item;
+            else break;
+          }
+          if (current && current.link !== activeLink) {
+            activeLink?.classList.remove('is-active');
+            activeLink?.removeAttribute('aria-current');
+            current.link.classList.add('is-active');
+            activeLink = current.link;
+          }
+        };
+        updateActive();
+        window.addEventListener('scroll', updateActive, { passive: true });
+        window.addEventListener('resize', updateActive);
+
+        if (location.hash) {
+          const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+          if (target) requestAnimationFrame(() => target.scrollIntoView());
+        }
+      }
+    }
+
+    // ---- `/` and Ctrl/Cmd+K focus the guide search ----
+    const isTyping = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el || !el.tagName) return false;
+      const tag = el.tagName.toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+    };
+
+    document.addEventListener('keydown', (e) => {
+      if (!searchInput || isTyping(e.target)) return;
+      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey;
+      const modK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k';
+      if (!slash && !modK) return;
+      e.preventDefault();
+      if (window.matchMedia('(max-width: 1024px)').matches && !shell.classList.contains('is-sidebar-open')) {
+        setSidebar(true);
+      }
+      searchInput.focus();
+      searchInput.select();
+    });
+  }
+</script>

@@ -1,0 +1,210 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>绘图、白板与思维导图</h1>
+  <p class="lead">
+    SoloMD 提供四种可视化方式：会把画作变成 PNG 图片的快速绘图画布、嵌入笔记的 tldraw 白板、带图形编辑器的
+    Markmap 思维导图，以及基于文本的 Mermaid / PlantUML 图表。按你要画的内容选一个即可。
+  </p>
+
+  <h2>1. 用绘图画布快速手绘</h2>
+  <p>
+    在编辑器工具栏选择<strong>插入 → 绘图…</strong>，或在命令面板运行<strong>绘图…</strong>
+    （<code>editor.drawing</code>）即可打开画布。
+  </p>
+  <ul>
+    <li>
+      <strong>工具：</strong>手绘、长方形、正方形、圆。可以用鼠标、手写笔或手指在画布上拖动绘制。
+    </li>
+    <li><strong>样式：</strong>6 种颜色、4 档线条粗细，可随时切换。</li>
+    <li>
+      <strong>修改：</strong><strong>撤销</strong>（或 <kbd>Ctrl+Z</kbd> / <kbd>⌘+Z</kbd>）移除最后一笔；
+      <strong>清空</strong>重置画布。
+    </li>
+    <li><strong>取消</strong>或 <kbd>Esc</kbd> 关闭对话框，不插入任何内容。</li>
+    <li>
+      <strong>插入图片</strong>会把绘图导出为 PNG，走与粘贴截图相同的附件流程（例如保存到
+      <code>_assets/</code>），再在笔记中插入 Markdown 图片链接，因此图片尺寸与图床设置同样生效。
+    </li>
+  </ul>
+  <p>
+    插入后的结果是普通图片文件，在所有视图模式、导出和同步中都和普通图片一样工作。手绘图片不会保留矢量笔画，
+    需要修改时请重新绘制。想要可继续编辑的图形，请看下面的白板与图表功能。图片保存位置见
+    <a href="/zh/docs/images/">图片、缩放与图床</a>。
+  </p>
+
+  <h2>2. tldraw 白板</h2>
+  <p>
+    插入 <code>```tldraw</code> 围栏代码块（输入 <code>/whiteboard</code> 也有快捷入口），即可在 Markdown
+    文件中嵌入交互式 <a href="https://tldraw.dev/">tldraw</a> 白板。
+  </p>
+  <ul>
+    <li>在实时编辑和预览中，白板会实时替换围栏源码显示；白板状态以快照形式保存在围栏内部。</li>
+    <li>在画板上的每次修改都会自动写回 Markdown 围栏，正常保存和同步即可保留白板。</li>
+    <li>由于内容为 JSON，不建议手动编辑围栏源码，请直接在白板上操作。</li>
+    <li>导出 PDF / 图片时会把当前快照栅格化，因此白板也会出现在导出文档中。</li>
+  </ul>
+
+  <h2>3. 用 Markdown 写 Markmap 思维导图</h2>
+  <p>
+    <code>```markmap</code>（或简写 <code>```mm</code>）围栏里写的是普通 Markdown：标题作为根主题，嵌套列表
+    作为分支。SoloMD 会把它渲染为可交互的思维导图。
+  </p>
+  <pre><code>```markmap
+# 产品发布
+
+## 调研
+- 用户访谈
+- 竞品分析
+
+## 开发
+- 落地页
+- 定价
+- 发布清单
+
+## 发布
+- 公告
+- 社区帖子
+```</code></pre>
+  <ul>
+    <li>围栏本身仍是普通 Markdown：你可以直接编辑文本大纲，也可以用图形编辑器修改，在其他 Markdown 工具中依然可读。</li>
+    <li>鼠标悬停在渲染后的导图上点击 <strong>✎ 编辑思维导图</strong>、双击导图，或从图表右键菜单选择<strong>思维导图编辑</strong>，即可打开图形编辑器。</li>
+    <li>图形编辑器会把修改写回规范化的 Markdown（根节点为 <code>#</code> 标题，子节点为两个空格缩进的 <code>-</code> 列表项），两种编辑方式始终一致。</li>
+  </ul>
+
+  <h2>4. 图形化思维导图编辑器</h2>
+  <p>思维导图编辑器以浮层形式打开，包含工具栏、画布和底部快捷键提示。</p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>操作</th>
+        <th>工具栏 / 鼠标</th>
+        <th>键盘</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>添加子主题</td>
+        <td>“添加子主题”按钮</td>
+        <td><kbd>Tab</kbd></td>
+      </tr>
+      <tr>
+        <td>添加同级主题</td>
+        <td>“添加同级主题”按钮</td>
+        <td><kbd>Enter</kbd></td>
+      </tr>
+      <tr>
+        <td>重命名主题</td>
+        <td>“重命名”按钮，或双击主题</td>
+        <td><kbd>F2</kbd></td>
+      </tr>
+      <tr>
+        <td>删除主题及其子树</td>
+        <td>“删除主题”按钮</td>
+        <td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td>
+      </tr>
+      <tr>
+        <td>在主题间切换</td>
+        <td>点击主题</td>
+        <td>方向键</td>
+      </tr>
+      <tr>
+        <td>同级排序</td>
+        <td>↑ / ↓ 按钮</td>
+        <td><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td>
+      </tr>
+      <tr>
+        <td>平移画布</td>
+        <td>拖动空白区域</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>缩放</td>
+        <td>− / + / 重置缩放按钮（40%–200%）</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>完成编辑</td>
+        <td>“完成”按钮</td>
+        <td><kbd>Esc</kbd></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    新主题默认叫“新主题”，可就地输入修改；根主题不能删除。重命名时按 <kbd>Enter</kbd> 确认，点击其他位置
+    也会提交。关闭编辑器时，整棵树会写回 Markdown 围栏。
+  </p>
+
+  <h2>5. Mermaid 与 PlantUML 图表</h2>
+  <p><strong>Mermaid</strong> 围栏在本地渲染，无需联网：</p>
+  <pre><code>```mermaid
+flowchart LR
+  A[想法] --&gt; B&#123;评审通过?&#125;
+  B --&gt;|是| C[发布]
+  B --&gt;|否| D[修改]
+```</code></pre>
+  <ul>
+    <li>Mermaid v11 支持流程图、时序图、类图、状态图、ER 图、甘特图、饼图和思维导图；包含 <code>@</code>、<code>()</code>、<code>:</code> 等字符的标签会自动加引号。</li>
+    <li>
+      <strong>PlantUML</strong> 围栏（<code>```plantuml</code>）通过 PlantUML 服务器渲染，<strong>默认关闭</strong>。
+      需要在<a href="/zh/docs/settings/">设置</a>中打开<strong>渲染 PlantUML 图表</strong>；图表源码会发送到该服务器，
+      敏感内容请改为指向自建服务器。
+    </li>
+  </ul>
+
+  <h2>6. 该用哪一种？</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>你需要</th>
+        <th>使用</th>
+        <th>之后还能编辑吗？</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>快速草图、圈画说明</td>
+        <td><a href="#1-用绘图画布快速手绘">绘图画布</a></td>
+        <td>重新绘制（插入为 PNG）</td>
+      </tr>
+      <tr>
+        <td>自由画板，包含图形、箭头、便签</td>
+        <td><a href="#2-tldraw-白板">tldraw 白板</a></td>
+        <td>可以，在白板上编辑</td>
+      </tr>
+      <tr>
+        <td>保持纯 Markdown 的层级思维导图</td>
+        <td><a href="#3-用-markdown-写-markmap-思维导图">Markmap</a></td>
+        <td>可以，文本或图形编辑器</td>
+      </tr>
+      <tr>
+        <td>用代码描述的结构化图表</td>
+        <td><a href="#5-mermaid-与-plantuml-图表">Mermaid</a></td>
+        <td>可以，直接改围栏源码</td>
+      </tr>
+      <tr>
+        <td>由 PlantUML 服务器生成的 UML 图</td>
+        <td><a href="#5-mermaid-与-plantuml-图表">PlantUML</a></td>
+        <td>可以，直接改围栏源码</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>7. 相关指南</h2>
+  <ul>
+    <li><a href="/zh/docs/markdown-syntax/">Markdown 语法参考</a>——代码块、公式、Mermaid、tldraw 与 Markmap 的完整围栏语法。</li>
+    <li><a href="/zh/docs/images/">图片、缩放与图床</a>——插入的 PNG 保存在哪里，以及如何缩放或上传。</li>
+    <li><a href="/zh/docs/export/">导出与复制</a>——图表与白板在 PDF、Word、HTML 导出中的呈现方式。</li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>

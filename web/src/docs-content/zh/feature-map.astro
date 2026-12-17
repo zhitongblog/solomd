@@ -1,0 +1,182 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>功能地图：不知道用哪个功能？</h1>
+  <p class="lead">
+    SoloMD 功能很多，但你不需要一次全部学会。先想清楚你要完成什么，再直接跳到对应的指南。
+  </p>
+  <p>
+    SoloMD 是一个本地优先的 Markdown 编辑器，能力会随着你的用法逐步展开：实时所见即所得、文件夹工作区、
+    加密同步、AI、绘图、代码片段和导出。按顺序读完所有文档是最慢的方式，直接从下面的目标开始更快。
+  </p>
+
+  <h2>从你的目标开始</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>你想做什么</th>
+        <th>在 SoloMD 里的位置</th>
+        <th>看这篇指南</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>安装 SoloMD 并写下第一篇笔记</th>
+        <td>安装包、打开文件夹、视图模式</td>
+        <td><a href="/zh/docs/getting-started/">快速上手</a></td>
+      </tr>
+      <tr>
+        <th>确认我的 Linux 能不能运行 SoloMD</th>
+        <td>.deb / .rpm / .AppImage 选择</td>
+        <td><a href="/zh/docs/linux/">Linux 系统要求</a></td>
+      </tr>
+      <tr>
+        <th>了解编辑器能做什么</th>
+        <td>实时编辑、代码块、列表、写作与校对助手</td>
+        <td><a href="/zh/docs/editor/">编辑器详解</a></td>
+      </tr>
+      <tr>
+        <th>查 Markdown 语法</th>
+        <td>标题、高亮、表格、公式、图表、提示块</td>
+        <td><a href="/zh/docs/markdown-syntax/">Markdown 语法参考</a></td>
+      </tr>
+      <tr>
+        <th>查找或修改快捷键</th>
+        <td>快捷键大全、Typora / Word 写作预设</td>
+        <td><a href="/zh/docs/shortcuts/">键盘快捷键大全</a></td>
+      </tr>
+      <tr>
+        <th>打开、关闭某项行为或恢复默认</th>
+        <td>设置搜索、自动标点转换、主题、升级</td>
+        <td><a href="/zh/docs/settings/">设置参考</a></td>
+      </tr>
+      <tr>
+        <th>用文件夹、标签和双链整理笔记</th>
+        <td>文件树、大纲、全文搜索、Bases、日记</td>
+        <td><a href="/zh/docs/workspace/">工作区与组织</a></td>
+      </tr>
+      <tr>
+        <th>粘贴截图、缩放图片或上传图床</th>
+        <td>_assets 目录、宽度预设、PicGo / S3 / GitHub</td>
+        <td><a href="/zh/docs/images/">图片、缩放与图床</a></td>
+      </tr>
+      <tr>
+        <th>导出 PDF、Word (.docx) 或 HTML</th>
+        <td>导出中心、复制为 Word、公众号富文本复制</td>
+        <td><a href="/zh/docs/export/">导出与复制</a></td>
+      </tr>
+      <tr>
+        <th>多设备同步或备份笔记</th>
+        <td>WebDAV、加密保险库目录、GitHub 同步、Git 快照</td>
+        <td><a href="/zh/docs/sync/">同步、历史与个人网盘加密备份</a></td>
+      </tr>
+      <tr>
+        <th>不注册账号同步苹果设备</th>
+        <td>iCloud 云盘文件夹配置</td>
+        <td><a href="/zh/docs/icloud/">用 iCloud 同步</a></td>
+      </tr>
+      <tr>
+        <th>改写、总结或向笔记提问</th>
+        <td>AI 面板、定时配方、RAG 语义搜索、本地 Ollama</td>
+        <td><a href="/zh/docs/ai/">AI 功能</a></td>
+      </tr>
+      <tr>
+        <th>让 Claude、Codex 或 Cursor 读写我的笔记库</th>
+        <td>内置 MCP 服务</td>
+        <td><a href="/zh/docs/mcp/">MCP 服务</a></td>
+      </tr>
+      <tr>
+        <th>在终端里用脚本处理笔记</th>
+        <td>solomd 命令行：open、new、list、search、cat</td>
+        <td><a href="/zh/docs/cli/">命令行工具</a></td>
+      </tr>
+      <tr>
+        <th>复用模板，或在编辑器里运行 JavaScript</th>
+        <td>带变量的文本片段、可运行脚本片段</td>
+        <td><a href="/zh/docs/snippets-scripts/">片段与脚本片段</a></td>
+      </tr>
+      <tr>
+        <th>画图形、画板或思维导图</th>
+        <td>绘图画布、tldraw 白板、Markmap 图形编辑器、Mermaid / PlantUML</td>
+        <td><a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>按分类浏览</h2>
+  <ul>
+    <li>
+      <strong>开始使用</strong> —— <a href="/zh/docs/getting-started/">快速上手</a>、
+      <a href="/zh/docs/feature-map/">功能地图</a>、<a href="/zh/docs/linux/">Linux 系统要求</a>。
+    </li>
+    <li>
+      <strong>写作与编辑器</strong> —— <a href="/zh/docs/editor/">编辑器详解</a>、
+      <a href="/zh/docs/markdown-syntax/">Markdown 语法参考</a>、
+      <a href="/zh/docs/shortcuts/">键盘快捷键大全</a>、<a href="/zh/docs/settings/">设置参考</a>。
+    </li>
+    <li>
+      <strong>文件、图片与导出</strong> —— <a href="/zh/docs/workspace/">工作区与组织</a>、
+      <a href="/zh/docs/images/">图片、缩放与图床</a>、<a href="/zh/docs/export/">导出与复制</a>。
+    </li>
+    <li>
+      <strong>同步与备份</strong> —— <a href="/zh/docs/sync/">同步、历史与个人网盘加密备份</a>、
+      <a href="/zh/docs/icloud/">用 iCloud 同步</a>。
+    </li>
+    <li>
+      <strong>AI 与自动化</strong> —— <a href="/zh/docs/ai/">AI 功能</a>、
+      <a href="/zh/docs/mcp/">MCP 服务</a>、<a href="/zh/docs/cli/">命令行工具</a>、
+      <a href="/zh/docs/snippets-scripts/">片段与脚本片段</a>。
+    </li>
+    <li>
+      <strong>绘图与图表</strong> —— <a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a>。
+    </li>
+  </ul>
+
+  <h2>新用户的三步路线</h2>
+  <ol>
+    <li>
+      <a href="/zh/docs/getting-started/">快速上手</a> —— 安装 SoloMD、打开文件夹、了解四种视图模式与标签切换。
+    </li>
+    <li>
+      <a href="/zh/docs/editor/">编辑器详解</a> —— 实时渲染、列表与代码块、表格、公式和写作助手。
+    </li>
+    <li>
+      <a href="/zh/docs/shortcuts/">键盘快捷键大全</a> 或 <a href="/zh/docs/settings/">设置参考</a> ——
+      挑出顺手的快捷键和默认行为，其余的等用到再看。
+    </li>
+  </ol>
+
+  <h2>本次更新新增的指南</h2>
+  <ul>
+    <li>
+      <a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a> —— 用鼠标手绘、可视化编辑 Markmap 思维导图、
+      嵌入 tldraw 白板。
+    </li>
+    <li>
+      <a href="/zh/docs/snippets-scripts/">片段与脚本片段</a> —— 带变量的文本模板，以及可以修改当前笔记、
+      打开自定义窗口的 JavaScript 脚本片段。
+    </li>
+    <li>
+      <a href="/zh/docs/settings/">设置参考</a> 与 <a href="/zh/docs/shortcuts/">键盘快捷键大全</a> ——
+      补充了中英文标点自动转换（<code>Ctrl+Alt+;</code> / <code>Cmd+Alt+;</code>）。
+    </li>
+  </ul>
+
+  <h2>仍然不知道从哪里开始？</h2>
+  <p>
+    用<a href="/zh/docs/">帮助中心首页</a>的搜索：输入功能名、类似「导出 PDF」的任务、快捷键或错误提示。
+    如果什么都没找到，欢迎
+    <a href="https://github.com/zhitongblog/solomd/issues/new">在 GitHub 提 issue</a>，告诉我们你想做什么。
+  </p>
+
+  <Giscus lang={lang} />
+</article>

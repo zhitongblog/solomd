@@ -1,0 +1,15 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import DocsShell from '../../../components/DocsShell.astro';
+import Content from '../../../docs-content/zh/snippets-scripts.astro';
+import { DOC_SEO } from '../../../data/docs-seo';
+
+const lang = 'zh' as const;
+const seo = DOC_SEO[lang]['snippets-scripts'];
+---
+
+<Layout title={seo.title} description={seo.description} lang={lang}>
+  <DocsShell lang={lang} slug="snippets-scripts">
+    <Content lang={lang} />
+  </DocsShell>
+</Layout>

@@ -1,13 +1,19 @@
 ---
 import { getT, LANGS, type Lang } from '../i18n/translations';
+import { docsHomeHref } from '../data/docs';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const tr = getT(lang);
 
 const langPrefix = lang === 'en' ? '' : `/${lang}`;
 const homeHref = langPrefix + '/';
+const docsHref = docsHomeHref(lang);
 // Sub-pages currently exist only in en + zh. Other locales fall back to en.
 const subPrefix = lang === 'zh' ? '/zh' : '';
+// On docs pages, keep the reader on the same guide when switching languages.
+const docsSubpath = Astro.url.pathname.match(/^(?:\/[a-z]{2})?(\/docs(?:\/.*)?)$/)?.[1] ?? null;
+const langHref = (code: Lang, fallback: string) =>
+  docsSubpath ? (code === 'en' ? '' : `/${code}`) + docsSubpath : fallback;
 const NAV = {
   en: { whatsNew: 'What’s New', more: 'More', agents: 'Agents & MCP', sync: 'Cloud Sync', compare: 'Compare', docs: 'Docs', blog: 'Blog', contact: 'Contact', sponsor: 'Sponsor', supportTitle: 'Support the developer', menuLabel: 'Toggle menu' },
   zh: { whatsNew: '更新日志', more: '更多', agents: 'AI 与 Agent', sync: '五端同步', compare: '竞品对比', docs: '使用文档', blog: '博客', contact: '联系我们', sponsor: '赞助支持', supportTitle: '支持开发者', menuLabel: '切换导航菜单' },
@@ -61,7 +67,7 @@ const TOPBAR = {
     <nav class="header__nav" aria-label="Primary">
       <a href={homeHref + '#features'}>{tr.nav.features}</a>
       <a href={subPrefix + '/compare/'}>{NAV.compare}</a>
-      <a href={subPrefix + '/docs/'}>{NAV.docs}</a>
+      <a href={docsHref}>{NAV.docs}</a>
       <a href={langPrefix + '/whats-new/'} class="header__nav-new">
         {NAV.whatsNew} <sup>v5.6.1</sup>
       </a>
@@ -110,7 +116,7 @@ const TOPBAR = {
         </button>
         <div class="header__menu header__lang-menu" role="menu">
           {LANGS.map((L) => (
-            <a href={L.href} role="menuitem" class={L.code === lang ? 'is-active' : ''}>{L.label}</a>
+            <a href={langHref(L.code, L.href)} role="menuitem" class={L.code === lang ? 'is-active' : ''}>{L.label}</a>
           ))}
         </div>
       </div>
@@ -125,7 +131,7 @@ const TOPBAR = {
     <div class="container mobile-drawer__inner">
       <a href={homeHref + '#features'}>{tr.nav.features}</a>
       <a href={subPrefix + '/compare/'}>{NAV.compare}</a>
-      <a href={subPrefix + '/docs/'}>{NAV.docs}</a>
+      <a href={docsHref}>{NAV.docs}</a>
       <a href={langPrefix + '/whats-new/'}>{NAV.whatsNew} <sup class="mobile-drawer__sup">v5.6.1</sup></a>
       <a href={subPrefix + '/promote'}>✨ {lang === 'zh' ? '推广者计划' : 'Promoter Program'}</a>
       <a href={subPrefix + '/agents/'}>{NAV.agents}</a>

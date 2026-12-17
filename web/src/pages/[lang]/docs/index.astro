@@ -1,0 +1,13 @@
+---
+import DocsHomePage from '../../../components/DocsHomePage.astro';
+import { OTHER_LANGS } from '../../../data/docs';
+import type { Lang } from '../../../i18n/translations';
+
+export function getStaticPaths() {
+  return OTHER_LANGS.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Lang;
+---
+
+<DocsHomePage lang={lang} />

@@ -1,0 +1,220 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>Drawing, Whiteboards &amp; Mind Maps</h1>
+  <p class="lead">
+    SoloMD includes four ways to think visually: a quick sketch canvas that becomes a PNG image, embedded
+    tldraw whiteboards, a graphical editor for Markmap mind maps, and text-based Mermaid / PlantUML
+    diagrams. Pick the one that matches what you need to draw.
+  </p>
+
+  <h2>1. Draw sketches with the drawing canvas</h2>
+  <p>
+    Open the canvas from the editor toolbar under <strong>Insert → Draw…</strong>, or run
+    <strong>Draw image…</strong> (<code>editor.drawing</code>) from the Command Palette.
+  </p>
+  <ul>
+    <li>
+      <strong>Tools:</strong> Freehand, Rectangle, Square, and Circle. Drag on the canvas with a mouse, pen,
+      or finger.
+    </li>
+    <li>
+      <strong>Style:</strong> six colors and four line widths, switchable before or between strokes.
+    </li>
+    <li>
+      <strong>Fix mistakes:</strong> <strong>Undo</strong> (or <kbd>Ctrl+Z</kbd> / <kbd>⌘+Z</kbd>) removes the
+      last stroke; <strong>Clear</strong> empties the canvas.
+    </li>
+    <li>
+      <strong>Cancel</strong> or <kbd>Esc</kbd> closes the dialog without inserting anything.
+    </li>
+    <li>
+      <strong>Insert image</strong> exports the drawing as a PNG through the same attachment pipeline as a
+      pasted screenshot (for example <code>_assets/</code>), then inserts the Markdown image link into the
+      note. Image sizing and image-host settings therefore apply as usual.
+    </li>
+  </ul>
+  <p>
+    The result is an ordinary image file, so it works in every view mode, exports, and syncs like any other
+    picture. A sketch is not editable as vector strokes later — draw a new one if you need changes. For
+    editable drawings see the whiteboard and diagram options below. See
+    <a href="/docs/images/">Images, Sizing &amp; Image Hosting</a> for where images are saved.
+  </p>
+
+  <h2>2. tldraw whiteboards</h2>
+  <p>
+    Insert a <code>```tldraw</code> fenced block (typing <code>/whiteboard</code> offers a shortcut) to embed
+    a full interactive <a href="https://tldraw.dev/">tldraw</a> whiteboard directly in the Markdown file.
+  </p>
+  <ul>
+    <li>The board is rendered live in place of the fence in Live Edit and Preview; the board state is stored as a snapshot inside the fence.</li>
+    <li>Every change you make on the board is written back to the Markdown fence automatically, so normal saving and sync keep the whiteboard.</li>
+    <li>Because the state is JSON, the fence is not intended for hand editing — edit on the board.</li>
+    <li>PDF / image export rasterizes the current snapshot, so whiteboards appear in exported documents.</li>
+  </ul>
+
+  <h2>3. Markmap mind maps in Markdown</h2>
+  <p>
+    A <code>```markmap</code> (or shorthand <code>```mm</code>) fence holds plain Markdown: a heading for the
+    root topic and nested bullet lists for branches. SoloMD renders it as an interactive mind map.
+  </p>
+  <pre><code>```markmap
+# Product Launch
+
+## Research
+- Customer interviews
+- Competitor scan
+
+## Build
+- Landing page
+- Pricing
+- Release checklist
+
+## Launch
+- Announcement
+- Community posts
+```</code></pre>
+  <ul>
+    <li>The fence stays ordinary Markdown — you can edit the outline as text or with the graphical editor, and it remains readable in any other Markdown tool.</li>
+    <li>Hover the rendered map and click <strong>✎ Edit Mindmap</strong>, double-click the map, or choose <strong>Mindmap editor</strong> from the chart's right-click context menu to open the graphical editor.</li>
+    <li>The graphical editor writes changes back as canonical Markdown (root <code>#</code> heading, two-space indented <code>-</code> bullets), so both editors always agree.</li>
+  </ul>
+
+  <h2>4. The graphical mindmap editor</h2>
+  <p>The mindmap editor opens as an overlay with a toolbar, a canvas, and a shortcut hint bar.</p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>Action</th>
+        <th>Toolbar / mouse</th>
+        <th>Keyboard</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Add child topic</td>
+        <td>Add child button</td>
+        <td><kbd>Tab</kbd></td>
+      </tr>
+      <tr>
+        <td>Add sibling topic</td>
+        <td>Add sibling button</td>
+        <td><kbd>Enter</kbd></td>
+      </tr>
+      <tr>
+        <td>Rename topic</td>
+        <td>Rename button, or double-click the topic</td>
+        <td><kbd>F2</kbd></td>
+      </tr>
+      <tr>
+        <td>Delete topic and its subtree</td>
+        <td>Delete button</td>
+        <td><kbd>Delete</kbd> / <kbd>Backspace</kbd></td>
+      </tr>
+      <tr>
+        <td>Move between topics</td>
+        <td>Click a topic</td>
+        <td>Arrow keys</td>
+      </tr>
+      <tr>
+        <td>Reorder among siblings</td>
+        <td>↑ / ↓ buttons</td>
+        <td><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td>
+      </tr>
+      <tr>
+        <td>Pan the canvas</td>
+        <td>Drag an empty area</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>Zoom</td>
+        <td>− / + / Reset zoom buttons (40%–200%)</td>
+        <td>—</td>
+      </tr>
+      <tr>
+        <td>Finish editing</td>
+        <td>Done button</td>
+        <td><kbd>Esc</kbd></td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    New topics start as “New topic” (edited in place). The root topic cannot be deleted. Press
+    <kbd>Enter</kbd> to confirm a rename, or click elsewhere. Closing the editor commits the tree back to
+    the Markdown fence.
+  </p>
+
+  <h2>5. Mermaid and PlantUML diagrams</h2>
+  <p><strong>Mermaid</strong> fences render locally — no network needed:</p>
+  <pre><code>```mermaid
+flowchart LR
+  A[Idea] --&gt; B&#123;Reviewed?&#125;
+  B --&gt;|Yes| C[Publish]
+  B --&gt;|No| D[Revise]
+```</code></pre>
+  <ul>
+    <li>Mermaid v11 supports flowcharts, sequence, class, state, ER, gantt, pie, and mindmap diagrams. Labels containing characters such as <code>@</code>, <code>()</code>, or <code>:</code> are auto-quoted where needed.</li>
+    <li>
+      <strong>PlantUML</strong> fences (<code>```plantuml</code>) are rendered through a PlantUML server and
+      are <strong>off by default</strong>. Enable <strong>Render PlantUML diagrams</strong> in
+      <a href="/docs/settings/">Settings</a>; the diagram source is sent to that server, so point it at a
+      self-hosted server if the content is sensitive.
+    </li>
+  </ul>
+
+  <h2>6. Which tool should I use?</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>You need…</th>
+        <th>Use</th>
+        <th>Editable later?</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>A quick sketch, annotation, or circled screenshot explanation</td>
+        <td><a href="#1-draw-sketches-with-the-drawing-canvas">Drawing canvas</a></td>
+        <td>Redraw (inserted as PNG)</td>
+      </tr>
+      <tr>
+        <td>A freeform board with shapes, arrows, and sticky notes</td>
+        <td><a href="#2-tldraw-whiteboards">tldraw whiteboard</a></td>
+        <td>Yes, on the board</td>
+      </tr>
+      <tr>
+        <td>A hierarchical mind map that stays plain Markdown</td>
+        <td><a href="#3-markmap-mind-maps-in-markdown">Markmap</a></td>
+        <td>Yes, text or graphical editor</td>
+      </tr>
+      <tr>
+        <td>A structured diagram written as code</td>
+        <td><a href="#5-mermaid-and-plantuml-diagrams">Mermaid</a></td>
+        <td>Yes, edit the fence</td>
+      </tr>
+      <tr>
+        <td>UML diagrams generated by a PlantUML server</td>
+        <td><a href="#5-mermaid-and-plantuml-diagrams">PlantUML</a></td>
+        <td>Yes, edit the fence</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>7. Related guides</h2>
+  <ul>
+    <li><a href="/docs/markdown-syntax/">Markdown Syntax Reference</a> — full fence syntax for code, math, Mermaid, tldraw, and Markmap.</li>
+    <li><a href="/docs/images/">Images, Sizing &amp; Image Hosting</a> — where inserted PNGs are stored and how to resize or upload them.</li>
+    <li><a href="/docs/export/">Export &amp; Copy</a> — how diagrams and whiteboards appear in PDF, Word, and HTML exports.</li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>

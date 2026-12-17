@@ -1,11 +1,13 @@
 ---
 import { getT, type Lang } from '../i18n/translations';
+import { docsHomeHref } from '../data/docs';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const tr = getT(lang);
 const year = new Date().getFullYear();
 // Sub-pages currently exist only in en + zh; ja/ko fall back to en.
 const langPrefix = lang === 'zh' ? '/zh' : '';
+const docsHref = docsHomeHref(lang);
 const FL = {
   en: { compare: 'Compare', docs: 'Docs', blog: 'Blog', thanks: 'Thanks', security: 'Security' },
   zh: { compare: '对比', docs: '文档', blog: '博客', thanks: '鸣谢', security: '安全' },
@@ -32,7 +34,7 @@ const FL = {
     </div>
     <div class="footer__links">
       <a href={langPrefix + '/compare/'}>{FL.compare}</a>
-      <a href={langPrefix + '/docs/'}>{FL.docs}</a>
+      <a href={docsHref}>{FL.docs}</a>
       <a href={langPrefix + '/blog/'}>{FL.blog}</a>
       <a href={langPrefix + '/community/'}>{tr.footer.community}</a>
       <a href={langPrefix + '/thanks/'}>{FL.thanks}</a>

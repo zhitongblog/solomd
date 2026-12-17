@@ -1,0 +1,10 @@
+---
+import LinuxRequirements from '../../components/LinuxRequirements.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'en' } = Astro.props;
+
+---
+
+<LinuxRequirements lang={lang === 'zh' ? 'zh' : 'en'} />

@@ -63,16 +63,10 @@ const pkgs = zh
       { who: 'Not sure — or .deb / .rpm complains that libwebkit2gtk-4.1 is missing', file: '.AppImage', how: 'Nothing to install: it carries the parts it needs. After downloading, run', cmd: 'chmod +x SoloMD_*.AppImage && ./SoloMD_*.AppImage' },
     ];
 
-const home = zh ? '/zh/' : '/';
 const issues = 'https://github.com/zhitongblog/solomd/issues/new';
 ---
 
 <article class="container docs-article linux-req">
-  <nav class="breadcrumbs">
-    <a href={home}>{zh ? '首页' : 'Home'}</a> / <a href={`${home}docs/`}>{zh ? '文档' : 'Docs'}</a> /
-    <span>{zh ? 'Linux 系统要求' : 'Linux requirements'}</span>
-  </nav>
-
   <h1>{zh ? '我的 Linux 能装 SoloMD 吗？' : 'Will SoloMD run on my Linux?'}</h1>
   <p class="lead">
     {zh
@@ -202,15 +196,6 @@ uname -m</code></pre>
 </article>
 
 <style>
-  .docs-article { max-width: 820px; padding: 40px 20px 80px; }
-  .docs-article h1 { font-size: 2rem; margin: 10px 0 16px; }
-  .docs-article h2 { font-size: 1.4rem; margin: 40px 0 12px; }
-  .docs-article .lead { color: var(--text-muted); margin-bottom: 24px; line-height: 1.6; font-size: 1.05rem; }
-  .docs-article code { background: var(--bg-soft); padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
-  .docs-article pre { background: var(--bg-soft); padding: 10px 14px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
-  .docs-article pre code { background: none; padding: 0; }
-  .breadcrumbs { font-size: 0.9rem; color: var(--text-muted); }
-
   /* ---- flowchart ---- */
   .flow { list-style: none; padding: 0; margin: 20px 0 0; display: flex; flex-direction: column; align-items: center; }
   .node { width: 100%; max-width: 560px; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; }

@@ -1,0 +1,293 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>片段与脚本片段</h1>
+  <p class="lead">
+    片段（Snippets）可以保存可复用的文本模板——带变量的内容、提示块、导航页脚——也可以作为脚本片段运行一小段
+    JavaScript：读写当前笔记、弹出对话框、打开自定义 HTML 窗口。
+  </p>
+
+  <h2>1. 打开代码片段面板</h2>
+  <p>代码片段面板位于右侧边栏，有三种打开方式：</p>
+  <ul>
+    <li>右键点击侧边栏，在面板清单里勾选<strong>代码片段</strong>。</li>
+    <li>在<a href="/zh/docs/settings/">设置</a>中打开“显示代码片段面板”开关。</li>
+    <li>在命令面板运行 <strong>View: Toggle Snippets Panel</strong>（命令 ID：<code>view.toggleSnippets</code>）。</li>
+  </ul>
+  <p>
+    面板顶部有搜索框、<strong>新建代码片段</strong>、<strong>导出 JSON</strong> / <strong>导入 JSON</strong>
+    按钮。双击文本片段会插入到光标处；双击脚本片段（或点击<strong>运行脚本</strong>）会执行它。每一项还提供
+    插入、编辑、复制、置顶 / 取消置顶和删除。
+  </p>
+
+  <h2>2. 文本片段与变量</h2>
+  <p>文本片段包含名称、可选分类和内容。分类用于在列表中分组和搜索。插入片段时，以下占位符会被替换：</p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>变量</th>
+        <th>含义</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>%%</code> 或 <code>{'${sel}'}</code></td>
+        <td>主编辑器中当前选中的内容（两者等价；没有选区时展开为空字符串）。</td>
+      </tr>
+      <tr>
+        <td><code>@@</code></td>
+        <td>
+          插入后的光标落点。所有 <code>@@</code> 都会从最终文本中移除，以第一个 <code>@@</code> 的位置为准
+          （没有则落在片段末尾）。
+        </td>
+      </tr>
+      <tr>
+        <td><code>{'${filebase}'}</code></td>
+        <td>当前笔记文件名（不含扩展名）。</td>
+      </tr>
+      <tr>
+        <td><code>{'${title}'}</code></td>
+        <td>当前笔记的第一个一级标题。</td>
+      </tr>
+      <tr>
+        <td><code>{'${filebaseprev}'}</code>、<code>{'${filebasenext}'}</code></td>
+        <td>导航树中前一个 / 后一个笔记文件名，适合做上下篇双链。</td>
+      </tr>
+      <tr>
+        <td><code>{'${date}'}</code>、<code>{'${time}'}</code>、<code>{'${ts}'}</code></td>
+        <td>
+          当前日期 <code>YYYY-MM-DD</code>、时间 <code>HH:MM:SS</code> 和 14 位时间戳
+          <code>YYYYMMDDHHMMSS</code>。
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>{'${year}'}</code>、<code>{'${m}'}</code>/<code>{'${mm}'}</code>、
+          <code>{'${d}'}</code>/<code>{'${dd}'}</code>、<code>{'${H}'}</code>/<code>{'${HH}'}</code>、
+          <code>{'${M}'}</code>/<code>{'${MM}'}</code>、<code>{'${S}'}</code>/<code>{'${SS}'}</code>
+        </td>
+        <td>
+          单独的年月日时分秒。小写单字母不补零（<code>9</code>），双写字母补零（<code>09</code>）。
+        </td>
+      </tr>
+      <tr>
+        <td><code>{'${weekday}'}</code>、<code>{'${weekdaycn}'}</code></td>
+        <td>英文星期（Monday…）与中文星期（星期一…）。</td>
+      </tr>
+      <tr>
+        <td><code>{'${uuid}'}</code></td>
+        <td>当前设备 ID（前 8 位，大写），适合做水印。</td>
+      </tr>
+      <tr>
+        <td><code>{'${version}'}</code>、<code>{'${winver}'}</code></td>
+        <td>SoloMD 版本号与操作系统版本字符串。</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    内容输入框上方有可点击的变量按钮，不必手打变量名。无法识别的 <code>{'${...}'}</code> 会原样保留。
+  </p>
+  <p>示例——一个把光标停在正文前的日期头：</p>
+  <pre><code>{`> \${date} \${weekdaycn} \${time} · \${filebase}
+
+%%@@`}</code></pre>
+  <p>SoloMD 自带几类初始片段（分类为 Alert、Navigation、Meta）：</p>
+  <ul>
+    <li><strong>信息提示块</strong>（HTML 样式卡片），以及 <strong>警告</strong> / <strong>危险</strong> 提示块（<code>:::alert-warning</code>、<code>:::alert-danger</code>）。</li>
+    <li><strong>上下篇双链导航</strong>——使用 <code>{'${filebaseprev}'}</code> 与 <code>{'${filebasenext}'}</code>。</li>
+    <li><strong>日期时间戳头</strong>——日期、星期、时间与文件名。</li>
+  </ul>
+
+  <h2>3. 排列、置顶与分享片段</h2>
+  <ul>
+    <li>
+      <strong>置顶</strong>——置顶片段固定显示在列表最上方，最近置顶的排在最前；取消置顶后回到非置顶区顶部。
+      置顶属于本机偏好，<strong>导出 JSON</strong> 不会包含置顶状态。
+    </li>
+    <li>
+      <strong>最近使用</strong>——在编辑器中用过某个片段后，它会自动提升到非置顶区的最前面，常用片段始终触手可及。
+    </li>
+    <li>
+      <strong>导出 / 导入 JSON</strong>——导出的 JSON 文件结构为
+      <code>{'{"version": 1, "snippets": [...]}'}</code>。导入同时兼容裸数组；按 id 匹配的条目会更新，
+      完全相同的条目会跳过，新条目会追加。
+    </li>
+    <li>
+      <strong>snippets.json 镜像</strong>——桌面端会把片段同步镜像到应用配置目录下的
+      <code>snippets.json</code>。点击<strong>打开 snippets.json 位置</strong>即可找到；把这个文件复制到
+      另一台机器后再打开面板，片段会自动带入。
+    </li>
+  </ul>
+
+  <h2>4. 可运行脚本片段</h2>
+  <p>
+    把片段类型切换为<strong>可运行脚本</strong>，在内容框中编写 JavaScript。脚本会注入两个对象：
+    <code>api</code>（别名 <code>solomd</code>）和 <code>ctx</code>。这两个是保留参数名，请勿用同名变量覆盖。
+  </p>
+  <ul>
+    <li>可以直接写顶层语句，也可以定义 <code>function main(api, ctx)</code> 或 <code>async function main(api, ctx)</code>。</li>
+    <li>同步代码与 <code>await</code> 异步代码都支持。</li>
+    <li>
+      如果 <code>main</code> 返回字符串，且脚本没有直接修改文档，返回值会自动替换当前选区；如果脚本自己改了文档，
+      就不需要返回值。
+    </li>
+    <li>同一时间只能运行一个脚本；前一个未结束时再运行会提示“A script is already running, please wait”。脚本出错时会带上片段名称提示。</li>
+    <li>
+      编辑对话框内置<strong>插入示例</strong>（Insert Example）和<strong>查看完整 API 文档</strong>
+      （View Full API Docs）按钮，可快速上手并查阅完整参考。
+    </li>
+  </ul>
+
+  <h2>5. <code>ctx</code> 上下文快照</h2>
+  <p><code>ctx</code> 是脚本开始执行时的只读快照：</p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>字段</th>
+        <th>含义</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>ctx.version</code></td><td>SoloMD 版本号。</td></tr>
+      <tr><td><code>ctx.platform</code></td><td><code>Windows</code> / <code>macOS</code> / <code>Linux</code> / <code>Android</code> / <code>iOS</code>。</td></tr>
+      <tr><td><code>ctx.os</code></td><td>操作系统版本字符串。</td></tr>
+      <tr><td><code>ctx.fileName</code>、<code>ctx.fileNameBase</code></td><td>当前笔记文件名（含 / 不含扩展名）。</td></tr>
+      <tr><td><code>ctx.title</code></td><td>当前笔记第一个一级标题。</td></tr>
+      <tr><td><code>ctx.prevFile</code>、<code>ctx.nextFile</code></td><td>导航树前一个 / 后一个笔记文件名。</td></tr>
+      <tr><td><code>ctx.deviceId</code></td><td>当前设备号（Device ID）。</td></tr>
+      <tr><td><code>ctx.path</code></td><td>当前笔记完整路径。</td></tr>
+      <tr><td><code>ctx.vaultName</code></td><td>当前笔记库（工作区）名称。</td></tr>
+      <tr><td><code>ctx.selection</code></td><td>执行脚本时的选中文本。</td></tr>
+      <tr><td><code>ctx.language</code></td><td>当前文件语言（如 <code>markdown</code>）。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. 触发命令与编辑笔记</h2>
+  <p>
+    <strong><code>api.commands.run(id)</code></strong>（别名 <code>api.runCommand(id)</code>）可触发与菜单 /
+    快捷键相同的原子命令，返回 <code>Promise&lt;true&gt;</code>。常用 ID：<code>file.save</code>、
+    <code>file.saveAll</code>、<code>edit.find</code>、<code>edit.replace</code>、
+    <code>view.toggleSnippets</code>、<code>view.mode:edit</code>、<code>view.mode:preview</code>、
+    <code>theme.set:dark</code>、<code>editor.aiRewrite</code>。
+  </p>
+  <p>
+    <code>api.editor</code> 用于读写当前笔记。除 <code>getState()</code> 外，所有方法都返回 Promise，需要结果时请
+    <code>await</code>。
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>方法</th>
+        <th>作用</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>getState()</code></td><td>同步返回 <code>{'{ text, cursor, selection, lineCount, line, paragraph }'}</code>。</td></tr>
+      <tr><td><code>getCursor()</code></td><td>返回 <code>{'{ pos, line, column }'}</code>（行、列从 1 开始）。</td></tr>
+      <tr><td><code>getSelection()</code></td><td>返回 <code>{'{ anchor, head, from, to, text }'}</code>。</td></tr>
+      <tr><td><code>getSelectedText()</code></td><td>当前选中文本。</td></tr>
+      <tr><td><code>getText(range?)</code></td><td>整篇文本，或 <code>{'{ from, to }'}</code> 范围内的文本。</td></tr>
+      <tr><td><code>getDocument()</code></td><td>整篇文档文本。</td></tr>
+      <tr><td><code>getLineCount()</code></td><td>总行数。</td></tr>
+      <tr><td><code>getLineText(line)</code></td><td>第 line 行（从 1 开始）文本。</td></tr>
+      <tr><td><code>getCurrentLine()</code></td><td>光标所在行文本。</td></tr>
+      <tr><td><code>getParagraph()</code></td><td>光标所在段落文本。</td></tr>
+      <tr><td><code>insertText(text)</code></td><td>在光标处插入，不删除选区。</td></tr>
+      <tr><td><code>replaceSelection(text)</code></td><td>替换当前选区（无选区时插入到光标处）。</td></tr>
+      <tr><td><code>replaceRange(from, to, text)</code></td><td>替换绝对偏移区间 <code>[from, to)</code>。</td></tr>
+      <tr><td><code>replaceAll(text)</code></td><td>替换整篇文档。</td></tr>
+      <tr><td><code>selectRange(from, to?)</code></td><td>选中 <code>[from, to)</code>。</td></tr>
+      <tr><td><code>selectLine(line?)</code></td><td>选中指定行（缺省为当前行）。</td></tr>
+      <tr><td><code>selectParagraph()</code></td><td>选中当前段落。</td></tr>
+      <tr><td><code>setCursor(pos)</code></td><td>把光标移到绝对偏移 <code>pos</code>。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>7. 对话框、日志与进度条</h2>
+  <ul>
+    <li>
+      <strong><code>api.dialog</code></strong>——<code>msgBox(message, options?)</code> 或
+      <code>msgBox(options)</code> 弹出对话框，支持 <code>title</code>、<code>type</code>
+      （<code>info</code> | <code>warning</code> | <code>error</code> | <code>question</code> |
+      <code>success</code>）、<code>buttons</code>、<code>defaultId</code>，返回
+      <code>{'{ ok, buttonIndex, button, cancelled }'}</code>；点第 1 个按钮时 <code>ok</code> 为 true，
+      <kbd>Esc</kbd> 视为取消。快捷方法：<code>alert</code>、<code>confirm</code>（返回布尔值）、
+      <code>prompt</code>（返回字符串或 <code>null</code>）、<code>info</code>、<code>success</code>、
+      <code>warning</code>、<code>error</code>，以及右下角气泡 <code>notify(message, {'{ type?, duration? }'})</code>。
+    </li>
+    <li>
+      <strong><code>api.log</code></strong>——<code>api.log(...args)</code> 及
+      <code>.info</code> / <code>.warn</code> / <code>.error</code> / <code>.debug</code> 输出到日志窗口；
+      <code>api.log.file(...args)</code> 会同时追加到配置目录下的 <code>logs/snippet-scripts.log</code>。
+    </li>
+    <li>
+      <strong><code>api.progress</code></strong>——<code>const bar = api.progress.start(title?, max?)</code>
+      显示进度条，<code>bar.update(value, message?)</code> 更新进度与说明，<code>bar.done(message?)</code> 结束并隐藏。
+    </li>
+  </ul>
+
+  <h2>8. 自定义 HTML 窗口</h2>
+  <p>
+    <code>api.window.open(options)</code> 会打开一个由你提供的 HTML 渲染的窗口。它没有操作系统标题栏与边框，
+    界面完全由 HTML 自行绘制。选项包括 <code>title</code>、<code>html</code>、<code>width</code>、
+    <code>height</code>、<code>x</code>、<code>y</code>、<code>data</code> 以及
+    <code>onMessage(message, reply)</code>。
+  </p>
+  <ul>
+    <li>
+      返回的窗口句柄提供 <code>handle.postMessage(data)</code> 向窗口内发消息，并且可以直接
+      <code>await handle</code>（或 <code>handle.closed</code>）等待关闭，结果为
+      <code>{'{ ok, data, reason }'}</code>。
+    </li>
+    <li>
+      关闭原因：<code>submit</code>（<code>ok: true</code>）、<code>cancel</code>、<code>close</code>、
+      <code>escape</code>（后三者为 <code>ok: false</code>）。
+    </li>
+    <li>
+      窗口内 HTML 使用 <code>window.solomdWindow</code>：<code>postMessage(data)</code> /
+      <code>send(data)</code> 向脚本的 <code>onMessage</code> 发消息；<code>onMessage(cb)</code> 接收
+      <code>handle.postMessage()</code> 的消息；<code>submit(data)</code>、<code>cancel(data)</code>、
+      <code>close(data)</code> 以对应结果关闭窗口。
+    </li>
+    <li><code>options.data</code> 会在窗口加载后作为第一条 <code>onMessage</code> 消息送达。</li>
+  </ul>
+
+  <h2>9. 示例：把选中文本转为大写</h2>
+  <pre><code>{`// 选中文本转大写；脚本只返回字符串且未直接修改文档时，会自动替换当前选区
+async function main(api, ctx) {
+  const text = await api.editor.getSelectedText();
+  if (!text) {
+    api.dialog.notify('请先选中一段文本', { type: 'warning' });
+    return;
+  }
+  return text.toUpperCase();
+}`}</code></pre>
+  <p>如果要直接修改笔记，则调用 <code>api.editor</code> 的方法并且不返回值：</p>
+  <pre><code>{`async function main(api, ctx) {
+  const doc = await api.editor.getDocument();
+  await api.editor.replaceAll(doc.replace(/[ \\t]+$/gm, ''));
+  api.log('已清除行尾空白');
+}`}</code></pre>
+
+  <h2>10. 注意事项</h2>
+  <ul>
+    <li>脚本片段在 SoloMD 本地运行，可以修改当前笔记、触发命令、打开窗口——请只运行你信任的脚本。</li>
+    <li>用面板搜索按名称或分类筛选；用 <code>%%</code> / <code>@@</code> 控制选区包裹与最终光标位置。</li>
+    <li>
+      相关阅读：<a href="/zh/docs/editor/">编辑器详解</a>、
+      <a href="/zh/docs/shortcuts/">键盘快捷键大全</a>、
+      <a href="/zh/docs/mcp/">MCP 服务</a>、<a href="/zh/docs/cli/">命令行工具</a>。
+    </li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>
