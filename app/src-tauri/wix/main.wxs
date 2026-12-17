@@ -199,7 +199,7 @@
                      keys cleanly on uninstall. -->
                 <ProgId Id="{{../../product_name}}.{{ext}}" Advertise="no" Description="{{association.description}}">
                     <Extension Id="{{ext}}" Advertise="no">
-                        <Verb Id="open" Command="Open with {{../../product_name}}" Argument="&quot;%1&quot;" />
+                        <Verb Id="open" Command="Open with {{../../product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
                     </Extension>
                 </ProgId>
                 {{/each~}}
