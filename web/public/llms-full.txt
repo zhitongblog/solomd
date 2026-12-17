@@ -1774,7 +1774,7 @@ macOS, Windows, Linux, iPhone and iPad, Android — the same window, the same sh
 
 - Sync & Platform Fixes (#875, #876, #881, #882, #893, #896): Baidu Netdisk sync speedups (batched file metadata up to 100 fs_ids, up to 4 concurrent uploads, SHA-256 reuse for local renames, concurrent chunk copy/delete); AppImage update metadata + .zsync and a glibc 2.28–compatible build; Windows trailing-dot opener deny-list bypass fix, stray command registry value removed and non-advertised .md associations so double-clicking a note works after upgrades; in-app updates surface failure and cancel outcomes; fixed Windows multi-cursor punctuation via changeByRange; PDF document-properties title resolves root folder name → first H1 → file name.
 
-- Custom Theme CSS (#897): theme variables --md-link, --md-url, --md-code, --md-list, --md-hr, --md-strong and --md-em now apply consistently in CodeMirror Live Edit, the legacy live preview, the Windows plain-block editor (including “always show markers”), the Preview pane, HTML/PDF export and bare-URL / autolink styling; task-list dashes, list prefixes and links inherit the matching variables.
+- Custom Theme CSS (#897): theme variables --md-link, --md-url, --md-code, --md-code-bg, --md-list, --md-hr, --md-strong, --md-em, --md-quote-bg and --md-quote-border now apply consistently in CodeMirror Live Edit, the legacy live preview, the Windows plain-block editor (including “always show markers”), the Preview pane, HTML/PDF export and bare-URL / autolink styling; task-list dashes, list prefixes, headings and links inherit the matching variables.
 
  v5.6.1
  Dec 2026
