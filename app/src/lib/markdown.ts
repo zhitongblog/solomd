@@ -124,7 +124,7 @@ export const md = new MarkdownIt({
     lastFrontMatterRaw = fm;
   })
   .use(anchor, { permalink: false, slugify: (s: string) => slugify(s) })
-  .use(katexPlugin, { throwOnError: false, katex: lazyKatex })
+  .use(katexPlugin, { throwOnError: false, strict: 'ignore', katex: lazyKatex })
   .use(footnote)
   .use(mark)
   .use(cjkFriendly);
@@ -1359,6 +1359,7 @@ md.block.ruler.before('fence', 'alert_container', (state, startLine, endLine, si
   openToken.attrSet('data-alert-kind', rawKind);
 
   if (customTitle) {
+    openToken.attrJoin('class', 'md-callout--has-custom-title');
     const titleOpen = state.push('paragraph_open', 'p', 1);
     titleOpen.attrJoin('class', 'md-callout__custom-title');
     const titleInline = state.push('inline', '', 0);
@@ -1388,7 +1389,17 @@ md.block.ruler.before('fence', 'alert_container', (state, startLine, endLine, si
 // blockquote text on purpose.
 md.core.ruler.after('inline', 'github_callouts', (state) => {
   const tokens = state.tokens;
-  const CALLOUT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*/i;
+  const CALLOUT_RE = /^\[!(NOTE|INFO|TIP|SUCCESS|IMPORTANT|WARNING|DANGER|CAUTION)\][ \t]*/i;
+  const CALLOUT_KIND_MAP: Record<string, string> = {
+    note: 'note',
+    info: 'note',
+    tip: 'tip',
+    success: 'tip',
+    important: 'important',
+    warning: 'warning',
+    danger: 'caution',
+    caution: 'caution',
+  };
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].type !== 'blockquote_open') continue;
     const pOpen = tokens[i + 1];
@@ -1407,7 +1418,7 @@ md.core.ruler.after('inline', 'github_callouts', (state) => {
     if (first.type !== 'text') continue;
     const m = CALLOUT_RE.exec(first.content);
     if (!m) continue;
-    const kind = m[1].toLowerCase();
+    const kind = CALLOUT_KIND_MAP[m[1].toLowerCase()] || 'note';
     tokens[i].attrJoin('class', `md-callout md-callout--${kind}`);
     first.content = first.content.slice(m[0].length);
     if (first.content === '') {
@@ -1732,9 +1743,13 @@ function splitTableRow(line: string): string[] {
 
 /** Cell count as markdown-it sees it: split on `|`, drop the empty leading /
  *  trailing cells produced by an outer `| … |` border. Also strips leading
- *  `>` blockquote markers so tables inside blockquotes are normalized properly. */
+ *  `>` blockquote markers and list item markers (`- `, `* `, `+ `, `1. `) so
+ *  tables inside blockquotes or nested lists (#911) are normalized properly. */
 function tableRowCells(line: string): string[] {
-  const stripped = line.replace(/^\s*(?:>\s*)+/, '').trim();
+  const stripped = line
+    .replace(/^\s*(?:>\s*)+/, '')
+    .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, '')
+    .trim();
   const cells = splitTableRow(stripped);
   if (cells.length && cells[0].trim() === '') cells.shift();
   if (cells.length && cells[cells.length - 1].trim() === '') cells.pop();
@@ -2093,7 +2108,7 @@ function numberedSectionHeadings(source: string): string {
  * numbering (`numberEquations`) and markdown-it rendering.
  */
 function replaceInlineLatexOnLine(line: string): string {
-  if (!line.includes('\\(') && !line.includes('\\[')) return line;
+  if (!line.includes('\\(') && !line.includes('\\[') && !line.includes('$')) return line;
   const n = line.length;
   const code = new Array<boolean>(n).fill(false);
   for (let p = 0; p < n; ) {
@@ -2124,6 +2139,22 @@ function replaceInlineLatexOnLine(line: string): string {
     } else {
       p++;
     }
+  }
+
+  // Mask out inline code, URLs, Markdown link/image destinations, and HTML tags
+  // so `$` inside URLs (`?$select=id&$top=10`), image paths (`foo$1$bar.png`),
+  // or HTML attributes never gets `\u200B` injected.
+  const maskSpan = (from: number, to: number) => {
+    for (let k = Math.max(0, from); k < Math.min(n, to); k++) code[k] = true;
+  };
+  for (const m of line.matchAll(/https?:\/\/[^\s<>()]+/gi)) {
+    if (m.index !== undefined) maskSpan(m.index, m.index + m[0].length);
+  }
+  for (const m of line.matchAll(/\]\(\s*(?:<[^>\r\n]+>|(?:[^()\r\n]|\([^()\r\n]*\))+?)\s*\)/g)) {
+    if (m.index !== undefined) maskSpan(m.index, m.index + m[0].length);
+  }
+  for (const m of line.matchAll(/<[a-zA-Z/!][^>\r\n]*>/g)) {
+    if (m.index !== undefined) maskSpan(m.index, m.index + m[0].length);
   }
 
   let out = '';
@@ -2161,10 +2192,68 @@ function replaceInlineLatexOnLine(line: string): string {
           const delim = isDisplay ? '$$' : '$';
           const prevChar = out.length > 0 ? out[out.length - 1] : '';
           const nextChar = close + 2 < n ? line[close + 2] : '';
-          const leadSpace = !isDisplay && prevChar && /[\w\d]/.test(prevChar) ? ' ' : '';
-          const trailSpace = !isDisplay && nextChar && /[\w\d]/.test(nextChar) ? ' ' : '';
+          const leadSpace = !isDisplay && prevChar && /[\w\d]/.test(prevChar) ? '\u200B' : '';
+          const trailSpace = !isDisplay && nextChar && /[\w\d]/.test(nextChar) ? '\u200B' : '';
           out += `${leadSpace}${delim}${inner}${delim}${trailSpace}`;
           i = close + 2;
+          continue;
+        }
+      }
+    }
+    // Skip `$$` display-math delimiters as a pair so the second `$` is never
+    // mis-paired with the opening `$` of a subsequent inline formula.
+    if (
+      !code[i] &&
+      line[i] === '$' &&
+      (i === 0 || line[i - 1] !== '\\') &&
+      line[i + 1] === '$'
+    ) {
+      out += '$$';
+      i += 2;
+      continue;
+    }
+    // Native inline `$...$` immediately adjacent to an ASCII word/digit char
+    // (e.g. `4.1.1$n$次方根`, `第1$k$项`): `@vscode/markdown-it-katex` rejects
+    // `$` when `prevChar` or `nextChar` matches `[\w\d]`. Insert a zero-width
+    // space boundary (`\u200B`) only around genuine non-space-padded math spans,
+    // and always consume the full `$...$` span so its closing `$` never pairs
+    // with the next formula's opening `$`.
+    if (
+      !code[i] &&
+      line[i] === '$' &&
+      (i === 0 || line[i - 1] !== '\\') &&
+      line[i + 1] !== '$'
+    ) {
+      let j = i + 1;
+      let close = -1;
+      while (j < n) {
+        if (line[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (line[j] === '$' && !code[j]) {
+          close = j;
+          break;
+        }
+        j++;
+      }
+      if (close > i + 1) {
+        const inner = line.slice(i + 1, close);
+        const trimmed = inner.trim();
+        const hasEdgeSpace = /^\s|\s$/.test(inner);
+        const looksCurrency = /^\d[\d,.]*(?:\s|$)/.test(trimmed) && !/[=<>+\-*/^_\\{}]/.test(trimmed);
+        const prevChar = out.length > 0 ? out[out.length - 1] : '';
+        const nextChar = close + 1 < n ? line[close + 1] : '';
+        if (
+          trimmed &&
+          !hasEdgeSpace &&
+          !looksCurrency &&
+          !(nextChar && /\d/.test(nextChar) && /^\d/.test(trimmed))
+        ) {
+          const lead = prevChar && /[\w\d]/.test(prevChar) ? '\u200B' : '';
+          const trail = nextChar && /[\w\d]/.test(nextChar) ? '\u200B' : '';
+          out += `${lead}$${inner}$${trail}`;
+          i = close + 1;
           continue;
         }
       }
@@ -2179,7 +2268,7 @@ function normalizeLatexDelimitersWithMap(
   source: string,
   inMap: number[],
 ): { text: string; lineMap: number[] } {
-  if (!source || (!source.includes('\\[') && !source.includes('\\('))) {
+  if (!source || (!source.includes('\\[') && !source.includes('\\(') && !source.includes('$'))) {
     return { text: source, lineMap: inMap };
   }
   const lines = source.split('\n');

@@ -42,10 +42,16 @@ export const SNIPPET_SCRIPT_API_DOCS_ZH = `运行方式
 
 api.commands.run(id)  /  api.runCommand(id)
 - 触发菜单原子命令（与菜单/快捷键相同的动作 ID），返回 Promise<true>。
-- 常用 ID：file.save、file.saveAll、edit.find、edit.replace、view.toggleSnippets、
-  view.mode:edit、view.mode:preview、theme.set:dark、editor.aiRewrite。
+- 常用原子命令大全：
+  · 文件：file.new、file.open、file.openFolder、file.save、file.saveAll、file.closeTab、file.exportPdf、file.exportHtml、file.exportDocx
+  · 编辑：edit.undo、edit.redo、edit.find、edit.replace、editor.selectLine、editor.selectWord、editor.duplicateLine、editor.deleteLine
+  · 格式：fmt.bold、fmt.italic、fmt.strike、fmt.code、fmt.highlight、fmt.underline、fmt.link、fmt.codeBlock、fmt.quote、fmt.ul、fmt.ol、fmt.task
+  · 标题：fmt.h1 ~ fmt.h6、heading.promote、heading.demote、heading.paragraph
+  · 折叠：fold.toggle、fold.all、fold.none、fold.level1 ~ fold.level6、fold.codeBlocks、fold.unfoldCodeBlocks
+  · 视图与面板：view.mode:edit、view.mode:preview、view.mode:split、view.toggleLiveEdit、view.toggleOutline、view.toggleSnippets、view.toggleFocusMode
+  · 工具与 AI：editor.aiRewrite、cn.t2s、cn.s2t、proofread.cjk、clean.stripMarkdown、theme.set:dark、theme.set:light
 
-api.editor（除 getState 外均返回 Promise，可 await）
+api.editor（全部返回 Promise，请使用 await）
 - getState()                         返回 { text, cursor, selection, lineCount, line, paragraph }
 - getCursor()                        返回 { pos, line, column }（line/column 从 1 开始）
 - getSelection()                     返回 { anchor, head, from, to, text }
@@ -127,10 +133,16 @@ Context ctx (read-only snapshot)
 
 api.commands.run(id)  /  api.runCommand(id)
 - Dispatch an atomic menu command (same action IDs as menus/shortcuts). Returns Promise<true>.
-- Examples: file.save, file.saveAll, edit.find, edit.replace, view.toggleSnippets,
-  view.mode:edit, view.mode:preview, theme.set:dark, editor.aiRewrite.
+- Atomic Command Reference:
+  · File: file.new, file.open, file.openFolder, file.save, file.saveAll, file.closeTab, file.exportPdf, file.exportHtml, file.exportDocx
+  · Edit: edit.undo, edit.redo, edit.find, edit.replace, editor.selectLine, editor.selectWord, editor.duplicateLine, editor.deleteLine
+  · Format: fmt.bold, fmt.italic, fmt.strike, fmt.code, fmt.highlight, fmt.underline, fmt.link, fmt.codeBlock, fmt.quote, fmt.ul, fmt.ol, fmt.task
+  · Headings: fmt.h1 .. fmt.h6, heading.promote, heading.demote, heading.paragraph
+  · Folding: fold.toggle, fold.all, fold.none, fold.level1 .. fold.level6, fold.codeBlocks, fold.unfoldCodeBlocks
+  · View & Panels: view.mode:edit, view.mode:preview, view.mode:split, view.toggleLiveEdit, view.toggleOutline, view.toggleSnippets, view.toggleFocusMode
+  · Tools & AI: editor.aiRewrite, cn.t2s, cn.s2t, proofread.cjk, clean.stripMarkdown, theme.set:dark, theme.set:light
 
-api.editor (all return Promise except getState)
+api.editor (all methods return Promise; use await)
 - getState()                         -> { text, cursor, selection, lineCount, line, paragraph }
 - getCursor()                        -> { pos, line, column } (line/column are 1-based)
 - getSelection()                     -> { anchor, head, from, to, text }

@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+/**
+ * SoloMD Automated Quality Gate ("Watchdog" / 看门狗)
+ *
+ * Cross-platform (Windows / macOS / Linux) pre-commit & pre-release gate that
+ * catches SoloMD's highest-frequency regression classes before code ever ships:
+ *
+ *   [1] Static Invariants:
+ *       - No hardcoded `settings.theme === 'dark'` (must use `themeFamily(...)` for all 5 dark themes)
+ *       - No `<iframe ... allow-same-origin>` sandbox escapes
+ *       - No CRLF pollution in `src/i18n/*.ts`
+ *       - Tauri IPC contract: every `invoke('cmd')` in `src/` exists in Rust (`runner.rs` or `lib.rs`)
+ *       - Event bus closure: every `solomd:*` CustomEvent dispatched has at least one listener
+ *   [2] Golden Markdown Corpus Smoke Test:
+ *       - Renders all built-in welcome docs (and optional `../testfile/*.md`) via `renderMarkdown`
+ *       - Asserts 0 `.katex-error`, 0 ZWSP (`\u200B`) leaks in `href`/`src` attributes, 0 throws
+ *   [3] Full Frontend Unit Test Suite (`node --test` across `src/**\/*.test.ts`)
+ *   [4] TypeScript Typecheck & Production Bundle (`npm run build` / `vue-tsc --noEmit`)
+ *   [5] Rust Desktop Binary Check & Unit Tests (`cargo check --bin SoloMD && cargo test --lib`)
+ *
+ * Usage:
+ *   node scripts/quality-gate.mjs              # Full gate (all 5 stages)
+ *   node scripts/quality-gate.mjs --fast       # Stages 1 + 2 + 3 + vue-tsc (for pre-push / quick check)
+ *   node scripts/quality-gate.mjs --static     # Stages 1 + 2 only (fast static & corpus invariants)
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const APP_DIR = path.resolve(__dirname, '..');
+const REPO_DIR = path.resolve(APP_DIR, '..');
+const SRC_DIR = path.join(APP_DIR, 'src');
+const RUST_SRC_DIR = path.join(APP_DIR, 'src-tauri', 'src');
+
+const args = new Set(process.argv.slice(2));
+const MODE_STATIC_ONLY = args.has('--static') || args.has('--static-only');
+const MODE_FAST = args.has('--fast');
+
+const errors = [];
+const warnings = [];
+
+function walkFiles(dir, predicate, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === 'target') continue;
+      walkFiles(full, predicate, out);
+    } else if (predicate(full, entry.name)) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function rel(p) {
+  return path.relative(REPO_DIR, p).replace(/\\/g, '/');
+}
+
+function runStep(label, cmd, cmdArgs, cwd) {
+  console.log(`\n==> ${label}`);
+  const res = spawnSync(cmd, cmdArgs, {
+    cwd,
+    stdio: 'inherit',
+    shell: process.platform === 'win32' && (cmd === 'npm' || cmd === 'npx'),
+  });
+  if (res.status !== 0) {
+    errors.push(`${label} failed with exit code ${res.status ?? 1}`);
+    return false;
+  }
+  return true;
+}
+
+function checkStaticInvariants() {
+  console.log('==> [1/5] Static Invariant Audit (Themes, Sandbox, i18n LF, Tauri IPC, Event Bus)');
+  const sourceFiles = walkFiles(
+    SRC_DIR,
+    (_full, name) => (name.endsWith('.ts') || name.endsWith('.vue')) && !name.endsWith('.test.ts'),
+  );
+
+  // 1a. Theme check: forbid `settings.theme === 'dark'` or `settings.theme !== 'dark'`
+  const darkHardcodeRe = /\bsettings\.theme\s*[!=]==?\s*['"]dark['"]/g;
+  // 1b. Sandbox check: forbid `allow-same-origin` on iframes
+  const iframeSandboxRe = /<iframe\b[^>]*allow-same-origin/gi;
+
+  // 1c. Tauri IPC & CustomEvent registries
+  const invokedCommands = new Map(); // cmd -> [{ file, line }]
+  const dispatchedEvents = new Map(); // event -> [{ file, line }]
+  const listenedEvents = new Set();
+
+  // Read Rust command registrations from lib.rs & runner.rs
+  const rustCommands = new Set();
+  for (const rustFile of ['lib.rs', 'runner.rs']) {
+    const p = path.join(RUST_SRC_DIR, rustFile);
+    if (!fs.existsSync(p)) continue;
+    const text = fs.readFileSync(p, 'utf8');
+    // Match `module::cmd_name,` or bare `cmd_name,` inside invoke_handler![...]
+    const handlerBlocks = text.match(/tauri::generate_handler!\[[\s\S]*?\]/g) ?? [];
+    for (const block of handlerBlocks) {
+      for (const m of block.matchAll(/([a-z0-9_]+)\s*,/g)) {
+        rustCommands.add(m[1]);
+      }
+    }
+    // Also collect Rust-emitted `solomd://` events so frontend listeners aren't misread
+    for (const m of text.matchAll(/["'](solomd:\/\/[a-z0-9_:-]+)["']/g)) {
+      listenedEvents.add(m[1]);
+    }
+  }
+
+  // Known Tauri plugin commands (prefixed with `plugin:...`) or intentionally optional/dynamic commands
+  const IPC_ALLOWLIST = new Set([
+    // Plugin commands are filtered by `:` below; keep this set strictly empty unless justified.
+  ]);
+
+  // Events deliberately emitted for external scripts / optional plugins / tests
+  const EVENT_ALLOWLIST = new Set([
+    'solomd:saved',
+    'solomd:workspace-mutated',
+    'solomd:user-plugins-updated', // public broadcast for optional user plugin UI / extensions
+  ]);
+
+  for (const file of sourceFiles) {
+    const raw = fs.readFileSync(file, 'utf8');
+    const lines = raw.split(/\r?\n/);
+
+    // Check CRLF in i18n files
+    if (rel(file).startsWith('app/src/i18n/') && raw.includes('\r\n')) {
+      errors.push(`[i18n-lf] CRLF line endings detected in ${rel(file)} — normalize to LF`);
+    }
+
+    // Check iframe allow-same-origin
+    if (iframeSandboxRe.test(raw)) {
+      errors.push(`[security-sandbox] Forbidden allow-same-origin on <iframe> in ${rel(file)}`);
+    }
+
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      // Skip single-line comments
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+
+      if (darkHardcodeRe.test(line)) {
+        errors.push(
+          `[dark-theme] Hardcoded settings.theme === 'dark' at ${rel(file)}:${i + 1} — use themeFamily(settings.theme) === 'dark'`,
+        );
+      }
+      darkHardcodeRe.lastIndex = 0;
+
+      // Collect `invoke('cmd_name'` or `invoke<Type>('cmd_name'`
+      for (const m of line.matchAll(/\binvoke(?:<[^>]*>)?\(\s*['"]([a-z0-9_:-]+)['"]/g)) {
+        const cmd = m[1];
+        if (cmd.includes(':')) continue; // Tauri plugin command (e.g. plugin:fs|...)
+        if (IPC_ALLOWLIST.has(cmd)) continue;
+        if (!invokedCommands.has(cmd)) invokedCommands.set(cmd, []);
+        invokedCommands.get(cmd).push({ file: rel(file), line: i + 1 });
+      }
+
+      // Collect dispatched `solomd:*` events
+      for (const m of line.matchAll(/new\s+(?:CustomEvent|Event)\(\s*['"](solomd:[a-z0-9_-]+)['"]/g)) {
+        const ev = m[1];
+        if (!dispatchedEvents.has(ev)) dispatchedEvents.set(ev, []);
+        dispatchedEvents.get(ev).push({ file: rel(file), line: i + 1 });
+      }
+
+      // Collect listened `solomd:*` events (including variable/const table lookups)
+      for (const m of line.matchAll(/['"](solomd:[a-z0-9_-]+)['"]/g)) {
+        const ev = m[1];
+        if (
+          line.includes('addEventListener') ||
+          line.includes('removeEventListener') ||
+          line.includes('listen') ||
+          line.includes('const ') ||
+          line.includes('EVENT')
+        ) {
+          listenedEvents.add(ev);
+        }
+      }
+    }
+  }
+
+  // Verify every invoked Tauri command is registered in Rust
+  for (const [cmd, locs] of invokedCommands.entries()) {
+    if (!rustCommands.has(cmd)) {
+      const first = locs[0];
+      errors.push(
+        `[tauri-ipc] Frontend invokes unregistered Rust command '${cmd}' at ${first.file}:${first.line}`,
+      );
+    }
+  }
+
+  // Verify every dispatched `solomd:*` event has at least one listener somewhere
+  for (const [ev, locs] of dispatchedEvents.entries()) {
+    if (EVENT_ALLOWLIST.has(ev)) continue;
+    if (!listenedEvents.has(ev)) {
+      const first = locs[0];
+      errors.push(
+        `[orphan-event] CustomEvent '${ev}' dispatched at ${first.file}:${first.line} has NO listener in src/`,
+      );
+    }
+  }
+
+  console.log(
+    `    Checked ${sourceFiles.length} source files | ${invokedCommands.size} Tauri IPC commands | ${dispatchedEvents.size} custom events`,
+  );
+}
+
+async function checkGoldenCorpus() {
+  console.log('\n==> [2/5] Golden Markdown Corpus Smoke Test (LaTeX, Tables, Callouts, URLs)');
+  const corpusDirs = [
+    path.join(SRC_DIR, 'assets', 'welcome'),
+    path.join(REPO_DIR, 'testfile'),
+  ];
+  const mdFiles = [];
+  for (const d of corpusDirs) {
+    walkFiles(d, (_f, name) => name.endsWith('.md'), mdFiles);
+  }
+  if (mdFiles.length === 0) {
+    warnings.push('No golden corpus markdown files found');
+    return;
+  }
+
+  // Run corpus check in a child Node process using the same TS strip-types + register hook as tests
+  const checkerCode = `
+    import fs from 'node:fs';
+    import { renderMarkdown } from './src/lib/markdown.ts';
+    import { loadKatex } from './src/lib/render-deps.ts';
+    import { parseNoteMindmap } from './src/lib/note-mindmap.ts';
+
+    await loadKatex();
+    const files = JSON.parse(process.argv[1]);
+    let failed = 0;
+    for (const file of files) {
+      const md = fs.readFileSync(file, 'utf8');
+      const html = renderMarkdown(md);
+      const katexErrors = (html.match(/class="katex-error"/g) || []).length;
+      if (katexErrors > 0) {
+        console.error('[corpus-katex] ' + file + ' produced ' + katexErrors + ' .katex-error element(s)');
+        failed++;
+      }
+      const attrZwsp = html.match(/(?:href|src)="[^"]*\\u200B[^"]*"/g);
+      if (attrZwsp) {
+        console.error('[corpus-zwsp] ' + file + ' leaked ZWSP into URL/src attribute: ' + attrZwsp[0]);
+        failed++;
+      }
+      // Also verify whole-note mindmap parser never throws on real documents
+      parseNoteMindmap(md, file);
+    }
+    console.log('    Verified ' + files.length + ' real Markdown documents (0 katex-error, 0 URL ZWSP leaks, 0 parser throws)');
+    if (failed > 0) process.exit(1);
+  `;
+
+  const res = spawnSync(
+    process.execPath,
+    [
+      '--experimental-strip-types',
+      '--import',
+      './scripts/test-register.mjs',
+      '--input-type=module',
+      '-e',
+      checkerCode,
+      JSON.stringify(mdFiles),
+    ],
+    { cwd: APP_DIR, stdio: 'inherit' },
+  );
+  if (res.status !== 0) {
+    errors.push('Golden Markdown corpus smoke test failed');
+  }
+}
+
+function runFrontendTests() {
+  const testFiles = walkFiles(SRC_DIR, (_f, name) => name.endsWith('.test.ts')).sort();
+  return runStep(
+    `[3/5] Frontend Unit Tests (${testFiles.length} test files)`,
+    process.execPath,
+    ['--test', '--experimental-strip-types', '--import', './scripts/test-register.mjs', ...testFiles],
+    APP_DIR,
+  );
+}
+
+function runTypecheckOrBuild() {
+  if (MODE_FAST) {
+    return runStep(
+      '[4/5] TypeScript Typecheck (vue-tsc --noEmit)',
+      'npx',
+      ['vue-tsc', '--noEmit'],
+      APP_DIR,
+    );
+  }
+  return runStep(
+    '[4/5] TypeScript Typecheck & Vite Production Build (npm run build)',
+    'npm',
+    ['run', 'build'],
+    APP_DIR,
+  );
+}
+
+function runRustGate() {
+  const rustDir = path.join(APP_DIR, 'src-tauri');
+  const okCheck = runStep(
+    '[5/5] Rust Desktop Binary Check (cargo check --bin SoloMD)',
+    'cargo',
+    ['check', '--bin', 'SoloMD'],
+    rustDir,
+  );
+  if (!okCheck) return false;
+  return runStep(
+    '[5/5] Rust Library Unit Tests (cargo test --lib)',
+    'cargo',
+    ['test', '--lib'],
+    rustDir,
+  );
+}
+
+async function main() {
+  const started = Date.now();
+  checkStaticInvariants();
+  await checkGoldenCorpus();
+
+  if (!MODE_STATIC_ONLY) {
+    runFrontendTests();
+    runTypecheckOrBuild();
+    if (!MODE_FAST) {
+      runRustGate();
+    }
+  }
+
+  const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+  if (warnings.length > 0) {
+    console.log('\nWarnings:');
+    for (const w of warnings) console.log(`  - ${w}`);
+  }
+  if (errors.length > 0) {
+    console.error(`\n❌ Quality Gate FAILED (${errors.length} error(s) in ${elapsed}s):`);
+    for (const e of errors) console.error(`  - ${e}`);
+    process.exit(1);
+  }
+  console.log(`\n✅ SoloMD Quality Gate PASSED in ${elapsed}s!`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

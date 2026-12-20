@@ -119,6 +119,9 @@ async function onOpen(e: Event) {
   open.value = true;
   loading.value = true;
   const token = ++mountToken;
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
 
   await Promise.resolve();
   requestAnimationFrame(async () => {
@@ -166,10 +169,13 @@ function close() {
 
 function onKeydown(e: KeyboardEvent) {
   if (!open.value || e.key !== 'Escape') return;
-  // Let Excalidraw finish inline text editing or dismiss its own popovers/modals first.
+  const overlayEl = document.querySelector('.excalidraw-overlay');
   const active = document.activeElement as HTMLElement | null;
+  // Only yield Escape to inputs/textareas INSIDE the Excalidraw overlay (e.g.
+  // inline text shapes); never let stale focus on CodeMirror behind the modal block Esc.
   if (
     active &&
+    overlayEl?.contains(active) &&
     (active.tagName === 'TEXTAREA' ||
       active.tagName === 'INPUT' ||
       active.isContentEditable ||
@@ -185,6 +191,7 @@ function onKeydown(e: KeyboardEvent) {
     return;
   }
   e.preventDefault();
+  e.stopPropagation();
   close();
 }
 
@@ -199,12 +206,12 @@ watch(
 
 onMounted(() => {
   window.addEventListener(EXCALIDRAW_OPEN_EVENT, onOpen);
-  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', onKeydown, true);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener(EXCALIDRAW_OPEN_EVENT, onOpen);
-  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
   close();
 });
 </script>

@@ -56,7 +56,7 @@ function greet(name: string): string {
 | ------- | :--: | :-----: |
 | Word wrap | ✓ | — |
 | Outline | ✓ | ✓ |
-| Mermaid | — | ✓ |
+| Mermaid / Mindmap / Tables | ✓ | ✓ |
 
 ## Math (KaTeX)
 
@@ -92,3 +92,36 @@ imageRoot: ./images
 ## Horizontal rule = slide break
 
 In normal preview a `---` between paragraphs draws a horizontal rule. In **slideshow mode** (`Ctrl+Alt+P`) it splits the doc into slides.
+
+## Callouts & Alert Containers
+
+SoloMD supports GitHub/Obsidian `> [!TYPE]` callouts (`NOTE`, `INFO`, `TIP`, `SUCCESS`, `IMPORTANT`, `WARNING`, `CAUTION`, `DANGER`) and fenced containers (`:::tip`, `:::warning`, `:::alert-warning Custom Title`):
+
+> [!NOTE]
+> Informational callout (`> [!NOTE]` or `> [!INFO]`).
+
+> [!TIP]
+> Helpful tip (`> [!TIP]` or `> [!SUCCESS]`).
+
+> [!WARNING]
+> Warning callout (`> [!WARNING]`).
+
+> [!CAUTION]
+> Danger / caution callout (`> [!CAUTION]` or `> [!DANGER]`).
+
+:::alert-tip Custom Title
+Fenced alert containers support custom titles, blank lines, lists, and code blocks inside.
+:::
+
+## Content Folding (Headings & Code Blocks)
+
+- **Heading folding**: click the chevron next to any heading, or use **View → Fold → Show Down to Level 2 / 3** to collapse sections by heading depth.
+- **Code block folding**: click `▾` in the top-right corner of any code block to collapse it into a compact `lang · N lines` bar, or run **Fold: Collapse All Code Blocks**.
+- **Manual disclosure**: standard HTML `<details>` blocks work out of the box:
+
+<details>
+<summary>Click to expand details</summary>
+
+Any Markdown content, list, or code block can live inside a `<details>` container.
+
+</details>

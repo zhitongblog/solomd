@@ -105,10 +105,10 @@ export function rewriteMarkdownForTextBundle(markdown: string): {
     },
   );
 
-  // Rewrite Markdown image links: ![alt](url "optional title") — also tolerates
-  // unencoded spaces in local relative image paths (e.g. `my folder/pic.png`).
+  // Rewrite Markdown image links: ![alt](url "optional title") — supports
+  // unencoded spaces AND balanced parentheses (e.g. `Screenshot (1).png`).
   out = out.replace(
-    /!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\r\n]+?)(\s+"[^"]*"|\s+'[^']*')?\s*\)/g,
+    /!\[([^\]]*)\]\(\s*(<[^>\r\n]+>|(?:[^()\r\n]|\([^()\r\n]*\))+?)(\s+"[^"]*"|\s+'[^']*')?\s*\)/g,
     (full, alt: string, rawTarget: string, titlePart?: string) => {
       const rewritten = registerRef(rawTarget);
       if (!rewritten) return full;
@@ -205,8 +205,12 @@ export function extractTextPackArchive(
   const rewrittenMarkdown = cleanDir
     ? rawMarkdown
         .replace(
-          /(!\[[^\]]*\]\(\s*)(?:\.\/)?assets\/([^)\s]+)/g,
-          (_full, prefix: string, name: string) => `${prefix}${cleanDir}/${name}`,
+          /(!\[[^\]]*\]\(\s*)(<)?(?:\.\/)?assets\/((?:[^()\r\n>]|(?:\([^()\r\n]*\)))+?)(>)?(?=\s+(?:"[^"]*"|'[^']*')\s*\)|\s*\))/g,
+          (_full, prefix: string, openAngle: string | undefined, name: string, closeAngle: string | undefined) => {
+            const dest = `${cleanDir}/${name.trim()}`;
+            const wrapAngle = Boolean(openAngle || closeAngle || /\s/.test(dest));
+            return `${prefix}${wrapAngle ? `<${dest}>` : dest}`;
+          },
         )
         .replace(
           /(<img\b[^>]*?\bsrc\s*=\s*["'])(?:\.\/)?assets\/([^"']+)/gi,

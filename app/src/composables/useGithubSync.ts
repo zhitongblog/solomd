@@ -580,20 +580,22 @@ export function useGithubSync() {
     }, delayMs);
   }
 
-  function onSaved(): void {
-    const activeFile = tabs.activeTab?.textpackPath || tabs.activeTab?.filePath;
+  function onSaved(e?: Event): void {
+    const detail = (e as CustomEvent<{ filePath?: string; path?: string }> | undefined)?.detail;
+    const savedFile =
+      detail?.filePath || detail?.path || tabs.activeTab?.textpackPath || tabs.activeTab?.filePath;
     const folder = resolveSyncTargetFolder(
-      activeFile,
+      savedFile,
       workspace.currentFolder,
       settings.syncVaults,
       settings.syncOnlyRegisteredVaults,
     );
-    const registeredTarget = resolveGitSyncTargetFolder(activeFile, settings.gitSyncTargets);
+    const registeredTarget = resolveGitSyncTargetFolder(savedFile, settings.gitSyncTargets);
     if (!folder && !registeredTarget) return;
-    if (folder && activeFile && settings.autoSnapshotOnSave) {
+    if (folder && savedFile && settings.autoSnapshotOnSave) {
       void invoke('sync_save_file_snapshot', {
         workspace: folder,
-        filePath: activeFile,
+        filePath: savedFile,
         label: settings.language === 'zh' ? '自动保存快照' : 'Auto-save snapshot',
         maxVersions: settings.syncMaxVersions,
       }).then(() => {
@@ -609,7 +611,7 @@ export function useGithubSync() {
     }
     // 5s debounce: AutoGit has just committed; give the user a moment in
     // case they ⌘S three more times before going to lunch.
-    schedulePush(folder ?? registeredTarget, activeFile, pendingPushTriggerReason, 5000);
+    schedulePush(folder ?? registeredTarget, savedFile, pendingPushTriggerReason, 5000);
   }
 
   /**
@@ -742,9 +744,20 @@ export function useGithubSync() {
    * on app startup and whenever the machine reconnects to the network so multi-device
    * edits stay in sync automatically.
    */
+  let pullingAll = false;
   async function pullAllEnabledSyncs(triggerReason = '自动同步下载'): Promise<void> {
+    if (pullingAll) return;
     const folder = workspace.currentFolder;
     if (!folder) return;
+    pullingAll = true;
+    try {
+      await pullAllEnabledSyncsInner(folder, triggerReason);
+    } finally {
+      pullingAll = false;
+    }
+  }
+
+  async function pullAllEnabledSyncsInner(folder: string, triggerReason: string): Promise<void> {
     let pulledAny = false;
 
     if (hasGitBackend()) {
@@ -940,7 +953,9 @@ export function useGithubSync() {
       triggerReason:
         detail?.source === 'conflict-modal'
           ? '冲突修复窗口手工触发同步上传'
-          : '客户端触发同步上传',
+          : detail?.source === 'rename-guard'
+            ? '改名前同步提示触发立即上传'
+            : '客户端触发同步上传',
     });
   }
 

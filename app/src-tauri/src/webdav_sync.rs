@@ -4344,6 +4344,382 @@ async fn ensure_remote_dir(
     Ok(())
 }
 
+/// #903 — Server-side WebDAV `MOVE` for renamed folders or individual files
+/// so unchanged content does not need to be re-uploaded.
+///
+/// Returns:
+/// - `Ok(true)` when the server accepted the `MOVE` (2xx: 201 Created / 204 No Content / 200 OK).
+/// - `Ok(false)` when the server does not support `MOVE` or rejects this move
+///   (e.g. 404/405/409/412/501/502/503 or transport failure), letting the caller
+///   fall back cleanly to standard `PUT` upload.
+/// - `Err(...)` on authentication errors (`401`/`403`).
+async fn webdav_move_item(
+    client: &reqwest::Client,
+    base_url: &str,
+    remote_path: &str,
+    from_rel: &str,
+    to_rel: &str,
+    is_dir: bool,
+    username: &str,
+    password: &str,
+) -> Result<bool, String> {
+    let mut src_url = build_target_url(base_url, remote_path, from_rel);
+    let mut dst_url = build_target_url(base_url, remote_path, to_rel);
+    if is_dir {
+        if !src_url.ends_with('/') {
+            src_url.push('/');
+        }
+        if !dst_url.ends_with('/') {
+            dst_url.push('/');
+        }
+    }
+    if src_url == dst_url {
+        return Ok(false);
+    }
+    let move_method = Method::from_bytes(b"MOVE").map_err(|e| e.to_string())?;
+    let resp = match client
+        .request(move_method, &src_url)
+        .basic_auth(username, Some(password))
+        .header("Destination", &dst_url)
+        // Overwrite: F prevents RFC 4918 destructive overwrite of untracked remote dirs/files;
+        // HTTP 412 falls back safely to standard PUT upload.
+        .header("Overwrite", "F")
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            append_sync_log(
+                "webdav",
+                "push",
+                &format!("⚠️ WebDAV MOVE {from_rel} ➜ {to_rel} 请求异常（将回退为常规上传）: {e}"),
+            );
+            return Ok(false);
+        }
+    };
+    let code = resp.status().as_u16();
+    if code == 401 || code == 403 {
+        return Err(format!(
+            "Authentication failed during MOVE {from_rel} -> {to_rel} (HTTP {code})"
+        ));
+    }
+    if (200..300).contains(&code) {
+        return Ok(true);
+    }
+    append_sync_log(
+        "webdav",
+        "push",
+        &format!("⚠️ WebDAV MOVE {from_rel} ➜ {to_rel} 返回 HTTP {code}，回退为常规上传"),
+    );
+    Ok(false)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WebdavDirMovePlan {
+    old_dir: String,
+    new_dir: String,
+    /// `(old_rel, new_rel)` pairs whose SHA-256 is unchanged and can skip `PUT`.
+    unchanged_files: Vec<(String, String)>,
+    /// `old_rel` entries inside `old_dir/` (offline-deleted OR historically tombstoned)
+    /// that must be `DELETE`d and tombstoned at their post-MOVE location under `new_dir/`
+    /// so no zombie file can ever resurrect on pull.
+    deleted_inside: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WebdavFileMovePlan {
+    old_rel: String,
+    new_rel: String,
+    old_remote_rel: String,
+    new_remote_rel: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct WebdavPushMovePlan {
+    dir_moves: Vec<WebdavDirMovePlan>,
+    file_moves: Vec<WebdavFileMovePlan>,
+}
+
+/// #903 — Plan safe server-side WebDAV `MOVE` operations before uploading new
+/// local files on push:
+/// 1. Folder-level `MOVE`: detects renamed folders where no local files remain
+///    under `old_dir/`, no remote file under `old_dir/` was modified by another
+///    device, no unrelated remote file already occupies `new_dir/`, and at least
+///    one file shares an identical SHA-256 at the same relative subpath.
+///    Unchanged files inside the renamed folder skip `PUT` completely; modified
+///    or newly-added files inside `new_dir/` are still uploaded normally.
+/// 2. Individual file `MOVE`: remaining vanished remote files matched 1-to-1 by
+///    identical SHA-256 to newly-added local files move server-side instead of
+///    re-uploading.
+/// 3. Encrypted mode (`use_encryption == true`) intentionally returns an empty
+///    plan because XChaCha20-Poly1305 AEAD binds `local_rel` as AAD + nonce input;
+///    encrypted renames must re-encrypt under the new path.
+fn plan_webdav_push_moves(
+    local_entries: &[(String, String)],
+    folder_manifest: &SyncFolderManifest,
+    local_base: Option<&SyncFolderManifest>,
+    local_renamed_blocked: &BTreeMap<String, String>,
+    cat_files: bool,
+    use_encryption: bool,
+    this_client_id: &str,
+) -> WebdavPushMovePlan {
+    let mut plan = WebdavPushMovePlan::default();
+    if use_encryption || folder_manifest.files.is_empty() {
+        return plan;
+    }
+
+    let local_sha_by_rel: HashMap<&str, &str> = local_entries
+        .iter()
+        .map(|(rel, sha)| (rel.as_str(), sha.as_str()))
+        .collect();
+
+    // Remote files that vanished locally and are safe to delete/move (not modified remotely by another device).
+    let mut safe_vanished: BTreeMap<String, &SyncFileManifestEntry> = BTreeMap::new();
+    let mut protected_vanished: HashSet<String> = HashSet::new();
+    for (rem_rel, rem_entry) in &folder_manifest.files {
+        if local_sha_by_rel.contains_key(rem_rel.as_str()) {
+            continue;
+        }
+        if is_sync_tree_meta(Path::new(rem_rel)) || rem_entry.encrypted {
+            protected_vanished.insert(rem_rel.clone());
+            continue;
+        }
+        let disp = classify_missing_local_on_push(local_base, rem_rel, rem_entry, this_client_id);
+        if matches!(disp, MissingLocalDisposition::SafeDelete) {
+            safe_vanished.insert(rem_rel.clone(), rem_entry);
+        } else {
+            protected_vanished.insert(rem_rel.clone());
+        }
+    }
+
+    // Newly-added local files eligible for upload (absent from remote manifest, not conflict-blocked, not remotely deleted).
+    let mut candidate_new: BTreeMap<String, String> = BTreeMap::new();
+    for (rel, sha) in local_entries {
+        if folder_manifest.files.contains_key(rel)
+            || local_renamed_blocked.contains_key(rel)
+            || is_sync_tree_meta(Path::new(rel))
+        {
+            continue;
+        }
+        let base_sha = local_base
+            .as_ref()
+            .and_then(|b| b.files.get(rel))
+            .map(|e| e.sha256.as_str());
+        if matches!(
+            classify_absent_from_remote_on_push(true, rel, sha, base_sha),
+            AbsentFromRemoteDisposition::UploadNew
+        ) {
+            candidate_new.insert(rel.clone(), sha.clone());
+        }
+    }
+
+    if safe_vanished.is_empty() || candidate_new.is_empty() {
+        return plan;
+    }
+
+    let mut claimed_old: HashSet<String> = HashSet::new();
+    let mut claimed_new: HashSet<String> = HashSet::new();
+
+    // Step 1: Folder-level MOVE detection (only when remote layout mirrors local directories, i.e. !cat_files).
+    if !cat_files {
+        let mut candidate_dir_pairs: HashSet<(String, String)> = HashSet::new();
+        for (old_rel, old_entry) in &safe_vanished {
+            for (new_rel, new_sha) in &candidate_new {
+                if old_entry.sha256 == *new_sha {
+                    if let Some((old_dir, new_dir)) = infer_dir_rename_pair(old_rel, new_rel) {
+                        candidate_dir_pairs.insert((old_dir, new_dir));
+                    }
+                }
+            }
+        }
+
+        // Validate candidate directory pairs (shortest/outermost first so outer renames subsume inner ones).
+        let mut sorted_pairs: Vec<(String, String)> = candidate_dir_pairs.into_iter().collect();
+        sorted_pairs.sort_by(|a, b| {
+            a.0.matches('/')
+                .count()
+                .cmp(&b.0.matches('/').count())
+                .then_with(|| a.0.len().cmp(&b.0.len()))
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
+
+        let mut accepted_old_dirs: Vec<String> = Vec::new();
+        let mut accepted_new_dirs: Vec<String> = Vec::new();
+
+        for (old_dir, new_dir) in sorted_pairs {
+            if old_dir.is_empty() || new_dir.is_empty() || old_dir == new_dir {
+                continue;
+            }
+            let old_prefix = format!("{old_dir}/");
+            let new_prefix = format!("{new_dir}/");
+            // RFC 4918: cannot MOVE a directory into its own descendant or ancestor.
+            if new_dir.starts_with(&old_prefix) || old_dir.starts_with(&new_prefix) {
+                continue;
+            }
+            // Skip if already covered by an outer accepted directory move or overlapping destination.
+            if accepted_old_dirs.iter().any(|d| {
+                old_dir == *d
+                    || old_dir.starts_with(&format!("{d}/"))
+                    || d.starts_with(&old_prefix)
+            }) {
+                continue;
+            }
+            if accepted_new_dirs.iter().any(|d| {
+                new_dir == *d
+                    || new_dir.starts_with(&format!("{d}/"))
+                    || d.starts_with(&new_prefix)
+            }) {
+                continue;
+            }
+            // 1) No surviving local file may still exist under old_dir/.
+            if local_sha_by_rel.keys().any(|r| r.starts_with(&old_prefix)) {
+                continue;
+            }
+            // 2) No protected / remote-modified / encrypted file may exist under old_dir/.
+            if protected_vanished.iter().any(|r| r.starts_with(&old_prefix)) {
+                continue;
+            }
+            // 3) No existing remote file or tracked dir may already occupy new_dir/.
+            if folder_manifest.files.keys().any(|r| r.starts_with(&new_prefix))
+                || folder_manifest
+                    .dirs
+                    .iter()
+                    .any(|d| d == &new_dir || d.starts_with(&new_prefix))
+            {
+                continue;
+            }
+
+            let mut unchanged_files: Vec<(String, String)> = Vec::new();
+            let mut deleted_inside: Vec<String> = Vec::new();
+            let mut old_under_dir: Vec<(String, &SyncFileManifestEntry)> = safe_vanished
+                .iter()
+                .filter(|(r, _)| r.starts_with(&old_prefix))
+                .map(|(r, e)| (r.clone(), *e))
+                .collect();
+            old_under_dir.sort_by(|a, b| a.0.cmp(&b.0));
+
+            let mut layout_mismatch = false;
+            for (old_rel, old_entry) in &old_under_dir {
+                // Ensure the remote object actually lives at old_rel (not a stale categorized path).
+                if old_entry.remote_rel != *old_rel {
+                    layout_mismatch = true;
+                    break;
+                }
+                let sub = &old_rel[old_prefix.len()..];
+                let mapped_new = format!("{new_prefix}{sub}");
+                if let Some(new_sha) = candidate_new.get(&mapped_new) {
+                    if *new_sha == old_entry.sha256 {
+                        unchanged_files.push((old_rel.clone(), mapped_new));
+                    }
+                    // else: file at mapped_new was modified locally while offline -> folder MOVE
+                    // brings the directory over and the upload loop overwrites only this file!
+                } else if local_sha_by_rel.contains_key(mapped_new.as_str()) {
+                    // `mapped_new` exists locally but was excluded from `candidate_new`
+                    // (e.g. conflict-blocked or remotely removed): abort folder MOVE so we
+                    // never physically move an untracked/conflicting object onto WebDAV.
+                    layout_mismatch = true;
+                    break;
+                } else {
+                    deleted_inside.push(old_rel.clone());
+                }
+            }
+            if layout_mismatch || unchanged_files.is_empty() {
+                continue;
+            }
+
+            // Include historically tombstoned entries under `old_dir/` so they are
+            // deleted + re-tombstoned under `new_dir/` and can never resurrect on pull.
+            for tomb_rel in folder_manifest.tombstones.keys() {
+                if tomb_rel.starts_with(&old_prefix) {
+                    let sub = &tomb_rel[old_prefix.len()..];
+                    let mapped_new = format!("{new_prefix}{sub}");
+                    if !local_sha_by_rel.contains_key(mapped_new.as_str())
+                        && !deleted_inside.contains(tomb_rel)
+                    {
+                        deleted_inside.push(tomb_rel.clone());
+                    }
+                }
+            }
+            deleted_inside.sort();
+
+            for (old_rel, _) in &old_under_dir {
+                claimed_old.insert(old_rel.clone());
+            }
+            for (_, new_rel) in &unchanged_files {
+                claimed_new.insert(new_rel.clone());
+            }
+            accepted_old_dirs.push(old_dir.clone());
+            accepted_new_dirs.push(new_dir.clone());
+            plan.dir_moves.push(WebdavDirMovePlan {
+                old_dir,
+                new_dir,
+                unchanged_files,
+                deleted_inside,
+            });
+        }
+    }
+
+    // Step 2: Individual file MOVE for remaining 1-to-1 SHA-256 matches.
+    let occupied_remote_rels: HashSet<&str> = folder_manifest
+        .files
+        .values()
+        .map(|e| e.remote_rel.as_str())
+        .collect();
+    let mut new_by_sha: HashMap<&str, Vec<&String>> = HashMap::new();
+    for (new_rel, sha) in &candidate_new {
+        if claimed_new.contains(new_rel) || sha.is_empty() {
+            continue;
+        }
+        new_by_sha.entry(sha.as_str()).or_default().push(new_rel);
+    }
+
+    for (old_rel, old_entry) in &safe_vanished {
+        if claimed_old.contains(old_rel) || old_entry.sha256.is_empty() {
+            continue;
+        }
+        let Some(cands) = new_by_sha.get(old_entry.sha256.as_str()) else {
+            continue;
+        };
+        let old_leaf = old_rel.rsplit('/').next().unwrap_or(old_rel.as_str());
+        let old_parent = old_rel.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+        let mut avail: Vec<&String> = cands
+            .iter()
+            .copied()
+            .filter(|c| !claimed_new.contains(*c))
+            .collect();
+        avail.sort();
+        let chosen = avail
+            .iter()
+            .copied()
+            .find(|c| c.rsplit('/').next().unwrap_or(c.as_str()) == old_leaf)
+            .or_else(|| {
+                avail
+                    .iter()
+                    .copied()
+                    .find(|c| c.rsplit_once('/').map(|(p, _)| p).unwrap_or("") == old_parent)
+            })
+            .or_else(|| avail.first().copied());
+        if let Some(new_rel) = chosen {
+            let new_remote_rel = map_categorized_rel_path(new_rel, cat_files);
+            if old_entry.remote_rel != new_remote_rel
+                && !occupied_remote_rels.contains(new_remote_rel.as_str())
+            {
+                claimed_old.insert(old_rel.clone());
+                claimed_new.insert(new_rel.clone());
+                plan.file_moves.push(WebdavFileMovePlan {
+                    old_rel: old_rel.clone(),
+                    new_rel: new_rel.clone(),
+                    old_remote_rel: old_entry.remote_rel.clone(),
+                    new_remote_rel,
+                });
+            }
+        }
+    }
+
+    plan
+}
+
 /// #675 — Sync `.solomd/order.json` and `.solomd/sort.json` across devices so
 /// file-tree manual order and sort mode remain identical after cloud sync.
 fn is_sync_tree_meta(path: &Path) -> bool {
@@ -5227,7 +5603,7 @@ async fn webdav_push_workspace_inner(
 
     // #782 — Repair Upload pre-flight check: verify remote manifest has NO unpulled updates
     // from other devices first, then collect the actual live file inventory on WebDAV.
-    let live_remote_rels: Option<HashSet<String>> = if repair_mode {
+    let mut live_remote_rels: Option<HashSet<String>> = if repair_mode {
         if remote_had_manifest {
             let check = detect_unpulled_remote_updates(
                 Some(&folder_manifest),
@@ -5300,12 +5676,220 @@ async fn webdav_push_workspace_inner(
     );
 
     let mut uploaded = 0usize;
+    let mut moved_dirs = 0usize;
+    let mut moved_files = 0usize;
     let mut repaired = 0usize;
     let mut skipped = 0usize;
     let mut remote_updates_available = 0usize;
     let mut conflict_blocked: Vec<String> = Vec::new();
     let mut uploaded_rels: HashSet<String> = HashSet::new();
     let mut new_files_map = BTreeMap::new();
+
+    // #903 — Before uploading new files, detect renamed folders/files whose
+    // content SHA-256 matches the remote baseline and issue server-side WebDAV
+    // `MOVE` so unchanged files are reused without re-uploading.
+    let mut moved_unchanged_map: HashMap<String, SyncFileManifestEntry> = HashMap::new();
+    if !repair_mode && !use_encryption {
+        let local_sha_pairs: Vec<(String, String)> = local_entries
+            .iter()
+            .map(|(rel, _, _, sha)| (rel.clone(), sha.clone()))
+            .collect();
+        let move_plan = plan_webdav_push_moves(
+            &local_sha_pairs,
+            &folder_manifest,
+            local_base.as_ref(),
+            &local_renamed_blocked,
+            cat_files,
+            use_encryption,
+            &this_client_id,
+        );
+
+        for dm in &move_plan.dir_moves {
+            if let Some((parent, _)) = dm.new_dir.rsplit_once('/') {
+                let _ = ensure_remote_dir(
+                    &client,
+                    &url,
+                    &target_remote,
+                    parent,
+                    username.trim(),
+                    password.as_str(),
+                    &mut created_dirs,
+                )
+                .await;
+            }
+            emit_sync_progress(
+                "webdav",
+                "push",
+                0,
+                total_files.max(1),
+                format!("正在云端改名目录: {} ➜ {}", dm.old_dir, dm.new_dir),
+            );
+            if webdav_move_item(
+                &client,
+                &url,
+                &target_remote,
+                &dm.old_dir,
+                &dm.new_dir,
+                true,
+                username.trim(),
+                password.as_str(),
+            )
+            .await?
+            {
+                moved_dirs += 1;
+                let now = now_unix_secs();
+                for (old_rel, new_rel) in &dm.unchanged_files {
+                    if let Some(old_entry) = folder_manifest.files.get(old_rel) {
+                        let new_remote_rel = map_categorized_rel_path(new_rel, cat_files);
+                        let (next_rev, prev_sha256) = next_entry_revision(
+                            Some(old_entry),
+                            local_base.as_ref().and_then(|b| b.files.get(old_rel)),
+                            folder_manifest.tombstones.get(new_rel),
+                            local_base.as_ref().and_then(|b| b.tombstones.get(new_rel)),
+                        );
+                        moved_unchanged_map.insert(
+                            new_rel.clone(),
+                            SyncFileManifestEntry {
+                                local_rel: new_rel.clone(),
+                                remote_rel: new_remote_rel.clone(),
+                                sha256: old_entry.sha256.clone(),
+                                size: old_entry.size,
+                                updated_at: now,
+                                encrypted: false,
+                                client_id: Some(this_client_id.clone()),
+                                rev: next_rev,
+                                prev_sha256,
+                            },
+                        );
+                        if let Some(ref mut live) = live_remote_rels {
+                            live.remove(&old_entry.remote_rel);
+                            live.insert(new_remote_rel);
+                        }
+                    }
+                }
+                // Best-effort remove files that lived inside old_dir/ (offline-deleted or
+                // historically tombstoned) AND write tombstones under new_dir/ so even if
+                // DELETE returns 404/error, pull will never resurrect zombie files.
+                let old_prefix = format!("{}/", dm.old_dir);
+                let new_prefix = format!("{}/", dm.new_dir);
+                for del_old_rel in &dm.deleted_inside {
+                    if let Some(sub) = del_old_rel.strip_prefix(&old_prefix) {
+                        let orphan_remote = format!("{new_prefix}{sub}");
+                        let orphan_url = build_target_url(&url, &target_remote, &orphan_remote);
+                        let _ = client
+                            .delete(&orphan_url)
+                            .basic_auth(username.trim(), Some(password.as_str()))
+                            .send()
+                            .await;
+                        let prev_sha = folder_manifest
+                            .files
+                            .get(del_old_rel)
+                            .map(|e| e.sha256.clone())
+                            .or_else(|| {
+                                folder_manifest
+                                    .tombstones
+                                    .get(del_old_rel)
+                                    .map(|t| t.deleted_sha256.clone())
+                            })
+                            .unwrap_or_default();
+                        let prev_rev = folder_manifest
+                            .tombstones
+                            .get(&orphan_remote)
+                            .map(|t| t.deleted_rev)
+                            .unwrap_or(0)
+                            .max(
+                                folder_manifest
+                                    .tombstones
+                                    .get(del_old_rel)
+                                    .map(|t| t.deleted_rev)
+                                    .unwrap_or(0),
+                            );
+                        folder_manifest.tombstones.insert(
+                            orphan_remote,
+                            ManifestTombstone {
+                                deleted_at: now,
+                                deleted_sha256: prev_sha,
+                                deleted_rev: prev_rev + 1,
+                                client_id: Some(this_client_id.clone()),
+                            },
+                        );
+                    }
+                }
+                append_sync_log(
+                    "webdav",
+                    "push",
+                    &format!(
+                        "📁 云端目录改名（免重复上传）：{} ➜ {}（复用 {} 个未改动文件）",
+                        dm.old_dir,
+                        dm.new_dir,
+                        dm.unchanged_files.len()
+                    ),
+                );
+            }
+        }
+
+        for fm in &move_plan.file_moves {
+            if let Some((parent, _)) = fm.new_remote_rel.rsplit_once('/') {
+                let _ = ensure_remote_dir(
+                    &client,
+                    &url,
+                    &target_remote,
+                    parent,
+                    username.trim(),
+                    password.as_str(),
+                    &mut created_dirs,
+                )
+                .await;
+            }
+            if webdav_move_item(
+                &client,
+                &url,
+                &target_remote,
+                &fm.old_remote_rel,
+                &fm.new_remote_rel,
+                false,
+                username.trim(),
+                password.as_str(),
+            )
+            .await?
+            {
+                if let Some(old_entry) = folder_manifest.files.get(&fm.old_rel) {
+                    let (next_rev, prev_sha256) = next_entry_revision(
+                        Some(old_entry),
+                        local_base.as_ref().and_then(|b| b.files.get(&fm.old_rel)),
+                        folder_manifest.tombstones.get(&fm.new_rel),
+                        local_base.as_ref().and_then(|b| b.tombstones.get(&fm.new_rel)),
+                    );
+                    moved_unchanged_map.insert(
+                        fm.new_rel.clone(),
+                        SyncFileManifestEntry {
+                            local_rel: fm.new_rel.clone(),
+                            remote_rel: fm.new_remote_rel.clone(),
+                            sha256: old_entry.sha256.clone(),
+                            size: old_entry.size,
+                            updated_at: now_unix_secs(),
+                            encrypted: false,
+                            client_id: Some(this_client_id.clone()),
+                            rev: next_rev,
+                            prev_sha256,
+                        },
+                    );
+                    if let Some(ref mut live) = live_remote_rels {
+                        live.remove(&fm.old_remote_rel);
+                        live.insert(fm.new_remote_rel.clone());
+                    }
+                    append_sync_log(
+                        "webdav",
+                        "push",
+                        &format!(
+                            "📄 云端文件改名（免重复上传）：{} ➜ {}",
+                            fm.old_rel, fm.new_rel
+                        ),
+                    );
+                }
+            }
+        }
+    }
 
     for (idx, (rel, _full_path, plain_bytes, sha)) in local_entries.into_iter().enumerate() {
         let cat_rel = map_categorized_rel_path(&rel, cat_files);
@@ -5314,6 +5898,21 @@ async fn webdav_push_workspace_inner(
         } else {
             cat_rel.clone()
         };
+
+        if let Some(moved_entry) = moved_unchanged_map.remove(&rel) {
+            new_files_map.insert(rel.clone(), moved_entry);
+            uploaded_rels.insert(rel.clone());
+            moved_files += 1;
+            skipped += 1;
+            emit_sync_progress(
+                "webdav",
+                "push",
+                idx + 1,
+                total_files.max(1),
+                format!("[{}/{}] 云端改名复用（免上传）: {rel}", idx + 1, total_files),
+            );
+            continue;
+        }
 
         if let Some(old_rel) = local_renamed_blocked.get(&rel) {
             skipped += 1;
@@ -5536,6 +6135,16 @@ async fn webdav_push_workspace_inner(
         &folder_manifest.renames,
     );
 
+    // #817/#818 parity — When every candidate change was blocked by a remote
+    // conflict and nothing was uploaded or moved, abort BEFORE overwriting
+    // local_base or cloud manifest.json so follow-up pull still detects conflicts.
+    if !conflict_blocked.is_empty() && uploaded == 0 && moved_files == 0 {
+        let err_msg =
+            format_push_conflict_error_detailed(&conflict_blocked, &rename_conflicts, uploaded);
+        emit_sync_progress("webdav", "push", 100, 100, &err_msg);
+        return Err(err_msg);
+    }
+
     folder_manifest.version = 2;
     folder_manifest.workspace_name = workspace_folder_name(&ws_path);
     folder_manifest.updated_at = now_unix_secs();
@@ -5581,6 +6190,11 @@ async fn webdav_push_workspace_inner(
         format!("WebDAV 修复性上传完成：补齐云端缺失文件 {repaired} 个，共上传 {uploaded} 个文件，跳过已一致 {skipped} 个（{target_remote}）")
     } else if use_encryption {
         format!("已端到端加密上传 {uploaded} 个文件到 WebDAV ({target_remote}，跳过未改动 {skipped} 个)")
+    } else if moved_files > 0 {
+        format!(
+            "已增量同步到 WebDAV ({target_remote})：云端改名复用 {moved_files} 个文件（{moved_dirs} 个目录，免重复上传），上传 {uploaded} 个文件，跳过未改动 {} 个",
+            skipped.saturating_sub(moved_files)
+        )
     } else {
         format!("已增量同步 {uploaded} 个文件到 WebDAV ({target_remote}，跳过未改动 {skipped} 个)")
     };
@@ -14466,6 +15080,175 @@ async fn cloud_api_pull_workspace_inner(
     })
 }
 
+/// #903 — Result of checking whether a local file/folder has unsynced edits
+/// compared to `.solomd-sync/manifest.json` before allowing an online rename.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LocalUnsyncedCheckResult {
+    pub has_unsynced: bool,
+    pub unsynced_files: Vec<String>,
+    pub has_pending_push: bool,
+}
+
+/// #903 — Lightweight local pre-rename check comparing local files under
+/// `target_path` against `.solomd-sync/manifest.json`. Returns unsynced file
+/// paths so online rename can ask the user to sync first before moving a folder.
+#[tauri::command]
+pub fn sync_check_local_unsynced_under_path(
+    workspace: String,
+    target_path: String,
+    is_dir: bool,
+) -> Result<LocalUnsyncedCheckResult, String> {
+    let ws = validate_workspace_dir(&workspace, "Workspace not found")?;
+    let has_pending_push = has_pending_local_push(&ws);
+    let Some(local_base) = read_local_base_manifest(&ws) else {
+        return Ok(LocalUnsyncedCheckResult {
+            has_unsynced: false,
+            unsynced_files: Vec::new(),
+            has_pending_push,
+        });
+    };
+
+    let target_trimmed = target_path.trim().trim_end_matches(['/', '\\']);
+    let target_p = Path::new(target_trimmed);
+    let rel_path = match target_p.strip_prefix(&ws) {
+        Ok(r) => r
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/"),
+        Err(_) => {
+            // Component-wise case-insensitive prefix strip (safe for all Unicode chars,
+            // never slices a UTF-8 string using lowercase byte lengths).
+            let ws_segs: Vec<String> = workspace
+                .trim()
+                .replace('\\', "/")
+                .trim_end_matches('/')
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .collect();
+            let t_segs: Vec<String> = target_trimmed
+                .replace('\\', "/")
+                .split('/')
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .collect();
+            if t_segs.len() > ws_segs.len()
+                && ws_segs
+                    .iter()
+                    .zip(t_segs.iter())
+                    .all(|(a, b)| a.to_lowercase() == b.to_lowercase())
+            {
+                t_segs[ws_segs.len()..].join("/")
+            } else {
+                return Ok(LocalUnsyncedCheckResult {
+                    has_unsynced: false,
+                    unsynced_files: Vec::new(),
+                    has_pending_push,
+                });
+            }
+        }
+    };
+    let rel_path = rel_path.trim_matches('/').to_string();
+    if rel_path.is_empty() {
+        return Ok(LocalUnsyncedCheckResult {
+            has_unsynced: false,
+            unsynced_files: Vec::new(),
+            has_pending_push,
+        });
+    }
+
+    let lookup_base = |rel: &str| -> Option<&SyncFileManifestEntry> {
+        if let Some(e) = local_base.files.get(rel) {
+            return Some(e);
+        }
+        if cfg!(windows) {
+            let low = rel.to_lowercase();
+            return local_base
+                .files
+                .iter()
+                .find(|(k, _)| k.to_lowercase() == low)
+                .map(|(_, v)| v);
+        }
+        None
+    };
+
+    let mut unsynced: Vec<String> = Vec::new();
+    let dir_prefix = format!("{rel_path}/");
+    let dir_prefix_low = dir_prefix.to_lowercase();
+    let under_dir = |rel: &str| -> bool {
+        if cfg!(windows) {
+            rel.to_lowercase().starts_with(&dir_prefix_low)
+        } else {
+            rel.starts_with(&dir_prefix)
+        }
+    };
+
+    if is_dir {
+        let mut all_local = Vec::new();
+        collect_local_files(&ws, &ws, &mut all_local);
+        let mut seen_local: HashSet<String> = HashSet::new();
+        for (rel, full_path) in all_local {
+            if !under_dir(&rel) || is_sync_tree_meta(Path::new(&rel)) {
+                continue;
+            }
+            seen_local.insert(if cfg!(windows) { rel.to_lowercase() } else { rel.clone() });
+            match lookup_base(&rel) {
+                None => unsynced.push(rel),
+                Some(base_entry) => {
+                    let meta_len = std::fs::metadata(&full_path).map(|m| m.len()).unwrap_or(u64::MAX);
+                    if meta_len != base_entry.size {
+                        unsynced.push(rel);
+                    } else if let Ok(bytes) = std::fs::read(&full_path) {
+                        if sha256_hex(&bytes) != base_entry.sha256 {
+                            unsynced.push(rel);
+                        }
+                    }
+                }
+            }
+        }
+        // Files tracked under this folder in local_base that were deleted locally without syncing.
+        for base_rel in local_base.files.keys() {
+            let key = if cfg!(windows) {
+                base_rel.to_lowercase()
+            } else {
+                base_rel.clone()
+            };
+            if under_dir(base_rel)
+                && !is_sync_tree_meta(Path::new(base_rel))
+                && !seen_local.contains(&key)
+            {
+                unsynced.push(base_rel.clone());
+            }
+        }
+    } else if !is_sync_tree_meta(Path::new(&rel_path))
+        && target_p.is_file()
+        && should_sync_file(target_p)
+    {
+        match lookup_base(&rel_path) {
+            None => unsynced.push(rel_path),
+            Some(base_entry) => {
+                let meta_len = std::fs::metadata(target_p).map(|m| m.len()).unwrap_or(u64::MAX);
+                if meta_len != base_entry.size {
+                    unsynced.push(rel_path);
+                } else if let Ok(bytes) = std::fs::read(target_p) {
+                    if sha256_hex(&bytes) != base_entry.sha256 {
+                        unsynced.push(rel_path);
+                    }
+                }
+            }
+        }
+    }
+
+    unsynced.sort();
+    unsynced.dedup();
+    Ok(LocalUnsyncedCheckResult {
+        has_unsynced: !unsynced.is_empty(),
+        unsynced_files: unsynced,
+        has_pending_push,
+    })
+}
+
 /// #786 / #787 — Lightweight pre-rename cloud freshness check called by FileTree
 /// before committing a file or directory rename. Fetches only the active backend's
 /// `manifest.json` and checks whether another device has modified/added/renamed any
@@ -17913,5 +18696,414 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn issue_903_plan_webdav_push_moves_detects_folder_and_file_renames_safely() {
+        let sha_a = sha256_hex(b"unchanged A");
+        let sha_b = sha256_hex(b"unchanged B");
+        let sha_mod_old = sha256_hex(b"old C");
+        let sha_mod_new = sha256_hex(b"edited C");
+        let sha_del = sha256_hex(b"deleted D");
+        let sha_solo = sha256_hex(b"solo note");
+
+        let mut manifest = SyncFolderManifest::default();
+        for (rel, sha) in [
+            ("docs/a.md", &sha_a),
+            ("docs/sub/b.md", &sha_b),
+            ("docs/c.md", &sha_mod_old),
+            ("docs/d.md", &sha_del),
+            ("old_solo.md", &sha_solo),
+        ] {
+            manifest.files.insert(
+                rel.into(),
+                SyncFileManifestEntry {
+                    local_rel: rel.into(),
+                    remote_rel: rel.into(),
+                    sha256: sha.clone(),
+                    size: 16,
+                    ..Default::default()
+                },
+            );
+        }
+        let base = manifest.clone();
+
+        // Offline: renamed docs/ -> archive/, edited c.md, deleted d.md, renamed old_solo.md -> new_solo.md
+        let local_entries = vec![
+            ("archive/a.md".to_string(), sha_a.clone()),
+            ("archive/sub/b.md".to_string(), sha_b.clone()),
+            ("archive/c.md".to_string(), sha_mod_new.clone()),
+            ("new_solo.md".to_string(), sha_solo.clone()),
+        ];
+
+        let plan = plan_webdav_push_moves(
+            &local_entries,
+            &manifest,
+            Some(&base),
+            &BTreeMap::new(),
+            false,
+            false,
+            "client-a",
+        );
+
+        assert_eq!(plan.dir_moves.len(), 1);
+        assert_eq!(plan.dir_moves[0].old_dir, "docs");
+        assert_eq!(plan.dir_moves[0].new_dir, "archive");
+        assert_eq!(
+            plan.dir_moves[0].unchanged_files,
+            vec![
+                ("docs/a.md".to_string(), "archive/a.md".to_string()),
+                ("docs/sub/b.md".to_string(), "archive/sub/b.md".to_string()),
+            ]
+        );
+        assert_eq!(plan.dir_moves[0].deleted_inside, vec!["docs/d.md".to_string()]);
+        assert_eq!(plan.file_moves.len(), 1);
+        assert_eq!(plan.file_moves[0].old_rel, "old_solo.md");
+        assert_eq!(plan.file_moves[0].new_rel, "new_solo.md");
+
+        // Encrypted mode must return an empty plan (AEAD binds local_rel as AAD).
+        let enc_plan = plan_webdav_push_moves(
+            &local_entries,
+            &manifest,
+            Some(&base),
+            &BTreeMap::new(),
+            false,
+            true,
+            "client-a",
+        );
+        assert!(enc_plan.dir_moves.is_empty());
+        assert!(enc_plan.file_moves.is_empty());
+
+        // Must NOT issue folder MOVE if another device updated a file inside old_dir.
+        let mut remote_modified = manifest.clone();
+        remote_modified.files.get_mut("docs/a.md").unwrap().sha256 = sha256_hex(b"peer edit");
+        remote_modified.files.get_mut("docs/a.md").unwrap().client_id = Some("client-b".into());
+        let blocked_plan = plan_webdav_push_moves(
+            &local_entries,
+            &remote_modified,
+            Some(&base),
+            &BTreeMap::new(),
+            false,
+            false,
+            "client-a",
+        );
+        assert!(blocked_plan.dir_moves.is_empty());
+    }
+
+    #[test]
+    fn issue_903_sync_check_local_unsynced_under_path_reports_dirty_added_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        std::fs::create_dir_all(ws.join("folder")).unwrap();
+        std::fs::write(ws.join("folder/a.md"), b"hello").unwrap();
+        std::fs::write(ws.join("folder/b.md"), b"world").unwrap();
+
+        let mut base = SyncFolderManifest::default();
+        base.files.insert(
+            "folder/a.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "folder/a.md".into(),
+                remote_rel: "folder/a.md".into(),
+                sha256: sha256_hex(b"hello"),
+                size: 5,
+                ..Default::default()
+            },
+        );
+        base.files.insert(
+            "folder/b.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "folder/b.md".into(),
+                remote_rel: "folder/b.md".into(),
+                sha256: sha256_hex(b"world"),
+                size: 5,
+                ..Default::default()
+            },
+        );
+        write_local_base_manifest(ws, &base);
+
+        // Clean state: nothing unsynced.
+        let clean = sync_check_local_unsynced_under_path(
+            ws.to_string_lossy().into_owned(),
+            ws.join("folder").to_string_lossy().into_owned(),
+            true,
+        )
+        .unwrap();
+        assert!(!clean.has_unsynced);
+        assert!(clean.unsynced_files.is_empty());
+
+        // Modify a.md and add c.md -> both reported as unsynced.
+        std::fs::write(ws.join("folder/a.md"), b"hello edited").unwrap();
+        std::fs::write(ws.join("folder/c.md"), b"new file").unwrap();
+        let dirty = sync_check_local_unsynced_under_path(
+            ws.to_string_lossy().into_owned(),
+            ws.join("folder").to_string_lossy().into_owned(),
+            true,
+        )
+        .unwrap();
+        assert!(dirty.has_unsynced);
+        assert_eq!(
+            dirty.unsynced_files,
+            vec!["folder/a.md".to_string(), "folder/c.md".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn issue_903_webdav_folder_rename_uses_http_move_and_skips_unchanged_puts() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        #[derive(Default)]
+        struct MockDavState {
+            files: HashMap<String, Vec<u8>>,
+            requests: Vec<(String, String)>,
+            reject_move_405: bool,
+        }
+
+        async fn spawn_mock_webdav(
+            state: std::sync::Arc<std::sync::Mutex<MockDavState>>,
+        ) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            tokio::spawn(async move {
+                loop {
+                    let Ok((mut stream, _)) = listener.accept().await else {
+                        break;
+                    };
+                    let state = state.clone();
+                    tokio::spawn(async move {
+                        let mut buf = Vec::new();
+                        let mut tmp = [0u8; 4096];
+                        let header_end;
+                        loop {
+                            let Ok(n) = stream.read(&mut tmp).await else {
+                                return;
+                            };
+                            if n == 0 {
+                                return;
+                            }
+                            buf.extend_from_slice(&tmp[..n]);
+                            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                header_end = pos + 4;
+                                break;
+                            }
+                        }
+                        let header_str = String::from_utf8_lossy(&buf[..header_end]).to_string();
+                        let mut lines = header_str.lines();
+                        let req_line = lines.next().unwrap_or("");
+                        let mut parts = req_line.split_whitespace();
+                        let method = parts.next().unwrap_or("GET").to_string();
+                        let path = parts.next().unwrap_or("/").to_string();
+                        let mut content_len = 0usize;
+                        let mut destination: Option<String> = None;
+                        for line in lines {
+                            if let Some((k, v)) = line.split_once(':') {
+                                let kl = k.trim().to_ascii_lowercase();
+                                if kl == "content-length" {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                } else if kl == "destination" {
+                                    destination = Some(v.trim().to_string());
+                                }
+                            }
+                        }
+                        while buf.len() < header_end + content_len {
+                            let Ok(n) = stream.read(&mut tmp).await else {
+                                break;
+                            };
+                            if n == 0 {
+                                break;
+                            }
+                            buf.extend_from_slice(&tmp[..n]);
+                        }
+                        let body = buf[header_end..(header_end + content_len).min(buf.len())].to_vec();
+
+                        let (status, resp_body) = {
+                            let mut st = state.lock().unwrap();
+                            st.requests.push((method.clone(), path.clone()));
+                            match method.as_str() {
+                                "MKCOL" => ("201 Created", Vec::new()),
+                                "PUT" => {
+                                    st.files.insert(path.clone(), body);
+                                    ("201 Created", Vec::new())
+                                }
+                                "GET" => {
+                                    if let Some(b) = st.files.get(&path) {
+                                        ("200 OK", b.clone())
+                                    } else {
+                                        ("404 Not Found", Vec::new())
+                                    }
+                                }
+                                "DELETE" => {
+                                    st.files.remove(&path);
+                                    ("204 No Content", Vec::new())
+                                }
+                                "PROPFIND" => {
+                                    // Minimal multistatus listing files under `path`
+                                    let prefix = if path.ends_with('/') {
+                                        path.clone()
+                                    } else {
+                                        format!("{path}/")
+                                    };
+                                    let mut xml = String::from(
+                                        r#"<?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:">"#,
+                                    );
+                                    for k in st.files.keys() {
+                                        if k.starts_with(&prefix) {
+                                            xml.push_str(&format!(
+                                                "<d:response><d:href>{k}</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                                            ));
+                                        }
+                                    }
+                                    xml.push_str("</d:multistatus>");
+                                    ("207 Multi-Status", xml.into_bytes())
+                                }
+                                "MOVE" => {
+                                    if st.reject_move_405 {
+                                        ("405 Method Not Allowed", Vec::new())
+                                    } else if let Some(dest) = destination {
+                                        let dst_path = dest
+                                            .splitn(4, '/')
+                                            .nth(3)
+                                            .map(|p| format!("/{p}"))
+                                            .unwrap_or(dest);
+                                        let src_clean = path.trim_end_matches('/').to_string();
+                                        let dst_clean = dst_path.trim_end_matches('/').to_string();
+                                        let moved: Vec<(String, Vec<u8>)> = st
+                                            .files
+                                            .iter()
+                                            .filter(|(k, _)| {
+                                                *k == &src_clean
+                                                    || k.starts_with(&format!("{src_clean}/"))
+                                            })
+                                            .map(|(k, v)| (k.clone(), v.clone()))
+                                            .collect();
+                                        for (k, _) in &moved {
+                                            st.files.remove(k);
+                                        }
+                                        for (k, v) in moved {
+                                            let suffix = &k[src_clean.len()..];
+                                            st.files.insert(format!("{dst_clean}{suffix}"), v);
+                                        }
+                                        ("201 Created", Vec::new())
+                                    } else {
+                                        ("400 Bad Request", Vec::new())
+                                    }
+                                }
+                                _ => ("405 Method Not Allowed", Vec::new()),
+                            }
+                        };
+
+                        let response = format!(
+                            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            resp_body.len()
+                        );
+                        let _ = stream.write_all(response.as_bytes()).await;
+                        let _ = stream.write_all(&resp_body).await;
+                        let _ = stream.shutdown().await;
+                    });
+                }
+            });
+            format!("http://127.0.0.1:{}", addr.port())
+        }
+
+        // Scenario 1: Initial push -> rename folder + edit 1 file -> second push uses MOVE & skips unchanged PUTs.
+        let state = std::sync::Arc::new(std::sync::Mutex::new(MockDavState::default()));
+        let base_url = spawn_mock_webdav(state.clone()).await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        std::fs::create_dir_all(ws.join("notes")).unwrap();
+        std::fs::write(ws.join("notes/keep1.md"), b"unchanged content 1").unwrap();
+        std::fs::write(ws.join("notes/keep2.md"), b"unchanged content 2").unwrap();
+        std::fs::write(ws.join("notes/editme.md"), b"version 1").unwrap();
+        std::fs::write(ws.join("notes/removeme.md"), b"gone offline").unwrap();
+
+        let r1 = webdav_push_workspace_inner(
+            ws.to_string_lossy().into_owned(),
+            base_url.clone(),
+            "u".into(),
+            "p".into(),
+            "/SoloMD".into(),
+            Some(false),
+            None,
+            Some(false),
+            Some(false),
+            Some(5),
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r1.uploaded, 4);
+
+        // Simulate offline folder rename + 1 edit + 1 delete.
+        std::fs::rename(ws.join("notes"), ws.join("renamed_notes")).unwrap();
+        std::fs::write(ws.join("renamed_notes/editme.md"), b"version 2 edited").unwrap();
+        std::fs::remove_file(ws.join("renamed_notes/removeme.md")).unwrap();
+        state.lock().unwrap().requests.clear();
+
+        let r2 = webdav_push_workspace_inner(
+            ws.to_string_lossy().into_owned(),
+            base_url.clone(),
+            "u".into(),
+            "p".into(),
+            "/SoloMD".into(),
+            Some(false),
+            None,
+            Some(false),
+            Some(false),
+            Some(5),
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+
+        // Only `renamed_notes/editme.md` should have been PUT; `keep1.md` & `keep2.md` moved via MOVE!
+        assert_eq!(r2.uploaded, 1, "only modified file inside renamed folder should upload");
+        let st = state.lock().unwrap();
+        assert!(
+            st.requests
+                .iter()
+                .any(|(m, p)| m == "MOVE" && p.ends_with("/SoloMD/notes/")),
+            "expected WebDAV MOVE on /SoloMD/notes/, got: {:?}",
+            st.requests
+        );
+        assert!(
+            !st.requests
+                .iter()
+                .any(|(m, p)| m == "PUT" && (p.contains("keep1.md") || p.contains("keep2.md"))),
+            "unchanged files inside renamed folder must NOT be PUT: {:?}",
+            st.requests
+        );
+        assert!(
+            st.files.contains_key("/SoloMD/renamed_notes/keep1.md")
+                && st.files.contains_key("/SoloMD/renamed_notes/keep2.md")
+                && st.files.get("/SoloMD/renamed_notes/editme.md").map(|v| v.as_slice())
+                    == Some(b"version 2 edited".as_slice())
+                && !st.files.contains_key("/SoloMD/renamed_notes/removeme.md"),
+            "remote files after MOVE + delta PUT + orphan DELETE should match local state"
+        );
+        drop(st);
+
+        // Scenario 2: Server returning 405 on MOVE gracefully falls back to PUT without failing.
+        state.lock().unwrap().reject_move_405 = true;
+        std::fs::rename(ws.join("renamed_notes"), ws.join("fallback_notes")).unwrap();
+        let r3 = webdav_push_workspace_inner(
+            ws.to_string_lossy().into_owned(),
+            base_url,
+            "u".into(),
+            "p".into(),
+            "/SoloMD".into(),
+            Some(false),
+            None,
+            Some(false),
+            Some(false),
+            Some(5),
+            Some(false),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(r3.uploaded, 3, "405 MOVE fallback must upload all 3 files cleanly");
     }
 }

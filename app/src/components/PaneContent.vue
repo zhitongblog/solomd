@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import Editor from './Editor.vue';
 import Preview from './Preview.vue';
 import Minimap from './Minimap.vue';
 import HtmlPreview from './HtmlPreview.vue';
 import ExcalidrawFileView from './ExcalidrawFileView.vue';
+import NoteMindmapView from './NoteMindmapView.vue';
 import { isHtmlTab, shouldShowHtmlEditor, shouldShowHtmlPreview } from '../lib/html-preview';
 import { isExcalidrawTab } from '../lib/excalidraw';
 import { useSettingsStore, clampSplitRatio, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX } from '../stores/settings';
@@ -42,14 +43,25 @@ const isZhLocale = computed(() => (settings.language || '').toLowerCase().starts
 
 const editorRef = ref<InstanceType<typeof Editor> | null>(null);
 const previewRef = ref<InstanceType<typeof Preview> | null>(null);
+const mindmapRef = ref<InstanceType<typeof NoteMindmapView> | null>(null);
 
 const isHtml = computed(() => isHtmlTab(props.tab));
 const isExcalidraw = computed(() => isExcalidrawTab(props.tab));
+const showMindmap = computed(
+  () =>
+    props.tab?.language === 'markdown' &&
+    !isHtml.value &&
+    !isExcalidraw.value &&
+    settings.viewMode === 'mindmap',
+);
 
 const showEditor = computed(() => {
   if (isHtml.value) return shouldShowHtmlEditor(settings.viewMode);
   if (isExcalidraw.value) return settings.viewMode === 'edit' || settings.viewMode === 'split';
-  return props.tab?.language !== 'markdown' || settings.viewMode !== 'preview';
+  return (
+    props.tab?.language !== 'markdown' ||
+    (settings.viewMode !== 'preview' && settings.viewMode !== 'mindmap')
+  );
 });
 // `liveEdit` mode is editor-only for Markdown: the inline-rendered markdown IS
 // the preview, so we don't show the separate Preview pane next to it.
@@ -61,7 +73,8 @@ const showPreview = computed(() => {
   return (
     props.tab?.language === 'markdown' &&
     settings.viewMode !== 'edit' &&
-    settings.viewMode !== 'liveEdit'
+    settings.viewMode !== 'liveEdit' &&
+    settings.viewMode !== 'mindmap'
   );
 });
 
@@ -136,6 +149,10 @@ interface HighlightOptions {
 }
 
 function gotoLine(line: number, highlightQuery?: string, highlightOpts?: HighlightOptions) {
+  if (showMindmap.value) {
+    mindmapRef.value?.scrollToLine(line);
+    return;
+  }
   if (settings.viewMode === 'preview' || settings.viewMode === 'reading') {
     previewRef.value?.scrollToLine(line, highlightQuery, highlightOpts);
   } else {
@@ -145,6 +162,21 @@ function gotoLine(line: number, highlightQuery?: string, highlightOpts?: Highlig
       previewRef.value?.scrollToLine(line, highlightQuery, highlightOpts);
     }
   }
+}
+
+function onMindmapJumpToLine(line: number) {
+  const targetMode =
+    settings.lastNonMindmapViewMode === 'mindmap' ||
+    settings.lastNonMindmapViewMode === 'reading' ||
+    settings.lastNonMindmapViewMode === 'preview'
+      ? 'liveEdit'
+      : settings.lastNonMindmapViewMode;
+  settings.setViewMode(targetMode);
+  void nextTick(() => {
+    setTimeout(() => {
+      gotoLine(line);
+    }, 60);
+  });
 }
 
 // ---- #367 split divider ----
@@ -999,15 +1031,20 @@ function onEditTableEvent(e: Event) {
   ed?.openTableAtCursor?.();
 }
 
-/** Heading folding — same focused-pane routing as find (#fold). */
+/** Heading & code-block folding — same focused-pane routing as find (#fold). */
 function onFoldEvent(e: Event) {
   const { paneId, action, level } = (e as CustomEvent).detail || {};
   if (paneId && paneId !== props.paneId) return;
   if (!paneId && !isFocused.value) return;
+  const act = action || 'toggle';
   const ed = editorRef.value as unknown as {
     applyFold?: (a: string, l?: number) => void;
   } | null;
-  ed?.applyFold?.(action || 'toggle', level);
+  const pv = previewRef.value as unknown as {
+    applyFold?: (a: string, l?: number) => void;
+  } | null;
+  ed?.applyFold?.(act, level);
+  pv?.applyFold?.(act, level);
 }
 
 function onPreviewSearchEvent(e: Event) {
@@ -1093,6 +1130,16 @@ function onPreviewSearchEvent(e: Event) {
       @dblclick="resetSplitRatio"
       @keydown="onDividerKeydown"
     />
+    <div
+      class="pane pane--mindmap"
+      v-if="showMindmap && tab"
+    >
+      <NoteMindmapView
+        ref="mindmapRef"
+        :tab="tab"
+        @jump-to-line="onMindmapJumpToLine"
+      />
+    </div>
     <div
       class="pane pane--preview"
       v-if="showPreview && tab"

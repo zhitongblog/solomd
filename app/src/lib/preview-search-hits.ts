@@ -107,7 +107,7 @@ export function findPreviewHitsInText(
 }
 
 const DEFAULT_SKIP_SELECTOR =
-  '.cm-live-table__cell--editing, .cm-table-source-btn, .plain-block-source-btn, button, script, style, textarea, input';
+  '.cm-live-table__cell--editing, .cm-table-source-btn, .plain-block-source-btn, .preview-fold-badge, .preview-fold-hidden, .code-fold-summary, button, script, style, textarea, input';
 
 /**
  * Unwrap any `<mark class="ps-mark">` elements inside `container` (except inside

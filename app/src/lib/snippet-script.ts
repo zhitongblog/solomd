@@ -492,7 +492,12 @@ export function buildSnippetWindowSrcdoc(html: string): string {
   });
 })();<\/script>`;
   const src = String(html ?? '');
-  if (/<\/body>/i.test(src)) return src.replace(/<\/body>/i, `${bridge}</body>`);
+  // Inject bridge BEFORE user scripts so inline <script> blocks inside <body>
+  // always see `window.solomdWindow` immediately on parse, while keeping
+  // scriptless HTML fragments (`<div>plain</div>`) prefixed cleanly.
+  if (/<head\b[^>]*>/i.test(src)) return src.replace(/<head\b[^>]*>/i, (m) => `${m}${bridge}`);
+  if (/<body\b[^>]*>/i.test(src)) return src.replace(/<body\b[^>]*>/i, (m) => `${m}${bridge}`);
+  if (/<script\b/i.test(src)) return src.replace(/<script\b/i, (m) => `${bridge}${m}`);
   if (/<\/html>/i.test(src)) return src.replace(/<\/html>/i, `${bridge}</html>`);
   return `${src}${bridge}`;
 }

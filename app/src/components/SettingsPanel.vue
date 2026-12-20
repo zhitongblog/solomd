@@ -52,6 +52,7 @@ import {
   normalizeCombo,
   interceptedBindings,
   filterKeyActions,
+  STANDARD_EDITING_CHORDS,
   WRITER_PRESET,
   writerPresetActive,
   VSCODE_PRESET,
@@ -61,6 +62,7 @@ import {
   KEY_CATEGORIES,
   planPreset,
   type KeyActionDef,
+  type KeyCombo,
 } from '../lib/keybindings';
 import { usesCommandKey } from '../lib/platform';
 import { isMasBuild } from '../lib/check-update';
@@ -264,6 +266,13 @@ watch([activeCategory, activeBasicsBranch, activeSyncBranch], () => {
 // ---------------------------------------------------------------------------
 const recordingAction = ref<string | null>(null);
 const recordError = ref<string | null>(null);
+const recordConflict = ref<{
+  combo: KeyCombo;
+  targetId: string;
+  ownerId: string;
+  ownerLabel: string;
+} | null>(null);
+const highlightedKeyId = ref<string | null>(null);
 const macKeys = usesCommandKey();
 
 /** Sixty rows is past what anyone scans — filter by name, id or chord. */
@@ -390,12 +399,56 @@ function undoTyporaPreset(): void {
 
 function startRecording(actionId: string): void {
   recordError.value = null;
+  recordConflict.value = null;
   recordingAction.value = actionId;
   window.addEventListener('keydown', onRecordKey, true);
 }
 function stopRecording(): void {
   recordingAction.value = null;
+  recordError.value = null;
+  recordConflict.value = null;
   window.removeEventListener('keydown', onRecordKey, true);
+}
+function replaceConflictingBinding(): void {
+  const c = recordConflict.value;
+  if (!c) return;
+  settings.setKeybinding(c.ownerId, null);
+  settings.setKeybinding(c.targetId, c.combo);
+  stopRecording();
+}
+function revealConflictingBinding(): void {
+  const c = recordConflict.value;
+  if (!c) return;
+  const ownerId = c.ownerId;
+  stopRecording();
+  keyQuery.value = '';
+  highlightedKeyId.value = ownerId;
+  void nextTick(() => {
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(ownerId) : ownerId.replace(/"/g, '\\"');
+    const row = bodyEl.value?.querySelector<HTMLElement>(`[data-kb-id="${escaped}"]`);
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+  window.setTimeout(() => {
+    if (highlightedKeyId.value === ownerId) highlightedKeyId.value = null;
+  }, 2400);
+}
+function resetKeybindingSafe(action: KeyActionDef): void {
+  const defaults = action.defaults ?? [];
+  for (const def of defaults) {
+    const clash = conflictFor(def, action.id, settings.keybindings);
+    if (clash) {
+      const other = activeKeyActions().find((a) => a.id === clash);
+      const ownerLabel = other ? actionLabel(other) : clash;
+      toasts.warning(
+        t('settings.keysConflict', {
+          combo: formatCombo(def, macKeys),
+          action: ownerLabel,
+        }),
+      );
+      return;
+    }
+  }
+  settings.setKeybinding(action.id, undefined);
 }
 function onRecordKey(e: KeyboardEvent): void {
   const id = recordingAction.value;
@@ -409,18 +462,45 @@ function onRecordKey(e: KeyboardEvent): void {
   }
   const combo = eventToCombo(e);
   if (!combo) return; // a bare modifier — keep waiting for the real key
-  const clash = conflictFor(combo, id, settings.keybindings);
+  const norm = normalizeCombo(combo);
+  // #913 / #914 — Reject bare unmodified keys and Shift-only keys (except F1-F12)
+  // plus standard OS clipboard/undo chords so users cannot break typing or Paste.
+  const hasModifier = /\b(Mod|Ctrl|Alt|Meta)\+/.test(norm);
+  const isFnKey = /^(?:Shift\+)?F([1-9]|1[0-2])$/.test(norm);
+  if (!hasModifier && !isFnKey) {
+    recordConflict.value = null;
+    recordError.value = isZhLocale.value
+      ? `请搭配 Ctrl / Cmd / Alt 组合键（单键「${formatCombo(norm, macKeys)}」会干扰正常打字）`
+      : `Include Ctrl / Cmd / Alt ("${formatCombo(norm, macKeys)}" alone would block typing)`;
+    return;
+  }
+  if (STANDARD_EDITING_CHORDS.includes(norm)) {
+    recordConflict.value = null;
+    recordError.value = isZhLocale.value
+      ? `「${formatCombo(norm, macKeys)}」为系统标准编辑快捷键（复制/粘贴/撤销），不可覆盖`
+      : `"${formatCombo(norm, macKeys)}" is a reserved standard editing shortcut (Copy/Paste/Undo)`;
+    return;
+  }
+  const clash = conflictFor(norm, id, settings.keybindings);
   if (clash) {
     const other = activeKeyActions().find((a) => a.id === clash);
+    const ownerLabel = other ? actionLabel(other) : clash;
+    recordConflict.value = { combo: norm, targetId: id, ownerId: clash, ownerLabel };
     recordError.value = t('settings.keysConflict', {
-      combo: formatCombo(combo, macKeys),
-      action: other ? actionLabel(other) : clash,
+      combo: formatCombo(norm, macKeys),
+      action: ownerLabel,
     });
-    return; // stay armed so the next chord replaces this attempt
+    return; // stay armed so the next chord or Replace button resolves it
   }
-  settings.setKeybinding(id, combo);
+  settings.setKeybinding(id, norm);
   stopRecording();
 }
+watch(() => props.open, (isOpen) => {
+  if (!isOpen && recordingAction.value) stopRecording();
+});
+watch(activeCategory, () => {
+  if (recordingAction.value) stopRecording();
+});
 onUnmounted(stopRecording);
 
 const categories: { id: SettingsCategory; icon: string; labelKey: string }[] = [
@@ -1922,7 +2002,7 @@ function onSelectPdfFont(v: string) {
           </label>
           <div class="hint">
             {{ isZhLocale
-              ? '默认关闭：鼠标经过图表时不再显示放大图标，单击也不会弹出放大窗口。仍可右键图表选择「图片放大(&Z)」或「复制为图片(&G)」。开启后单击图表即可放大查看。'
+              ? '默认关闭：鼠标经过图表时不再显示放大图标，单击也不会弹出放大窗口。仍可右键图表选择「图片放大(Z)」或「复制为图片(G)」。开启后单击图表即可放大查看。'
               : 'Off by default: hovering no longer shows a zoom icon and clicking a chart does not open the overlay. Use the chart right-click menu ("Zoom image" / "Copy as image") instead. Turn on to restore click-to-zoom.' }}
           </div>
         </section>
@@ -3387,43 +3467,61 @@ function onSelectPdfFont(v: string) {
           <p v-if="!keyGroups.length" class="setting-hint">{{ t('settings.keysNoMatch') }}</p>
           <div v-for="group in keyGroups" :key="group.key" class="kb-group">
             <h4 class="kb-group__title">{{ t('settings.keysCat' + group.key.charAt(0).toUpperCase() + group.key.slice(1)) }}</h4>
-            <div v-for="action in group.items" :key="action.id" class="kb-row">
-              <span class="kb-row__label">{{ actionLabel(action) }}</span>
-              <span class="kb-row__combos">
-                <template v-if="recordingAction === action.id">
-                  <kbd class="kb-chip kb-chip--recording">{{ t('settings.keysRecording') }}</kbd>
-                </template>
-                <template v-else-if="actionCombos(action).length">
-                  <kbd
-                    v-for="c in actionCombos(action)"
-                    :key="c"
-                    class="kb-chip"
-                    :class="{ 'kb-chip--intercepted': interceptedIds.has(action.id) }"
-                    :title="
-                      interceptedIds.has(action.id)
-                        ? t('settings.keysInterceptedBy', { source: interceptionFor(action)?.source || '' })
-                        : undefined
-                    "
-                  >{{ c }}<span v-if="interceptedIds.has(action.id)" class="kb-chip__warn">⚠</span></kbd>
-                </template>
-                <span v-else class="kb-row__unbound">{{ t('settings.keysUnbound') }}</span>
-              </span>
-              <span class="kb-row__actions">
-                <button
-                  class="kb-btn"
-                  :disabled="recordingAction !== null && recordingAction !== action.id"
-                  @click="recordingAction === action.id ? stopRecording() : startRecording(action.id)"
-                >{{ recordingAction === action.id ? t('settings.keysCancel') : t('settings.keysChange') }}</button>
-                <button class="kb-btn" @click="settings.setKeybinding(action.id, null)">{{ t('settings.keysUnbind') }}</button>
-                <button
-                  class="kb-btn"
-                  :disabled="!isCustomised(action)"
-                  @click="settings.setKeybinding(action.id, undefined)"
-                >{{ t('settings.keysReset') }}</button>
-              </span>
+            <div
+              v-for="action in group.items"
+              :key="action.id"
+              :data-kb-id="action.id"
+              class="kb-row-wrap"
+              :class="{ 'kb-row-wrap--flash': highlightedKeyId === action.id }"
+            >
+              <div class="kb-row">
+                <span class="kb-row__label">{{ actionLabel(action) }}</span>
+                <span class="kb-row__combos">
+                  <template v-if="recordingAction === action.id">
+                    <kbd class="kb-chip kb-chip--recording">{{ t('settings.keysRecording') }}</kbd>
+                  </template>
+                  <template v-else-if="actionCombos(action).length">
+                    <kbd
+                      v-for="c in actionCombos(action)"
+                      :key="c"
+                      class="kb-chip"
+                      :class="{ 'kb-chip--intercepted': interceptedIds.has(action.id) }"
+                      :title="
+                        interceptedIds.has(action.id)
+                          ? t('settings.keysInterceptedBy', { source: interceptionFor(action)?.source || '' })
+                          : undefined
+                      "
+                    >{{ c }}<span v-if="interceptedIds.has(action.id)" class="kb-chip__warn">⚠</span></kbd>
+                  </template>
+                  <span v-else class="kb-row__unbound">{{ t('settings.keysUnbound') }}</span>
+                </span>
+                <span class="kb-row__actions">
+                  <button
+                    class="kb-btn"
+                    :disabled="recordingAction !== null && recordingAction !== action.id"
+                    @click="recordingAction === action.id ? stopRecording() : startRecording(action.id)"
+                  >{{ recordingAction === action.id ? t('settings.keysCancel') : t('settings.keysChange') }}</button>
+                  <button class="kb-btn" @click="settings.setKeybinding(action.id, null); if (recordingAction === action.id) stopRecording()">{{ t('settings.keysUnbind') }}</button>
+                  <button
+                    class="kb-btn"
+                    :disabled="!isCustomised(action)"
+                    @click="resetKeybindingSafe(action)"
+                  >{{ t('settings.keysReset') }}</button>
+                </span>
+              </div>
+              <div v-if="recordingAction === action.id && recordError" class="kb-error-inline">
+                <span class="kb-error-inline__msg">{{ recordError }}</span>
+                <span v-if="recordConflict" class="kb-error-inline__actions">
+                  <button type="button" class="kb-btn kb-btn--primary" @click="replaceConflictingBinding">
+                    {{ isZhLocale ? '替换原绑定' : 'Replace' }}
+                  </button>
+                  <button type="button" class="kb-btn" @click="revealConflictingBinding">
+                    {{ isZhLocale ? '定位冲突项' : 'Reveal' }}
+                  </button>
+                </span>
+              </div>
             </div>
           </div>
-          <p v-if="recordError" class="kb-error">{{ recordError }}</p>
           <button class="kb-btn kb-btn--wide" @click="settings.resetKeybindings()">{{ t('settings.keysResetAll') }}</button>
         </section>
 
@@ -3701,6 +3799,7 @@ function onSelectPdfFont(v: string) {
             <option value="liveEdit">{{ t('toolbar.viewLive') }}</option>
             <option value="split">{{ t('toolbar.viewSplit') }}</option>
             <option value="preview">{{ t('toolbar.viewPreview') }}</option>
+            <option value="mindmap">{{ t('toolbar.viewMindmap') }}</option>
             <option value="reading">{{ t('toolbar.viewReading') }}</option>
           </select>
           <p class="setting-hint">{{ t('settings.startupViewModeHint') }}</p>
@@ -3975,6 +4074,29 @@ function onSelectPdfFont(v: string) {
 }
 .kb-btn--wide:hover:not(:disabled) { background: var(--fill-2); }
 .kb-error { color: var(--danger); font-size: 12px; margin: 8px 0 0; }
+.kb-row-wrap { border-radius: 6px; transition: background 0.25s ease; }
+.kb-row-wrap--flash { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.kb-error-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg));
+  color: var(--danger);
+  font-size: 12px;
+}
+.kb-error-inline__actions { display: inline-flex; gap: 6px; }
+.kb-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.kb-btn--primary:hover:not(:disabled) { opacity: 0.9; color: #fff; }
 
 /* ── shell ───────────────────────────────────────────────────────────── */
 /* DsModal frame overrides live in the unscoped <style> block at the end of

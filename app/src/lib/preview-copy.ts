@@ -193,9 +193,8 @@ export function serializePreviewRangeWithTable(range: Range, rootEl: HTMLElement
   const wrap = document.createElement('div');
   wrap.appendChild(frag);
 
-  // Strip UI chrome buttons (code copy buttons, diagram zoom buttons) so they
-  // never pollute pasted content in WeChat / Word.
-  for (const ui of Array.from(wrap.querySelectorAll('.code-copy-btn, .code-copy-button, .code-block__header button, .diagram-zoom-btn'))) {
+  // Strip UI chrome buttons & fold badges so they never pollute pasted content.
+  for (const ui of Array.from(wrap.querySelectorAll('.code-copy-btn, .code-copy-button, .code-fold-button, .code-fold-summary, .code-block__header button, .diagram-zoom-btn, .preview-fold-btn, .preview-fold-badge'))) {
     ui.remove();
   }
 

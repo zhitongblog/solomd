@@ -21,9 +21,15 @@ jobs:
       - name: Install
         working-directory: app
         run: pnpm install --frozen-lockfile
+      - name: Static Invariant & Golden Corpus Watchdog
+        working-directory: app
+        run: node scripts/quality-gate.mjs --static
       - name: Run unit tests
         working-directory: app
         run: bash scripts/run-tests.sh
+      - name: TypeScript typecheck & production bundle
+        working-directory: app
+        run: pnpm run build
   rust:
     runs-on: ubuntu-22.04
     steps:

@@ -1296,8 +1296,9 @@ async function repointTab(
   tabs.markSaved(tab.id, next);
   try {
     const fr = await invoke<{ content: string }>('read_file', { path: next });
-    tabs.setContent(tab.id, fr.content);
-    tabs.markSaved(tab.id, next);
+    const norm = (fr.content || '').replace(/\r\n/g, '\n');
+    tabs.applyExternalSave(tab.id, norm);
+    tabs.renamePath(tab.id, next);
   } catch (err) {
     console.warn('[FileTree] tab reload after move failed', err);
   }
@@ -1353,16 +1354,27 @@ function rootLabel(): string {
  *  and always trigger a workspace index rescan so renamed paths stay fresh. */
 async function refreshRewrittenTabs(updatedPaths: string[], skipTarget: string) {
   if (updatedPaths?.length) {
+    window.dispatchEvent(new Event('solomd:flush-content-sync'));
     for (const p of updatedPaths) {
       if (samePath(p, skipTarget) || segmentsBelow(skipTarget, p) !== null) continue;
-      const tab = (tabs.tabs as { id: string; filePath?: string; content?: string; savedContent?: string }[]).find(
+      const snapshot = (tabs.tabs as { id: string; filePath?: string; content?: string; savedContent?: string }[]).find(
         (t) => t.filePath && samePath(t.filePath, p),
       );
-      if (!tab || tab.savedContent !== tab.content) continue;
+      if (!snapshot || snapshot.savedContent !== snapshot.content) continue;
       try {
-        const fr = await invoke<{ content: string }>('read_file', { path: p });
-        tabs.setContent(tab.id, fr.content);
-        tabs.markSaved(tab.id, p);
+        const fr = await invoke<{ content: string; encoding?: string; had_bom?: boolean }>('read_file', { path: p });
+        window.dispatchEvent(new Event('solomd:flush-content-sync'));
+        const live = (tabs.tabs as { id: string; filePath?: string; content?: string; savedContent?: string }[]).find(
+          (t) => t.id === snapshot.id,
+        );
+        if (!live || !live.filePath || !samePath(live.filePath, p) || live.savedContent !== live.content) {
+          continue;
+        }
+        tabs.applyDiskRead(live.id, {
+          content: fr.content || '',
+          encoding: fr.encoding || 'UTF-8',
+          hadBom: Boolean(fr.had_bom),
+        });
       } catch (err) {
         console.warn('[FileTree] rewritten tab reload failed', err);
       }
@@ -2028,13 +2040,153 @@ interface RemotePathFreshnessResult {
   message: string;
 }
 
+interface LocalUnsyncedCheckResult {
+  has_unsynced: boolean;
+  unsynced_files: string[];
+  has_pending_push: boolean;
+}
+
+function hasAnyCloudSyncConfigured(): boolean {
+  const hasApi =
+    settings.cloudApiProvider === 'r2'
+      ? Boolean(
+          settings.cloudR2Endpoint.trim() &&
+            settings.cloudR2Bucket.trim() &&
+            settings.cloudR2AccessKeyId.trim() &&
+            settings.cloudR2SecretAccessKey.trim(),
+        )
+      : Boolean(settings.cloudApiToken.trim());
+  return Boolean(
+    (settings.webdavEnabled && settings.webdavUrl.trim()) ||
+      (hasApi && settings.cloudApiSyncMode !== 'bundle') ||
+      settings.cloudVaultDir.trim(),
+  );
+}
+
 /**
- * #786 / #787 — Before renaming a file or directory in a cloud-synced workspace,
+ * #903 — Online pre-rename guard: when cloud sync is enabled and online,
+ * block renaming a file/folder that has unsaved open tabs or unsynced local
+ * edits underneath it, and prompt the user to save & sync first (so the
+ * subsequent rename can use server-side WebDAV MOVE without re-uploading).
+ * When offline (`navigator.onLine === false`), always allow local rename so
+ * the user can work offline and let push apply MOVE + delta upload on reconnect.
+ */
+async function checkLocalUnsyncedBeforeRename(
+  originalPath: string,
+  isDir: boolean,
+): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!hasAnyCloudSyncConfigured()) return true;
+
+  const folder = resolveSyncTargetFolder(
+    originalPath,
+    workspace.currentFolder,
+    settings.syncVaults,
+    settings.syncOnlyRegisteredVaults,
+  );
+  if (!folder || isSafPath(folder) || isSafPath(originalPath)) return true;
+
+  window.dispatchEvent(new Event('solomd:flush-content-sync'));
+  const dirtyTabs = tabs.tabs.filter((t) => {
+    const fp = t.textpackPath || t.filePath;
+    if (!fp || !tabs.isDirty(t.id)) return false;
+    return samePath(fp, originalPath) || (isDir && segmentsBelow(originalPath, fp) !== null);
+  });
+
+  const localCheck = await invoke<LocalUnsyncedCheckResult>('sync_check_local_unsynced_under_path', {
+    workspace: folder,
+    targetPath: originalPath,
+    isDir,
+  }).catch(() => ({ has_unsynced: false, unsynced_files: [], has_pending_push: false }));
+
+  if (dirtyTabs.length === 0 && !localCheck.has_unsynced) return true;
+
+  const isZh = settings.language === 'zh';
+  const lines: string[] = [];
+  if (dirtyTabs.length > 0) {
+    const names = dirtyTabs.slice(0, 6).map((t) => `• 冲突类型：本地未保存｜「${t.fileName}」`);
+    lines.push(...names);
+  }
+  if (localCheck.unsynced_files.length > 0) {
+    const names = localCheck.unsynced_files
+      .slice(0, 6)
+      .map((rel) => `• 冲突类型：本地未同步上传｜「${rel}」`);
+    lines.push(...names);
+  }
+  const headline = isZh
+    ? isDir
+      ? '在线状态下，该文件夹内存在未保存或未同步上传的笔记，暂不可直接改名。先同步后再改名可直接走云端目录改名（免重复上传）。'
+      : '在线状态下，该文件存在未保存或未同步上传的修改，暂不可直接改名。'
+    : isDir
+      ? 'This folder contains unsaved or unsynced notes while online. Sync first before renaming so cloud rename can skip re-uploading unchanged files.'
+      : 'This file has unsaved or unsynced changes while online. Sync first before renaming.';
+  const rawMessage = `${headline}\n${lines.join('\n')}`;
+  const question =
+    dirtyTabs.length > 0
+      ? isZh
+        ? '是否立即保存并同步上传？'
+        : 'Save and sync changes to cloud now?'
+      : isZh
+        ? '是否立即同步上传到云端？'
+        : 'Sync local changes to cloud now?';
+  const okLabel =
+    dirtyTabs.length > 0
+      ? isZh
+        ? '立即保存并同步'
+        : 'Save & Sync Now'
+      : isZh
+        ? '立即同步上传'
+        : 'Sync Now';
+  const cancelLabel = isZh ? '取消改名' : 'Cancel Rename';
+  const title = isZh ? '在线改名同步提示' : 'Sync Before Renaming';
+
+  const guarded = await requestSyncConflictGuard({
+    title,
+    rawMessage,
+    question,
+    okLabel,
+    cancelLabel,
+    isZh,
+    targetPath: originalPath,
+  });
+  const promptMsg = `${rawMessage}\n\n${question}`;
+  const shouldSync =
+    guarded !== null
+      ? guarded
+      : await tauriConfirm(promptMsg, {
+          title,
+          kind: 'warning',
+          okLabel,
+          cancelLabel,
+        }).catch(() => window.confirm(promptMsg));
+
+  if (shouldSync) {
+    for (const tab of dirtyTabs) {
+      await files.saveTab(tab, { silent: true }).catch(() => {});
+    }
+    window.dispatchEvent(
+      new CustomEvent('solomd:trigger-sync-push', {
+        detail: { workspace: folder, source: 'rename-guard' },
+      }),
+    );
+    toasts.info(
+      isZh
+        ? '已触发立即同步上传，同步完成后即可直接改名（免重复上传）。'
+        : 'Sync upload started. Once complete, rename again to use fast cloud rename.',
+    );
+  }
+  return false;
+}
+
+/**
+ * #786 / #787 — Pre-rename cloud freshness check: before renaming a file/folder,
  * check the cloud `manifest.json` to ensure no other device has newer updates or
  * an already-applied rename on this path. Returns `true` if safe to proceed,
  * `false` if blocked (keeping original filename/dir name intact and offering Pull).
  */
 async function checkRemoteBeforeRename(originalPath: string, isDir: boolean): Promise<boolean> {
+  // #903 — Offline mode allows local rename immediately without waiting on network timeout.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
   const folder = resolveSyncTargetFolder(
     originalPath,
     workspace.currentFolder,
@@ -2197,6 +2349,12 @@ async function commitEdit() {
       const fromDisp = rootRelative(e.original) || e.original;
       const toDisp = rootRelative(target) || target;
       appendLocalLog(`${kindZh}改名准备：${fromDisp} ➜ ${toDisp}`);
+      // #903 — Online state: block rename when target has unsaved or unsynced edits and prompt to sync first.
+      const localCleanToRename = await checkLocalUnsyncedBeforeRename(e.original, Boolean(e.isDir));
+      if (!localCleanToRename) {
+        appendLocalLog(`${kindZh}改名已取消（在线状态存在未保存或未同步文件）：${fromDisp} ➜ ${toDisp}`);
+        return;
+      }
       // #786 / #787 — Verify cloud has no unpulled edits/renames on this file or folder first
       const safeToRename = await checkRemoteBeforeRename(e.original, Boolean(e.isDir));
       if (!safeToRename) {

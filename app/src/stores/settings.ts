@@ -595,6 +595,8 @@ interface Settings {
   // #459: last view mode the user was in before entering preview mode, so
   // `view.togglePreview` flips back to their editing mode (`liveEdit`/`edit`/`split`).
   lastNonPreviewViewMode: ViewMode;
+  // #909: last view mode the user was in before entering whole-note mindmap mode.
+  lastNonMindmapViewMode: ViewMode;
   // #458: WebDAV workspace sync configuration (Nutstore / Nextcloud / AList / Synology).
   webdavEnabled: boolean;
   webdavUrl: string;
@@ -1213,6 +1215,7 @@ function defaults(): Settings {
     readingByDefaultOnMobile: false,
     lastNonReadingViewMode: 'liveEdit',
     lastNonPreviewViewMode: 'liveEdit',
+    lastNonMindmapViewMode: 'liveEdit',
     webdavEnabled: false,
     webdavUrl: '',
     webdavUsername: '',
@@ -1729,21 +1732,22 @@ export const useSettingsStore = defineStore('settings', {
       if (mode !== 'preview' && mode !== 'reading') {
         this.lastNonPreviewViewMode = mode;
       }
+      if (mode !== 'mindmap' && mode !== 'reading') {
+        this.lastNonMindmapViewMode = mode;
+      }
       this.viewMode = mode;
       this.persist();
     },
     cycleViewMode() {
       // `liveEdit` (v2.3) joins the cycle — order chosen so the WYSIWYG
       // mode lives between split (markup-visible) and preview (rendered).
-      // `reading` (v2.4) joins as the 5th cycle target — full-bleed serif
-      // preview, last in the cycle so the common edit/split toggle keeps
-      // its muscle memory at the top of the rotation.
-      const order: ViewMode[] = ['edit', 'split', 'liveEdit', 'preview', 'reading'];
+      // `mindmap` (#909) and `reading` (v2.4) follow preview at the end of the cycle.
+      const order: ViewMode[] = ['edit', 'split', 'liveEdit', 'preview', 'mindmap', 'reading'];
       const i = order.indexOf(this.viewMode);
       this.setViewMode(order[(i + 1) % order.length]);
     },
     /** #180 - flip between live edit (WYSIWYG) and edit only (source).
-     *  From any other view (split, preview, reading) it lands in live edit. */
+     *  From any other view (split, preview, reading, mindmap) it lands in live edit. */
     toggleLiveEditSource() {
       this.setViewMode(this.viewMode === 'liveEdit' ? 'edit' : 'liveEdit');
     },
@@ -1760,6 +1764,22 @@ export const useSettingsStore = defineStore('settings', {
           this.lastNonPreviewViewMode = this.viewMode;
         }
         this.viewMode = 'preview';
+        this.persist();
+      }
+    },
+    /** #909 - Toggle Whole-Note Mindmap mode on/off, restoring the previous editing mode. */
+    toggleMindmapMode() {
+      if (this.viewMode === 'mindmap') {
+        const next =
+          this.lastNonMindmapViewMode === 'mindmap' || this.lastNonMindmapViewMode === 'reading'
+            ? 'liveEdit'
+            : this.lastNonMindmapViewMode;
+        this.setViewMode(next);
+      } else {
+        if (this.viewMode !== 'reading') {
+          this.lastNonMindmapViewMode = this.viewMode;
+        }
+        this.viewMode = 'mindmap';
         this.persist();
       }
     },
@@ -2511,7 +2531,7 @@ export const useSettingsStore = defineStore('settings', {
       const next = !(this.formatBar || this.showFormattingBar);
       this.formatBar = next;
       this.showFormattingBar = next;
-      if (next && this.viewMode === 'preview') {
+      if (next && (this.viewMode === 'preview' || this.viewMode === 'mindmap')) {
         this.viewMode = 'liveEdit';
       }
       this.persist();
@@ -2520,7 +2540,7 @@ export const useSettingsStore = defineStore('settings', {
       const next = !(this.formatBar || this.showFormattingBar);
       this.formatBar = next;
       this.showFormattingBar = next;
-      if (next && this.viewMode === 'preview') {
+      if (next && (this.viewMode === 'preview' || this.viewMode === 'mindmap')) {
         this.viewMode = 'liveEdit';
       }
       this.persist();

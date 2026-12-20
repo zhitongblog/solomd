@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "test": "bash scripts/run-tests.sh",
+    "gate": "node scripts/quality-gate.mjs",
+    "gate:fast": "node scripts/quality-gate.mjs --fast",
+    "gate:static": "node scripts/quality-gate.mjs --static",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",

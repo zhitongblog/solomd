@@ -281,6 +281,39 @@ fn is_app_url(url: &tauri::Url) -> bool {
 /// window's confirmation wave through every other window's close, and stayed
 /// set for a main window re-created after a single-instance relaunch.
 static CLOSE_CONFIRMED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// #910 — Per-window timestamp of the last intercepted `CloseRequested`.
+/// If a window's frontend IPC becomes unresponsive (so `force_close_window`
+/// never arrives), a second close attempt within 3 seconds bypasses
+/// `api.prevent_close()` so the user is never forced to use Task Manager.
+static LAST_CLOSE_REQUEST: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<String, std::time::Instant>>,
+> = std::sync::OnceLock::new();
+
+fn last_close_request_map(
+) -> &'static Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    LAST_CLOSE_REQUEST.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn should_force_close_on_repeat(label: &str) -> bool {
+    let Ok(mut map) = last_close_request_map().lock() else {
+        return false;
+    };
+    let now = std::time::Instant::now();
+    if let Some(prev) = map.get(label) {
+        if now.duration_since(*prev) <= std::time::Duration::from_secs(3) {
+            map.remove(label);
+            return true;
+        }
+    }
+    map.insert(label.to_string(), now);
+    false
+}
+
+fn clear_last_close_request(label: &str) {
+    if let Ok(mut map) = last_close_request_map().lock() {
+        map.remove(label);
+    }
+}
 
 /// #799 — Shared StateFlags for `tauri-plugin-window-state`:
 /// - Excludes `DECORATIONS` so frameless Windows builds never resurrect a native titlebar.
@@ -307,6 +340,15 @@ fn has_saved_main_window_state(app: &tauri::AppHandle) -> bool {
     window_labels::has_saved_main_window_state_in_json(&raw)
 }
 
+/// Frontend calls this immediately upon receiving `solomd://close-requested`
+/// to prove its IPC bridge is alive. Clearing `LAST_CLOSE_REQUEST` ensures the
+/// 3-second repeat-close safety valve ONLY bypasses `UnsavedDialog` when the
+/// webview/IPC is genuinely hung or dead.
+#[tauri::command]
+fn ack_close_requested(window: tauri::Window) {
+    clear_last_close_request(window.label());
+}
+
 /// Frontend calls this once its close handling is done.
 #[tauri::command]
 fn force_close_window(window: tauri::Window) {
@@ -322,6 +364,7 @@ fn force_close_window(window: tauri::Window) {
     if let Ok(mut confirmed) = CLOSE_CONFIRMED.lock() {
         confirmed.push(window.label().to_string());
     }
+    clear_last_close_request(window.label());
     window.close().ok();
 }
 
@@ -459,11 +502,21 @@ async fn sync_macos_titlebar(window: tauri::WebviewWindow) -> tauri::Result<Opti
 
 pub struct PendingOpen(pub Mutex<Vec<String>>);
 
+/// True once the `"main"` webview has mounted its `solomd://opened-file`
+/// listener and called `drain_pending_opens`. Before that point, cold-start
+/// file-open events MUST queue into `PendingOpen` instead of `emit_to` (which
+/// would fire into an unmounted WKWebView/WebView2 and silently drop the file).
+static MAIN_OPENED_READY: AtomicBool = AtomicBool::new(false);
+
 /// Command: returns all paths queued by macOS Apple Events / CLI args
 /// and clears the buffer. Called by the frontend on mount — this prevents
 /// the race where the "opened" event fires before the JS listener exists.
 #[tauri::command]
-fn drain_pending_opens(state: tauri::State<PendingOpen>) -> Vec<String> {
+fn drain_pending_opens(window: tauri::Window, state: tauri::State<PendingOpen>) -> Vec<String> {
+    if window.label() != window_labels::MAIN_LABEL {
+        return Vec::new();
+    }
+    MAIN_OPENED_READY.store(true, Ordering::Release);
     let mut guard = state.0.lock().unwrap();
     std::mem::take(&mut *guard)
 }
@@ -770,8 +823,16 @@ pub fn run_with(initial_file: Option<String>) {
                 .collect();
             if app.get_webview_window(window_labels::MAIN_LABEL).is_some() {
                 restore_and_focus_main_window(app);
-                for f in files {
-                    let _ = app.emit("solomd://opened-file", f);
+                // #910 — Target only the main window instead of broadcasting
+                // `solomd://opened-file` to every secondary editor window.
+                // If main hasn't mounted its JS listener yet (cold start), queue
+                // in PendingOpen so files are never dropped.
+                if MAIN_OPENED_READY.load(Ordering::Acquire) {
+                    for f in files {
+                        let _ = app.emit_to(window_labels::MAIN_LABEL, "solomd://opened-file", f);
+                    }
+                } else if let Some(state) = app.try_state::<PendingOpen>() {
+                    state.0.lock().unwrap().extend(files);
                 }
                 return;
             }
@@ -899,6 +960,7 @@ pub fn run_with(initial_file: Option<String>) {
             commands::fs_dirs_with_extensions,
             search::search_in_dir,
             drain_pending_opens,
+            ack_close_requested,
             force_close_window,
             set_menu_spec,
             set_max_button_rect,
@@ -1031,6 +1093,7 @@ pub fn run_with(initial_file: Option<String>) {
             webdav_sync::cloud_api_push_workspace,
             webdav_sync::cloud_api_pull_workspace,
             webdav_sync::sync_check_remote_updates_for_path,
+            webdav_sync::sync_check_local_unsynced_under_path,
             webdav_sync::sync_get_workspace_shard_info,
             webdav_sync::sync_mark_pending_push,
             webdav_sync::sync_has_pending_push,
@@ -1276,7 +1339,15 @@ pub fn run_with(initial_file: Option<String>) {
                     return;
                 }
                 if take_close_confirmation(label) {
+                    clear_last_close_request(label);
                     // Frontend confirmed — let the close proceed.
+                    return;
+                }
+                // #910 — Safety valve: if the frontend failed to respond to a
+                // close request (broken IPC / hung webview) and the user clicks
+                // close again within 3s, allow the OS close instead of trapping
+                // the window open indefinitely.
+                if should_force_close_on_repeat(label) {
                     return;
                 }
                 api.prevent_close();
@@ -1296,6 +1367,8 @@ pub fn run_with(initial_file: Option<String>) {
                 label,
                 ..
             } if label == window_labels::MAIN_LABEL => {
+                MAIN_OPENED_READY.store(false, Ordering::Release);
+                clear_last_close_request(label);
                 for (other, win) in app_handle.webview_windows() {
                     if window_labels::closes_with_main(&other) {
                         let _ = win.destroy();
@@ -1339,6 +1412,7 @@ pub fn run_with(initial_file: Option<String>) {
                 label,
                 ..
             } => {
+                clear_last_close_request(label);
                 if label != "main" {
                     let _ = app_handle.emit("solomd://window-destroyed", label.clone());
                 }
@@ -1348,6 +1422,10 @@ pub fn run_with(initial_file: Option<String>) {
             #[cfg(target_os = "macos")]
             RunEvent::Opened { urls } => {
                 restore_and_focus_main_window(&app_handle);
+                let main_ready = app_handle
+                    .get_webview_window(window_labels::MAIN_LABEL)
+                    .is_some()
+                    && MAIN_OPENED_READY.load(Ordering::Acquire);
                 for url in urls {
                     let path = if url.scheme() == "file" {
                         url.to_file_path()
@@ -1357,10 +1435,15 @@ pub fn run_with(initial_file: Option<String>) {
                         Some(url.to_string())
                     };
                     if let Some(p) = path {
-                        if let Some(state) = app_handle.try_state::<PendingOpen>() {
-                            state.0.lock().unwrap().push(p.clone());
+                        if main_ready {
+                            let _ = app_handle.emit_to(
+                                window_labels::MAIN_LABEL,
+                                "solomd://opened-file",
+                                p,
+                            );
+                        } else if let Some(state) = app_handle.try_state::<PendingOpen>() {
+                            state.0.lock().unwrap().push(p);
                         }
-                        let _ = app_handle.emit("solomd://opened-file", p);
                     }
                 }
             }

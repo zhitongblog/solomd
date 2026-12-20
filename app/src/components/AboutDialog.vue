@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { getVersion } from '@tauri-apps/api/app';
+import pkg from '../../package.json';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { DsModal } from '../ui';
 import BrandMark from './BrandMark.vue';
@@ -24,13 +25,13 @@ const isZh = computed(() => String(lang.value || '').startsWith('zh'));
 const supportOpen = ref(false);
 const activeBadge = computed(() => badgeInfo(supporterRecord.value.active, isZh.value));
 
-const VERSION = ref('…');
+const VERSION = ref(pkg.version || '…');
 onMounted(async () => {
   void initSupporterState();
   try {
     VERSION.value = await getVersion();
   } catch {
-    VERSION.value = '2.5.0';
+    VERSION.value = pkg.version || VERSION.value;
   }
 });
 

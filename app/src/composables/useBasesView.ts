@@ -28,6 +28,7 @@ export interface UseBasesView {
 
 export const BASES_OPEN_EVENT = 'solomd:open-bases';
 export const BASES_CLOSE_EVENT = 'solomd:close-bases';
+export const BASES_TOGGLE_EVENT = 'solomd:toggle-bases';
 
 export function useBasesView(): UseBasesView {
   function openBases() {
@@ -37,10 +38,7 @@ export function useBasesView(): UseBasesView {
     window.dispatchEvent(new CustomEvent(BASES_CLOSE_EVENT));
   }
   function toggleBases() {
-    // Convention: anyone listening should treat a re-dispatch of "open" as
-    // a toggle if it's already open. We use a dedicated toggle event so the
-    // listener can decide.
-    window.dispatchEvent(new CustomEvent('solomd:toggle-bases'));
+    window.dispatchEvent(new CustomEvent(BASES_TOGGLE_EVENT));
   }
   return { openBases, closeBases, toggleBases };
 }

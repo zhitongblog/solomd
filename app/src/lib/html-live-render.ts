@@ -303,10 +303,18 @@ export function parseOutlineSegments(text: string): OutlineSegment[] {
   return out;
 }
 
-/** Plain-text label for outline tooltips (`==高亮==` / `<mark>高亮</mark>` → `高亮`). */
+/** Plain-text label for outline tooltips (`==高亮==` / `<mark>高亮</mark>` → `高亮`,
+ *  `$n$` / `\(a+b\)` → `n` / `a+b`). */
 export function stripOutlineFormatting(text: string): string {
-  return parseOutlineSegments(text)
+  const plain = parseOutlineSegments(text)
     .map((s) => s.text)
     .join('');
+  return plain
+    .replace(/\\\((.+?)\\\)/g, '$1')
+    .replace(/(^|[^\\])\$(?!\s)([^$\n]*?[^\s\\])\$(?!\d)/g, (_m, pre: string, inner: string) => {
+      // Avoid stripping currency pairs like `$50 and $100`
+      if (/^\d[\d,.]*\s+/.test(inner)) return _m;
+      return `${pre}${inner}`;
+    });
 }
 

@@ -181,7 +181,18 @@ export function openChartContextMenu(event: MouseEvent, opts: ChartMenuOptions):
     btn.type = 'button';
     btn.className = 'solomd-chart-menu__item';
     btn.setAttribute('role', 'menuitem');
-    btn.textContent = item.label;
+    // #898 — Render Win32 mnemonic syntax `(&G)` as underlined `(G)` without
+    // showing a raw `&` character in HTML context menu buttons.
+    const mnemonicMatch = /^(.*)\(&([A-Za-z0-9])\)(.*)$/.exec(item.label);
+    if (mnemonicMatch) {
+      btn.append(document.createTextNode(`${mnemonicMatch[1]}(`));
+      const u = document.createElement('u');
+      u.textContent = mnemonicMatch[2];
+      btn.append(u);
+      btn.append(document.createTextNode(`)${mnemonicMatch[3]}`));
+    } else {
+      btn.textContent = item.label;
+    }
     btn.disabled = !!item.disabled;
     btn.addEventListener('mousedown', (ev) => ev.preventDefault());
     btn.addEventListener('click', (ev) => {

@@ -44,6 +44,29 @@ const PDF_CSS = `
     width: 100%;
     max-width: 760px;
     padding: 7.5% 8.5% 10%;
+    /* Pin light-paper tokens so raster PDF exports triggered while the app is
+       in any dark theme never inherit light-on-dark --text over white tables/margins. */
+    --bg: #ffffff;
+    --bg-elev: #f6f8fa;
+    --bg-hover: #f3f4f6;
+    --text: #1f2328;
+    --text-muted: #59636e;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-text: #0969da;
+    --md-h1: #1f2328;
+    --md-h2: #1f2328;
+    --md-h3: #1f2328;
+    --md-h4: #1f2328;
+    --md-h5: #1f2328;
+    --md-h6: #59636e;
+    --md-quote: #59636e;
+    --md-quote-bg: #f6f8fa;
+    --md-quote-border: #d0d7de;
+    --md-code: #1f2328;
+    --md-code-bg: #f6f8fa;
+    --md-link: #0969da;
+    --md-url: #0969da;
     color: var(--text, #1f2328);
     background: var(--bg, #ffffff);
     font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto,
@@ -324,6 +347,62 @@ const PDF_CSS = `
     break-inside: avoid;
   }
   .pdf-page .mermaid-block svg { max-width: 100%; height: auto; }
+  .pdf-page .excalidraw-block {
+    display: flex;
+    justify-content: center;
+    margin: 0.8em 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .pdf-page .excalidraw-block svg.solomd-excalidraw {
+    --excalidraw-render-max-w: min(100%, var(--excalidraw-pdf-w, 100%));
+    width: min(100%, var(--excalidraw-pdf-w, 100%)) !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: 0 auto !important;
+  }
+  .pdf-page .markmap-block,
+  .pdf-page .whiteboard-block,
+  .pdf-page .plantuml-block {
+    display: flex;
+    justify-content: center;
+    margin: 1em 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .pdf-page .markmap-block svg,
+  .pdf-page .whiteboard-block svg,
+  .pdf-page .plantuml-block img { max-width: 100%; height: auto; }
+  .pdf-page blockquote.md-callout {
+    font-style: normal;
+    border-left: 3px solid #d0d7de;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 0.9em 0;
+    color: #1f2328;
+  }
+  .pdf-page blockquote.md-callout::before { display: block; font-weight: 600; font-size: 0.92em; margin-bottom: 4px; }
+  .pdf-page blockquote.md-callout--note { border-left-color: #316dca; background: #eef5fc; }
+  .pdf-page blockquote.md-callout--note::before { content: 'ℹ️ Note'; color: #316dca; }
+  .pdf-page blockquote.md-callout--tip { border-left-color: #347d39; background: #eef7f0; }
+  .pdf-page blockquote.md-callout--tip::before { content: '💡 Tip'; color: #347d39; }
+  .pdf-page blockquote.md-callout--important { border-left-color: #8256d0; background: #f4effc; }
+  .pdf-page blockquote.md-callout--important::before { content: '❗ Important'; color: #8256d0; }
+  .pdf-page blockquote.md-callout--warning { border-left-color: #a8750a; background: #fdf6e7; }
+  .pdf-page blockquote.md-callout--warning::before { content: '⚠️ Warning'; color: #a8750a; }
+  .pdf-page blockquote.md-callout--caution { border-left-color: #c93c37; background: #fcefee; }
+  .pdf-page blockquote.md-callout--caution::before { content: '🛑 Caution'; color: #c93c37; }
+  .pdf-page blockquote.md-callout--has-custom-title::before { display: none; }
+  .pdf-page .md-callout__custom-title { font-weight: 600; font-size: 0.92em; margin: 0 0 4px 0; }
+  .pdf-page mark { background: #fef08a; color: #1f2328; padding: 0.08em 0.25em; border-radius: 3px; }
+  .pdf-page kbd { font-family: monospace; font-size: 0.85em; padding: 1px 5px; border: 1px solid #d1d9e0; border-radius: 4px; background: #f6f8fa; }
+  .pdf-page dl { margin: 0.9em 0; }
+  .pdf-page dt { font-weight: 600; margin-top: 0.6em; }
+  .pdf-page dd { margin: 0.2em 0 0.5em 1.5em; color: #59636e; }
+  .pdf-page .footnotes { margin-top: 1.8em; padding-top: 0.8em; border-top: 1px solid #d1d9e0; font-size: 0.9em; color: #59636e; }
   .pdf-page .katex-display {
     overflow-x: auto;
     overflow-y: hidden;
@@ -1555,7 +1634,7 @@ export function buildHtml2PdfOptions(title: string, pdfOpts?: ResolvedPdfOptions
       // can only ever be a hint — see `pdf-paginate.ts` for the pass that
       // actually guarantees no glyph is cut.
       avoid: [
-        'pre', '.mermaid-block', 'table', 'blockquote',
+        'pre', '.mermaid-block', '.excalidraw-block', '.whiteboard-block', '.markmap-block', '.plantuml-block', 'table', 'blockquote',
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'p', 'li:not(.md-toc__item)', '.md-toc__link', 'img',
       ],

@@ -1084,9 +1084,22 @@ pub async fn ai_set_key(app: AppHandle, provider: String, key: String) -> Result
 }
 
 #[tauri::command]
-pub async fn ai_has_key(app: AppHandle, provider: String) -> Result<bool, String> {
+pub async fn ai_has_key(
+    app: AppHandle,
+    provider: String,
+    key_slot: Option<String>,
+) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ai_keystore::prime_config_dir(&app);
+        if let Some(slot) = key_slot
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if ai_keystore::has_key(slot).unwrap_or(false) {
+                return Ok(true);
+            }
+        }
         ai_keystore::has_key(&provider)
     })
     .await

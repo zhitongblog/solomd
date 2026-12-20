@@ -112,7 +112,10 @@ function observeTargets(scroller: HTMLElement | null): void {
     roScroller = scroller;
     if (scroller) resizeObserver.observe(scroller);
   }
-  const content = props.variant === 'preview' ? resolveContent(scroller) : null;
+  const content =
+    props.variant === 'preview'
+      ? resolveContent(scroller)
+      : (scroller?.querySelector<HTMLElement>('.cm-content, .plain-block-editor') ?? null);
   if (content !== roContent) {
     if (roContent) {
       try {
@@ -168,7 +171,9 @@ function drawEditorLines(
   const rowH = Math.max(1, Math.min(2.8, (h / n) * step * 0.72));
   let inFence = false;
   let fenceMark = '';
-  for (let i = 0; i < n; i += step) {
+  // #900 — Walk every line so fenced-code state never desyncs and headings are
+  // never skipped when `step > 1` on long documents; only downsample body lines.
+  for (let i = 0; i < n; i++) {
     const raw = lines[i];
     const trimmed = raw.trim();
     const fenceMatch = /^(```+|~~~+)/.exec(trimmed);
@@ -182,8 +187,9 @@ function drawEditorLines(
       continue;
     }
     if (!trimmed) continue;
-    const y = ((i + 0.5) / n) * h;
     const heading = !inFence ? /^(#{1,6})\s/.exec(trimmed) : null;
+    if (!heading && step > 1 && i % step !== 0) continue;
+    const y = ((i + 0.5) / n) * h;
     const leading = raw.match(/^[\t ]*/)?.[0] ?? '';
     const indentCols = Math.min(16, leading.replace(/\t/g, '  ').length);
     const indentFrac = indentCols / 16;

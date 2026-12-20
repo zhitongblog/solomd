@@ -7,7 +7,7 @@ export type Language = 'markdown' | 'plaintext';
 // no toolbar, no file tree, no status bar — just the centered prose, like
 // a book page. Toggled via Cmd+Shift+R / the toolbar's view-mode cycle,
 // auto-applies on iOS when the `readingByDefaultOnMobile` setting is on.
-export type ViewMode = 'edit' | 'preview' | 'split' | 'liveEdit' | 'reading';
+export type ViewMode = 'edit' | 'preview' | 'split' | 'liveEdit' | 'reading' | 'mindmap';
 export type Theme =
   | 'light'
   | 'dark'

@@ -14,10 +14,13 @@ const { isNarrow } = useViewport();
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRagStore, type RagHit } from '../stores/rag';
 import { useFiles } from '../composables/useFiles';
+import { useTabsStore } from '../stores/tabs';
+import { useTilesStore } from '../stores/tiles';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
+import { charOffsetToLine } from '../lib/semantic-search';
 import Icons from './Icons.vue';
 
 const props = defineProps<{ open: boolean }>();
@@ -27,6 +30,8 @@ const { t } = useI18n();
 const rag = useRagStore();
 const toasts = useToastsStore();
 const files = useFiles();
+const tabs = useTabsStore();
+const tiles = useTilesStore();
 const workspace = useWorkspaceStore();
 const settings = useSettingsStore();
 
@@ -84,12 +89,27 @@ function shortPath(p: string) {
 async function openHit(hit: RagHit) {
   emit('close');
   await files.openPath(hit.path);
-  // Best-effort: scroll to the chunk's char offset. PaneContent listens
-  // for this event and seeks the editor cursor.
+  await nextTick();
+  // #902 — Resolve 1-based line number from Rust char_start (Unicode scalar offset)
+  // and dispatch the unified `solomd:outline-goto` event.
+  const active = tabs.activeTab;
+  const text = active?.content || '';
+  const line = charOffsetToLine(text, hit.char_start);
+  const snippetQuery =
+    (hit.snippet || '')
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .find(Boolean)
+      ?.slice(0, 48)
+      .trim() || '';
   window.dispatchEvent(
-    new CustomEvent('solomd:rag-goto', {
-      detail: { path: hit.path, charStart: hit.char_start, charEnd: hit.char_end },
-    })
+    new CustomEvent('solomd:outline-goto', {
+      detail: {
+        line,
+        paneId: tiles.focusedPaneId,
+        query: snippetQuery,
+      },
+    }),
   );
 }
 

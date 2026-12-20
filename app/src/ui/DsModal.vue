@@ -1,3 +1,9 @@
+<script lang="ts">
+// Module-level modal stack so Escape only dismisses the topmost open DsModal
+// (e.g., SupportDialog over AboutDialog/SettingsPanel never closes both at once).
+const openModalStack: symbol[] = [];
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 
@@ -51,6 +57,7 @@ const emit = defineEmits<{ 'update:modelValue': [boolean] }>();
 defineOptions({ inheritAttrs: false });
 
 const panelRef = ref<HTMLElement | null>(null);
+const modalToken = Symbol('ds-modal');
 let lastFocused: HTMLElement | null = null;
 
 const customBounds = ref<PersistedModalBounds | null>(null);
@@ -286,9 +293,12 @@ function focusables(): HTMLElement[] {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (openModalStack.length > 0 && openModalStack[openModalStack.length - 1] !== modalToken) {
+    return;
+  }
   if (e.key === 'Escape') {
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();
     close();
     return;
   }
@@ -301,10 +311,10 @@ function onKeydown(e: KeyboardEvent) {
     const first = items[0];
     const last = items[items.length - 1];
     const active = document.activeElement as HTMLElement;
-    if (e.shiftKey && active === first) {
+    if (e.shiftKey && (active === first || active === panelRef.value || !panelRef.value?.contains(active))) {
       e.preventDefault();
       last.focus();
-    } else if (!e.shiftKey && active === last) {
+    } else if (!e.shiftKey && (active === last || !panelRef.value?.contains(active))) {
       e.preventDefault();
       first.focus();
     }
@@ -336,17 +346,15 @@ watch(
   () => props.modelValue,
   async (open) => {
     if (open) {
+      const idx = openModalStack.indexOf(modalToken);
+      if (idx !== -1) openModalStack.splice(idx, 1);
+      openModalStack.push(modalToken);
       loadPersistedBounds();
       lastFocused = document.activeElement as HTMLElement;
       document.addEventListener('keydown', onKeydown, true);
       window.addEventListener('resize', onWindowResize);
       await nextTick();
-      // A dialog can name its default control with `data-autofocus` (e.g. the
-      // Save button in UnsavedDialog, #357); otherwise its first text field;
-      // otherwise the panel itself.
       const preferred = panelRef.value?.querySelector<HTMLElement>('[data-autofocus]');
-      // Never the header × or an inline task-list checkbox (#543): only focus
-      // text-like inputs / selects / textareas by default.
       const first = focusables().find((el) =>
         el.matches(
           'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="range"]):not([type="color"]):not([type="file"]), select, textarea',
@@ -354,6 +362,8 @@ watch(
       );
       (preferred ?? first ?? panelRef.value)?.focus();
     } else {
+      const idx = openModalStack.indexOf(modalToken);
+      if (idx !== -1) openModalStack.splice(idx, 1);
       cleanupPointerListeners?.();
       cleanupPointerListeners = null;
       isInteracting.value = false;
@@ -367,6 +377,8 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  const idx = openModalStack.indexOf(modalToken);
+  if (idx !== -1) openModalStack.splice(idx, 1);
   cleanupPointerListeners?.();
   cleanupPointerListeners = null;
   document.removeEventListener('keydown', onKeydown, true);

@@ -396,17 +396,26 @@ function goMorePage(p: MorePage) {
  *  control is just "clean AI artifacts" (see the template). */
 const aiRewriteAvailable = computed(() => !IS_APP_STORE_BUILD && settings.aiEnabled);
 
-type ViewModeId = 'edit' | 'split' | 'liveEdit' | 'preview' | 'reading';
-/** The header's segmented switch: the four modes people move between while
- *  writing (split = source left, preview right). Reading stays in the View
- *  menu and the palette. */
-const segModes: Array<{ mode: ViewModeId; label: string }> = [
-  { mode: 'liveEdit', label: 'header.segLive' },
-  { mode: 'edit', label: 'header.segSource' },
-  { mode: 'split', label: 'header.segSplit' },
-  { mode: 'preview', label: 'header.segPreview' },
-];
-const segIndex = computed(() => segModes.findIndex((m) => m.mode === settings.viewMode));
+type ViewModeId = 'edit' | 'split' | 'liveEdit' | 'preview' | 'reading' | 'mindmap';
+/** The header's segmented switch: the modes people move between while writing
+ *  (split = source left, preview right; mindmap = whole-note mindmap for
+ *  Markdown). Reading stays in the View menu and the palette. */
+const segModes = computed<Array<{ mode: ViewModeId; label: string }>>(() => {
+  const base: Array<{ mode: ViewModeId; label: string }> = [
+    { mode: 'liveEdit', label: 'header.segLive' },
+    { mode: 'edit', label: 'header.segSource' },
+    { mode: 'split', label: 'header.segSplit' },
+    { mode: 'preview', label: 'header.segPreview' },
+  ];
+  if (isMarkdown.value) {
+    base.push({ mode: 'mindmap', label: 'header.segMindmap' });
+  }
+  return base;
+});
+const segIndex = computed(() => segModes.value.findIndex((m) => m.mode === settings.viewMode));
+const isNonEditorMode = computed(
+  () => settings.viewMode === 'preview' || settings.viewMode === 'mindmap',
+);
 // #788 — External macOS Magic Trackpad tap-to-click can jitter a few pixels on
 // finger lift inside WKWebView, causing WebKit to drop the synthetic `click`
 // event even though `pointerdown` + `pointerup` fired on the same control.
@@ -764,7 +773,15 @@ function winToggleMax() {
 }
 function winClose() {
   // Routes through Tauri's close-requested flow → unsaved-tabs confirm.
-  if (hasTauriShell) void getCurrentWindow().close();
+  // #910 — If Tauri window.close IPC rejects in a degraded multi-window state,
+  // fall back to force_close_window / window.close instead of silently no-oping.
+  if (hasTauriShell) {
+    void getCurrentWindow()
+      .close()
+      .catch(() => invoke('force_close_window').catch(() => window.close()));
+  } else {
+    window.close();
+  }
 }
 async function refreshMaximized() {
   if (!hasTauriShell) return;
@@ -1225,7 +1242,7 @@ onBeforeUnmount(() => {
           :class="{ 'seg--none': segIndex < 0 }"
           role="radiogroup"
           :aria-label="t('header.viewModes')"
-          :style="{ '--seg-i': Math.max(0, segIndex) }"
+          :style="{ '--seg-i': Math.max(0, segIndex), '--seg-n': segModes.length }"
         >
           <span class="seg__thumb" aria-hidden="true" />
           <button
@@ -1662,11 +1679,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitemcheckbox"
                 :aria-checked="settings.focusMode"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(() => settings.toggleFocusMode())"
               >
                 <span class="dropdown__check">{{ settings.focusMode ? '✓' : '' }}</span>
@@ -1674,11 +1691,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitemcheckbox"
                 :aria-checked="settings.typewriterMode"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(() => settings.toggleTypewriterMode())"
               >
                 <span class="dropdown__check">{{ settings.typewriterMode ? '✓' : '' }}</span>
@@ -1686,11 +1703,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitemcheckbox"
                 :aria-checked="settings.spellCheck"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(() => settings.toggleSpellCheck())"
               >
                 <span class="dropdown__check">{{ settings.spellCheck ? '✓' : '' }}</span>
@@ -1699,10 +1716,10 @@ onBeforeUnmount(() => {
               <button
                 v-if="isMarkdown"
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitem"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(onOpenCjkProofread)"
               >
                 <span class="dropdown__check"></span>
@@ -1714,8 +1731,8 @@ onBeforeUnmount(() => {
                 <span class="dropdown__check"></span>
                 <span class="dropdown__name">{{ isIOS() ? t('header.share') : t('header.openExternal') }}</span>
               </button>
-              <button class="dropdown__item dropdown__item--single" role="menuitemcheckbox" :aria-checked="settings.theme === 'dark'" tabindex="-1" @mousedown.prevent="toggleThemeFromMenu()">
-                <span class="dropdown__check">{{ settings.theme === 'dark' ? '✓' : '' }}</span>
+              <button class="dropdown__item dropdown__item--single" role="menuitemcheckbox" :aria-checked="themeFamily(settings.theme) === 'dark'" tabindex="-1" @mousedown.prevent="toggleThemeFromMenu()">
+                <span class="dropdown__check">{{ themeFamily(settings.theme) === 'dark' ? '✓' : '' }}</span>
                 <span class="dropdown__name">{{ t('toolbar.darkMode') }}</span>
               </button>
               <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => $emit('open-help'))">
@@ -2066,11 +2083,11 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-/* ── Segmented 实时 / 源码 / 预览 — the thumb slides ─────────────────── */
+/* ── Segmented 实时 / 源码 / 分栏 / 预览 / 脑图 — the thumb slides ──── */
 .seg {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(44px, 1fr));
+  grid-template-columns: repeat(var(--seg-n, 4), minmax(44px, 1fr));
   grid-auto-columns: 1fr;
   padding: 3px;
   gap: 0;
@@ -2084,7 +2101,7 @@ onBeforeUnmount(() => {
   top: 3px;
   bottom: 3px;
   left: 3px;
-  width: calc((100% - 6px) / 4);
+  width: calc((100% - 6px) / var(--seg-n, 4));
   border-radius: var(--r-sm);
   background: var(--bg);
   box-shadow: var(--sh-thumb);

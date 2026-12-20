@@ -26,6 +26,7 @@ import { frozenDuringComposition, isImeSafeFlushTransaction } from './cm-ime-gua
 import { tags as t } from '@lezer/highlight';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { bulletDecoForDepth, hrDeco, listItemHasTask, type MdSyntaxNode } from './cm-live-render';
+import { inlineMathSpans } from './cm-live-blocks';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
 
 // Marker node names (from @lezer/markdown) we want to hide off-line.
@@ -111,6 +112,21 @@ const makeLiveMarkdownPlugin = (showMarkers: boolean, hideActiveLineMarkers = fa
       const fromLine = suppressCaretReveal ? -1 : view.state.doc.lineAt(sel.from).number;
       const toLine = suppressCaretReveal ? -1 : view.state.doc.lineAt(sel.to).number;
       const tree = syntaxTree(view.state);
+      const inlineMathCache = new Map<number, Array<{ from: number; to: number }>>();
+      const getLineMath = (ln: number) => {
+        const cached = inlineMathCache.get(ln);
+        if (cached) return cached;
+        const lineObj = view.state.doc.line(ln);
+        const t = lineObj.text;
+        const list =
+          t.includes('$') || t.includes('\\(') || t.includes('\\[')
+            ? inlineMathSpans(t).map((s) => ({ from: lineObj.from + s.start, to: lineObj.from + s.end }))
+            : [];
+        inlineMathCache.set(ln, list);
+        return list;
+      };
+      const insideInlineMath = (ln: number, a: number, b: number) =>
+        getLineMath(ln).some((s) => a < s.to && b > s.from);
 
       for (const { from, to } of view.visibleRanges) {
         tree.iterate({
@@ -121,6 +137,9 @@ const makeLiveMarkdownPlugin = (showMarkers: boolean, hideActiveLineMarkers = fa
             const line = view.state.doc.lineAt(node.from).number;
             // Keep everything raw on the line(s) the cursor / selection touches.
             const onCaretLine = line >= fromLine && line <= toLine;
+            if ((HIDDEN_MARK_NODES.has(name) || name === 'Escape') && insideInlineMath(line, node.from, node.to)) {
+              return;
+            }
 
             // #897 — inline code: colour its content with `--md-code` via a
             // mark class (the `monospace` highlight tag paints fenced code too,

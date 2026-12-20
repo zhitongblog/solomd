@@ -7,7 +7,7 @@ import { useTilesStore } from '../stores/tiles';
 import { useCommands } from './useCommands';
 import { useInbox } from './useInbox';
 import { usePomodoroStore, getLastPreset } from '../stores/pomodoro';
-import { appRunsAfterEditor, eventToCombo, normalizeCombo, resolveBindings } from '../lib/keybindings';
+import { STANDARD_EDITING_CHORDS, appRunsAfterEditor, eventToCombo, normalizeCombo, resolveBindings } from '../lib/keybindings';
 import { isWindowsDesktop } from '../lib/platform';
 import { FORMAT_KINDS, type FormatKind } from '../lib/md-format';
 import { MARKDOWN_ONLY_COMMANDS, type EditorCommand } from '../lib/editor-commands';
@@ -58,7 +58,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     const inEditor = !!el?.closest('.cm-content, textarea.plain-editor, textarea.plain-block__textarea');
     const inField = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     if (inField && !inEditor) return false;
-    if (settings.viewMode === 'preview' || settings.viewMode === 'reading') return false;
+    if (settings.viewMode === 'preview' || settings.viewMode === 'reading' || settings.viewMode === 'mindmap') return false;
     window.dispatchEvent(new CustomEvent('solomd:format-markdown', { detail: { kind } }));
   }
 
@@ -77,7 +77,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     const inEditor = !!el?.closest('.cm-content, textarea.plain-editor, textarea.plain-block__textarea');
     const inField = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     if (inField && !inEditor) return false;
-    if (settings.viewMode === 'preview' || settings.viewMode === 'reading') return false;
+    if (settings.viewMode === 'preview' || settings.viewMode === 'reading' || settings.viewMode === 'mindmap') return false;
     window.dispatchEvent(new CustomEvent('solomd:editor-command', { detail: { cmd } }));
   }
 
@@ -181,6 +181,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     'view.cycleView': () => settings.cycleViewMode(),
     'view.toggleLiveEdit': () => settings.toggleLiveEditSource(),
     'view.togglePreview': () => settings.togglePreviewMode(),
+    'view.toggleMindmap': () => settings.toggleMindmapMode(),
     // Pressing the same combo while already in reading mode restores the
     // previous mode.
     'view.toggleReading': () => settings.toggleReadingMode(),
@@ -379,7 +380,7 @@ export function useShortcuts(hooks: Hooks = {}) {
       return;
     }
     if (
-      document.querySelector('.excalidraw-overlay, .wb-overlay') ||
+      document.querySelector('.excalidraw-overlay, .wb-overlay, .mm-overlay, .fx-backdrop') ||
       (e.target instanceof Element && !!e.target.closest('.excalidraw'))
     ) {
       if (actionId !== 'file.save') return;
@@ -389,6 +390,18 @@ export function useShortcuts(hooks: Hooks = {}) {
     // Pomodoro session, AI rewrite opening its overlay twice. Only file /
     // window / navigation commands still run on top of it.
     const inEditor = e.target instanceof Element && !!e.target.closest('.cm-editor');
+    const inEditableField =
+      inEditor ||
+      (e.target instanceof HTMLElement &&
+        (e.target.tagName === 'TEXTAREA' ||
+          e.target.tagName === 'INPUT' ||
+          e.target.isContentEditable));
+    // #913 — Never let a custom app keybinding hijack standard OS editing
+    // chords (Mod+C/V/X/A/Z/Y) inside an editable field even when CodeMirror
+    // leaves `e.defaultPrevented === false` so native paste/copy/cut can run.
+    if (inEditableField && STANDARD_EDITING_CHORDS.includes(combo)) {
+      return;
+    }
     if (
       e.defaultPrevented &&
       inEditor &&

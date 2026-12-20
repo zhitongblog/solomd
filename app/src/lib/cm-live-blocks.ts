@@ -509,6 +509,7 @@ import {
   applyCellEdit,
   applyCellEditAndAppendRow,
   cellText,
+  extractListTablePrefix,
   normalizeCellInput,
   stepCell,
   stepCellVertical,
@@ -531,6 +532,12 @@ import {
   TLDRAW_DEFAULT_HEIGHT,
   type BoardThemeTokens,
 } from './tldraw-board';
+import { applyFormat, applyHighlightColor, type FormatKind } from './md-format';
+import {
+  isEmptyClipboardEvent,
+  getPlainTextFromClipboardData,
+  readClipboardTextFallback,
+} from './cm-image-paste';
 
 // v4.3.0 issue #57a — live-render math + Mermaid blocks in the editor.
 // Mermaid is async; we render lazily into a counter-keyed cache so the
@@ -602,9 +609,22 @@ function hasUnescapedPipe(text: string): boolean {
   }
   return false;
 }
+const LIST_MARKER_PREFIX_RE = /^(\s*(?:[-+*]\s+|\d+[.)]\s+))/;
+
+function stripListPrefixIfTable(line: string): string {
+  const afterQuote = stripQuotePrefix(line);
+  const m = LIST_MARKER_PREFIX_RE.exec(afterQuote);
+  if (!m) return afterQuote;
+  const rest = afterQuote.slice(m[0].length);
+  if (rest.trimStart().startsWith('|') && hasUnescapedPipe(rest)) {
+    return rest;
+  }
+  return afterQuote;
+}
+
 function isPipeRow(line: string, expectedQuoteDepth?: number): boolean {
   if (expectedQuoteDepth !== undefined && quoteDepth(line) !== expectedQuoteDepth) return false;
-  const trimmed = stripQuotePrefix(line).trim();
+  const trimmed = stripListPrefixIfTable(line).trim();
   if (!trimmed || trimmed === '|') return false;
   if (/^(?:[-+*]\s|\d+[.)]\s|#{1,6}\s|```|~~~)/.test(trimmed)) return false;
   return hasUnescapedPipe(trimmed);
@@ -838,7 +858,9 @@ class ImageWidget extends WidgetType {
     if (cached && cached.w > 0 && cached.h > 0) {
       return Math.max(24, Math.round(cached.h * Math.min(1, 760 / cached.w)));
     }
-    return -1;
+    // #915 — Avoid returning -1 for uncached block images; a stable estimate
+    // reduces huge scroll jumps when lazy images enter the viewport.
+    return 220;
   }
 
   eq(other: ImageWidget): boolean {
@@ -1011,6 +1033,14 @@ export function findTableCellOffsetInLine(
 
 function dedentTableSource(source: string): string {
   const lines = source.split('\n');
+  // #911 — If line 0 starts with a list item marker (`- | a | b |`), strip the
+  // marker so the table parser sees the true columns without corrupting col 0.
+  if (lines.length > 0 && LIST_MARKER_PREFIX_RE.test(lines[0])) {
+    const m = LIST_MARKER_PREFIX_RE.exec(lines[0]);
+    if (m && lines[0].slice(m[0].length).trimStart().startsWith('|')) {
+      lines[0] = ' '.repeat(m[0].length) + lines[0].slice(m[0].length);
+    }
+  }
   let minIndent = Infinity;
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -1018,7 +1048,7 @@ function dedentTableSource(source: string): string {
     const indent = m ? m[0].length : 0;
     if (indent < minIndent) minIndent = indent;
   }
-  if (!Number.isFinite(minIndent) || minIndent <= 0) return source;
+  if (!Number.isFinite(minIndent) || minIndent <= 0) return lines.join('\n');
   return lines.map((line) => (line.length >= minIndent ? line.slice(minIndent) : line)).join('\n');
 }
 
@@ -1111,26 +1141,165 @@ function isCaretAtCellBoundary(cell: HTMLElement, boundary: 'start' | 'end'): bo
   return (testRange.toString() ?? '').length === 0;
 }
 
-function wrapCellSelectionWithMarkdown(cell: HTMLElement, marker: string): void {
+function unwrapEventElement(target: EventTarget | null): Element | null {
+  if (target instanceof Element) return target;
+  if (target instanceof Node) return target.parentElement;
+  return null;
+}
+
+function getCellTextSelectionOffsets(cell: HTMLElement): { text: string; from: number; to: number } | null {
   const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return;
+  if (!sel || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
-  if (!cell.contains(range.commonAncestorContainer)) return;
-  const selected = range.toString();
-  const replacement = `${marker}${selected}${marker}`;
-  range.deleteContents();
-  const textNode = document.createTextNode(replacement);
-  range.insertNode(textNode);
-  const nextRange = document.createRange();
-  if (selected.length > 0) {
-    nextRange.setStart(textNode, marker.length);
-    nextRange.setEnd(textNode, marker.length + selected.length);
-  } else {
-    nextRange.setStart(textNode, marker.length);
-    nextRange.collapse(true);
+  if (!cell.contains(range.commonAncestorContainer)) return null;
+  const text = cell.textContent ?? '';
+  const preRange = document.createRange();
+  preRange.selectNodeContents(cell);
+  preRange.setEnd(range.startContainer, range.startOffset);
+  const from = preRange.toString().length;
+  const to = from + range.toString().length;
+  return { text, from, to };
+}
+
+function setCellTextAndSelection(cell: HTMLElement, nextText: string, selFrom: number, selTo: number): void {
+  cell.textContent = nextText;
+  const sel = window.getSelection();
+  if (!sel) return;
+  let textNode = cell.firstChild;
+  if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
+    textNode = document.createTextNode(nextText);
+    cell.textContent = '';
+    cell.appendChild(textNode);
   }
+  const len = nextText.length;
+  const from = Math.max(0, Math.min(selFrom, len));
+  const to = Math.max(from, Math.min(selTo, len));
+  const nextRange = document.createRange();
+  nextRange.setStart(textNode, from);
+  nextRange.setEnd(textNode, to);
   sel.removeAllRanges();
   sel.addRange(nextRange);
+}
+
+const INLINE_TABLE_FORMATS: ReadonlySet<FormatKind> = new Set([
+  'bold',
+  'italic',
+  'strike',
+  'code',
+  'highlight',
+  'underline',
+  'link',
+]);
+
+/**
+ * #912 — Apply inline Markdown formatting (`bold`, `italic`, `strike`, `code`,
+ * `highlight`, `underline`, `link`) directly to the active DOM table cell so
+ * native menu accelerators (`CmdOrCtrl+B`), custom keybindings, and toolbar
+ * format buttons never jump to CodeMirror's stale selection outside the table.
+ * Block-level formats (`h1`..`h6`, `codeblock`, `quote`, lists) are swallowed
+ * cleanly as no-ops while inside a single-line table cell.
+ */
+export function applyFormatToActiveTableCell(
+  kind: FormatKind,
+  color?: string,
+  root?: HTMLElement | null,
+): boolean {
+  const session = getActiveTableCellSession(root);
+  if (!session) return false;
+  if (!INLINE_TABLE_FORMATS.has(kind)) return true;
+  const cell = session.cellEl;
+  const offsets = getCellTextSelectionOffsets(cell) ?? {
+    text: cell.textContent ?? '',
+    from: (cell.textContent ?? '').length,
+    to: (cell.textContent ?? '').length,
+  };
+  const edit =
+    kind === 'highlight' && color !== undefined
+      ? applyHighlightColor(offsets.text, offsets.from, offsets.to, color)
+      : applyFormat(offsets.text, offsets.from, offsets.to, kind);
+  const nextText = offsets.text.slice(0, edit.from) + edit.insert + offsets.text.slice(edit.to);
+  setCellTextAndSelection(cell, nextText, edit.selFrom, edit.selTo);
+  cell.focus();
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('solomd:table-cell-session'));
+  }
+  return true;
+}
+
+/**
+ * #913 — Execute context-menu / command clipboard actions directly inside the
+ * active DOM table cell instead of mutating CodeMirror's stale selection.
+ */
+export async function execClipboardActionInActiveTableCell(
+  action: 'selectAll' | 'copy' | 'cut' | 'paste',
+  readClipboard: () => Promise<string>,
+  writeClipboard: (text: string) => Promise<void>,
+  root?: HTMLElement | null,
+): Promise<boolean> {
+  const session = getActiveTableCellSession(root);
+  if (!session) return false;
+  const cell = session.cellEl;
+  if (action === 'selectAll') {
+    const sel = window.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    cell.focus();
+    return true;
+  }
+  const readOffsets = () =>
+    getCellTextSelectionOffsets(cell) ?? {
+      text: cell.textContent ?? '',
+      from: (cell.textContent ?? '').length,
+      to: (cell.textContent ?? '').length,
+    };
+  if (action === 'copy' || action === 'cut') {
+    const offsets = readOffsets();
+    if (offsets.to <= offsets.from) return true;
+    const selected = offsets.text.slice(offsets.from, offsets.to);
+    await writeClipboard(selected);
+    if (getActiveTableCellSession(root)?.cellEl !== cell) return true;
+    if (action === 'cut') {
+      const live = readOffsets();
+      if (live.to > live.from) {
+        const nextText = live.text.slice(0, live.from) + live.text.slice(live.to);
+        setCellTextAndSelection(cell, nextText, live.from, live.from);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('solomd:table-cell-session'));
+        }
+      }
+    }
+    cell.focus();
+    return true;
+  }
+  if (action === 'paste') {
+    const raw = await readClipboard();
+    if (getActiveTableCellSession(root)?.cellEl !== cell) return true;
+    if (raw) {
+      const clean = normalizeCellInput(raw);
+      const live = readOffsets();
+      const nextText = live.text.slice(0, live.from) + clean + live.text.slice(live.to);
+      const pos = live.from + clean.length;
+      setCellTextAndSelection(cell, nextText, pos, pos);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('solomd:table-cell-session'));
+      }
+    }
+    cell.focus();
+    return true;
+  }
+  return false;
+}
+
+function wrapCellSelectionWithMarkdown(cell: HTMLElement, kind: FormatKind): void {
+  const offsets = getCellTextSelectionOffsets(cell);
+  if (!offsets) return;
+  const edit = applyFormat(offsets.text, offsets.from, offsets.to, kind);
+  const nextText = offsets.text.slice(0, edit.from) + edit.insert + offsets.text.slice(edit.to);
+  setCellTextAndSelection(cell, nextText, edit.selFrom, edit.selTo);
 }
 
 /**
@@ -1170,7 +1339,7 @@ export function bindDomTableCellEditor(
     listenerCleanups.push(() => wrap.removeEventListener(type, listener as EventListener, capture));
   };
 
-  const model = () => parseTable(adapter.source) ?? null;
+  const model = () => parseTable(extractListTablePrefix(adapter.source).cleanSource) ?? null;
 
   const getCurrentModel = (): TableModel | null => {
     const m = model();
@@ -1592,21 +1761,21 @@ export function bindDomTableCellEditor(
         if (lower === 'b' && !ev.shiftKey) {
           ev.preventDefault();
           ev.stopPropagation();
-          wrapCellSelectionWithMarkdown(active.cell, '**');
+          wrapCellSelectionWithMarkdown(active.cell, 'bold');
           notifySession();
           return;
         }
         if (lower === 'i' && !ev.shiftKey) {
           ev.preventDefault();
           ev.stopPropagation();
-          wrapCellSelectionWithMarkdown(active.cell, '*');
+          wrapCellSelectionWithMarkdown(active.cell, 'italic');
           notifySession();
           return;
         }
         if (lower === 'e' && !ev.shiftKey) {
           ev.preventDefault();
           ev.stopPropagation();
-          wrapCellSelectionWithMarkdown(active.cell, '`');
+          wrapCellSelectionWithMarkdown(active.cell, 'code');
           notifySession();
           return;
         }
@@ -1721,13 +1890,44 @@ export function bindDomTableCellEditor(
     'compositionstart',
     'compositionupdate',
     'compositionend',
-    'paste',
+    'copy',
     'cut',
   ] as const) {
     onWrap(evName, (ev: Event) => {
       if (active) ev.stopPropagation();
     });
   }
+  // #913 — Stop paste bubbling out of an active table cell, and handle Linux
+  // Wayland/WebKitGTK empty clipboardData offers via the OS clipboard fallback.
+  onWrap('paste', (ev: ClipboardEvent) => {
+    if (!active) return;
+    ev.stopPropagation();
+    const cd = ev.clipboardData;
+    const plain = getPlainTextFromClipboardData(cd);
+    if (!isEmptyClipboardEvent(cd) && cd?.getData?.('text/plain')) {
+      return;
+    }
+    ev.preventDefault();
+    const cell = active.cell;
+    const insertPlain = (raw: string) => {
+      if (!raw || !cell.isConnected || active?.cell !== cell) return;
+      const clean = normalizeCellInput(raw);
+      const offsets = getCellTextSelectionOffsets(cell) ?? {
+        text: cell.textContent ?? '',
+        from: (cell.textContent ?? '').length,
+        to: (cell.textContent ?? '').length,
+      };
+      const nextText = offsets.text.slice(0, offsets.from) + clean + offsets.text.slice(offsets.to);
+      const pos = offsets.from + clean.length;
+      setCellTextAndSelection(cell, nextText, pos, pos);
+      notifySession();
+    };
+    if (plain) {
+      insertPlain(plain);
+      return;
+    }
+    void readClipboardTextFallback().then(insertPlain);
+  });
 
   onWrap('focusout', (ev: FocusEvent) => {
     const next = ev.relatedTarget as Node | null;
@@ -2106,10 +2306,10 @@ class TableWidget extends WidgetType {
 
   ignoreEvent(event: Event): boolean {
     if (event.type === 'selectionchange') return true;
-    const target = event.target as Element | null;
+    const target = unwrapEventElement(event.target);
     if (target?.closest?.('a')) return false;
     // When any table cell is actively being edited, ignore all typing/input/IME
-    // events so CodeMirror never intercepts keystrokes intended for the cell.
+    // and clipboard events so CodeMirror never intercepts them on its stale selection.
     if (
       activeTableCellSession &&
       (event.type === 'beforeinput' ||
@@ -2120,6 +2320,7 @@ class TableWidget extends WidgetType {
         event.type === 'compositionstart' ||
         event.type === 'compositionupdate' ||
         event.type === 'compositionend' ||
+        event.type === 'copy' ||
         event.type === 'paste' ||
         event.type === 'cut')
     ) {
@@ -2181,7 +2382,8 @@ class HtmlBlockWidget extends WidgetType {
   }
 
   get estimatedHeight(): number {
-    return getRememberedWidgetHeight(this.heightKey);
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 120;
   }
 
   eq(other: HtmlBlockWidget): boolean {
@@ -2631,37 +2833,40 @@ class MathWidget extends WidgetType {
 class InlineMathWidget extends WidgetType {
   private readonly deps = renderDepsVersion();
   private readonly tex: string;
+  private readonly displayMode: boolean;
 
-  constructor(tex: string) {
+  constructor(tex: string, displayMode = false) {
     super();
     this.tex = tex;
+    this.displayMode = displayMode;
   }
 
   eq(other: InlineMathWidget): boolean {
-    return other.tex === this.tex && other.deps === this.deps;
+    return (
+      other.tex === this.tex &&
+      other.displayMode === this.displayMode &&
+      other.deps === this.deps
+    );
   }
 
   toDOM(): HTMLElement {
     const span = document.createElement('span');
     span.className = 'cm-live-inline-math';
-    // Isolate KaTeX MathML / aria-hidden subtree from CodeMirror's contentEditable
-    // selection engine so caret placement never gets trapped inside an inline formula.
     span.contentEditable = 'false';
-    // KaTeX still loading (render-deps.ts): show the source, which is what
-    // the line reads without the widget; the load triggers a rebuild.
     const katex = getKatex();
     if (!katex) {
-      span.textContent = `$${this.tex}$`;
+      span.textContent = this.displayMode ? `\\[${this.tex}\\]` : `$${this.tex}$`;
       return span;
     }
     try {
       span.innerHTML = katex.renderToString(this.tex, {
         throwOnError: false,
-        displayMode: false,
+        strict: 'ignore',
+        displayMode: this.displayMode,
       });
     } catch {
       span.classList.add('cm-live-inline-math--broken');
-      span.textContent = `$${this.tex}$`;
+      span.textContent = this.displayMode ? `\\[${this.tex}\\]` : `$${this.tex}$`;
     }
     return span;
   }
@@ -2671,19 +2876,11 @@ class InlineMathWidget extends WidgetType {
   }
 }
 
-// Detect inline math `$…$` spans within a single line. Offsets are relative
-// to the line start. Guards against the common false positives so prose isn't
-// mangled:
-//   - `$$` block-math delimiters are skipped (handled as block widgets).
-//   - `$` inside inline code spans (`` `…$…` ``) is ignored.
-//   - escaped `\$` neither opens nor closes.
-//   - currency like `$5` / `$5 and $10`: an opening `$` can't be followed by
-//     whitespace, and a closing `$` followed by a digit is rejected.
-//   - empty or space-padded content (`$ $`, `$x $`) is rejected.
-export function inlineMathSpans(text: string): Array<{ start: number; end: number; tex: string }> {
-  const spans: Array<{ start: number; end: number; tex: string }> = [];
+export function inlineMathSpans(
+  text: string,
+): Array<{ start: number; end: number; tex: string; display?: boolean }> {
+  const spans: Array<{ start: number; end: number; tex: string; display?: boolean }> = [];
   const n = text.length;
-  // Mask out inline-code spans (matched backtick runs of equal length).
   const code = new Array<boolean>(n).fill(false);
   for (let p = 0; p < n; ) {
     if (text[p] === '`') {
@@ -2706,13 +2903,13 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
   let i = 0;
   while (i < n) {
     if (code[i]) { i++; continue; }
-    // #433 — LaTeX `\( ... \)` and inline `\[ ... \]` delimiters (DeepSeek / ChatGPT).
     if (
       text[i] === '\\' &&
       (i === 0 || text[i - 1] !== '\\') &&
       (text[i + 1] === '(' || text[i + 1] === '[')
     ) {
-      const closeChar = text[i + 1] === '[' ? ']' : ')';
+      const isDisplay = text[i + 1] === '[';
+      const closeChar = isDisplay ? ']' : ')';
       let j = i + 2;
       let close = -1;
       while (j < n - 1) {
@@ -2727,7 +2924,7 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
       if (close >= 0) {
         const content = text.slice(i + 2, close).trim();
         if (content) {
-          spans.push({ start: i, end: close + 2, tex: content });
+          spans.push({ start: i, end: close + 2, tex: content, ...(isDisplay ? { display: true } : {}) });
           i = close + 2;
           continue;
         }
@@ -2736,9 +2933,9 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
       continue;
     }
     if (text[i] !== '$') { i++; continue; }
-    if (i > 0 && text[i - 1] === '\\') { i++; continue; }          // escaped \$
-    if (text[i + 1] === '$') { i += 2; continue; }                  // $$ block delimiter
-    if (i + 1 >= n || /\s/.test(text[i + 1])) { i++; continue; }    // opening must hug content
+    if (i > 0 && text[i - 1] === '\\') { i++; continue; }
+    if (text[i + 1] === '$') { i += 2; continue; }
+    if (i + 1 >= n) { i++; continue; }
     let j = i + 1;
     let close = -1;
     while (j < n) {
@@ -2748,9 +2945,24 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
     }
     if (close < 0) { i++; continue; }
     const content = text.slice(i + 1, close);
-    if (!content.trim() || /\s$/.test(content)) { i = close + 1; continue; }   // empty / space-padded
-    if (close + 1 < n && /\d/.test(text[close + 1])) { i = close + 1; continue; } // currency $5
-    spans.push({ start: i, end: close + 1, tex: content });
+    const trimmed = content.trim();
+    if (!trimmed) { i = close + 1; continue; }
+    const startsWithSpace = /^\s/.test(content);
+    const endsWithSpace = /\s$/.test(content);
+    // Allow space-padded math like `$ (x,y)$` or `$A=\{x \}$` ONLY when it
+    // looks like compact LaTeX/math (not multi-word English prose containing
+    // `$HOME/bin and $PATH/lib` or `Use $ (USD) or $ (EUR)`).
+    if (startsWithSpace || endsWithSpace) {
+      const looksLikeProse = /\b[a-zA-Z]{2,}\s+[a-zA-Z]{2,}\b/.test(trimmed);
+      const hasStrongMath =
+        /\\[a-zA-Z]+|[=^_{}]/.test(trimmed) || /^\([^()\s]+,[^()\s]+\)$/.test(trimmed);
+      if (looksLikeProse || !hasStrongMath) {
+        i++;
+        continue;
+      }
+    }
+    if (close + 1 < n && /\d/.test(text[close + 1])) { i = close + 1; continue; }
+    spans.push({ start: i, end: close + 1, tex: trimmed });
     i = close + 1;
   }
   return spans;
@@ -2959,8 +3171,10 @@ function bindChartWidgetInteractions(
 ): void {
   wrap.addEventListener('mousedown', (ev) => {
     if ((ev.target as Element | null)?.closest?.('a, button')) return;
-    if (ev.button === 0) {
-      // Keep the widget mounted: keep the caret out of the fenced body.
+    if (ev.button === 0 || ev.button === 2) {
+      // #901 — Prevent both left and right mousedown from moving the native
+      // DOM caret into the fenced body (which otherwise expanded the code and
+      // made the diagram jump away before the right-click menu could open).
       ev.preventDefault();
       ev.stopPropagation();
     }
@@ -3149,6 +3363,14 @@ class PlantumlWidget extends WidgetType {
       scheduleMeasure();
     });
     wrap.appendChild(img);
+    // #901 — Only suppress right-mousedown so right-clicking never expands code,
+    // while keeping left-click able to focus/edit the PlantUML fence normally.
+    wrap.addEventListener('mousedown', (ev) => {
+      if (ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
     observeWidgetHeight(this.heightKey, wrap);
     return wrap;
   }
@@ -3157,8 +3379,9 @@ class PlantumlWidget extends WidgetType {
     unobserveWidgetHeight(dom);
   }
 
-  ignoreEvent(): boolean {
-    return false;
+  ignoreEvent(ev: Event): boolean {
+    if (ev.type === 'contextmenu') return true;
+    return ev instanceof MouseEvent && ev.type === 'mousedown' && ev.button === 2;
   }
 }
 
@@ -3325,11 +3548,27 @@ class ExcalidrawWidget extends WidgetType {
     wrap.setAttribute('tabindex', '0');
     wrap.title = isZh ? '点击打开 Excalidraw 交互式画板' : 'Click to edit in Excalidraw';
     wrap.addEventListener('mousedown', (ev) => {
-      if (ev.button === 0) ev.preventDefault();
+      if (ev.button === 0 || ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
     });
     wrap.addEventListener('click', openEditor);
     wrap.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') openEditor(ev);
+    });
+    // #898 — Right-click context menu for Excalidraw (Zoom / Copy as Image / Edit).
+    wrap.addEventListener('contextmenu', (ev) => {
+      const svg = wrap.querySelector('svg');
+      openChartContextMenu(ev, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: () => openMermaidZoomOverlay(wrap, isZh),
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEdit: () => openEditor(ev),
+      });
     });
 
     observeWidgetHeight(this.heightKey, wrap);
@@ -3352,6 +3591,11 @@ class ExcalidrawWidget extends WidgetType {
 // without the dep. Edits debounce 350ms inside the adapter, then splice ONLY
 // the fence body back through the writeback callback (→ tabs.setContent),
 // exactly like Tolaria's onSnapshotChange → tldrawMarkdown round-trip.
+// Track boardIds currently open in inline edit mode so writebacks from user
+// strokes (`onSnapshotChange -> tabs.setContent -> CM rebuild`) reuse the live
+// mounted TldrawWidget instead of destroying it mid-stroke and reverting to preview.
+const activeEditingBoards = new Set<string>();
+
 class TldrawWidget extends WidgetType {
   private readonly boardId: string;
   private readonly height: string;
@@ -3374,56 +3618,194 @@ class TldrawWidget extends WidgetType {
     this.opts = opts;
   }
 
-  // Re-mount only when the board IDENTITY or stored snapshot changes — NOT on
-  // every keystroke elsewhere in the doc. This is what makes the always-render
-  // model viable: a relayout that doesn't touch this fence reuses the same
-  // widget DOM (eq → true) so the tldraw instance is never torn down (avoids
-  // the canvas remounting on every keystroke near it, per the plan's risks).
   eq(other: TldrawWidget): boolean {
-    return (
-      other.boardId === this.boardId &&
-      other.height === this.height &&
-      other.width === this.width &&
-      other.snapshot === this.snapshot
-    );
+    if (
+      other.boardId !== this.boardId ||
+      other.height !== this.height ||
+      other.width !== this.width
+    ) {
+      return false;
+    }
+    if (activeEditingBoards.has(this.boardId)) return true;
+    return other.snapshot === this.snapshot;
   }
 
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--tldraw';
     wrap.setAttribute('data-board-id', this.boardId);
-    // Bordered card lives one level down so the wrap's padding (the old
-    // inter-block margin, see #155) stays outside the border.
     const card = document.createElement('div');
     card.className = 'cm-tldraw-card';
     const h = parseInt(this.height, 10);
-    card.style.height = `${Number.isFinite(h) && h > 0 ? h : 520}px`;
+    card.style.minHeight = `${Math.min(260, Number.isFinite(h) && h > 0 ? h : 240)}px`;
     if (this.width) card.style.maxWidth = `${this.width}px`;
     wrap.appendChild(card);
 
-    // Overflow toolbar: a fullscreen toggle that pops the board into the
-    // WhiteboardOverlay (full-window editor). The board id + current snapshot
-    // are handed off so the overlay edits the SAME fence.
-    const toolbar = document.createElement('div');
-    toolbar.className = 'cm-tldraw-toolbar';
+    const theme: BoardThemeTokens = this.opts.getBoardTheme?.() ?? {
+      colorScheme: 'light',
+      locale: 'en',
+    };
+    const isZh = (theme.locale || '').toLowerCase().startsWith('zh');
     const strings = this.opts.getBoardStrings?.() ?? {
       loading: 'Loading whiteboard…',
       openFull: 'Open fullscreen',
       loadFailed: 'Whiteboard failed to load',
     };
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'cm-tldraw-toolbar';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'cm-tldraw-fullscreen';
+    editBtn.type = 'button';
+    editBtn.textContent = isZh ? '✎ 编辑白板' : '✎ Edit';
+    editBtn.title = isZh ? '点击进入白板编辑状态' : 'Enter whiteboard edit mode';
+    editBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+
     const fullBtn = document.createElement('button');
     fullBtn.className = 'cm-tldraw-fullscreen';
     fullBtn.type = 'button';
     fullBtn.title = strings.openFull;
     fullBtn.setAttribute('aria-label', strings.openFull);
     fullBtn.textContent = '⛶';
-    fullBtn.addEventListener('mousedown', (ev) => ev.preventDefault());
+    fullBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+
+    toolbar.append(editBtn, fullBtn);
+    card.appendChild(toolbar);
+
+    const surface = document.createElement('div');
+    surface.className = 'cm-tldraw-surface cm-tldraw-surface--preview';
+    card.appendChild(surface);
+
+    const boardId = this.boardId;
+    let currentSnapshot = this.snapshot;
+    let destroyed = false;
+    let editing = false;
+
+    const destroyLiveHandle = () => {
+      const handle = (wrap as unknown as { __boardHandle?: { destroy(): void } }).__boardHandle;
+      if (handle) {
+        try {
+          handle.destroy();
+        } catch {
+          /* already gone */
+        }
+        (wrap as unknown as { __boardHandle?: unknown }).__boardHandle = undefined;
+      }
+      try {
+        (window as any).__solomdBoards?.delete(boardId);
+      } catch {
+        /* dev-only */
+      }
+    };
+
+    const renderStaticPreview = () => {
+      editing = false;
+      activeEditingBoards.delete(boardId);
+      destroyLiveHandle();
+      card.style.height = '';
+      surface.className = 'cm-tldraw-surface cm-tldraw-surface--preview';
+      editBtn.textContent = isZh ? '✎ 编辑白板' : '✎ Edit';
+      editBtn.title = isZh ? '点击进入白板编辑状态' : 'Enter whiteboard edit mode';
+      surface.innerHTML = '';
+      const loading = document.createElement('div');
+      loading.className = 'cm-tldraw-loading';
+      loading.textContent = strings.loading;
+      surface.appendChild(loading);
+      void import('./tldraw-runtime')
+        .then(({ boardToSvg }) => boardToSvg(currentSnapshot, theme))
+        .then((svg) => {
+          if (destroyed || editing) return;
+          surface.innerHTML = '';
+          if (svg) {
+            surface.innerHTML = svg;
+          } else {
+            const empty = document.createElement('div');
+            empty.className = 'cm-tldraw-loading';
+            empty.textContent = isZh ? '空白画板 — 双击或点击「编辑白板」开始绘制' : 'Empty whiteboard — double-click or click Edit to draw';
+            surface.appendChild(empty);
+          }
+          scheduleMeasure();
+        })
+        .catch(() => {
+          if (destroyed || editing) return;
+          surface.innerHTML = '';
+          const fallback = document.createElement('div');
+          fallback.className = 'cm-tldraw-loading';
+          fallback.textContent = isZh ? '点击「编辑白板」开始绘制' : 'Click Edit to open whiteboard';
+          surface.appendChild(fallback);
+        });
+    };
+
+    const enterEditMode = () => {
+      if (editing || destroyed) return;
+      editing = true;
+      activeEditingBoards.add(boardId);
+      card.style.height = `${Number.isFinite(h) && h > 0 ? h : 520}px`;
+      surface.className = 'cm-tldraw-surface cm-tldraw-surface--editing';
+      editBtn.textContent = isZh ? '✓ 完成' : '✓ Done';
+      editBtn.title = isZh ? '退出白板编辑状态（恢复文档滚动）' : 'Exit whiteboard edit mode';
+      surface.innerHTML = '';
+
+      const placeholder = document.createElement('div');
+      placeholder.className = 'cm-tldraw-loading';
+      const spinner = document.createElement('span');
+      spinner.className = 'cm-tldraw-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      const loadingLabel = document.createElement('span');
+      loadingLabel.textContent = strings.loading;
+      placeholder.append(spinner, loadingLabel);
+      surface.appendChild(placeholder);
+
+      void import('./tldraw-runtime')
+        .then(({ mountBoard }) =>
+          mountBoard(surface, {
+            snapshot: currentSnapshot,
+            theme,
+            onSnapshotChange: (snapshotJson) => {
+              currentSnapshot = snapshotJson;
+              this.opts.onBoardEdit?.(boardId, snapshotJson);
+            },
+          }),
+        )
+        .then((handle) => {
+          if (destroyed || !editing) {
+            handle.destroy();
+            return;
+          }
+          placeholder.remove();
+          (wrap as unknown as { __boardHandle?: unknown }).__boardHandle = handle;
+          try {
+            const reg = ((window as any).__solomdBoards ||= new Map<string, unknown>());
+            reg.set(boardId, handle);
+          } catch {
+            /* dev-only */
+          }
+        })
+        .catch((e) => {
+          placeholder.className = 'cm-tldraw-loading cm-live-block--broken';
+          placeholder.textContent = `${strings.loadFailed}: ${(e as Error).message}`;
+        });
+    };
+
+    editBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (editing) renderStaticPreview();
+      else enterEditMode();
+    });
+
     fullBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       const handle = (wrap as unknown as { __boardHandle?: { getSnapshotString(): string } })
         .__boardHandle;
-      const snap = handle?.getSnapshotString?.() ?? this.snapshot;
+      const snap = handle?.getSnapshotString?.() ?? currentSnapshot;
       window.dispatchEvent(
         new CustomEvent('solomd:whiteboard-open', {
           detail: {
@@ -3434,79 +3816,42 @@ class TldrawWidget extends WidgetType {
         }),
       );
     });
-    toolbar.appendChild(fullBtn);
-    card.appendChild(toolbar);
 
-    const surface = document.createElement('div');
-    surface.className = 'cm-tldraw-surface';
-    card.appendChild(surface);
-
-    const placeholder = document.createElement('div');
-    placeholder.className = 'cm-tldraw-loading';
-    const spinner = document.createElement('span');
-    spinner.className = 'cm-tldraw-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
-    const loadingLabel = document.createElement('span');
-    loadingLabel.textContent = strings.loading;
-    placeholder.append(spinner, loadingLabel);
-    surface.appendChild(placeholder);
-
-    // Mount asynchronously — the adapter dynamic-imports tldraw on first use.
-    const theme: BoardThemeTokens = this.opts.getBoardTheme?.() ?? {
-      colorScheme: 'light',
-      locale: 'en',
-    };
-    const boardId = this.boardId;
-    let destroyed = false;
-    void import('./tldraw-runtime')
-      .then(({ mountBoard }) =>
-        mountBoard(surface, {
-          snapshot: this.snapshot,
-          theme,
-          onSnapshotChange: (snapshotJson) => {
-            // Splice the new snapshot back into the note's Markdown. We resolve
-            // the fence by board id at write time (positions drift as the doc
-            // is edited), keeping height/width attributes intact.
-            this.opts.onBoardEdit?.(boardId, snapshotJson);
-          },
-        }),
-      )
-      .then((handle) => {
-        if (destroyed) {
-          handle.destroy();
-          return;
-        }
-        placeholder.remove();
-        (wrap as unknown as { __boardHandle?: unknown }).__boardHandle = handle;
-        // Expose the live board instance for the dev-bridge self-test.
-        try {
-          const reg =
-            ((window as any).__solomdBoards ||= new Map<string, unknown>());
-          reg.set(boardId, handle);
-        } catch {
-          /* dev-only */
-        }
-      })
-      .catch((e) => {
-        placeholder.className = 'cm-tldraw-loading cm-live-block--broken';
-        placeholder.textContent = `${strings.loadFailed}: ${(e as Error).message}`;
+    // #899 / #898 — In preview state, double-click enters edit mode, scroll
+    // wheel passes cleanly to the document, and right-click shows the chart menu.
+    surface.addEventListener('dblclick', (ev) => {
+      if (editing) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      enterEditMode();
+    });
+    wrap.addEventListener('mousedown', (ev) => {
+      if (editing) return;
+      if (ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
+    wrap.addEventListener('contextmenu', (ev) => {
+      if (editing) return;
+      const svg = surface.querySelector('svg');
+      openChartContextMenu(ev, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: () => openMermaidZoomOverlay(surface, isZh),
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEdit: () => enterEditMode(),
       });
+    });
 
-    // Stash a teardown hook the widget's destroy() path can call.
+    renderStaticPreview();
+
     (wrap as unknown as { __destroyBoard?: () => void }).__destroyBoard = () => {
       destroyed = true;
-      const handle = (wrap as unknown as { __boardHandle?: { destroy(): void } })
-        .__boardHandle;
-      try {
-        handle?.destroy();
-      } catch {
-        /* already gone */
-      }
-      try {
-        (window as any).__solomdBoards?.delete(boardId);
-      } catch {
-        /* dev-only */
-      }
+      activeEditingBoards.delete(boardId);
+      destroyLiveHandle();
     };
 
     return wrap;
@@ -4427,7 +4772,9 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                     inlineSpans.push({
                       start: mathSpan.start,
                       end: mathSpan.end,
-                      deco: Decoration.replace({ widget: new InlineMathWidget(mathSpan.tex) }),
+                      deco: Decoration.replace({
+                        widget: new InlineMathWidget(mathSpan.tex, !!mathSpan.display),
+                      }),
                     });
                   }
                 }
@@ -4801,6 +5148,7 @@ export const liveBlocksTheme = EditorView.theme({
     verticalAlign: 'middle',
     maxWidth: '100%',
     padding: '0.25em 0',
+    textIndent: '0',
   },
   '.cm-live-block--html': {
     maxWidth: '100%',
@@ -5026,13 +5374,19 @@ export const liveBlocksTheme = EditorView.theme({
   '.cm-live-block--math .katex-display, .cm-live-block--math .katex-display > .katex': {
     textAlign: 'var(--media-align, left)',
   },
-  // #573 — Inline \dfrac / \frac inside consecutive list items or lines
+  // #573 / #907 — Inline \dfrac / \frac inside consecutive list items or lines
   // overflows a `display: inline` (line-height: 1.2) span and collides
   // vertically. Promoting fraction-bearing inline math to `inline-block`
-  // with vertical margin makes the line box expand to fit the fraction.
+  // makes the line box expand, and resetting `textIndent: '0'` stops it from
+  // inheriting `.cm-md-list-line`'s negative hanging `text-indent` (which
+  // shifted the formula leftward onto the preceding list text).
+  '.cm-live-inline-math': {
+    textIndent: '0',
+  },
   '.cm-live-inline-math:has(.mfrac)': {
     display: 'inline-block',
     margin: '0.2em 0',
+    textIndent: '0',
   },
   // #530 — Left-align Mermaid diagrams like images (instead of centered), and
   // style the `+` / `−` fold toggle button on the opening ` ```mermaid ` line.

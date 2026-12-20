@@ -53,6 +53,8 @@ import {
   foldAllHeadings,
   unfoldAllFolds,
   foldHeadingsToLevel,
+  foldAllCodeBlocks,
+  unfoldAllCodeBlocks,
 } from '../lib/cm-heading-fold';
 import { findTableSpan, parseTable, serializeTable } from '../lib/markdown-table';
 import { findMathSpanAt, collectLabels } from '../lib/equations';
@@ -108,10 +110,13 @@ import {
   findTableCellOffsetInLine,
   bindDomTableCellEditor,
   getActiveTableCellSession,
+  applyFormatToActiveTableCell,
+  execClipboardActionInActiveTableCell,
   requestTableCellFocus,
   resetBlockFoldOverridesEffect,
   type DomTableEditorHandle,
 } from '../lib/cm-live-blocks';
+import { installStableTextMetrics } from '../lib/cm-stable-scroll';
 import { applySearchMarksIn, clearSearchMarksIn, findPreviewHitsInText } from '../lib/preview-search-hits';
 import { HEADER_ROW, commonIndent } from '../lib/table-cell-edit';
 import { findTldrawFences, replaceBoardSnapshot } from '../lib/tldraw-board';
@@ -168,7 +173,7 @@ import {
 import { renderMarkdown, extractImageRoot as extractMarkdownImageRoot } from '../lib/markdown';
 import { splitPlainMarkdownBlocks } from '../lib/plain-blocks';
 import { useRenderDepsVersion } from '../composables/useRenderDepsVersion';
-import { attachCodeCopyButtons } from '../lib/code-copy';
+import { attachCodeCopyButtons, setAllCodeBlocksFolded } from '../lib/code-copy';
 import { plantumlSvgUrl } from '../lib/plantuml';
 import { stableClickSelection } from '../lib/cm-stable-click';
 import { focusCodeMirrorWithoutScroll, preservePointerFocusScroll } from '../lib/cm-preserve-focus';
@@ -1101,7 +1106,7 @@ const plainParsedBlocks = computed<PlainBlock[]>(() => {
     }
     const isTableBlock = parseTable(block.text) !== null;
     const isMermaid =
-      /^\s*(`{3,}|~{3,})\s*(?:mermaid|excalidraw)\b/i.test(block.text) ||
+      /^\s*(`{3,}|~{3,})\s*(?:mermaid|excalidraw|markmap|mm|tldraw)\b/i.test(block.text) ||
       (Boolean(plantumlKey) && /^\s*(`{3,}|~{3,})\s*(?:plantuml|puml)\b/i.test(block.text));
     const isCodeFence = !isMermaid && /^\s*(`{3,}|~{3,})/.test(block.text);
     const isImageBlock = isStandaloneImageLine(block.text);
@@ -1582,6 +1587,33 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
           openEditor(ev);
         }
       });
+      // #898 — Right-click context menu for Excalidraw in Windows Plain Live mode.
+      wrap.addEventListener('contextmenu', (ev) => {
+        const svg = wrap.querySelector('svg');
+        openChartContextMenu(ev, {
+          zh: isZh,
+          hasSvg: !!svg,
+          onZoom: () => {
+            if (svg) {
+              openImageOverlay({
+                source: svg,
+                strings: {
+                  close: isZh ? '关闭' : 'Close',
+                  zoomIn: isZh ? '放大' : 'Zoom in',
+                  zoomOut: isZh ? '缩小' : 'Zoom out',
+                  resetZoom: isZh ? '重置缩放' : 'Reset zoom',
+                  image: isZh ? '图片' : 'Image',
+                  diagram: isZh ? '图表' : 'Diagram',
+                },
+              });
+            }
+          },
+          onCopy: () => {
+            if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+          },
+          onEdit: () => openEditor(ev),
+        });
+      });
     });
   }
 
@@ -1704,9 +1736,10 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
   const { boardToSvg } = await import('../lib/tldraw-runtime');
   const fences = findTldrawFences(plainText.value || '');
   const theme = {
-    colorScheme: (settings.theme === 'dark' ? 'dark' : 'light') as 'dark' | 'light',
+    colorScheme: (themeFamily(settings.theme) === 'dark' ? 'dark' : 'light') as 'dark' | 'light',
     locale: settings.language || 'en',
   };
+  const isZhWb = (settings.language || '').toLowerCase().startsWith('zh');
   for (const block of Array.from(tldrawBlocks)) {
     const pre = block.parentElement as HTMLElement | null;
     if (!pre || pre.dataset.rendered === '1') continue;
@@ -1719,18 +1752,46 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
       const svg = await boardToSvg(fence?.snapshot ?? body, theme);
       if (svg) {
         wrap.innerHTML = svg;
+        const openFull = () => {
+          if (!fence?.boardId) return;
+          window.dispatchEvent(
+            new CustomEvent('solomd:whiteboard-open', {
+              detail: { boardId: fence.boardId, tabId: props.tab.id, snapshot: fence.snapshot },
+            }),
+          );
+        };
+        // #898 — Right-click context menu on Whiteboard in Windows Plain Live mode.
+        wrap.addEventListener('contextmenu', (ev) => {
+          const svgEl = wrap.querySelector('svg');
+          openChartContextMenu(ev, {
+            zh: isZhWb,
+            hasSvg: !!svgEl,
+            onZoom: () => {
+              if (svgEl) {
+                openImageOverlay({
+                  source: svgEl,
+                  strings: {
+                    close: isZhWb ? '关闭' : 'Close',
+                    zoomIn: isZhWb ? '放大' : 'Zoom in',
+                    zoomOut: isZhWb ? '缩小' : 'Zoom out',
+                    resetZoom: isZhWb ? '重置缩放' : 'Reset zoom',
+                    image: isZhWb ? '图片' : 'Image',
+                    diagram: isZhWb ? '图表' : 'Diagram',
+                  },
+                });
+              }
+            },
+            onCopy: () => {
+              if (svgEl) void copyDiagramSvgToClipboard(svgEl, isZhWb);
+            },
+            ...(fence?.boardId ? { onEdit: openFull } : {}),
+          });
+        });
         if (fence?.boardId) {
           wrap.classList.add('plain-whiteboard-block--clickable');
           wrap.setAttribute('role', 'button');
           wrap.setAttribute('tabindex', '0');
           wrap.title = t('whiteboard.openFull');
-          const openFull = () => {
-            window.dispatchEvent(
-              new CustomEvent('solomd:whiteboard-open', {
-                detail: { boardId: fence.boardId, tabId: props.tab.id, snapshot: fence.snapshot },
-              }),
-            );
-          };
           wrap.addEventListener('click', openFull);
           wrap.addEventListener('keydown', (ev) => {
             if ((ev as KeyboardEvent).key === 'Enter' || (ev as KeyboardEvent).key === ' ') {
@@ -1766,6 +1827,9 @@ function attachPlainCodeCopyButtons(hostEl: HTMLElement) {
   attachCodeCopyButtons(hostEl, {
     label: t('toolbar.copy'),
     onError: (err) => toasts.error(`Copy failed: ${err}`),
+    foldable: settings.foldingEnabled,
+    foldLabel: t('menubar.foldToggle'),
+    unfoldLabel: t('menubar.unfoldAll'),
     run: {
       enabled: settings.codeBlockRunEnabled,
       label: t('codeRun.run'),
@@ -2622,7 +2686,7 @@ function plainCaretDocOffset(): number {
   if (plainLiveEnabled.value) {
     const el = plainBlockEditors.value[plainActiveBlock.value];
     const b = plainBlocks.value[plainActiveBlock.value];
-    return b ? b.start + (el?.selectionStart ?? 0) : 0;
+    return b ? plainBlockEditStart(b) + (el?.selectionStart ?? 0) : 0;
   }
   return plainEditor.value?.selectionStart ?? 0;
 }
@@ -2906,6 +2970,19 @@ function onPlainFindInput(value: string, composing = false) {
  */
 function selectPlainRange(start: number, end: number, focusEditor = false) {
   if (plainLiveEnabled.value) {
+    // Auto-unfold any heading section containing `start` so Find / gotoLine
+    // never lands on a hidden block that vanishes again on blur.
+    if (plainFolds.value.length > 0) {
+      const headings = scanHeadings(plainText.value || '').filter((h) => h.foldable);
+      const coveringLines = new Set(
+        headings
+          .filter((h) => start >= h.headingEnd && start <= h.end)
+          .map((h) => h.line),
+      );
+      if (coveringLines.size > 0) {
+        plainFolds.value = plainFolds.value.filter((f) => !coveringLines.has(f.line));
+      }
+    }
     const blocks = plainBlocks.value;
     const bi = blocks.findIndex((b) => start >= b.start && start < b.end);
     plainActiveBlock.value = bi < 0 ? Math.max(0, blocks.length - 1) : bi;
@@ -5200,6 +5277,19 @@ async function onEditorMenuAction(id: EditorMenuAction) {
     return;
   }
   ctxImage = null;
+  // #913 — Support context-menu clipboard actions inside rendered DOM table
+  // cells on BOTH CodeMirror and Windows Plain-Block Live Editor.
+  if (
+    (id === 'selectAll' || id === 'copy' || id === 'cut' || id === 'paste') &&
+    (await execClipboardActionInActiveTableCell(
+      id,
+      readClipboard,
+      writeClipboard,
+      usePlainWindowsEditor ? plainLiveHost.value : host.value,
+    ))
+  ) {
+    return;
+  }
   if (!usePlainWindowsEditor) {
     const v = view;
     if (!v) return;
@@ -6190,6 +6280,7 @@ onMounted(() => {
     }),
     parent: host.value,
   });
+  installStableTextMetrics(view);
   if (props.tab.language !== 'markdown') {
     applyLanguageExtensionForTab(props.tab);
   }
@@ -6340,6 +6431,17 @@ function currentFormatSelection(): { doc: string; from: number; to: number } | n
  *  the 5.0 selection bubble and the touch keyboard bar all land here. */
 function applyFormatKind(kind: FormatKind, color?: string) {
   if (props.tab.language !== 'markdown') return;
+  // #912 — When editing inside a DOM table cell (CodeMirror OR Windows Plain
+  // Live Editor), format the cell's text directly instead of jumping outside.
+  if (
+    applyFormatToActiveTableCell(
+      kind,
+      color,
+      usePlainWindowsEditor ? plainLiveHost.value : host.value,
+    )
+  ) {
+    return;
+  }
   if (!usePlainWindowsEditor) {
     if (!view) return;
     const sel = view.state.selection.main;
@@ -6403,7 +6505,8 @@ const bubbleEnabled = computed(
     !isMobile() &&
     props.tab.language === 'markdown' &&
     settings.viewMode !== 'preview' &&
-    settings.viewMode !== 'reading',
+    settings.viewMode !== 'reading' &&
+    settings.viewMode !== 'mindmap',
 );
 
 /** The textarea that holds the caret on the plain path, if it has focus. */
@@ -6482,7 +6585,7 @@ function onEditorHistory(e: Event) {
 function onPlainWindowKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented) return;
   if (!isPrimaryActiveEditor()) return;
-  if (settings.viewMode === 'preview' || settings.viewMode === 'reading') return;
+  if (settings.viewMode === 'preview' || settings.viewMode === 'reading' || settings.viewMode === 'mindmap') return;
   const active = document.activeElement;
   if (
     active instanceof HTMLElement &&
@@ -6811,7 +6914,8 @@ const tableToolbarEnabled = computed(
     !isMobile() &&
     props.tab.language === 'markdown' &&
     settings.viewMode !== 'preview' &&
-    settings.viewMode !== 'reading',
+    settings.viewMode !== 'reading' &&
+    settings.viewMode !== 'mindmap',
 );
 
 function editorTextAndCaret(): { text: string; caret: number } | null {
@@ -7018,7 +7122,7 @@ function plainCaretOffset(): number {
   if (plainLiveEnabled.value) {
     const block = plainBlocks.value[plainActiveBlock.value];
     const el = plainBlockEditors.value[plainActiveBlock.value];
-    return (block?.start ?? 0) + (el?.selectionStart ?? 0);
+    return (block ? plainBlockEditStart(block) : 0) + (el?.selectionStart ?? 0);
   }
   return plainEditor.value?.selectionStart ?? 0;
 }
@@ -7042,7 +7146,10 @@ function replaceDocRange(from: number, to: number, text: string, caret = from + 
  * path that cannot fold — a <textarea> has no way to hide a line — so it says
  * so instead of silently doing nothing.
  */
-function applyFold(action: 'toggle' | 'all' | 'none' | 'level', level = 2): void {
+function applyFold(
+  action: 'toggle' | 'all' | 'none' | 'level' | 'codeBlocks' | 'unfoldCodeBlocks',
+  level = 2,
+): void {
   if (!settings.foldingEnabled) {
     toasts.info(t('fold.disabledHint'));
     return;
@@ -7059,10 +7166,17 @@ function applyFold(action: 'toggle' | 'all' | 'none' | 'level', level = 2): void
       toasts.info(t('fold.plainSourceHint'));
       return;
     }
+    if (action === 'codeBlocks' || action === 'unfoldCodeBlocks') {
+      if (plainLiveHost.value) {
+        setAllCodeBlocksFolded(plainLiveHost.value, action === 'codeBlocks');
+      }
+      return;
+    }
     const text = plainText.value || '';
     const spans = scanHeadings(text).filter((h) => h.foldable);
     if (action === 'none') {
       plainFolds.value = [];
+      if (plainLiveHost.value) setAllCodeBlocksFolded(plainLiveHost.value, false);
       return;
     }
     if (action === 'all') {
@@ -7087,6 +7201,8 @@ function applyFold(action: 'toggle' | 'all' | 'none' | 'level', level = 2): void
   if (action === 'toggle') toggleHeadingFoldAtCursor(view);
   else if (action === 'all') foldAllHeadings(view);
   else if (action === 'none') unfoldAllFolds(view);
+  else if (action === 'codeBlocks') foldAllCodeBlocks(view);
+  else if (action === 'unfoldCodeBlocks') unfoldAllCodeBlocks(view);
   else foldHeadingsToLevel(view, level);
 }
 
@@ -7241,6 +7357,7 @@ onBeforeUnmount(() => {
   host.value?.removeEventListener('mouseleave', onEditorHostMouseLeave);
   setHoveredCmLineEl(null);
   saveCurrentTabCaret(props.tab.id);
+  cancelGotoLineFollowup();
   cancelCmScrollRestore?.();
   cancelPlainScrollRestore?.();
   plainPinStop?.();
@@ -7555,6 +7672,7 @@ watch(
   (newId, oldId) => {
     // Cancel any previous tab's pending scroll-restore timers immediately so
     // they can never fire onto the newly selected tab.
+    cancelGotoLineFollowup();
     cancelCmScrollRestore?.();
     cancelPlainScrollRestore?.();
     // #450 — Flush any pending or uncommitted CodeMirror edits to the outgoing
@@ -7993,7 +8111,7 @@ watch(
 watch(
   () => settings.viewMode,
   (mode, oldMode) => {
-    if (mode === 'preview' || mode === 'reading') {
+    if (mode === 'preview' || mode === 'reading' || mode === 'mindmap') {
       flushContentSync();
       saveCurrentTabCaret(props.tab.id);
       return;
@@ -8005,7 +8123,7 @@ watch(
       syncPlainEditorAfterModeSwitch();
       void processPlainLiveRenderedBlocks();
     }
-    if (oldMode === 'preview' || oldMode === 'reading') {
+    if (oldMode === 'preview' || oldMode === 'reading' || oldMode === 'mindmap') {
       const refocus = () => {
         if (usePlainWindowsEditor) {
           focusPlainEditor(true);
@@ -8073,11 +8191,22 @@ watch(
   },
 );
 
+let gotoLineSeq = 0;
+let gotoLineTimer: ReturnType<typeof setTimeout> | null = null;
+function cancelGotoLineFollowup() {
+  gotoLineSeq += 1;
+  if (gotoLineTimer) {
+    clearTimeout(gotoLineTimer);
+    gotoLineTimer = null;
+  }
+}
+
 function gotoLine(
   line: number,
   highlightQuery?: string,
   highlightOpts?: { regex?: boolean; caseSensitive?: boolean },
 ) {
+  cancelGotoLineFollowup();
   cancelCmScrollRestore?.();
   cancelPlainScrollRestore?.();
   const q = (highlightQuery || '').trim();
@@ -8154,7 +8283,22 @@ function gotoLine(
         EditorView.scrollIntoView(matchFrom, { y: 'center' }),
       ],
     });
-    view.focus();
+    // #902 — Focus without browser scroll-jump, then re-center after any
+    // unfolded block / async Mermaid diagram expands above the target line.
+    focusCodeMirrorWithoutScroll(view);
+    const seq = ++gotoLineSeq;
+    const targetTabId = props.tab.id;
+    const targetView = view;
+    const targetPos = matchFrom;
+    requestAnimationFrame(() => {
+      if (seq !== gotoLineSeq || props.tab.id !== targetTabId || view !== targetView || targetPos > targetView.state.doc.length) return;
+      targetView.dispatch({ effects: EditorView.scrollIntoView(targetPos, { y: 'center' }) });
+    });
+    gotoLineTimer = setTimeout(() => {
+      gotoLineTimer = null;
+      if (seq !== gotoLineSeq || props.tab.id !== targetTabId || view !== targetView || targetPos > targetView.state.doc.length) return;
+      targetView.dispatch({ effects: EditorView.scrollIntoView(targetPos, { y: 'center' }) });
+    }, 180);
     return;
   }
   view.dispatch({
@@ -8169,7 +8313,17 @@ function gotoLine(
       EditorView.scrollIntoView(lineObj.from, { y: 'start', yMargin: 8 }),
     ],
   });
-  view.focus();
+  focusCodeMirrorWithoutScroll(view);
+  {
+    const seq = ++gotoLineSeq;
+    const targetTabId = props.tab.id;
+    const targetView = view;
+    const targetPos = lineObj.from;
+    requestAnimationFrame(() => {
+      if (seq !== gotoLineSeq || props.tab.id !== targetTabId || view !== targetView || targetPos > targetView.state.doc.length) return;
+      targetView.dispatch({ effects: EditorView.scrollIntoView(targetPos, { y: 'start', yMargin: 8 }) });
+    });
+  }
 }
 
 /** Put the caret at a 1-based line and column (session restore), both
@@ -9108,7 +9262,7 @@ defineExpose({ gotoLine, setCaret, insertImageFromPath, insertDrawing, insertIma
 
 const cls = computed(() => ({
   'cm-host': true,
-  'cm-host--dark': settings.theme === 'dark',
+  'cm-host--dark': themeFamily(settings.theme) === 'dark',
   // #109 — constrain the editing column to a centered readable width.
   // 5.0 §5 — the column follows "fit to window width" when that is on.
   'cm-host--limit-width': settings.limitEditorWidth && !settings.previewFitWidth,
@@ -9936,13 +10090,14 @@ const cls = computed(() => ({
   opacity: 1;
 }
 /* Fold chevron for heading blocks. Sits in the left margin so it never
-   reflows the heading text; only visible on hover (or while folded) so an
-   unfolded document reads exactly as it did before folding existed. */
+   reflows the heading text; subtly visible by default (matching Preview's
+   .preview-fold-btn) so heading folding is immediately discoverable, and full
+   contrast on hover or while folded. */
 .plain-fold-toggle {
   position: absolute;
-  left: -14px;
-  top: 2px;
-  width: 14px;
+  left: -18px;
+  top: 4px;
+  width: 16px;
   height: 1.4em;
   display: flex;
   align-items: center;
@@ -9950,10 +10105,10 @@ const cls = computed(() => ({
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--fg-dim, #888);
+  color: var(--text-muted, var(--fg-dim, #888));
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease;
+  opacity: 0.38;
+  transition: opacity 0.12s ease, color 0.12s ease;
   font-size: 12px;
   line-height: 1;
 }
@@ -9961,6 +10116,7 @@ const cls = computed(() => ({
 .plain-fold-toggle--folded,
 .plain-fold-toggle:focus-visible {
   opacity: 1;
+  color: var(--accent, var(--text));
 }
 .plain-fold-count {
   position: absolute;
@@ -10449,7 +10605,7 @@ const cls = computed(() => ({
   user-select: none;
   -webkit-user-select: none;
 }
-.plain-block__render :deep(blockquote) {
+.plain-block__render :deep(blockquote:not(.md-callout)) {
   margin-left: 0;
   margin-right: 0;
   padding: 12px 16px;

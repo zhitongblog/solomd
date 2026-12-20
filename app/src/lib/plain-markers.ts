@@ -96,6 +96,8 @@ export function renderPlainVisibleMarkers(src: string): string {
 
 /** A whole line that is itself marker syntax — hidden end to end in the mirror. */
 const MIRROR_MARKER_LINE = /^\s*(?:`{3,}.*|~{3,}.*|\$\$|\\\[|\\\]|\.{3}|={3,}|-{3,}|\*{3,}|_{3,}|:{3,}.*)$/;
+/** Opening/closing math fence carrying a LaTeX environment on the same line (`$$\begin{align*}`, `\end{align*}$$`). */
+const MIRROR_MATH_FENCE_EDGE = /^(\s*\$\$)(.+)$|^(.+?)(\$\$\s*)$/;
 /** One-line math block (`$$E=mc^2$$`, `\[x\]`), own block in the splitter. */
 const MIRROR_MATH_SINGLE = /^(\s*(?:\$\$|\\\[))(.*?)(\$\$|\\\])(\s*)$/;
 const MIRROR_LINE_PREFIX =
@@ -123,6 +125,13 @@ export function renderPlainMirror(src: string): string {
     const mathSingle = MIRROR_MATH_SINGLE.exec(line);
     if (mathSingle) {
       return `<span class="plain-md-marker">${escapePlainHtml(mathSingle[1])}</span>${formatPlainInlineWithMarkers(mathSingle[2])}<span class="plain-md-marker">${escapePlainHtml(mathSingle[3] + mathSingle[4])}</span>`;
+    }
+    const mathEdge = MIRROR_MATH_FENCE_EDGE.exec(line);
+    if (mathEdge) {
+      if (mathEdge[1]) {
+        return `<span class="plain-md-marker">${escapePlainHtml(mathEdge[1])}</span>${formatPlainInlineWithMarkers(mathEdge[2])}`;
+      }
+      return `${formatPlainInlineWithMarkers(mathEdge[3])}<span class="plain-md-marker">${escapePlainHtml(mathEdge[4])}</span>`;
     }
     const prefixMatch = MIRROR_LINE_PREFIX.exec(line);
     if (prefixMatch) {

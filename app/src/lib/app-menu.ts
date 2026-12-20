@@ -140,7 +140,7 @@ function baseName(p: string): string {
 }
 
 export const RECENT_LIMIT = 10;
-export const VIEW_MODES = ['edit', 'split', 'liveEdit', 'preview', 'reading'] as const;
+export const VIEW_MODES = ['edit', 'split', 'liveEdit', 'preview', 'mindmap', 'reading'] as const;
 
 /**
  * #884 — submenu under 编辑 → AI 改写选中文字: preset commands, then the
@@ -440,6 +440,7 @@ export function buildAppMenu(ctx: MenuContext): TopMenu[] {
     split: t('toolbar.viewSplit'),
     liveEdit: t('toolbar.viewLive'),
     preview: t('toolbar.viewPreview'),
+    mindmap: t('toolbar.viewMindmap'),
     reading: t('toolbar.viewReading'),
   };
   const view: MenuNode[] = [
@@ -450,12 +451,19 @@ export function buildAppMenu(ctx: MenuContext): TopMenu[] {
       items: VIEW_MODES.map((m) =>
         item(`view.mode:${m}`, modeLabel[m], {
           checked: state.viewMode === m,
-          // Reading and preview modes have their own toggle chords; the others
+          // Reading, preview, and mindmap modes have their own toggle chords; the others
           // are reached by cycling.
-          action: m === 'reading' ? 'view.toggleReading' : m === 'preview' ? 'view.togglePreview' : undefined,
+          action:
+            m === 'reading'
+              ? 'view.toggleReading'
+              : m === 'preview'
+                ? 'view.togglePreview'
+                : m === 'mindmap'
+                  ? 'view.toggleMindmap'
+                  : undefined,
           // The item sets the mode, the chord toggles it — the native menu
-          // must not run "set reading/preview" on the toggle key.
-          noNativeAccel: m === 'reading' || m === 'preview',
+          // must not run "set reading/preview/mindmap" on the toggle key.
+          noNativeAccel: m === 'reading' || m === 'preview' || m === 'mindmap',
         }),
       ),
     },
@@ -499,6 +507,9 @@ export function buildAppMenu(ctx: MenuContext): TopMenu[] {
         item('fold.all', t('menubar.foldAll')),
         sep,
         ...[1, 2, 3, 4, 5, 6].map((n) => item(`fold.level${n}`, t('menubar.foldLevelN', { n }))),
+        sep,
+        item('fold.codeBlocks', t('menubar.foldCodeBlocks')),
+        item('fold.unfoldCodeBlocks', t('menubar.unfoldCodeBlocks')),
         sep,
         item('fold.none', t('menubar.unfoldAll')),
       ],

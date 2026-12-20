@@ -89,6 +89,7 @@ const PALETTE_MENU_IDS = [
   'view.toggleAgentPanel', 'view.resetSidebarPanes', 'view.toggleWrap', 'view.toggleLineNumbers',
   'theme.customCss', 'theme.clearCustomCss',
   'fold.level1', 'fold.level2', 'fold.level3', 'fold.level4', 'fold.level5', 'fold.level6',
+  'fold.codeBlocks', 'fold.unfoldCodeBlocks',
   // Help
   'help.tourWelcome', 'help.tourSyntax', 'help.tourLiveEdit', 'help.tourSlideshow',
 ];

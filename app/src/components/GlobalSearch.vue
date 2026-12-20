@@ -239,7 +239,11 @@ async function resolveRagHitsWithLines(
     let content = contentCache.get(rh.path);
     if (content === undefined) {
       try {
-        content = await invoke<string>('fs_read_text', { path: rh.path });
+        // #902 — Call the real `read_file` Tauri command (previously called a
+        // nonexistent `fs_read_text`, causing every closed-file semantic hit to
+        // fall back to line 1).
+        const res = await invoke<{ content: string }>('read_file', { path: rh.path });
+        content = res?.content ?? '';
       } catch {
         content = '';
       }

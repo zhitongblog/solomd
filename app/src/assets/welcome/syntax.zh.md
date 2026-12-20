@@ -56,7 +56,7 @@ function greet(name: string): string {
 | --- | :--: | :--: |
 | 自动换行 | ✓ | — |
 | 大纲 | ✓ | ✓ |
-| Mermaid | — | ✓ |
+| Mermaid / 思维导图 / 表格 | ✓ | ✓ |
 
 ## 数学公式 (KaTeX)
 
@@ -92,3 +92,36 @@ imageRoot: ./images
 ## 横线 = 演讲分页符
 
 普通预览里 `---` 显示为横分隔线。**演讲模式**（`Ctrl+Alt+P`）里它是幻灯片之间的分页。
+
+## 提示块（Callouts / Alerts）
+
+支持 GitHub / Obsidian 风格的 `> [!TYPE]` 提示块（`NOTE`、`INFO`、`TIP`、`SUCCESS`、`IMPORTANT`、`WARNING`、`CAUTION`、`DANGER`）以及围栏容器语法（`:::tip`、`:::warning`、`:::alert-warning 自定义标题`）：
+
+> [!NOTE]
+> 这是信息提示块（`> [!NOTE]` 或 `> [!INFO]`）。
+
+> [!TIP]
+> 这是技巧提示块（`> [!TIP]` 或 `> [!SUCCESS]`）。
+
+> [!WARNING]
+> 这是警告提示块（`> [!WARNING]`）。
+
+> [!CAUTION]
+> 这是危险提示块（`> [!CAUTION]` 或 `> [!DANGER]`）。
+
+:::alert-tip 自定义标题
+围栏式提示块支持自定义标题，内部可包含空行、列表或代码块。
+:::
+
+## 内容折叠（标题与代码块）
+
+- **标题章节折叠**：点击行号栏/标题左侧的折叠箭头，或通过菜单栏「视图 → 折叠」一键按二级/三级标题折叠全文。
+- **代码块折叠**：点击代码块右上角的 `▾` 按钮可折叠为「语言 · 行数」摘要条，也支持「折叠所有代码块 / 展开所有代码块」。
+- **手动折叠块**：支持标准 HTML `<details>` 语法：
+
+<details>
+<summary>点击展开详细说明</summary>
+
+折叠块内可以包含任意 Markdown 段落、列表或代码。
+
+</details>

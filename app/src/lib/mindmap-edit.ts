@@ -88,6 +88,94 @@ export function addMarkmapSibling(
   return { tree, path: [...parentPath, idx + 1] };
 }
 
+/**
+ * #908 — Split clipboard text into child-node labels (1 non-empty line = 1 child),
+ * stripping common Markdown list/heading prefixes (`- `, `* `, `1. `, `# `).
+ */
+export function parsePastedMindmapLines(raw: string): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const cleaned = cleanMarkmapLabel(
+      line.replace(/^\s*(?:[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+|#{1,6}\s+)/, ''),
+    );
+    if (cleaned) out.push(cleaned);
+  }
+  return out;
+}
+
+/** #908 — Append multiple child nodes under `path` in one atomic tree update. */
+export function addMarkmapChildren(
+  root: MarkmapNode,
+  path: MindmapPath,
+  labels: string[],
+): { tree: MarkmapNode; addedPaths: MindmapPath[] } | null {
+  const cleaned = labels.map(cleanMarkmapLabel).filter(Boolean);
+  if (!cleaned.length) return null;
+  const tree = cloneMarkmapTree(root);
+  const parent = getMarkmapNode(tree, path);
+  if (!parent) return null;
+  const addedPaths: MindmapPath[] = [];
+  for (const label of cleaned) {
+    addedPaths.push([...path, parent.children.length]);
+    parent.children.push({ label, children: [] });
+  }
+  return { tree, addedPaths };
+}
+
+/**
+ * #908 — Batch-delete multiple selected paths safely: root `[]` is never deleted,
+ * descendants of an already-selected ancestor are pruned, and remaining nodes are
+ * deleted deepest- & highest-index-first so sibling indices never shift mid-loop.
+ */
+export function removeMarkmapNodes(
+  root: MarkmapNode,
+  paths: MindmapPath[],
+): { tree: MarkmapNode; nextPath: MindmapPath } | null {
+  const valid = paths.filter((p) => p.length > 0);
+  if (!valid.length) return null;
+  const isAncestor = (anc: MindmapPath, desc: MindmapPath) =>
+    anc.length < desc.length && anc.every((v, i) => desc[i] === v);
+  const uniqueKeys = new Set<string>();
+  const deduped: MindmapPath[] = [];
+  for (const p of valid) {
+    const k = markmapPathKey(p);
+    if (uniqueKeys.has(k)) continue;
+    uniqueKeys.add(k);
+    deduped.push(p);
+  }
+  const topLevel = deduped.filter((p) => !deduped.some((other) => isAncestor(other, p)));
+  if (!topLevel.length) return null;
+
+  // Sort deepest-first, then highest sibling index first.
+  topLevel.sort((a, b) => {
+    if (b.length !== a.length) return b.length - a.length;
+    for (let i = 0; i < a.length; i += 1) {
+      if (b[i] !== a[i]) return b[i] - a[i];
+    }
+    return 0;
+  });
+
+  const tree = cloneMarkmapTree(root);
+  let lastParentPath: MindmapPath = [];
+  let lastIdx = 0;
+  for (const p of topLevel) {
+    const parentPath = p.slice(0, -1);
+    const parent = getMarkmapNode(tree, parentPath);
+    const idx = p[p.length - 1];
+    if (!parent || idx < 0 || idx >= parent.children.length) continue;
+    parent.children.splice(idx, 1);
+    lastParentPath = parentPath;
+    lastIdx = idx;
+  }
+  const survivingParent = getMarkmapNode(tree, lastParentPath);
+  const nextPath =
+    survivingParent && survivingParent.children.length > 0
+      ? [...lastParentPath, Math.min(lastIdx, survivingParent.children.length - 1)]
+      : lastParentPath;
+  return { tree, nextPath };
+}
+
 /** Remove the subtree at `path` (root is never removable) and pick the next selection. */
 export function removeMarkmapNode(
   root: MarkmapNode,

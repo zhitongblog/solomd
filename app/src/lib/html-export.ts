@@ -1103,6 +1103,29 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   blockquote > :last-child { margin-bottom: 0; }
   blockquote ul, blockquote ol { padding-left: 1.5em; margin: .35em 0; }
   blockquote ul.contains-task-list { padding-left: 1.5em; }
+  blockquote.md-callout { font-style: normal; border-left-width: 3px; border-radius: 6px; padding: 10px 14px; color: var(--ink); }
+  blockquote.md-callout::before { display: block; font-weight: 600; font-size: .92em; margin-bottom: 4px; }
+  blockquote.md-callout--note { border-left-color: #316dca; background: color-mix(in srgb, #316dca 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--note::before { content: 'ℹ️ Note'; color: #316dca; }
+  blockquote.md-callout--tip { border-left-color: #347d39; background: color-mix(in srgb, #347d39 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--tip::before { content: '💡 Tip'; color: #347d39; }
+  blockquote.md-callout--important { border-left-color: #8256d0; background: color-mix(in srgb, #8256d0 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--important::before { content: '❗ Important'; color: #8256d0; }
+  blockquote.md-callout--warning { border-left-color: #a8750a; background: color-mix(in srgb, #a8750a 9%, var(--paper, #ffffff)); }
+  blockquote.md-callout--warning::before { content: '⚠️ Warning'; color: #a8750a; }
+  blockquote.md-callout--caution { border-left-color: #c93c37; background: color-mix(in srgb, #c93c37 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--caution::before { content: '🛑 Caution'; color: #c93c37; }
+  blockquote.md-callout--has-custom-title::before { display: none; }
+  .md-callout__custom-title { font-weight: 600; font-size: .92em; margin: 0 0 4px 0; }
+  mark { background: color-mix(in srgb, #f59e0b 28%, transparent); color: inherit; padding: .08em .28em; border-radius: 3px; }
+  kbd { font-family: var(--font-mono); font-size: .84em; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; background: var(--code-bg); }
+  dl { margin: 1em 0; }
+  dt { font-weight: 600; margin-top: .7em; }
+  dd { margin: .25em 0 .6em 1.6em; color: var(--ink-muted); }
+  .footnotes { margin-top: 2em; padding-top: 1em; border-top: 1px solid var(--rule); font-size: .9em; color: var(--ink-muted); }
+  .footnote-ref a, .footnote-backref { text-decoration: none; }
+  details { margin: .9em 0; padding: .6em 1em; border: 1px solid var(--rule); border-radius: 6px; background: var(--code-bg); }
+  details > summary { cursor: pointer; font-weight: 600; }
   ul, ol { padding-left: 1.8em; margin: .9em 0; }
   ul.contains-task-list { padding-left: 1.8em; }
   /* #767 — Suppress bullet dots on task-list items (both normal body & inside blockquotes),

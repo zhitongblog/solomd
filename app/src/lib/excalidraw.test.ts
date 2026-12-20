@@ -192,7 +192,7 @@ test('#891: invisible and unsupported elements do not inflate the SVG viewBox', 
     ],
   });
   const svg = renderExcalidrawSvg(raw);
-  assert.ok(svg.includes('viewBox="-24 -24 148 98"'), svg.slice(0, 220));
+  assert.ok(svg.includes('viewBox="-8 -8 120 80"'), svg.slice(0, 220));
   assert.ok(svg.includes('<rect x="0" y="0" width="100" height="50"'));
   assert.ok(!svg.includes('x="2000"'));
   assert.ok(!svg.includes('x="-5000"'));
@@ -231,7 +231,7 @@ test('#891: arrow-bound text renders at the arrow midpoint and ignores stale sto
     ],
   });
   const svg = renderExcalidrawSvg(raw);
-  assert.ok(svg.includes('viewBox="76 66 148 80"'), svg.slice(0, 220));
+  assert.ok(svg.includes('viewBox="92 82 120 80"'), svg.slice(0, 220));
   assert.ok(svg.includes('<text x="150"'));
   assert.ok(svg.includes('>标签</text>'));
 });

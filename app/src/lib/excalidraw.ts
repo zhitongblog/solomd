@@ -534,7 +534,9 @@ export function renderExcalidrawSvg(raw: string): string {
     }
   }
 
-  const pad = 24;
+  // #891 — Tight bounding box padding so exported PDFs don't waste whitespace
+  // around the diagram.
+  const pad = 8;
   const vbX = Math.floor(minX - pad);
   const vbY = Math.floor(minY - pad);
   const vbW = Math.max(120, Math.ceil(maxX - minX + pad * 2));
@@ -620,5 +622,8 @@ export function renderExcalidrawSvg(raw: string): string {
     }
   }
 
-  return `<svg class="solomd-excalidraw" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="100%" style="max-width:${vbW}px;height:auto;display:block;margin:8px auto;" xmlns="http://www.w3.org/2000/svg">${body.join('')}</svg>`;
+  // #891 — Use a CSS custom property for natural width so screen views cap
+  // at natural size while PDF / print stylesheets can scale ~1.5x up to 100% width.
+  const pdfTargetW = Math.round(vbW * 1.5);
+  return `<svg class="solomd-excalidraw" viewBox="${vbX} ${vbY} ${vbW} ${vbH}" width="100%" style="--excalidraw-natural-w:${vbW}px;--excalidraw-pdf-w:${pdfTargetW}px;max-width:var(--excalidraw-render-max-w, ${vbW}px);height:auto;display:block;margin:0 auto;" xmlns="http://www.w3.org/2000/svg">${body.join('')}</svg>`;
 }

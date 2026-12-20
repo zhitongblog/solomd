@@ -102,9 +102,11 @@ export function useCommands(): Command[] {
     return true;
   }
 
-  /** Heading folding runs inside the editor component; the focused pane picks
-   *  the event up (same routing as find). */
-  function dispatchFold(action: 'toggle' | 'all' | 'none' | 'level', level?: number) {
+  /** Heading & code-block folding runs inside the focused pane (editor + preview). */
+  function dispatchFold(
+    action: 'toggle' | 'all' | 'none' | 'level' | 'codeBlocks' | 'unfoldCodeBlocks',
+    level?: number,
+  ) {
     window.dispatchEvent(
       new CustomEvent('solomd:fold', {
         detail: { action, level, paneId: tiles.focusedPaneId },
@@ -336,6 +338,8 @@ export function useCommands(): Command[] {
     { id: 'view.split', title: 'View: Split', run: () => settings.setViewMode('split') },
     { id: 'view.preview', title: 'View: Preview Only', run: () => settings.setViewMode('preview') },
     { id: 'view.togglePreview', title: 'View: Toggle Preview Mode', shortcut: kb('view.togglePreview'), run: () => settings.togglePreviewMode() },
+    { id: 'view.mindmap', title: 'View: Mindmap View', run: () => settings.setViewMode('mindmap') },
+    { id: 'view.toggleMindmap', title: 'View: Toggle Mindmap View', shortcut: kb('view.toggleMindmap'), run: () => settings.toggleMindmapMode() },
     { id: 'view.cycleView', title: 'View: Cycle Mode', shortcut: kb('view.cycleView'), run: () => settings.cycleViewMode() },
     { id: 'view.toggleLiveEdit', title: 'View: Toggle Live Edit / Edit Only', shortcut: kb('view.toggleLiveEdit'), run: () => settings.toggleLiveEditSource() },
     { id: 'view.toggleOutline', title: 'View: Toggle Outline', shortcut: kb('view.toggleOutline'), run: () => { const tabs = useTabsStore(); if (tabs.activeId) tabs.toggleOutline(tabs.activeId); } },
@@ -614,6 +618,18 @@ export function useCommands(): Command[] {
           : `Keep headings H1–H${level} visible and fold everything under them`,
       run: () => dispatchFold('level', level),
     })),
+    {
+      id: 'fold.codeBlocks',
+      title: 'Fold: Collapse All Code Blocks',
+      hint: 'Collapse every fenced code block into a compact language + line-count summary',
+      run: () => dispatchFold('codeBlocks'),
+    },
+    {
+      id: 'fold.unfoldCodeBlocks',
+      title: 'Fold: Expand All Code Blocks',
+      hint: 'Expand all collapsed code blocks while preserving heading folds',
+      run: () => dispatchFold('unfoldCodeBlocks'),
+    },
 
     {
       id: 'editor.insertImage',

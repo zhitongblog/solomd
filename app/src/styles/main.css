@@ -877,16 +877,44 @@ mark.ps-mark.ps-mark--current {
   font-size: 0.9em;
   margin-bottom: 4px;
 }
-.md-callout--note { border-left-color: #316dca; }
+.md-callout--note {
+  border-left-color: #316dca;
+  background: color-mix(in srgb, #316dca 8%, var(--bg));
+}
 .md-callout--note::before { content: 'ℹ️ Note'; color: #316dca; }
-.md-callout--tip { border-left-color: #347d39; }
+.md-callout--tip {
+  border-left-color: #347d39;
+  background: color-mix(in srgb, #347d39 8%, var(--bg));
+}
 .md-callout--tip::before { content: '💡 Tip'; color: #347d39; }
-.md-callout--important { border-left-color: #8256d0; }
+.md-callout--important {
+  border-left-color: #8256d0;
+  background: color-mix(in srgb, #8256d0 8%, var(--bg));
+}
 .md-callout--important::before { content: '❗ Important'; color: #8256d0; }
-.md-callout--warning { border-left-color: #a8750a; }
+.md-callout--warning {
+  border-left-color: #a8750a;
+  background: color-mix(in srgb, #a8750a 9%, var(--bg));
+}
 .md-callout--warning::before { content: '⚠️ Warning'; color: #a8750a; }
-.md-callout--caution { border-left-color: #c93c37; }
+.md-callout--caution {
+  border-left-color: #c93c37;
+  background: color-mix(in srgb, #c93c37 8%, var(--bg));
+}
 .md-callout--caution::before { content: '🛑 Caution'; color: #c93c37; }
+.md-callout--has-custom-title::before {
+  display: none;
+}
+.md-callout__custom-title {
+  font-weight: 600;
+  font-size: 0.92em;
+  margin: 0 0 4px 0;
+}
+.md-callout--note > .md-callout__custom-title { color: #316dca; }
+.md-callout--tip > .md-callout__custom-title { color: #347d39; }
+.md-callout--important > .md-callout__custom-title { color: #8256d0; }
+.md-callout--warning > .md-callout__custom-title { color: #a8750a; }
+.md-callout--caution > .md-callout__custom-title { color: #c93c37; }
 
 /* #837 — Obsidian Markdown note / heading / block transclusion cards */
 .md-note-embed-card {
@@ -1392,6 +1420,146 @@ body.solomd-printing--dark {
   color: var(--accent);
   border-color: var(--accent);
   outline: none;
+}
+/* Content folding — collapsible code blocks & Preview heading sections */
+.code-block-shell--foldable > pre {
+  padding-right: 112px;
+}
+.code-block-shell--foldable.code-block-shell--runnable > pre {
+  padding-right: 180px;
+}
+.code-fold-button {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 64px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text-muted);
+  font: 12px/1 var(--font-ui);
+  cursor: pointer;
+  opacity: 0.78;
+  transition: opacity 0.15s, color 0.15s, border-color 0.15s;
+}
+.code-block-shell--runnable > .code-fold-button {
+  right: 132px;
+}
+.code-fold-button:hover,
+.code-fold-button:focus-visible {
+  opacity: 1;
+  color: var(--accent);
+  border-color: var(--accent);
+  outline: none;
+}
+.code-fold-summary {
+  display: none;
+  width: 100%;
+  text-align: left;
+  padding: 9px 108px 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg, 8px);
+  background: var(--md-code-bg, var(--bg-elev));
+  color: var(--text-muted);
+  font: 12.5px/1.4 var(--font-mono);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.code-fold-summary:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.code-block-shell--collapsed > .code-fold-summary {
+  display: block;
+}
+.code-block-shell--collapsed > pre,
+.code-block-shell--collapsed > .code-run-output {
+  display: none !important;
+}
+.cm-md-code-fold {
+  height: 22px;
+  min-width: 22px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  color: var(--text-muted);
+  font: 11px/1 var(--font-ui);
+  cursor: pointer;
+  opacity: 0.78;
+}
+.cm-md-code-fold:hover {
+  opacity: 1;
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.preview-heading--foldable {
+  position: relative;
+}
+.preview-fold-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.75em;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  opacity: 0.35;
+  transition: opacity 0.14s, background 0.14s, color 0.14s;
+}
+.preview-heading--foldable:hover > .preview-fold-btn,
+.preview-heading--folded > .preview-fold-btn,
+.preview-fold-btn:focus-visible {
+  opacity: 0.95;
+}
+.preview-fold-btn:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.preview-fold-badge {
+  display: none;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 0.62em;
+  font-weight: 500;
+  vertical-align: middle;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.preview-heading--folded > .preview-fold-badge {
+  display: inline-block;
+}
+.preview-fold-hidden {
+  display: none !important;
+}
+@media print {
+  .code-fold-button,
+  .code-fold-summary,
+  .preview-fold-btn,
+  .preview-fold-badge {
+    display: none !important;
+  }
+  .code-block-shell--collapsed > pre,
+  .preview-fold-hidden {
+    display: revert !important;
+  }
 }
 /* #751 — Opt-in fenced code block Run button & collapsible output panel */
 .code-block-shell--runnable > pre {

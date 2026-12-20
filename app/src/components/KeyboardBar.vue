@@ -142,7 +142,8 @@ const visible = computed(
     editorFocused.value &&
     keyboardOpen.value &&
     settings.viewMode !== 'preview' &&
-    settings.viewMode !== 'reading',
+    settings.viewMode !== 'reading' &&
+    settings.viewMode !== 'mindmap',
 );
 
 function format(kind: string) {

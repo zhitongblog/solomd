@@ -169,6 +169,10 @@ export interface CodeCopyOptions {
   onError?: (err: unknown) => void;
   /** #751 — Optional opt-in local code block runner configuration. */
   run?: CodeRunOptions;
+  /** Content folding — allow collapsing/expanding rendered `<pre><code>` blocks. */
+  foldable?: boolean;
+  foldLabel?: string;
+  unfoldLabel?: string;
 }
 
 export interface CodeRunResult {
@@ -311,14 +315,40 @@ export function renderRunOutput(
   panel.append(header, body);
 }
 
+function codeBlockDisplayLanguage(codeEl: HTMLElement): string {
+  for (const cls of Array.from(codeEl.classList)) {
+    const m = /^language-([a-z0-9_+#.-]+)$/i.exec(cls);
+    if (m) return m[1];
+  }
+  return 'code';
+}
+
+function codeBlockLineCount(codeEl: HTMLElement): number {
+  const raw = (codeEl.textContent || '').replace(/\n$/, '');
+  if (!raw) return 0;
+  return raw.split('\n').length;
+}
+
+/** Collapse or expand every `.code-block-shell` inside `host`. */
+export function setAllCodeBlocksFolded(host: HTMLElement, folded: boolean): void {
+  const shells = host.querySelectorAll<HTMLElement>('.code-block-shell--foldable');
+  for (const shell of Array.from(shells)) {
+    shell.classList.toggle('code-block-shell--collapsed', folded);
+    const foldBtn = shell.querySelector<HTMLButtonElement>(':scope > .code-fold-button');
+    if (foldBtn) {
+      foldBtn.textContent = folded ? '▸' : '▾';
+      foldBtn.setAttribute('aria-expanded', String(!folded));
+    }
+  }
+}
+
 /**
- * Give every `<pre><code>` inside `host` a copy button (and an optional ▶ Run
- * button when `#751` code execution is explicitly enabled in Settings).
- * Idempotent: safe to call after every re-render or setting toggle.
+ * Give every `<pre><code>` inside `host` a copy button (and optional fold +
+ * ▶ Run buttons). Idempotent: safe to call after every re-render or toggle.
  */
 export function attachCodeCopyButtons(
   host: HTMLElement,
-  { label, onError, run }: CodeCopyOptions,
+  { label, onError, run, foldable = false, foldLabel = 'Fold', unfoldLabel = 'Expand' }: CodeCopyOptions,
 ): void {
   const blocks = host.querySelectorAll<HTMLElement>('pre > code');
   for (const code of Array.from(blocks)) {
@@ -355,6 +385,54 @@ export function attachCodeCopyButtons(
         }
       });
       shell.appendChild(button);
+    }
+
+    // Content folding — inline collapse/expand button + summary pill for code blocks.
+    const existingFoldBtn = shell.querySelector<HTMLButtonElement>(':scope > .code-fold-button');
+    const existingSummary = shell.querySelector<HTMLButtonElement>(':scope > .code-fold-summary');
+    if (foldable) {
+      shell.classList.add('code-block-shell--foldable');
+      const langTag = codeBlockDisplayLanguage(code);
+      const lines = codeBlockLineCount(code);
+      const toggleCollapse = (ev: Event) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const collapsed = shell.classList.toggle('code-block-shell--collapsed');
+        const btn = shell.querySelector<HTMLButtonElement>(':scope > .code-fold-button');
+        if (btn) {
+          btn.textContent = collapsed ? '▸' : '▾';
+          btn.title = collapsed ? unfoldLabel : foldLabel;
+          btn.setAttribute('aria-expanded', String(!collapsed));
+        }
+      };
+      if (!existingFoldBtn) {
+        const foldBtn = document.createElement('button');
+        foldBtn.type = 'button';
+        foldBtn.className = 'code-fold-button';
+        foldBtn.textContent = shell.classList.contains('code-block-shell--collapsed') ? '▸' : '▾';
+        foldBtn.title = shell.classList.contains('code-block-shell--collapsed') ? unfoldLabel : foldLabel;
+        foldBtn.setAttribute('aria-label', foldLabel);
+        foldBtn.setAttribute('aria-expanded', String(!shell.classList.contains('code-block-shell--collapsed')));
+        foldBtn.addEventListener('mousedown', (ev) => ev.stopPropagation());
+        foldBtn.addEventListener('click', toggleCollapse);
+        shell.appendChild(foldBtn);
+      }
+      if (!existingSummary) {
+        const summary = document.createElement('button');
+        summary.type = 'button';
+        summary.className = 'code-fold-summary';
+        summary.textContent = `▸ ${langTag} · ${lines} lines`;
+        summary.title = unfoldLabel;
+        summary.addEventListener('mousedown', (ev) => ev.stopPropagation());
+        summary.addEventListener('click', toggleCollapse);
+        shell.insertBefore(summary, pre);
+      } else {
+        existingSummary.textContent = `▸ ${langTag} · ${lines} lines`;
+      }
+    } else {
+      existingFoldBtn?.remove();
+      existingSummary?.remove();
+      shell.classList.remove('code-block-shell--foldable', 'code-block-shell--collapsed');
     }
 
     // #751 — Sync opt-in ▶ Run button based on current setting & detected language

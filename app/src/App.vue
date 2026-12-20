@@ -49,7 +49,7 @@ import ExcalidrawOverlay from './components/ExcalidrawOverlay.vue';
 import MindmapEditorOverlay from './components/MindmapEditorOverlay.vue';
 import AIRewriteOverlay from './components/AIRewriteOverlay.vue';
 const BasesView = defineAsyncComponent(() => import('./components/BasesView.vue'));
-import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT } from './composables/useBasesView';
+import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT, BASES_TOGGLE_EVENT } from './composables/useBasesView';
 const InboxView = defineAsyncComponent(() => import('./components/InboxView.vue'));
 import { INBOX_OPEN_EVENT, INBOX_CLOSE_EVENT } from './composables/useInboxView';
 // v4.6.1 F2 — Type lens (center-pane filtered view of one type's members).
@@ -652,12 +652,48 @@ function onOutlineGoto(line: number) {
 
 import { dataThemeFor } from './lib/themes';
 
-// Auto-persist tabs and tiles on every change.
-watch(
-  () => [tabs.tabs.map((t) => [t.id, t.fileName, t.filePath, t.content, t.savedContent, t.language].join('|')).join(';'), tabs.activeId],
-  () => {
-    tabs.persist();
+// #910 — Debounce session persistence and avoid concatenating 2× full document
+// content across all open tabs on every reactive flush/tab switch (which caused
+// O(N²) synchronous JSON.stringify + localStorage stalls when opening/switching tabs).
+let persistSessionTimer: ReturnType<typeof setTimeout> | null = null;
+function flushSessionPersist() {
+  if (persistSessionTimer) {
+    clearTimeout(persistSessionTimer);
+    persistSessionTimer = null;
+  }
+  tabs.persist();
+  try {
+    if (getCurrentWindow().label === 'main') {
+      tiles.persist();
+    }
+  } catch {
     tiles.persist();
+  }
+}
+function scheduleSessionPersist() {
+  if (persistSessionTimer) clearTimeout(persistSessionTimer);
+  persistSessionTimer = setTimeout(flushSessionPersist, 400);
+}
+function onBeforeUnload() {
+  flushPendingEdits();
+  flushSessionPersist();
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', onBeforeUnload);
+}
+
+watch(
+  () => [
+    tabs.activeId,
+    tabs.tabs.length,
+    tabs.contentRevision,
+    ...tabs.tabs.map(
+      (t) =>
+        `${t.id}|${t.fileName}|${t.filePath ?? ''}|${t.language}|${t.content === t.savedContent ? '0' : '1'}`,
+    ),
+  ],
+  () => {
+    scheduleSessionPersist();
   },
   { deep: false },
 );
@@ -1178,10 +1214,43 @@ watchEffect(() => {
 // clean (we never blow away a user's unsaved edits, even from a sync).
 window.addEventListener('solomd:remote-pulled', () => {
   void workspaceIndex.rescan();
-  // gitHistory's own listener on `solomd://index-updated` rebuilds caches,
-  // but rescan() above doesn't re-emit that event. Bust the caches here.
-  // (Keep this scoped — we don't want to re-fetch every commit on every
-  // remote-pull; the panel will lazy-reload as the user opens it.)
+  // Reload clean open tabs from disk so remote cloud/Git pull updates are
+  // immediately reflected in the editor instead of staying stale and risking
+  // a silent overwrite on the next save.
+  void (async () => {
+    window.dispatchEvent(new Event('solomd:flush-content-sync'));
+    for (const snapshot of [...tabs.tabs]) {
+      const origPath = snapshot.filePath;
+      if (!origPath || snapshot.textpackPath) continue;
+      if (snapshot.content !== snapshot.savedContent) continue;
+      try {
+        const res = await invoke<{ content: string; encoding?: string; had_bom?: boolean }>('read_file', {
+          path: origPath,
+        });
+        // Re-check live tab state after the async read so concurrent typing
+        // or a rename during the await is never overwritten.
+        window.dispatchEvent(new Event('solomd:flush-content-sync'));
+        const liveTab = tabs.tabs.find((x) => x.id === snapshot.id);
+        if (!liveTab || liveTab.filePath !== origPath || liveTab.content !== liveTab.savedContent) {
+          continue;
+        }
+        tabs.applyDiskRead(liveTab.id, {
+          content: res.content || '',
+          encoding: res.encoding || 'UTF-8',
+          hadBom: Boolean(res.had_bom),
+        });
+      } catch {
+        /* file may have been removed remotely */
+      }
+    }
+  })();
+});
+
+// Wire SyncStatusPill's conflict-resolver click to open the History panel.
+window.addEventListener('solomd:open-history-panel', () => {
+  if (!settings.showHistoryPanel) {
+    settings.toggleHistoryPanel();
+  }
 });
 
 // Listen for the `solomd://index-updated` event the workspace_index
@@ -1951,6 +2020,9 @@ onMounted(async () => {
     unlistenCloseRequested = await listen<string>('solomd://close-requested', async (e) => {
       const me = getCurrentWindow().label;
       if (e.payload && e.payload !== me) return;
+      // Acknowledge receipt so Rust's 3s unresponsive-webview safety valve
+      // only triggers when IPC is genuinely dead, never bypassing UnsavedDialog.
+      void invoke('ack_close_requested').catch(() => {});
       if (tableEditor.session) {
         window.dispatchEvent(new Event('solomd:table-close-request'));
         return;
@@ -1958,10 +2030,12 @@ onMounted(async () => {
       // Editors sync their document into the store on a debounce; text typed
       // just before the close would otherwise miss the persist below.
       flushPendingEdits();
+      const persistedOk = me === 'main' ? (tabs.persist?.() ?? true) : true;
       const needsPrompt =
         me !== 'main' ||
         !settings.restoreSession ||
-        tabs.tabs.some((t) => t.content !== t.savedContent && (t as any).saveFailed);
+        !persistedOk ||
+        tabs.tabs.some((t) => tabs.isDirty(t.id) && (t as any).saveFailed);
       if (needsPrompt && !(await confirmCloseWithUnsavedTabs(me === 'main'))) return;
       if (me !== 'main') {
         if (isAuxLabel(me)) windowsStore.unregister(me);
@@ -2121,7 +2195,13 @@ function onAIRewriteAccept(e: Event) {
   // existing insert-markdown channel — `cm-image-paste`'s insertMarkdown helper
   // replaces the current selection. We piggyback on the same convention.
   const ev = new CustomEvent('solomd:insert-markdown', {
-    detail: { snippet: replacement, paneId: tiles.focusedPaneId, replaceFrom: from, replaceTo: to },
+    detail: {
+      snippet: replacement,
+      paneId: tiles.focusedPaneId,
+      mode: 'replace-range',
+      replaceFrom: from,
+      replaceTo: to,
+    },
   });
   window.dispatchEvent(ev);
 }
@@ -2130,6 +2210,10 @@ function onAIRewriteCancel() {
 }
 function onOpenBases() { basesOpen.value = true; viewOpen.value = false; typeLensOpen.value = false; }
 function onCloseBases() { basesOpen.value = false; }
+function onToggleBases() {
+  if (basesOpen.value) onCloseBases();
+  else onOpenBases();
+}
 function onOpenInbox() { inboxViewOpen.value = true; typeLensOpen.value = false; }
 function onCloseInbox() { inboxViewOpen.value = false; }
 // v4.6.1 F2 — type lens content swap. Mutually exclusive with the other
@@ -2310,6 +2394,7 @@ window.addEventListener('solomd:ai-rewrite-accept', onAIRewriteAccept as EventLi
 window.addEventListener('solomd:ai-rewrite-cancel', onAIRewriteCancel as EventListener);
 window.addEventListener(BASES_OPEN_EVENT, onOpenBases as EventListener);
 window.addEventListener(BASES_CLOSE_EVENT, onCloseBases as EventListener);
+window.addEventListener(BASES_TOGGLE_EVENT, onToggleBases as EventListener);
 window.addEventListener(INBOX_OPEN_EVENT, onOpenInbox as EventListener);
 window.addEventListener(INBOX_CLOSE_EVENT, onCloseInbox as EventListener);
 window.addEventListener(TYPE_LENS_OPEN_EVENT, onOpenTypeLens as EventListener);
@@ -2330,6 +2415,11 @@ function onPageHide() {
 }
 
 onBeforeUnmount(() => {
+  if (persistSessionTimer) {
+    clearTimeout(persistSessionTimer);
+    persistSessionTimer = null;
+  }
+  window.removeEventListener('beforeunload', onBeforeUnload);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('keydown', onEsc);
   document.removeEventListener('click', onStrayLinkClick);
@@ -2345,6 +2435,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:ai-rewrite-cancel', onAIRewriteCancel as EventListener);
   window.removeEventListener(BASES_OPEN_EVENT, onOpenBases as EventListener);
   window.removeEventListener(BASES_CLOSE_EVENT, onCloseBases as EventListener);
+  window.removeEventListener(BASES_TOGGLE_EVENT, onToggleBases as EventListener);
   window.removeEventListener('solomd:leave-center-overlay', onLeaveCenterOverlay);
   window.removeEventListener(INBOX_OPEN_EVENT, onOpenInbox as EventListener);
   window.removeEventListener(INBOX_CLOSE_EVENT, onCloseInbox as EventListener);
@@ -2950,6 +3041,7 @@ const showFormatBar = computed(
     tabs.activeTab?.language === 'markdown' &&
     settings.viewMode !== 'preview' &&
     settings.viewMode !== 'reading' &&
+    settings.viewMode !== 'mindmap' &&
     !basesOpen.value &&
     !inboxViewOpen.value &&
     !typeLensOpen.value &&

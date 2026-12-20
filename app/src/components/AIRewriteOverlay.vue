@@ -203,8 +203,12 @@ const needsKey = computed(
 
 async function refreshLiveHasKey(): Promise<void> {
   try {
+    const activeProf = settingsStore.aiActiveProfileId
+      ? settingsStore.aiSavedProfiles.find((p) => p.id === settingsStore.aiActiveProfileId) || null
+      : null;
     liveHasKey.value = await invoke<boolean>('ai_has_key', {
       provider: props.provider,
+      keySlot: activeProf?.keySlot || null,
     });
   } catch {
     liveHasKey.value = false;
@@ -289,7 +293,7 @@ function onKeydown(ev: KeyboardEvent): void {
   }
   // #884 — shortcut → shortcut: with the command picker open, the access-key
   // letter (R / S / X / E / Z / P / C / 1–9) runs the matching command.
-  if (!action.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1) {
+  if (!needsKey.value && !action.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1) {
     const key = ev.key.toUpperCase();
     const hit = pickerCommands.value.find((c) => c.mnemonic && c.mnemonic.toUpperCase() === key);
     if (hit) {
@@ -361,7 +365,7 @@ async function startAction(a: AIAction): Promise<void> {
   });
   if (!range.value) {
     streamingError.value = 'No selection captured — close and re-select text.';
-    streaming.value = true;
+    streaming.value = false;
     sentBanner.value = false;
     action.value = a;
     return;
@@ -369,7 +373,7 @@ async function startAction(a: AIAction): Promise<void> {
   if (needsKey.value) {
     streamingError.value =
       `No API key found in keychain for "${props.provider}". Open AI Settings, paste your key, click Save & verify.`;
-    streaming.value = true;
+    streaming.value = false;
     sentBanner.value = false;
     action.value = a;
     return;

@@ -1244,6 +1244,10 @@ export async function imageTextFromPath(
 export function imagePasteExtension(opts: ImagePasteOptions) {
   return EditorView.domEventHandlers({
     paste(event, view) {
+      // #913 — Flush pending DOM selection mutations before reading
+      // `view.state.selection.main` (mirrors CM6's own `handlers.paste`),
+      // preventing stale selection offsets on Linux WebKitGTK.
+      (view as unknown as { observer?: { flush?: () => void } }).observer?.flush?.();
       // Fire and forget — the async handler calls preventDefault() sync
       // BEFORE any awaits, so the browser never inserts the image fallback.
       const cd = event.clipboardData;
@@ -1262,8 +1266,12 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
           const fallbackText = await readClipboardTextFallback();
           if (fallbackText) {
             const converted = transformPasteText(opts, fallbackText);
+            const curSel = view.state.selection.main;
+            const out = indentCodeBlockPaste(view.state.doc.toString(), curSel.from, curSel.to, converted, {
+              listMultiLineMode: opts.getListMultiLinePasteMode?.(),
+            });
             view.dispatch({
-              ...view.state.replaceSelection(converted),
+              ...view.state.replaceSelection(out),
               userEvent: 'input.paste',
               scrollIntoView: true,
             });
@@ -1342,8 +1350,12 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
           if (plainFromCd) {
             event.preventDefault();
             const converted = transformPasteText(opts, plainFromCd);
+            const curSel = view.state.selection.main;
+            const out = indentCodeBlockPaste(view.state.doc.toString(), curSel.from, curSel.to, converted, {
+              listMultiLineMode: opts.getListMultiLinePasteMode?.(),
+            });
             view.dispatch({
-              ...view.state.replaceSelection(converted),
+              ...view.state.replaceSelection(out),
               userEvent: 'input.paste',
               scrollIntoView: true,
             });
@@ -1354,8 +1366,12 @@ export function imagePasteExtension(opts: ImagePasteOptions) {
             const fallbackText = await readClipboardTextFallback();
             if (fallbackText) {
               const converted = transformPasteText(opts, fallbackText);
+              const curSel = view.state.selection.main;
+              const out = indentCodeBlockPaste(view.state.doc.toString(), curSel.from, curSel.to, converted, {
+                listMultiLineMode: opts.getListMultiLinePasteMode?.(),
+              });
               view.dispatch({
-                ...view.state.replaceSelection(converted),
+                ...view.state.replaceSelection(out),
                 userEvent: 'input.paste',
                 scrollIntoView: true,
               });
