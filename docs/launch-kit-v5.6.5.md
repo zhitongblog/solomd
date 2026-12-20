@@ -1,8 +1,8 @@
-# SoloMD v5.6.5 推广与发行实战包（参考 Motty 增长飞轮）
+# SoloMD v5.6.5 二次增长与发行实战包（2k → 5k+ Star 路线）
 
 > 当前基线数据（2026-12-20）：**1,975 GitHub Stars · 150 Forks · 158,796+ GitHub Release 下载量 · 5 端全覆盖（macOS / Windows / Linux / iOS / Android）**。
 >
-> **冲榜策略核心**：不要分散零星发帖。挑一个**周二～周四上午 10:00（北京时间）** 或 **周末上午**，在 48 小时内集中联动投放 **HelloGitHub + 阮一峰周刊 + LINUX DO + V2EX + 少数派/小众软件 + Show HN + Reddit**，把单日新增 Star 拉过 150–300 门槛，撬动 GitHub Trending 与 Trendshift 的免费自然流量，随后把 HelloGitHub / Trendshift 徽章反挂回 `README.md` 顶部形成长期复利。
+> **背景说明**：阮一峰《科技爱好者周刊》、Show HN、少数派、小众软件此前在早期版本已发过冷启动。从 2,000 Star 冲向 5,000+ Star，核心不再是重复发“我做了一款 Markdown 编辑器”，而是打通 **① 存量 15.8 万下载用户转化 ② 尚未打透的 HelloGitHub / LINUX DO 阵地 ③ 官方商店与 Awesome 榜单长尾流量 ④ 硬核工程复盘文章 + 短视频强视觉演示**。
 
 ---
 
@@ -58,23 +58,17 @@ Workflow `.github/workflows/mirror-r2.yml` 与脚本 `scripts/mirror-r2-release.
   > 一款免费开源（MIT）、安装包仅约 15 MB 的五端本地优先 Markdown 编辑器与知识库（macOS / Windows / Linux / iOS / Android），基于 Tauri 2 + Rust + CodeMirror 6 构建，不依赖 Electron。
   > 兼顾 Typora 式的纯粹所见即所得与 Obsidian 式的本地双链知识库：支持整篇笔记无损思维导图视图、全局任务思维导图、内置 tldraw/Excalidraw 交互白板、Markmap 图形编辑、全模式内容折叠与文档缩略图；自带免安装 Pandoc 的 9 格式统一导出（PDF/Word/HTML/MDZip 等）与五端免费端到端加密同步（iCloud/坚果云 WebDAV/百度网盘服务端 MOVE/按文件夹多 Git 仓库）；还内置零配置本地 AI（Ollama/LM Studio）与 16 工具 MCP Server，可直接让 Claude Code / Cursor 读写本地笔记库。累计下载超 15 万次，持续高频迭代至 v5.6.5。
 
-### 2. 阮一峰《科技爱好者周刊》自荐（https://github.com/ruanyf/weekly/issues/new）
-- **标题**：`自荐工具：SoloMD — 15 MB 开源五端 Markdown 编辑器（无损思维导图 + 白板 + 免费加密同步 + 内置 MCP）`
-- **正文**：
-  > 自荐一款我持续维护的 MIT 开源本地优先 Markdown 编辑器 **SoloMD**（https://github.com/zhitongblog/solomd ，官网 https://solomd.app/zh ）。
-  >
-  > 用 Tauri 2 + Rust + Vue 3 + CodeMirror 6 构建，Windows 安装包约 14 MB、macOS 通用包约 30 MB，覆盖 macOS / Windows / Linux（含信创 glibc 2.28）/ iOS / Android 五端，所有笔记以纯 `.md` 文件存在本地文件夹里，无账号、无订阅。
-  >
-  > 相比传统编辑器，最新 v5.6.5 补齐了几项高频刚需：
-  > 1. **5 种视图模式**：纯粹所见即所得、实时编辑、分屏源码、阅读模式，以及直接把整篇笔记转为可交互编辑的**无损思维导图视图**（同时保留 Frontmatter、表格、代码块与 LaTeX）和全库**全局任务思维导图**。
-  > 2. **内置白板与全模式折叠**：原生支持 tldraw / Excalidraw 白板、Markmap 图形编辑器、Mermaid/KaTeX、标题与代码块折叠及文档缩略图。
-  > 3. **免费五端加密同步**：支持 iCloud、坚果云/Nextcloud WebDAV、百度网盘（支持服务端 MOVE 重命名免重复上传）、S3/R2 以及按文件夹绑定不同 Git 仓库，支持 Argon2id + XChaCha20-Poly1305 端到端加密。
-  > 4. **9 格式直出导出 + 本地 AI / MCP**：核心格式无需装 Pandoc 即可导出矢量 PDF、原生 MathML Word (`.docx`)、独立 HTML 与 MDZip (`.mdz`)；内置 OPR 本地模型自动探测和 16 工具 `solomd-mcp`，支持 Claude Code / Cursor 直接读写笔记库。
+### 2. 尚未打透的国内高转化阵地：LINUX DO（主帖 + 挂 README 徽章）& B 站/小红书 30 秒演示
+- **LINUX DO 标题**：`[开源大版本] SoloMD v5.6.5：从 15 万下载迭代到 5.6 —— 整篇笔记无损思维导图 + 白板 + WebDAV/百度网盘服务端 MOVE + 16 工具 MCP`
+- **B 站 / 小红书 30 秒强视觉演示脚本**（比图文转化高 5–10 倍）：
+  1. `0–5s`：展示 15 MB 秒开 + 纯粹所见即所得无语法闪烁。
+  2. `5–13s`：按 `⌘⌥⇧V` 把一整篇带公式/代码块的长文档瞬间切成**无损思维导图视图**，改节点回写源码不丢公式表格。
+  3. `13–20s`：行内嵌入 **Excalidraw / tldraw 白板**（按 `Esc` 退出）+ **Excel 复制直接贴出 Markdown 表格**。
+  4. `20–26s`：一键导出带可编辑 MathML 公式的 Word / 带侧边搜索栏的独立 HTML + 坚果云/百度网盘/Git 免费五端加密同步。
+  5. `26–30s`：GitHub MIT 完全免费开源，评论区置顶链接。
 
-### 3. LINUX DO / V2EX（分享创造）深度发帖模板
-- **标题建议**：
-  - LINUX DO：`[开源自荐] SoloMD v5.6.5：15MB 非 Electron 五端 Markdown 编辑器 —— 整篇笔记无损导图 + 白板 + 免费 WebDAV/百度网盘/Git 加密同步 + 内置 MCP`
-  - V2EX：`SoloMD v5.6.5 发布：15MB 开源免费替代 Typora + Obsidian，五端加密同步 + 整篇笔记思维导图 + 内置 MCP`
+### 3. V2EX（分享创造 / 二次大版本复盘）发帖模板
+- **标题建议**：`SoloMD 做到 v5.6.5（15.8 万次下载）的一些工程复盘：无损整篇思维导图、多端加密同步服务端 MOVE 与内置 MCP`
 - **正文要点**（务必配 2–3 张真实截图：`web/public/v5/mac-light.webp`、`mac-dark.webp`、`mac-split.webp`）：
   > 断断续续迭代到 v5.6.5、GitHub 下载量过了 15 万，专门来和大家汇报一下进展，也收集一波真实吐槽。
   >
@@ -100,24 +94,26 @@ Workflow `.github/workflows/mirror-r2.yml` 与脚本 `scripts/mirror-r2-release.
 
 ---
 
-## 三、海外开发者社区发帖文案（Show HN / Reddit）
+## 三、海外二次爆发打法（硬核工程文章 + 垂类痛点 + Awesome 榜单）
 
-### 1. Hacker News (`Show HN`)
-- **Title**: `Show HN: SoloMD – 15 MB open-source local-first Markdown editor (Tauri/Rust, E2EE sync, mindmap, MCP)`
-- **URL**: `https://github.com/zhitongblog/solomd`
-- **First comment** (crucial on HN — authentic, technical, zero hype):
-  > Hi HN, I'm the author of SoloMD (MIT, Tauri 2 + Rust + Vue 3 + CodeMirror 6).
-  >
-  > I wanted Typora's calm single-pane live editing together with Obsidian's plain-folder vault, without Electron overhead (~14 MB Windows MSI, ~16 MB Linux deb/rpm, ~30 MB notarized macOS universal DMG, plus native iOS and Android apps) and without paying $96/yr for sync or configuring Pandoc/plugins for basic exports.
-  >
-  > A few engineering choices that might be interesting to folks here:
-  > - **Lossless whole-note mindmap view**: edits in the mindmap view patch only the exact heading/list line ranges in the source Markdown so frontmatter, fenced code blocks, tables, and LaTeX stay byte-for-byte untouched.
-  > - **Client-side E2EE sync on your own storage**: Argon2id + XChaCha20-Poly1305 sharded sync over WebDAV (with server-side `MOVE` on folder renames), S3/R2, iCloud, or per-folder Git remotes (`libgit2` vendored). No SoloMD servers.
-  > - **Strict CSP & security**: API keys live in OS keychains, HTML preview iframes never get `allow-same-origin`, and user JS script snippets compile via `blob:` ES modules with zero `'unsafe-eval'`.
-  > - **Bundled 16-tool MCP server (`solomd-mcp`)**: lets Claude Code, Cursor, or Codex search/edit your local vault with multi-vault federation.
-  >
-  > Happy to answer questions on Tauri/WKWebView/WebView2 quirks, CJK IME handling in CodeMirror 6, or sync conflict resolution!
+### 1. 硬核工程文章（发 `solomd.app/blog/` 后投 HN / Lobste.rs — 非 Show HN）
+成熟项目上 HN 首页最稳的不是再发一次 Show HN，而是发一篇解决真实工程难题的技术复盘（文末自然附 GitHub 链接）：
+- **选题 A**：*Running User JS Snippets Under Strict Tauri CSP (`blob:` ES Modules, Zero `unsafe-eval`)*
+- **选题 B**：*Lessons from 158k Downloads Building Client-Side E2EE Multi-Device Sync (Sharded Manifests, Server-Side WebDAV `MOVE` & Offline Folder Renames)*
+- **选题 C**：*Building a Lossless Whole-Note Mindmap View Over Raw Markdown Without Breaking Frontmatter, Tables, or LaTeX*
 
-### 2. Reddit (`r/opensource`, `r/Markdown`, `r/ObsidianMD`, `r/selfhosted`)
-- **Title**: `SoloMD v5.6.5 (MIT, ~15 MB, Tauri/Rust) — Local-first Markdown editor across 5 platforms with lossless whole-note mindmap, tldraw/Excalidraw whiteboards, free WebDAV/Git E2EE sync, 9-format export & bundled MCP`
-- **Body**: Attach 2–3 real screenshots (`mac-light.webp`, `mac-dark.webp`, `mac-split.webp`) + link to GitHub & `solomd.app/compare/vs-obsidian`, highlight **MIT open-source**, **plain `.md` files**, **zero subscription**, **WebDAV/NAS/Nextcloud E2EE sync**, and **native mobile apps**.
+### 2. 垂类精准社区（按痛点切入，不发泛泛介绍）
+- **`r/selfhosted` & `r/privacy`**：主打 **“Free client-side Argon2id + XChaCha20-Poly1305 E2EE WebDAV/NAS/S3/Git sync across 5 platforms (no $96/yr cloud subscription)”**。
+- **`r/ClaudeAI` & `r/LocalLLaMA`**：主打 **“Giving Claude Code / Cursor / local Ollama direct 16-tool MCP access to a 15 MB local Markdown vault”**。
+- **`r/ObsidianMD` & `r/Markdown`**：主打 **“Lossless Whole-Note Mindmap View + built-in tldraw/Excalidraw + native DOCX MathML export without Pandoc”**。
+
+### 3. 高权重 Awesome Lists（长期自然 Star 流量）
+- `tauri-apps/awesome-tauri`
+- `punkpeye/awesome-mcp-servers` & `modelcontextprotocol/servers`
+- `mundimark/awesome-markdown`
+- `awesome-selfhosted/awesome-selfhosted`（WebDAV / E2EE 客户端）
+
+### 4. 存量 15.8 万下载用户转化（最大增量池）
+当前 158,796 次下载对应 1,975 Stars（转化率仅 **1.2%**）。将下载→Star 转化提升至 3% 即可新增 **+2,800 Stars**：
+- 在应用内「更新完成提示 / 关于页」加一个克制、可关闭的一行入口：`喜欢 SoloMD？去 GitHub 点个 Star ⭐ 帮助更多人发现它`（不弹窗打扰）。
+- 在 README 顶部挂稳 QQ/微信用户群徽章，把零散下载用户沉淀为活跃核心群，每次大版本发版形成口碑裂变。
