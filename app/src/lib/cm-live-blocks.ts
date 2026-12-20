@@ -3704,9 +3704,31 @@ class TldrawWidget extends WidgetType {
       }
     };
 
+    // #921 — Pressing Esc while a live whiteboard is in edit mode exits back to
+    // static preview (deferring when any modal dialog is open or the user is
+    // actively typing inside a shape label / unrelated input).
+    const onEditEscape = (ev: KeyboardEvent) => {
+      if (!editing || destroyed) return;
+      if (ev.key !== 'Escape' || ev.isComposing || ev.keyCode === 229) return;
+      if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body) {
+        const tag = active.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || active.isContentEditable) {
+          return;
+        }
+        if (!wrap.contains(active)) return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      renderStaticPreview();
+    };
+
     const renderStaticPreview = () => {
       editing = false;
       activeEditingBoards.delete(boardId);
+      window.removeEventListener('keydown', onEditEscape, true);
       destroyLiveHandle();
       card.style.height = '';
       surface.className = 'cm-tldraw-surface cm-tldraw-surface--preview';
@@ -3746,10 +3768,11 @@ class TldrawWidget extends WidgetType {
       if (editing || destroyed) return;
       editing = true;
       activeEditingBoards.add(boardId);
+      window.addEventListener('keydown', onEditEscape, true);
       card.style.height = `${Number.isFinite(h) && h > 0 ? h : 520}px`;
       surface.className = 'cm-tldraw-surface cm-tldraw-surface--editing';
       editBtn.textContent = isZh ? '✓ 完成' : '✓ Done';
-      editBtn.title = isZh ? '退出白板编辑状态（恢复文档滚动）' : 'Exit whiteboard edit mode';
+      editBtn.title = isZh ? '退出白板编辑状态（Esc）' : 'Exit whiteboard edit mode (Esc)';
       surface.innerHTML = '';
 
       const placeholder = document.createElement('div');
@@ -3851,6 +3874,7 @@ class TldrawWidget extends WidgetType {
     (wrap as unknown as { __destroyBoard?: () => void }).__destroyBoard = () => {
       destroyed = true;
       activeEditingBoards.delete(boardId);
+      window.removeEventListener('keydown', onEditEscape, true);
       destroyLiveHandle();
     };
 

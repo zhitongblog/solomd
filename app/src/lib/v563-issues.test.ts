@@ -536,3 +536,137 @@ test('Distribution manifest renderer generates valid Homebrew Cask and Scoop JSO
   assert.equal(scoop.architecture.arm64.hash, shaArm);
   assert.equal(scoop.bin, 'SoloMD.exe');
 });
+
+test('#918: snippet script runtime compiles via blob: ES module under Tauri strict CSP (no unsafe-eval)', async () => {
+  const { buildSnippetScriptModuleSource, runSnippetScriptSource } = await import('./snippet-script.ts');
+  const modSrc = buildSnippetScriptModuleSource('async function main(api, ctx) { return ctx.fileName; } // eof');
+  assert.ok(modSrc.startsWith('export default async function (api, solomd, ctx) {'));
+  assert.ok(modSrc.includes("return typeof main === 'function' ? await main(api, ctx) : undefined;"));
+
+  // Verify the compiled source uses blob: dynamic import in browser/WebView before any Node fallback
+  const runtimeSrc = fs.readFileSync(new URL('./snippet-script.ts', import.meta.url), 'utf8');
+  assert.ok(
+    runtimeSrc.includes("new Blob([moduleSource], { type: 'text/javascript' })") &&
+      runtimeSrc.includes('import(/* @vite-ignore */ url)'),
+    'snippet-script.ts must execute user scripts via blob: module import in WebView to satisfy Tauri CSP',
+  );
+
+  // Verify Node fallback execution still works for both main(api, ctx) and top-level return
+  let replaced = '';
+  const api = { editor: { replaceSelection: async (v: string) => { replaced = v; } } };
+  const ctx = {
+    version: '5.6.3',
+    platform: 'Windows',
+    os: 'windows',
+    fileName: 'note.md',
+    fileNameBase: 'note',
+    title: 'Note',
+    prevFile: '',
+    nextFile: '',
+    deviceId: 'dev1',
+    path: '/note.md',
+    vaultName: 'vault',
+    selection: '',
+    language: 'zh',
+  };
+  const out = await runSnippetScriptSource(
+    'async function main(api, ctx) { return "ok:" + ctx.fileName; }',
+    api,
+    ctx,
+    () => false,
+  );
+  assert.equal(out, 'ok:note.md');
+  assert.equal(replaced, 'ok:note.md');
+});
+
+test('#917: global tasks mindmap keeps H1-H3, skips H4-H6, nests subtasks, and supports balanced & right layouts', async () => {
+  const { buildGlobalTasksMindmapTree, layoutTaskMindmap } = await import('./tasks-mindmap.ts');
+  const tree = buildGlobalTasksMindmapTree(
+    [
+      {
+        path: '/ws/alpha.md',
+        fileName: 'alpha.md',
+        content: [
+          '---',
+          'title: Alpha',
+          '---',
+          '# Project A',
+          '## Phase 1',
+          '### Sprint 1',
+          '#### Deep H4 (must be skipped)',
+          '##### Deep H5 (must be skipped)',
+          '- [ ] Parent task',
+          '  - [ ] Child subtask 1',
+          '    - [x] Grandchild subtask',
+          '  - [ ] Child subtask 2',
+          '## Empty Section (no tasks, must be pruned)',
+          'Just prose here.',
+        ].join('\n'),
+      },
+      {
+        path: '/ws/beta.md',
+        fileName: 'beta.md',
+        content: ['- [ ] Standalone task in beta'].join('\n'),
+      },
+    ],
+    '全局任务',
+  );
+
+  assert.equal(tree.label, '全局任务');
+  assert.equal(tree.children.length, 2);
+  assert.equal(tree.children[0].label, 'alpha');
+  // Empty Section pruned -> only Project A remains under alpha
+  assert.equal(tree.children[0].children.length, 1);
+  const h1 = tree.children[0].children[0];
+  assert.equal(h1.label, 'Project A');
+  const h2 = h1.children[0];
+  assert.equal(h2.label, 'Phase 1');
+  const h3 = h2.children[0];
+  assert.equal(h3.label, 'Sprint 1');
+  // H4 & H5 skipped -> Parent task attaches directly under H3
+  assert.equal(h3.children.length, 1);
+  const parentTask = h3.children[0];
+  assert.equal(parentTask.kind, 'task');
+  assert.equal(parentTask.label, 'Parent task');
+  assert.equal(parentTask.children.length, 2);
+  assert.equal(parentTask.children[0].label, 'Child subtask 1');
+  assert.equal(parentTask.children[0].children[0].label, 'Grandchild subtask');
+  assert.equal(parentTask.children[0].children[0].done, true);
+
+  // Right layout puts all level-1 branches on the right side (side === 1)
+  const rightLayout = layoutTaskMindmap(tree, 'right');
+  const rightL1 = rightLayout.nodes.filter((n) => n.depth === 1);
+  assert.ok(rightL1.every((n) => n.side === 1), 'right layout places all notes on right side');
+
+  // Balanced layout splits level-1 branches across both right (1) and left (-1) sides
+  const balancedLayout = layoutTaskMindmap(tree, 'balanced');
+  const balL1 = balancedLayout.nodes.filter((n) => n.depth === 1);
+  assert.ok(balL1.some((n) => n.side === 1) && balL1.some((n) => n.side === -1), 'balanced layout splits notes across left & right');
+});
+
+test('#920: AI rewrite picker resolves mnemonic keys under CJK IME and anchors popup near selection', async () => {
+  const { resolveAiPickerMnemonicKey, computeAiPopupPosition } = await import('./cm-ai-rewrite.ts');
+  // Plain Latin key
+  assert.equal(resolveAiPickerMnemonicKey({ key: 'r', code: 'KeyR' }), 'R');
+  // Chinese IME active: key === 'Process', keyCode === 229, physical code === 'KeyR' / 'Digit1'
+  assert.equal(resolveAiPickerMnemonicKey({ key: 'Process', code: 'KeyR', keyCode: 229, isComposing: true }), 'R');
+  assert.equal(resolveAiPickerMnemonicKey({ key: 'Process', code: 'Digit2', keyCode: 229, isComposing: true }), '2');
+  assert.equal(resolveAiPickerMnemonicKey({ key: 'Process', code: 'Space', keyCode: 229, isComposing: true }), null);
+
+  // Anchoring right below selection when room exists
+  const below = computeAiPopupPosition(
+    { left: 200, top: 150, right: 320, bottom: 175 },
+    { width: 480, height: 220 },
+    { width: 1280, height: 800 },
+  );
+  assert.equal(below.left, 200);
+  assert.equal(below.top, 183);
+
+  // Flips above selection when near bottom edge
+  const above = computeAiPopupPosition(
+    { left: 200, top: 650, right: 320, bottom: 675 },
+    { width: 480, height: 220 },
+    { width: 1280, height: 800 },
+  );
+  assert.equal(above.top, 422);
+});

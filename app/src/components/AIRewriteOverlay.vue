@@ -37,6 +37,9 @@ import {
   AI_REWRITE_OPEN_EVENT,
   AI_REWRITE_ACCEPT_EVENT,
   AI_REWRITE_CANCEL_EVENT,
+  computeAiPopupPosition,
+  resolveAiPickerMnemonicKey,
+  type AIRewriteAnchorRect,
   type AIRewriteOpenDetail,
   type AIRewriteAcceptDetail,
 } from '../lib/cm-ai-rewrite';
@@ -179,6 +182,53 @@ function removeHistoryPrompt(p: string): void {
 }
 
 const proposedRef = ref<HTMLDivElement | null>(null);
+const dialogRef = ref<HTMLDivElement | null>(null);
+
+// #920 — Anchor the AI rewrite dialog near the active selection (context-menu style).
+const anchorRect = ref<AIRewriteAnchorRect | null>(null);
+const popupPos = ref<{ left: number; top: number } | null>(null);
+
+function captureFallbackSelectionAnchor(): AIRewriteAnchorRect | null {
+  try {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const r = sel.getRangeAt(0).getBoundingClientRect();
+      if (r && (r.width > 0 || r.height > 0)) {
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function updatePopupPosition(): void {
+  const anchor = anchorRect.value;
+  const el = dialogRef.value;
+  if (!anchor || !el) {
+    popupPos.value = null;
+    return;
+  }
+  const rect = el.getBoundingClientRect();
+  const width = rect.width || Math.min(720, window.innerWidth * 0.92);
+  const height = rect.height || 260;
+  popupPos.value = computeAiPopupPosition(
+    anchor,
+    { width, height },
+    { width: window.innerWidth, height: window.innerHeight },
+  );
+}
+
+const dialogStyle = computed<Record<string, string>>(() => {
+  if (!popupPos.value) return {} as Record<string, string>;
+  return {
+    position: 'fixed',
+    left: `${popupPos.value.left}px`,
+    top: `${popupPos.value.top}px`,
+    margin: '0',
+  };
+});
 
 /**
  * Local mirror of "does this provider have a key in keychain?". The
@@ -227,6 +277,8 @@ function close(): void {
   cancelStream();
   open.value = false;
   range.value = null;
+  anchorRect.value = null;
+  popupPos.value = null;
   action.value = null;
   customPrompt.value = '';
   shortcutTitle.value = '';
@@ -241,6 +293,8 @@ function onOpenEvent(ev: Event): void {
   if (!detail || !detail.selection) return;
   if (!props.enabled) return;
   range.value = { selection: detail.selection, from: detail.from, to: detail.to };
+  anchorRect.value = detail.anchor ?? captureFallbackSelectionAnchor();
+  popupPos.value = null;
   action.value = null;
   customPrompt.value = '';
   shortcutTitle.value = '';
@@ -248,6 +302,14 @@ function onOpenEvent(ev: Event): void {
   historyOpen.value = false;
   reset();
   open.value = true;
+  // #920 — Move focus out of the editor into the dialog immediately so a CJK
+  // IME cannot intercept picker access keys and leak text into the document.
+  void nextTick(() => {
+    updatePopupPosition();
+    if (!action.value) {
+      dialogRef.value?.focus({ preventScroll: true });
+    }
+  });
   // Authoritative key check first — the prop can be stale right after the
   // user adds a key in Settings, and auto-started commands check needsKey.
   void (async () => {
@@ -272,6 +334,7 @@ function onOpenEvent(ev: Event): void {
 function onKeydown(ev: KeyboardEvent): void {
   if (!open.value) return;
   if (ev.key === 'Escape') {
+    if (ev.isComposing || ev.keyCode === 229) return;
     ev.preventDefault();
     onReject();
     return;
@@ -291,15 +354,18 @@ function onKeydown(ev: KeyboardEvent): void {
     }
     return;
   }
-  // #884 — shortcut → shortcut: with the command picker open, the access-key
-  // letter (R / S / X / E / Z / P / C / 1–9) runs the matching command.
-  if (!needsKey.value && !action.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1) {
-    const key = ev.key.toUpperCase();
-    const hit = pickerCommands.value.find((c) => c.mnemonic && c.mnemonic.toUpperCase() === key);
-    if (hit) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      chooseCommand(hit);
+  // #884 / #920 — shortcut → shortcut: with the command picker open, the
+  // access-key letter (R / S / X / E / Z / P / C / 1–9) runs the matching
+  // command, even when a CJK IME is active (`ev.key === 'Process'` / `keyCode === 229`).
+  if (!needsKey.value && !action.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    const key = resolveAiPickerMnemonicKey(ev);
+    if (key) {
+      const hit = pickerCommands.value.find((c) => c.mnemonic && c.mnemonic.toUpperCase() === key);
+      if (hit) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        chooseCommand(hit);
+      }
     }
   }
 }
@@ -486,16 +552,24 @@ watch(
   },
 );
 
+watch(
+  [() => action.value, () => showResult.value, () => needsKey.value],
+  () => {
+    if (!open.value) return;
+    void nextTick(() => updatePopupPosition());
+  },
+);
+
 onMounted(() => {
   window.addEventListener(AI_REWRITE_OPEN_EVENT, onOpenEvent as EventListener);
-  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', onKeydown, true);
   // Initial sync — keeps the gate truthful even before the first open.
   void refreshLiveHasKey();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener(AI_REWRITE_OPEN_EVENT, onOpenEvent as EventListener);
-  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
   cancelStream();
   unlistenChunk?.();
   unlistenDone?.();
@@ -505,8 +579,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="open" class="ai-overlay__backdrop" @click.self="onReject">
-    <div class="ai-overlay" role="dialog" aria-label="AI rewrite">
+  <div v-if="open" class="ai-overlay__backdrop" :class="{ 'ai-overlay__backdrop--anchored': !!popupPos }" @click.self="onReject">
+    <div ref="dialogRef" class="ai-overlay" :style="dialogStyle" tabindex="-1" role="dialog" aria-label="AI rewrite">
       <header class="ai-overlay__head">
         <span class="ai-overlay__title">{{ t('ai.rewrite') }}</span>
         <button class="ai-overlay__close" @click="onReject" aria-label="Close">×</button>
@@ -722,9 +796,13 @@ onBeforeUnmount(() => {
   z-index: 1100;
   backdrop-filter: blur(3px);
 }
+.ai-overlay__backdrop--anchored {
+  background: rgba(0, 0, 0, 0.14);
+  backdrop-filter: none;
+}
 .ai-overlay {
   background: var(--bg-elev);
-  width: min(720px, 92vw);
+  width: min(560px, 92vw);
   max-height: 76vh;
   border-radius: 12px;
   border: 1px solid var(--border);
@@ -732,6 +810,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  outline: none;
 }
 .ai-overlay__head {
   display: flex;

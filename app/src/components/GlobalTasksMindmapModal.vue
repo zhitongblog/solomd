@@ -1,0 +1,539 @@
+<script setup lang="ts">
+/**
+ * #917 — Global Tasks Mindmap modal.
+ * Displays workspace tasks as an interactive markmap-style SVG mindmap:
+ *   Root ("全局任务") -> Note Filename -> H1–H3 headings -> Tasks -> Subtasks
+ * Supports Balanced & Right-only layouts, zoom/pan/fit, branch folding, and
+ * click-to-jump directly to the task line in its note.
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  layoutTaskMindmap,
+  type LaidOutTaskNode,
+  type TaskMindmapLayoutMode,
+  type TaskMindmapNode,
+} from '../lib/tasks-mindmap';
+import { useSettingsStore } from '../stores/settings';
+
+const props = defineProps<{
+  open: boolean;
+  loading: boolean;
+  tree: TaskMindmapNode | null;
+}>();
+
+const emit = defineEmits<{
+  (e: 'close'): void;
+  (e: 'jump', target: { path: string; line?: number }): void;
+}>();
+
+const settings = useSettingsStore();
+const isZh = computed(() => settings.language?.startsWith('zh') ?? true);
+
+const LAYOUT_KEY = 'solomd.tasksMindmap.layout';
+function loadLayoutMode(): TaskMindmapLayoutMode {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (raw === 'balanced' || raw === 'right') return raw;
+  } catch {
+    /* ignore */
+  }
+  return 'balanced';
+}
+
+const layoutMode = ref<TaskMindmapLayoutMode>(loadLayoutMode());
+const collapsed = ref<Set<string>>(new Set());
+const stageRef = ref<HTMLElement | null>(null);
+const scale = ref(1);
+const panX = ref(0);
+const panY = ref(0);
+
+function setLayoutMode(mode: TaskMindmapLayoutMode) {
+  layoutMode.value = mode;
+  try {
+    localStorage.setItem(LAYOUT_KEY, mode);
+  } catch {
+    /* ignore */
+  }
+  void nextTick(() => fitToView());
+}
+
+const layout = computed(() => {
+  if (!props.tree) return null;
+  return layoutTaskMindmap(props.tree, layoutMode.value, collapsed.value);
+});
+
+function fitToView() {
+  const l = layout.value;
+  const stage = stageRef.value;
+  if (!l || !stage) return;
+  const sw = stage.clientWidth || 960;
+  const sh = stage.clientHeight || 600;
+  const nextScale = Math.min(1.2, Math.max(0.25, Math.min(sw / l.width, sh / l.height) * 0.92));
+  scale.value = nextScale;
+  const centerX = (l.minX + l.maxX) / 2;
+  const centerY = (l.minY + l.maxY) / 2;
+  panX.value = sw / 2 - centerX * nextScale;
+  panY.value = sh / 2 - centerY * nextScale;
+}
+
+function zoomBy(factor: number) {
+  const stage = stageRef.value;
+  const prev = scale.value;
+  const next = Math.min(2.5, Math.max(0.2, prev * factor));
+  if (!stage) {
+    scale.value = next;
+    return;
+  }
+  const cx = stage.clientWidth / 2;
+  const cy = stage.clientHeight / 2;
+  panX.value = cx - ((cx - panX.value) * next) / prev;
+  panY.value = cy - ((cy - panY.value) * next) / prev;
+  scale.value = next;
+}
+
+function toggleFold(id: string) {
+  const next = new Set(collapsed.value);
+  if (next.has(id)) next.delete(id);
+  else next.add(id);
+  collapsed.value = next;
+}
+
+function expandAll() {
+  collapsed.value = new Set();
+  void nextTick(() => fitToView());
+}
+
+function collapseToFiles() {
+  const next = new Set<string>();
+  if (props.tree) {
+    for (const fileNode of props.tree.children) {
+      if (fileNode.children.length > 0) next.add(fileNode.id);
+    }
+  }
+  collapsed.value = next;
+  void nextTick(() => fitToView());
+}
+
+function onWheel(e: WheelEvent) {
+  e.preventDefault();
+  const stage = stageRef.value;
+  if (!stage) return;
+  const rect = stage.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const prev = scale.value;
+  const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+  const next = Math.min(2.5, Math.max(0.2, prev * factor));
+  panX.value = mx - ((mx - panX.value) * next) / prev;
+  panY.value = my - ((my - panY.value) * next) / prev;
+  scale.value = next;
+}
+
+let panning = false;
+let panMoved = false;
+let panStartX = 0;
+let panStartY = 0;
+let panOrigX = 0;
+let panOrigY = 0;
+
+function onStagePointerDown(e: PointerEvent) {
+  if (e.button !== 0) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('[data-fold-btn]')) return;
+  panning = true;
+  panMoved = false;
+  panStartX = e.clientX;
+  panStartY = e.clientY;
+  panOrigX = panX.value;
+  panOrigY = panY.value;
+  window.addEventListener('pointermove', onStagePointerMove);
+  window.addEventListener('pointerup', stopPan);
+  window.addEventListener('pointercancel', stopPan);
+  window.addEventListener('blur', stopPan);
+}
+
+function onStagePointerMove(e: PointerEvent) {
+  if (!panning) return;
+  const dx = e.clientX - panStartX;
+  const dy = e.clientY - panStartY;
+  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) panMoved = true;
+  panX.value = panOrigX + dx;
+  panY.value = panOrigY + dy;
+}
+
+function stopPan() {
+  if (!panning) return;
+  panning = false;
+  window.removeEventListener('pointermove', onStagePointerMove);
+  window.removeEventListener('pointerup', stopPan);
+  window.removeEventListener('pointercancel', stopPan);
+  window.removeEventListener('blur', stopPan);
+}
+
+function onNodeClick(node: LaidOutTaskNode) {
+  if (panMoved) return;
+  if (node.path) {
+    emit('jump', { path: node.path, line: node.line });
+  }
+}
+
+function truncateLabel(node: LaidOutTaskNode): string {
+  const fontSize = node.depth === 0 ? 14 : 12.5;
+  const pad = node.kind === 'task' ? 38 : 24;
+  const maxUnits = Math.max(6, (node.width - pad) / fontSize);
+  let units = 0;
+  let out = '';
+  for (const ch of node.label) {
+    const cp = ch.codePointAt(0) ?? 0;
+    const w = cp > 0x2e7f ? 1.05 : 0.58;
+    if (units + w > maxUnits) {
+      return `${out.slice(0, Math.max(1, out.length - 1))}…`;
+    }
+    units += w;
+    out += ch;
+  }
+  return out;
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (!props.open) return;
+  if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    e.stopPropagation();
+    emit('close');
+  }
+}
+
+watch(
+  [() => props.open, () => props.tree],
+  ([isOpen, tree]) => {
+    if (isOpen && tree) {
+      collapsed.value = new Set();
+      void nextTick(() => fitToView());
+    }
+  },
+);
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown, true);
+});
+
+onBeforeUnmount(() => {
+  stopPan();
+  window.removeEventListener('keydown', onKeydown, true);
+});
+</script>
+
+<template>
+  <Teleport to="body">
+    <div v-if="open" class="tm-modal__mask" @click.self="emit('close')">
+      <div class="tm-modal" role="dialog" :aria-label="isZh ? '全局任务思维导图' : 'Global Tasks Mindmap'">
+        <header class="tm-modal__head">
+          <div class="tm-modal__title-wrap">
+            <h3 class="tm-modal__title">{{ isZh ? '全局任务思维导图' : 'Global Tasks Mindmap' }}</h3>
+            <span class="tm-modal__hint">
+              {{ isZh ? '点击任务节点可跳转至笔记对应行 · 滚轮缩放 · 拖拽平移' : 'Click a node to jump to its note · Scroll to zoom · Drag to pan' }}
+            </span>
+          </div>
+          <div class="tm-modal__controls">
+            <div class="tm-modal__seg" role="radiogroup" :aria-label="isZh ? '导图布局' : 'Mindmap layout'">
+              <button
+                type="button"
+                class="tm-modal__seg-btn"
+                :class="{ 'is-active': layoutMode === 'balanced' }"
+                @click="setLayoutMode('balanced')"
+              >
+                {{ isZh ? '平衡布局' : 'Balanced' }}
+              </button>
+              <button
+                type="button"
+                class="tm-modal__seg-btn"
+                :class="{ 'is-active': layoutMode === 'right' }"
+                @click="setLayoutMode('right')"
+              >
+                {{ isZh ? '向右布局' : 'Right' }}
+              </button>
+            </div>
+            <button type="button" class="tm-modal__btn" @click="expandAll">
+              {{ isZh ? '全部展开' : 'Expand All' }}
+            </button>
+            <button type="button" class="tm-modal__btn" @click="collapseToFiles">
+              {{ isZh ? '折叠到文件' : 'Collapse' }}
+            </button>
+            <button type="button" class="tm-modal__btn" @click="zoomBy(1 / 1.2)" :title="isZh ? '缩小' : 'Zoom out'">−</button>
+            <button type="button" class="tm-modal__btn" @click="fitToView" :title="isZh ? '适应窗口' : 'Fit'">
+              {{ Math.round(scale * 100) }}%
+            </button>
+            <button type="button" class="tm-modal__btn" @click="zoomBy(1.2)" :title="isZh ? '放大' : 'Zoom in'">+</button>
+            <button type="button" class="tm-modal__close" :aria-label="isZh ? '关闭' : 'Close'" @click="emit('close')">×</button>
+          </div>
+        </header>
+
+        <div
+          ref="stageRef"
+          class="tm-modal__stage"
+          @wheel="onWheel"
+          @pointerdown="onStagePointerDown"
+        >
+          <div v-if="loading" class="tm-modal__empty">
+            {{ isZh ? '正在构建全局任务思维导图…' : 'Building global tasks mindmap…' }}
+          </div>
+          <div v-else-if="!layout || !tree || tree.children.length === 0" class="tm-modal__empty">
+            {{ isZh ? '当前筛选条件下没有可显示的任务' : 'No matching tasks to display' }}
+          </div>
+          <svg v-else class="tm-modal__svg">
+            <g :transform="`translate(${panX}, ${panY}) scale(${scale})`">
+              <path
+                v-for="edge in layout.edges"
+                :key="edge.id"
+                :d="edge.d"
+                fill="none"
+                :stroke="edge.color"
+                stroke-width="2"
+                stroke-opacity="0.82"
+              />
+              <g
+                v-for="node in layout.nodes"
+                :key="node.id"
+                class="tm-node"
+                :class="[`tm-node--${node.kind}`, { 'is-done': node.done, 'is-clickable': !!node.path }]"
+                :transform="`translate(${node.x}, ${node.y})`"
+                @click="onNodeClick(node)"
+              >
+                <rect
+                  v-if="node.kind === 'root'"
+                  :width="node.width"
+                  :height="node.height"
+                  rx="10"
+                  ry="10"
+                  :fill="node.color"
+                />
+                <template v-else>
+                  <rect
+                    :width="node.width"
+                    :height="node.height"
+                    rx="6"
+                    ry="6"
+                    class="tm-node__bg"
+                  />
+                  <line
+                    :x1="0"
+                    :x2="node.width"
+                    :y1="node.height"
+                    :y2="node.height"
+                    :stroke="node.color"
+                    stroke-width="2"
+                    stroke-opacity="0.9"
+                  />
+                </template>
+
+                <text
+                  v-if="node.kind === 'task'"
+                  :x="10"
+                  :y="node.height / 2 + 4"
+                  class="tm-node__check"
+                  :fill="node.done ? '#10b981' : node.color"
+                >
+                  {{ node.done ? '☑' : '☐' }}
+                </text>
+
+                <text
+                  :x="node.kind === 'root' ? node.width / 2 : node.kind === 'task' ? 28 : 10"
+                  :y="node.height / 2 + 4"
+                  :text-anchor="node.kind === 'root' ? 'middle' : 'start'"
+                  class="tm-node__label"
+                  :class="{ 'is-root': node.kind === 'root', 'is-done': node.done }"
+                >
+                  {{ truncateLabel(node) }}
+                </text>
+
+                <g
+                  v-if="node.hasChildren && node.kind !== 'root'"
+                  data-fold-btn
+                  class="tm-node__fold"
+                  :transform="`translate(${node.side === 1 ? node.width : 0}, ${node.height / 2})`"
+                  @click.stop="toggleFold(node.id)"
+                >
+                  <circle
+                    r="6"
+                    :fill="node.collapsed ? node.color : 'var(--bg)'"
+                    :stroke="node.color"
+                    stroke-width="1.8"
+                  />
+                  <text
+                    v-if="node.collapsed"
+                    y="3"
+                    text-anchor="middle"
+                    class="tm-node__fold-count"
+                  >
+                    {{ node.childCount }}
+                  </text>
+                </g>
+              </g>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>
+
+<style scoped>
+.tm-modal__mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.tm-modal {
+  width: min(1320px, 94vw);
+  height: min(840px, 90vh);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tm-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev, var(--bg));
+  flex-wrap: wrap;
+}
+.tm-modal__title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.tm-modal__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg, var(--text));
+}
+.tm-modal__hint {
+  font-size: 11.5px;
+  color: var(--fg-muted, var(--text-faint));
+}
+.tm-modal__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tm-modal__seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-soft, var(--fill-1));
+}
+.tm-modal__seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--fg-muted, var(--text-faint));
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.tm-modal__seg-btn.is-active {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.tm-modal__btn {
+  border: 1px solid var(--border);
+  background: var(--bg-soft, var(--fill-1));
+  color: var(--fg, var(--text));
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.tm-modal__btn:hover {
+  border-color: var(--accent);
+}
+.tm-modal__close {
+  border: none;
+  background: transparent;
+  color: var(--fg-muted, var(--text-faint));
+  font-size: 20px;
+  line-height: 1;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.tm-modal__close:hover {
+  color: var(--fg, var(--text));
+}
+.tm-modal__stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  cursor: grab;
+  background: var(--bg);
+}
+.tm-modal__stage:active {
+  cursor: grabbing;
+}
+.tm-modal__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--fg-muted, var(--text-faint));
+  font-size: 13px;
+}
+.tm-modal__svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+}
+.tm-node.is-clickable {
+  cursor: pointer;
+}
+.tm-node__bg {
+  fill: transparent;
+  transition: fill 0.12s ease;
+}
+.tm-node.is-clickable:hover .tm-node__bg {
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.tm-node__check {
+  font-size: 13px;
+}
+.tm-node__label {
+  font-size: 12.5px;
+  fill: var(--fg, var(--text));
+}
+.tm-node__label.is-root {
+  font-size: 14px;
+  font-weight: 600;
+  fill: #fff;
+}
+.tm-node__label.is-done {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+.tm-node__fold {
+  cursor: pointer;
+}
+.tm-node__fold-count {
+  font-size: 9px;
+  font-weight: 700;
+  fill: #fff;
+}
+</style>

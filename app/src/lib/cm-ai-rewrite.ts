@@ -22,7 +22,7 @@
 import { keymap } from '@codemirror/view';
 import {
   Decoration,
-  DecorationSet,
+  type DecorationSet,
   EditorView,
   WidgetType,
 } from '@codemirror/view';
@@ -42,10 +42,22 @@ export const AI_REWRITE_ACCEPT_EVENT = 'solomd:ai-rewrite-accept';
 /** Fired by the overlay on Reject / close; editor clears the inline decoration. */
 export const AI_REWRITE_CANCEL_EVENT = 'solomd:ai-rewrite-cancel';
 
+export interface AIRewriteAnchorRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface AIRewriteOpenDetail {
   selection: string;
   from: number;
   to: number;
+  /**
+   * #920 — Optional viewport rect of the selected text so the AI rewrite
+   * dialog can pop up right next to the selection (like a context menu).
+   */
+  anchor?: AIRewriteAnchorRect;
   /**
    * #884 — preset action to start right away ('rewrite' / 'shorten' / …), or
    * 'custom' to open the custom-prompt dialog. Omitted when the overlay was
@@ -56,6 +68,58 @@ export interface AIRewriteOpenDetail {
   prompt?: string;
   /** #884 — start the prefilled custom prompt immediately (quick command click). */
   autoStart?: boolean;
+}
+
+/**
+ * #920 — Resolve a command-picker mnemonic key even when a CJK IME (e.g.
+ * Qingfeng / Microsoft Pinyin) is active and reports `key === 'Process'` or
+ * `keyCode === 229`. Falls back to the physical `KeyboardEvent.code`.
+ */
+export function resolveAiPickerMnemonicKey(ev: {
+  key: string;
+  code?: string;
+  keyCode?: number;
+  isComposing?: boolean;
+}): string | null {
+  if (typeof ev.key === 'string' && ev.key.length === 1 && /^[a-z0-9]$/i.test(ev.key)) {
+    return ev.key.toUpperCase();
+  }
+  const imeActive = ev.key === 'Process' || ev.keyCode === 229 || ev.isComposing;
+  if (imeActive && typeof ev.code === 'string') {
+    const letter = /^Key([A-Z])$/.exec(ev.code);
+    if (letter) return letter[1];
+    const digit = /^(?:Digit|Numpad)([0-9])$/.exec(ev.code);
+    if (digit) return digit[1];
+  }
+  return null;
+}
+
+/**
+ * #920 — Compute viewport-clamped `{ left, top }` for anchoring the AI rewrite
+ * dialog right beside the active selection (preferring directly below, flipping
+ * above when space below is tight).
+ */
+export function computeAiPopupPosition(
+  anchor: AIRewriteAnchorRect,
+  panel: { width: number; height: number },
+  viewport: { width: number; height: number },
+  gap = 8,
+  margin = 12,
+): { left: number; top: number } {
+  const maxLeft = Math.max(margin, viewport.width - panel.width - margin);
+  const left = Math.round(Math.max(margin, Math.min(anchor.left, maxLeft)));
+  const maxTop = Math.max(margin, viewport.height - panel.height - margin);
+  const belowTop = anchor.bottom + gap;
+  const aboveTop = anchor.top - panel.height - gap;
+  let top: number;
+  if (belowTop >= margin && belowTop + panel.height <= viewport.height - margin) {
+    top = belowTop;
+  } else if (aboveTop >= margin && aboveTop + panel.height <= viewport.height - margin) {
+    top = aboveTop;
+  } else {
+    top = Math.max(margin, Math.min(belowTop, maxTop));
+  }
+  return { left, top: Math.round(top) };
 }
 
 export interface AIRewriteStreamDetail {
@@ -87,8 +151,10 @@ interface StreamState {
 }
 
 class StreamingWidget extends WidgetType {
-  constructor(readonly state: StreamState) {
+  readonly state: StreamState;
+  constructor(state: StreamState) {
     super();
+    this.state = state;
   }
   eq(other: StreamingWidget): boolean {
     return (
@@ -173,7 +239,25 @@ function dispatchOpen(view: EditorView): boolean {
   const from = sel.from;
   const to = sel.to;
   const text = view.state.sliceDoc(from, to);
-  const detail: AIRewriteOpenDetail = { selection: text, from, to };
+  let anchor: AIRewriteAnchorRect | undefined;
+  try {
+    const a = view.coordsAtPos(from);
+    const b = view.coordsAtPos(to);
+    if (a && b) {
+      anchor = {
+        left: Math.min(a.left, b.left),
+        top: Math.min(a.top, b.top),
+        right: Math.max(a.right, b.right),
+        bottom: Math.max(a.bottom, b.bottom),
+      };
+    } else if (a || b) {
+      const c = (a || b)!;
+      anchor = { left: c.left, top: c.top, right: c.right, bottom: c.bottom };
+    }
+  } catch {
+    /* ignore */
+  }
+  const detail: AIRewriteOpenDetail = { selection: text, from, to, anchor };
   window.dispatchEvent(new CustomEvent(AI_REWRITE_OPEN_EVENT, { detail }));
   return true;
 }

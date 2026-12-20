@@ -150,6 +150,19 @@ function checkStaticInvariants() {
       }
       darkHardcodeRe.lastIndex = 0;
 
+      // #918 — Tauri production CSP omits `'unsafe-eval'`, so `eval()`, `new Function()`,
+      // and `new AsyncFunction()` crash in the packaged desktop app (even when passing
+      // in Node tests and `vite dev`). Only `snippet-script.ts`'s Node-only test fallback
+      // is allowlisted; browser code must use `blob:` module imports.
+      if (
+        /\b(?:eval\s*\(|new\s+(?:Async)?Function\s*\()/.test(line) &&
+        rel(file) !== 'app/src/lib/snippet-script.ts'
+      ) {
+        errors.push(
+          `[csp-unsafe-eval] Forbidden eval()/new Function() at ${rel(file)}:${i + 1} — blocked by Tauri CSP (use blob: module import)`,
+        );
+      }
+
       // Collect `invoke('cmd_name'` or `invoke<Type>('cmd_name'`
       for (const m of line.matchAll(/\binvoke(?:<[^>]*>)?\(\s*['"]([a-z0-9_:-]+)['"]/g)) {
         const cmd = m[1];

@@ -136,10 +136,10 @@
       @pointerup="onMaskPointerUp"
       @click="onMaskClick"
     >
-      <div class="snippets-panel__modal">
-        <header class="snippets-panel__modal-head">
+      <div class="snippets-panel__modal" :style="modalStyle">
+        <header class="snippets-panel__modal-head" @pointerdown="onModalDragStart">
           <h4>{{ editingId ? t('snippets.editTitle') : t('snippets.addTitle') }}</h4>
-          <button class="snippets-panel__close" @click="editorOpen = false">×</button>
+          <button class="snippets-panel__close" @pointerdown.stop @click="editorOpen = false">×</button>
         </header>
         <div class="snippets-panel__modal-body">
           <div class="snippets-panel__field">
@@ -175,16 +175,14 @@
             <span>{{ t('snippets.categoryLabel') }}</span>
             <input v-model="draftCategory" type="text" placeholder="Alert / HTML / Meta / Script" />
           </label>
-          <label class="snippets-panel__field">
+          <div class="snippets-panel__field snippets-panel__field--code">
             <span>{{ draftType === 'script' ? t('snippets.scriptContentLabel') : t('snippets.contentLabel') }}</span>
-            <textarea
-              ref="draftTextarea"
-              v-model="draftContent"
-              rows="7"
+            <div
+              ref="codeEditorHost"
+              class="snippets-panel__code-editor"
               :class="{ 'is-script': draftType === 'script' }"
-              :placeholder="draftType === 'script' ? t('snippets.scriptPlaceholder') : t('snippets.contentPlaceholder')"
             />
-          </label>
+          </div>
           <div v-if="draftType === 'script'" class="snippets-panel__vars snippets-panel__script-help">
             <div class="snippets-panel__vars-label">{{ t('snippets.scriptDocsHint') }}</div>
             <div class="snippets-panel__script-actions">
@@ -219,15 +217,26 @@
             {{ t('snippets.save') }}
           </button>
         </footer>
+        <div class="snippets-panel__resize-e" @pointerdown="onModalResizeStart($event, 'e')" />
+        <div class="snippets-panel__resize-s" @pointerdown="onModalResizeStart($event, 's')" />
+        <div class="snippets-panel__resize-se" @pointerdown="onModalResizeStart($event, 'se')" />
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Compartment, EditorState } from '@codemirror/state';
+import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder as cmPlaceholder } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { bracketMatching, defaultHighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
+import { javascript } from '@codemirror/lang-javascript';
+import { markdown } from '@codemirror/lang-markdown';
+import { oneDark } from '@codemirror/theme-one-dark';
 import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { isMobile } from '../lib/platform';
+import { themeFamily } from '../lib/themes';
 import { confirm as tauriConfirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import PanelHeader from './panel/PanelHeader.vue';
@@ -297,7 +306,229 @@ const draftName = ref('');
 const draftCategory = ref('');
 const draftType = ref<SnippetType>('text');
 const draftContent = ref('');
-const draftTextarea = ref<HTMLTextAreaElement | null>(null);
+const codeEditorHost = ref<HTMLElement | null>(null);
+let codeEditorView: EditorView | null = null;
+const codeLangCompartment = new Compartment();
+const codeThemeCompartment = new Compartment();
+const codePlaceholderCompartment = new Compartment();
+
+// #919 — Persist snippet dialog size & position in localStorage.
+const SNIPPET_MODAL_BOUNDS_KEY = 'solomd.snippetDialog.bounds';
+const MODAL_MIN_W = 460;
+const MODAL_MIN_H = 420;
+const MODAL_DEFAULT_W = 640;
+const MODAL_DEFAULT_H = 560;
+
+interface SnippetModalBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function clampModalBounds(b: SnippetModalBounds): SnippetModalBounds {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const maxW = Math.max(320, vw - 24);
+  const maxH = Math.max(320, vh - 24);
+  const width = Math.round(Math.min(Math.max(b.width, Math.min(MODAL_MIN_W, maxW)), maxW));
+  const height = Math.round(Math.min(Math.max(b.height, Math.min(MODAL_MIN_H, maxH)), maxH));
+  const left = Math.round(Math.min(Math.max(b.left, 12), Math.max(12, vw - width - 12)));
+  const top = Math.round(Math.min(Math.max(b.top, 12), Math.max(12, vh - height - 12)));
+  return { left, top, width, height };
+}
+
+function loadModalBounds(): SnippetModalBounds {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const fallback: SnippetModalBounds = {
+    width: Math.min(MODAL_DEFAULT_W, vw - 32),
+    height: Math.min(MODAL_DEFAULT_H, vh - 48),
+    left: Math.round((vw - Math.min(MODAL_DEFAULT_W, vw - 32)) / 2),
+    top: Math.round((vh - Math.min(MODAL_DEFAULT_H, vh - 48)) / 2),
+  };
+  try {
+    const raw = localStorage.getItem(SNIPPET_MODAL_BOUNDS_KEY);
+    if (!raw) return clampModalBounds(fallback);
+    const parsed = JSON.parse(raw) as Partial<SnippetModalBounds>;
+    if (
+      Number.isFinite(parsed.width) &&
+      Number.isFinite(parsed.height) &&
+      Number.isFinite(parsed.left) &&
+      Number.isFinite(parsed.top)
+    ) {
+      return clampModalBounds(parsed as SnippetModalBounds);
+    }
+  } catch {
+    /* ignore */
+  }
+  return clampModalBounds(fallback);
+}
+
+function saveModalBounds(b: SnippetModalBounds): void {
+  try {
+    localStorage.setItem(SNIPPET_MODAL_BOUNDS_KEY, JSON.stringify(b));
+  } catch {
+    /* ignore */
+  }
+}
+
+const modalBounds = ref<SnippetModalBounds>(loadModalBounds());
+const modalStyle = computed<Record<string, string>>(() => ({
+  position: 'fixed',
+  left: `${modalBounds.value.left}px`,
+  top: `${modalBounds.value.top}px`,
+  width: `${modalBounds.value.width}px`,
+  height: `${modalBounds.value.height}px`,
+}));
+
+let modalInteractMode: null | 'drag' | 'e' | 's' | 'se' = null;
+let modalInteractStart = { x: 0, y: 0, left: 0, top: 0, width: 0, height: 0 };
+
+function onModalInteractMove(e: PointerEvent) {
+  if (!modalInteractMode) return;
+  if ((e.buttons & 1) === 0) {
+    stopModalInteract();
+    return;
+  }
+  const dx = e.clientX - modalInteractStart.x;
+  const dy = e.clientY - modalInteractStart.y;
+  const b = { ...modalInteractStart };
+  if (modalInteractMode === 'drag') {
+    modalBounds.value = clampModalBounds({
+      left: b.left + dx,
+      top: b.top + dy,
+      width: b.width,
+      height: b.height,
+    });
+  } else {
+    const nextW = modalInteractMode === 'e' || modalInteractMode === 'se' ? b.width + dx : b.width;
+    const nextH = modalInteractMode === 's' || modalInteractMode === 'se' ? b.height + dy : b.height;
+    modalBounds.value = clampModalBounds({
+      left: b.left,
+      top: b.top,
+      width: nextW,
+      height: nextH,
+    });
+  }
+}
+
+function stopModalInteract() {
+  if (!modalInteractMode) return;
+  modalInteractMode = null;
+  window.removeEventListener('pointermove', onModalInteractMove);
+  window.removeEventListener('pointerup', stopModalInteract);
+  window.removeEventListener('pointercancel', stopModalInteract);
+  window.removeEventListener('blur', stopModalInteract);
+  saveModalBounds(modalBounds.value);
+}
+
+function onModalDragStart(e: PointerEvent) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  modalInteractMode = 'drag';
+  modalInteractStart = { x: e.clientX, y: e.clientY, ...modalBounds.value };
+  window.addEventListener('pointermove', onModalInteractMove);
+  window.addEventListener('pointerup', stopModalInteract);
+  window.addEventListener('pointercancel', stopModalInteract);
+  window.addEventListener('blur', stopModalInteract);
+}
+
+function onModalResizeStart(e: PointerEvent, dir: 'e' | 's' | 'se') {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  modalInteractMode = dir;
+  modalInteractStart = { x: e.clientX, y: e.clientY, ...modalBounds.value };
+  window.addEventListener('pointermove', onModalInteractMove);
+  window.addEventListener('pointerup', stopModalInteract);
+  window.addEventListener('pointercancel', stopModalInteract);
+  window.addEventListener('blur', stopModalInteract);
+}
+
+function snippetEditorLangExt(type: SnippetType) {
+  return type === 'script' ? javascript() : markdown();
+}
+
+function snippetEditorThemeExt() {
+  return themeFamily(settings.theme) === 'dark'
+    ? oneDark
+    : syntaxHighlighting(defaultHighlightStyle, { fallback: true });
+}
+
+function snippetEditorPlaceholderExt(type: SnippetType) {
+  return cmPlaceholder(type === 'script' ? t('snippets.scriptPlaceholder') : t('snippets.contentPlaceholder'));
+}
+
+function destroySnippetCodeEditor() {
+  if (codeEditorView) {
+    codeEditorView.destroy();
+    codeEditorView = null;
+  }
+}
+
+function mountSnippetCodeEditor() {
+  destroySnippetCodeEditor();
+  const host = codeEditorHost.value;
+  if (!host) return;
+  const state = EditorState.create({
+    doc: draftContent.value,
+    extensions: [
+      lineNumbers(),
+      highlightActiveLine(),
+      history(),
+      indentOnInput(),
+      bracketMatching(),
+      EditorView.lineWrapping,
+      keymap.of([indentWithTab, ...defaultKeymap, ...historyKeymap]),
+      codeLangCompartment.of(snippetEditorLangExt(draftType.value)),
+      codeThemeCompartment.of(snippetEditorThemeExt()),
+      codePlaceholderCompartment.of(snippetEditorPlaceholderExt(draftType.value)),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          draftContent.value = update.state.doc.toString();
+        }
+      }),
+      EditorView.theme({
+        '&': { height: '100%', fontSize: '12.5px', fontFamily: 'var(--font-mono, monospace)' },
+        '.cm-scroller': { overflow: 'auto', fontFamily: 'var(--font-mono, monospace)' },
+        '.cm-content': { padding: '8px 0', minHeight: '160px' },
+        '.cm-gutters': { borderRight: '1px solid var(--border)', backgroundColor: 'transparent' },
+      }),
+    ],
+  });
+  codeEditorView = new EditorView({ state, parent: host });
+}
+
+watch(editorOpen, (open) => {
+  if (open) {
+    modalBounds.value = clampModalBounds(loadModalBounds());
+    void nextTick(() => mountSnippetCodeEditor());
+  } else {
+    stopModalInteract();
+    destroySnippetCodeEditor();
+  }
+});
+
+watch(draftType, (nextType) => {
+  if (!codeEditorView) return;
+  codeEditorView.dispatch({
+    effects: [
+      codeLangCompartment.reconfigure(snippetEditorLangExt(nextType)),
+      codePlaceholderCompartment.reconfigure(snippetEditorPlaceholderExt(nextType)),
+    ],
+  });
+});
+
+watch(
+  () => settings.theme,
+  () => {
+    if (!codeEditorView) return;
+    codeEditorView.dispatch({
+      effects: codeThemeCompartment.reconfigure(snippetEditorThemeExt()),
+    });
+  },
+);
 const runningScriptId = ref<string | null>(null);
 const scriptDocsText = computed(() =>
   settings.language === 'zh' ? SNIPPET_SCRIPT_API_DOCS_ZH : SNIPPET_SCRIPT_API_DOCS_EN,
@@ -640,16 +871,13 @@ async function removeSnippet(item: SnippetItem) {
 }
 
 function appendVarToken(token: string) {
-  const el = draftTextarea.value;
-  if (el) {
-    const start = el.selectionStart ?? draftContent.value.length;
-    const end = el.selectionEnd ?? draftContent.value.length;
-    draftContent.value =
-      draftContent.value.slice(0, start) + token + draftContent.value.slice(end);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(start + token.length, start + token.length);
+  if (codeEditorView) {
+    const sel = codeEditorView.state.selection.main;
+    codeEditorView.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: token },
+      selection: { anchor: sel.from + token.length },
     });
+    codeEditorView.focus();
   } else {
     draftContent.value += token;
   }
@@ -792,6 +1020,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopModalInteract();
+  destroySnippetCodeEditor();
   window.removeEventListener('mousedown', onGlobalPointerDown, true);
   window.removeEventListener('contextmenu', onGlobalPointerDown, true);
   window.removeEventListener('keydown', onCtxMenuKeydown, true);
@@ -982,8 +1212,9 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 .snippets-panel__modal {
-  width: min(520px, 92vw);
-  max-height: 85vh;
+  position: relative;
+  min-width: min(460px, calc(100vw - 24px));
+  min-height: min(420px, calc(100vh - 24px));
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -998,6 +1229,11 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   padding: 12px 16px;
   border-bottom: 1px solid var(--border);
+  cursor: grab;
+  user-select: none;
+}
+.snippets-panel__modal-head:active {
+  cursor: grabbing;
 }
 .snippets-panel__modal-head h4 {
   margin: 0;
@@ -1011,6 +1247,8 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .snippets-panel__modal-body {
+  flex: 1;
+  min-height: 0;
   padding: 14px 16px;
   overflow-y: auto;
   display: flex;
@@ -1022,6 +1260,58 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
+}
+.snippets-panel__field--code {
+  flex: 1;
+  min-height: 180px;
+}
+.snippets-panel__code-editor {
+  flex: 1;
+  min-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-soft);
+  color: var(--fg);
+  overflow: hidden;
+}
+.snippets-panel__code-editor.is-script {
+  background: color-mix(in srgb, #0d9488 5%, var(--bg-soft));
+  border-color: color-mix(in srgb, #0d9488 35%, var(--border));
+}
+.snippets-panel__resize-e {
+  position: absolute;
+  top: 40px;
+  right: 0;
+  bottom: 14px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.snippets-panel__resize-s {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+.snippets-panel__resize-se {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+.snippets-panel__resize-se::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--fg-muted);
+  border-bottom: 2px solid var(--fg-muted);
+  opacity: 0.5;
 }
 .snippets-panel__field input,
 .snippets-panel__field textarea {

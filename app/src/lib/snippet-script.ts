@@ -274,6 +274,58 @@ export function formatScriptLogLine(level: string, message: string, at: Date = n
 }
 
 /**
+ * #918 — Wrap snippet script source as an ES module so it can be compiled and
+ * executed via a `blob:` module URL (`import(blobUrl)`). Tauri's production CSP
+ * (`script-src 'self' 'unsafe-inline' blob:`) intentionally omits `'unsafe-eval'`,
+ * which blocks `new Function` / `AsyncFunction`, whereas `blob:` is explicitly
+ * permitted across WebView2, WKWebView, WebKitGTK, and Android WebView.
+ */
+export function buildSnippetScriptModuleSource(source: string): string {
+  return `export default async function (api, solomd, ctx) {\n${String(source ?? '')}\n;return typeof main === 'function' ? await main(api, ctx) : undefined;\n}\n`;
+}
+
+type CompiledSnippetFn = (
+  api: Record<string, any>,
+  solomd: Record<string, any>,
+  ctx: SnippetScriptContext,
+) => Promise<any>;
+
+async function compileSnippetScript(source: string): Promise<CompiledSnippetFn> {
+  const canUseBlobModule =
+    typeof document !== 'undefined' &&
+    typeof Blob !== 'undefined' &&
+    typeof URL !== 'undefined' &&
+    typeof URL.createObjectURL === 'function';
+
+  if (canUseBlobModule) {
+    const moduleSource = buildSnippetScriptModuleSource(source);
+    const blob = new Blob([moduleSource], { type: 'text/javascript' });
+    const url = URL.createObjectURL(blob);
+    try {
+      const mod = (await import(/* @vite-ignore */ url)) as { default?: CompiledSnippetFn };
+      if (typeof mod?.default !== 'function') {
+        throw new Error('Failed to load snippet script module');
+      }
+      return mod.default;
+    } finally {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  // Non-browser fallback (e.g. Node.js unit test runner where `import('blob:...')`
+  // is not supported). Never reached in the Tauri WebView.
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
+    ...args: string[]
+  ) => CompiledSnippetFn;
+  const body = `${String(source ?? '')}\n;return typeof main === 'function' ? await main(api, ctx) : undefined;`;
+  return new AsyncFunction('api', 'solomd', 'ctx', body);
+}
+
+/**
  * Compile + execute a script snippet. `main(api, ctx)` is invoked when defined
  * (`async function main` or plain `function main`); otherwise the script body
  * runs as top-level statements. Both styles may use `await`. When `main`
@@ -286,11 +338,7 @@ export async function runSnippetScriptSource(
   context: SnippetScriptContext,
   isMutated: () => boolean,
 ): Promise<unknown> {
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as new (
-    ...args: string[]
-  ) => (...values: any[]) => Promise<any>;
-  const body = `${String(source ?? '')}\n;return typeof main === 'function' ? await main(api, ctx) : undefined;`;
-  const fn = new AsyncFunction('api', 'solomd', 'ctx', body);
+  const fn = await compileSnippetScript(source);
   const result = await fn(api, api, { ...context });
   if (typeof result === 'string' && !isMutated()) {
     await api.editor.replaceSelection(result);
