@@ -4921,7 +4921,7 @@ fn build_windows_msi_update_script(
          \x20 }\n\
          \x20 if (-not [string]::IsNullOrWhiteSpace($targetExe)) { $candidates += $targetExe }\n\
          \x20 if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'SoloMD\\SoloMD.exe') }\n\
-         \x20 if (${{env:ProgramFiles(x86)}}) {{ $candidates += (Join-Path ${{env:ProgramFiles(x86)}} 'SoloMD\\SoloMD.exe') }}\n\
+         \x20 if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} 'SoloMD\\SoloMD.exe') }\n\
          \x20 if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'SoloMD\\SoloMD.exe') }\n\
          \x20 foreach ($cand in $candidates) {\n\
          \x20   if (Test-Path -LiteralPath $cand -PathType Leaf) {\n\
@@ -6952,6 +6952,65 @@ mod v523_regression_tests {
             false,
         );
         assert!(!port_off.contains("Start-Process -FilePath $targetExe"));
+
+        // Regression: generated PowerShell scripts must never contain stray Rust
+        // format! double-braces (`{{` / `}}`) — previously `${{env:ProgramFiles(x86)}}`
+        // inside the plain `relaunch_fn` string caused a PowerShell parse error on
+        // startup so the MSI helper never wrote its ready file and the UI fell back
+        // to opening the Gitee/GitHub release webpage after downloading the MSI.
+        let msi_on = build_windows_msi_update_script(
+            9001,
+            r"C:\Users\张三\AppData\Local\Temp\SoloMD_5.6.3_x64_en-US.msi",
+            r"C:\Program Files\SoloMD\SoloMD.exe",
+            true,
+        );
+        let msi_off = build_windows_msi_update_script(
+            9001,
+            r"C:\Temp\SoloMD_5.6.3_x64_en-US.msi",
+            r"C:\Program Files\SoloMD\SoloMD.exe",
+            false,
+        );
+        for (label, script) in [
+            ("msi_on", &msi_on),
+            ("msi_off", &msi_off),
+            ("port_on", &port_on),
+            ("port_off", &port_off),
+        ] {
+            assert!(
+                !script.contains("{{") && !script.contains("}}"),
+                "{label} contains unescaped double braces that break PowerShell parsing:\n{script}"
+            );
+        }
+        assert!(msi_on.contains("${env:ProgramFiles(x86)}"));
+
+        #[cfg(target_os = "windows")]
+        {
+            // Actually parse every generated script with PowerShell's AST parser
+            // so syntax errors are caught deterministically at test time.
+            for (label, script) in [
+                ("msi_on", &msi_on),
+                ("msi_off", &msi_off),
+                ("port_on", &port_on),
+                ("port_off", &port_off),
+            ] {
+                let encoded = encode_windows_powershell_script(script);
+                let check_cmd = format!(
+                    "$src = [System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String('{encoded}')); \
+                     $errs = $null; \
+                     [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$errs) | Out-Null; \
+                     if ($errs.Count -gt 0) {{ $errs | ForEach-Object {{ Write-Error $_.Message }}; exit 1 }}"
+                );
+                let out = std::process::Command::new("powershell.exe")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &check_cmd])
+                    .output()
+                    .expect("powershell.exe should run parser check");
+                assert!(
+                    out.status.success(),
+                    "{label} failed PowerShell AST parse: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
 
         // #896 — outcome log parsing surfaces failure/cancel/success to the UI.
         let failed = parse_update_outcome(

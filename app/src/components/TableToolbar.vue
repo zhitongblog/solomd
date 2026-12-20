@@ -97,9 +97,12 @@ async function refresh(inPlace = false) {
   await nextTick();
   const el = barEl.value;
   if (!el) return;
-  // #894 — Use extra vertical breathing room when following the active cell so
-  // the floating toolbar never sits flush against the row immediately above.
-  const verticalGap = settings.tableToolbarFollowCell ? 18 : 12;
+  // #894 — When following the active cell, offset the toolbar's bottom edge by
+  // 1.5 row heights above the current cell so the row immediately above stays
+  // uncovered (clamping single-row height so tall wrapped cells don't push the
+  // bar far away).
+  const rowHeight = Math.min(Math.max(r.bottom - r.top, 28), 44);
+  const verticalGap = settings.tableToolbarFollowCell ? Math.round(rowHeight * 1.5) : 12;
   const p = placeBubble(
     r,
     { width: el.offsetWidth, height: el.offsetHeight },
