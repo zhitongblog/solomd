@@ -4985,6 +4985,26 @@ pub fn snapshot_workspace_tree_order_for_push(workspace: &Path) -> bool {
         let mut combined: Vec<String> = Vec::with_capacity(dirs.len() + files.len());
         combined.extend(dirs.into_iter().map(|(n, _)| n));
         combined.extend(files.into_iter().map(|(n, _)| n));
+        // #916 — Keep "ghost" entries (names listed before but currently absent,
+        // e.g. a folder deleted and about to be recreated) at their previous
+        // relative position so a mid-way push doesn't forget their manual rank.
+        if let Some(prev_list) = existing.get(&rel_key) {
+            let present: HashSet<String> = combined.iter().cloned().collect();
+            let mut anchor: Option<String> = None;
+            for name in prev_list {
+                if present.contains(name) {
+                    anchor = Some(name.clone());
+                } else if !name.is_empty() && !combined.contains(name) {
+                    let at = anchor
+                        .as_ref()
+                        .and_then(|a| combined.iter().position(|n| n == a))
+                        .map(|p| p + 1)
+                        .unwrap_or(0);
+                    combined.insert(at, name.clone());
+                    anchor = Some(name.clone());
+                }
+            }
+        }
         next_order.insert(rel_key, combined);
     }
 
@@ -16849,6 +16869,33 @@ mod tests {
 
         // Second push with no changes is a clean no-op
         assert!(!snapshot_workspace_tree_order_for_push(ws));
+    }
+
+    #[test]
+    fn issue_916_snapshot_keeps_manual_rank_of_dir_deleted_then_recreated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        for d in ["z", "b", "a"] {
+            std::fs::create_dir_all(ws.join(d)).unwrap();
+        }
+        std::fs::create_dir_all(ws.join(".solomd")).unwrap();
+        std::fs::write(ws.join(".solomd/sort.json"), r#"{ "mode": "manual" }"#).unwrap();
+        std::fs::write(ws.join(".solomd/order.json"), r#"{ "": ["z", "b", "a"] }"#).unwrap();
+        snapshot_workspace_tree_order_for_push(ws);
+
+        // Delete `b`, a push happens mid-way, then it is recreated.
+        std::fs::remove_dir_all(ws.join("b")).unwrap();
+        snapshot_workspace_tree_order_for_push(ws);
+        std::fs::create_dir_all(ws.join("b")).unwrap();
+        snapshot_workspace_tree_order_for_push(ws);
+
+        let raw = std::fs::read_to_string(ws.join(".solomd/order.json")).unwrap();
+        let map: BTreeMap<String, Vec<String>> = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            map.get("").unwrap(),
+            &vec!["z".to_string(), "b".to_string(), "a".to_string()],
+            "recreated dir must keep its manual position"
+        );
     }
 
     #[test]
