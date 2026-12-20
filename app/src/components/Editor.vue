@@ -128,7 +128,7 @@ import {
   lineInfoByNumber,
   paragraphRangeAtPos,
 } from '../lib/snippet-script';
-import { convertPunctuation } from '../lib/punctuation';
+import { convertPunctuation, convertTypedPunctuationChar } from '../lib/punctuation';
 import { dragAwareExtension } from '../lib/cm-drag-aware';
 import { imagePasteExtension, insertImageFromPath as cmInsertImageFromPath, imageTextFromPath, handleTextareaImagePaste, getPlainTextFromClipboardData, readClipboardTextFallback, saveImageBytes, type ImagePasteOptions } from '../lib/cm-image-paste';
 import {
@@ -2516,6 +2516,40 @@ function syncPlainEditorAfterModeSwitch() {
   });
 }
 
+function applyPlainTypedPunctuation(
+  el: HTMLTextAreaElement,
+  event: Event,
+  docOffset = 0,
+  blockEnd?: number,
+): void {
+  if (!settings.punctuationAutoConvertOnType) return;
+  if (props.tab.language !== 'markdown') return;
+  const ie = event as InputEvent;
+  if (ie.isComposing || (ie.inputType !== 'insertText' && ie.inputType !== 'insertCompositionText')) return;
+  const data = ie.data;
+  if (!data || data.length > 2) return;
+  const selPos = el.selectionStart ?? 0;
+  if (selPos < data.length) return;
+  const insertAt = selPos - data.length;
+  if (el.value.slice(insertAt, selPos) !== data) return;
+  const fullDoc = docOffset > 0 || blockEnd !== undefined ? plainText.value || '' : el.value;
+  const tail = blockEnd !== undefined ? fullDoc.slice(blockEnd) : '';
+  const docBefore =
+    docOffset > 0 || blockEnd !== undefined
+      ? fullDoc.slice(0, docOffset) + el.value.slice(0, insertAt) + el.value.slice(selPos) + tail
+      : el.value.slice(0, insertAt) + el.value.slice(selPos);
+  const replaced = convertTypedPunctuationChar(
+    docBefore,
+    docOffset + insertAt,
+    data,
+    settings.punctuationTarget,
+  );
+  if (!replaced || replaced === data) return;
+  el.value = el.value.slice(0, insertAt) + replaced + el.value.slice(selPos);
+  const nextCaret = insertAt + (replaced.length === 2 ? 1 : replaced.length);
+  el.setSelectionRange(nextCaret, nextCaret);
+}
+
 function handlePlainInput(event: Event) {
   if (plainLiveEnabled.value) return;
   const el = event.target as HTMLTextAreaElement;
@@ -2524,6 +2558,7 @@ function handlePlainInput(event: Event) {
   }
   if (!plainComposing.value && el.value !== plainText.value) {
     recordPlainHistory();
+    applyPlainTypedPunctuation(el, event, 0);
     if (props.tab.language === 'markdown') {
       const selPos = el.selectionStart ?? 0;
       const repaired = repairIndentedFenceEdit(el.value, Math.max(0, selPos - 1), selPos, selPos);
@@ -4650,6 +4685,13 @@ function handlePlainBlockInput(index: number, event: Event) {
     plainComposing.value = false;
   }
   if (plainComposing.value) return;
+  const block = plainBlocks.value[index];
+  applyPlainTypedPunctuation(
+    el,
+    event,
+    block ? plainBlockEditStart(block) : 0,
+    block ? block.end : undefined,
+  );
   // Before updatePlainBlock: a re-split can swap this textarea for another.
   noteTypedInTextarea(el, event);
   updatePlainBlock(index, el.value, el.selectionStart ?? el.value.length);
@@ -5871,7 +5913,12 @@ function buildExtensions() {
   const markdownSafeMode = false;
   const windowsImeSafeMode = false;
   return [
-    imeCompositionGuard(),
+    imeCompositionGuard({
+      transformTyped: (doc, pos, data) => {
+        if (!settings.punctuationAutoConvertOnType || props.tab.language !== 'markdown') return null;
+        return convertTypedPunctuationChar(doc, pos, data, settings.punctuationTarget);
+      },
+    }),
     history(),
     externalSearchHighlightExtension(),
     preservePointerFocusScroll(),
@@ -6017,6 +6064,26 @@ function buildExtensions() {
       if (props.tab.language !== 'markdown' || state.selection.ranges.length !== 1) return text;
       const sel = state.selection.main;
       return dedentCodeBlockSelection(state.doc.toString(), sel.from, sel.to, text);
+    }),
+    EditorView.inputHandler.of((v, from, to, text) => {
+      if (!settings.punctuationAutoConvertOnType) return false;
+      if (props.tab.language !== 'markdown' || v.composing || text.length === 0 || text.length > 2) {
+        return false;
+      }
+      const replaced = convertTypedPunctuationChar(
+        v.state.doc.toString(),
+        from,
+        text,
+        settings.punctuationTarget,
+      );
+      if (!replaced || replaced === text) return false;
+      const caretOffset = replaced.length === 2 ? 1 : replaced.length;
+      v.dispatch({
+        changes: { from, to, insert: replaced },
+        selection: { anchor: from + caretOffset },
+        userEvent: 'input.type',
+      });
+      return true;
     }),
     EditorView.clipboardInputFilter.of((text, state) => {
       const converted = settings.punctuationAutoConvert

@@ -23,6 +23,12 @@ import {
 } from './textbundle';
 import { applyCellEdit } from './table-cell-edit';
 import { charOffsetToLine } from './semantic-search';
+import { convertTypedPunctuationChar } from './punctuation';
+import {
+  parseSha256Sums,
+  renderHomebrewCask,
+  renderScoopManifest,
+} from '../../../scripts/render-package-manifests.mjs';
 import {
   addChildNoteMindmapNode,
   addSiblingNoteMindmapNode,
@@ -473,4 +479,60 @@ test('#909 Code Review regressions: root protected, code blank lines untouched, 
   const sec2 = tree.root.children[1];
   const h5 = sec2.children[0];
   assert.equal(relevelNoteMindmapNode(md, h5, 1), null, 'Demoting H5 with H6 child must be refused');
+});
+
+test('Typing-time punctuation auto-convert (default off): converts prose & protects code/math/URLs/decimals/Markdown syntax', () => {
+  // Prose zh target
+  assert.equal(convertTypedPunctuationChar('你好', 2, ',', 'zh'), '，');
+  assert.equal(convertTypedPunctuationChar('你好', 2, '.', 'zh'), '。');
+  assert.equal(convertTypedPunctuationChar('你好', 2, '?', 'zh'), '？');
+  assert.equal(convertTypedPunctuationChar('他说', 2, '"', 'zh'), '“');
+  assert.equal(convertTypedPunctuationChar('他说“你好', 5, '"', 'zh'), '”');
+  assert.equal(convertTypedPunctuationChar('你好', 2, '()', 'zh'), '（）');
+
+  // Prose en target (including paired CJK IME outputs)
+  assert.equal(convertTypedPunctuationChar('hello', 5, '，', 'en'), ',');
+  assert.equal(convertTypedPunctuationChar('hello', 5, '。', 'en'), '.');
+  assert.equal(convertTypedPunctuationChar('hello', 5, '（）', 'en'), '()');
+  assert.equal(convertTypedPunctuationChar('hello', 5, '【】', 'en'), '[]');
+
+  // Protected contexts must return null
+  assert.equal(convertTypedPunctuationChar('3', 1, '.', 'zh'), null, 'Decimal point must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('12', 2, ':', 'zh'), null, 'Time colon must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('https', 5, ':', 'zh'), null, 'URL scheme colon must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('https://a.com/x', 15, '?', 'zh'), null, 'URL query ? must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('`const a', 8, ',', 'zh'), null, 'Inline code must stay untouched');
+  assert.equal(convertTypedPunctuationChar('$x + y', 6, ',', 'zh'), null, 'Inline math must stay untouched');
+  assert.equal(convertTypedPunctuationChar('```js\nfoo', 9, ';', 'zh'), null, 'Fenced code must stay untouched');
+  assert.equal(convertTypedPunctuationChar('- ', 2, '[', 'zh'), null, 'Task checkbox [ must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('[link]', 6, '(', 'zh'), null, 'Markdown link ( must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('!', 1, '[', 'zh'), null, 'Markdown image ![ must stay ASCII');
+  assert.equal(convertTypedPunctuationChar('don', 3, "'", 'zh'), null, 'English apostrophe must stay ASCII');
+});
+
+test('Distribution manifest renderer generates valid Homebrew Cask and Scoop JSON from SHA256SUMS.txt', () => {
+  const shaDmg = 'a'.repeat(64);
+  const shaX64 = 'b'.repeat(64);
+  const shaArm = 'c'.repeat(64);
+  const sums = parseSha256Sums(
+    [
+      `${shaDmg}  SoloMD_5.6.3_universal.dmg`,
+      `${shaX64}  SoloMD_5.6.3_x64-portable.zip`,
+      `${shaArm}  SoloMD_5.6.3_arm64-portable.zip`,
+    ].join('\n'),
+  );
+  assert.equal(sums.get('SoloMD_5.6.3_universal.dmg'), shaDmg);
+
+  const cask = renderHomebrewCask({ version: '5.6.3', dmgSha256: shaDmg });
+  assert.ok(cask.includes('version "5.6.3"'));
+  assert.ok(cask.includes(`sha256 "${shaDmg}"`));
+  assert.ok(cask.includes('SoloMD_#{version}_universal.dmg'));
+
+  const scoop = JSON.parse(
+    renderScoopManifest({ version: '5.6.3', x64Sha256: shaX64, arm64Sha256: shaArm }),
+  );
+  assert.equal(scoop.version, '5.6.3');
+  assert.equal(scoop.architecture['64bit'].hash, shaX64);
+  assert.equal(scoop.architecture.arm64.hash, shaArm);
+  assert.equal(scoop.bin, 'SoloMD.exe');
 });

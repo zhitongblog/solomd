@@ -466,6 +466,9 @@ interface Settings {
   // 自动转换中英文标点 — when on, pasting text converts punctuation to the
   // configured style (`punctuationTarget`). Default off.
   punctuationAutoConvert: boolean;
+  // 打字时实时自动转换中英文标点 — when on, typing punctuation in prose
+  // converts to `punctuationTarget` (protecting code/math/URLs/Markdown syntax). Default off.
+  punctuationAutoConvertOnType: boolean;
   punctuationTarget: 'zh' | 'en';
   // First-launch welcome tour: opened automatically once. Don't reopen.
   welcomeShown: boolean;
@@ -1148,6 +1151,7 @@ function defaults(): Settings {
     tableToolbarFollowCell: false,
     chartClickToZoom: false,
     punctuationAutoConvert: false,
+    punctuationAutoConvertOnType: false,
     punctuationTarget: 'zh',
     welcomeShown: false,
     agentWizardSeen: false,
@@ -2275,6 +2279,10 @@ export const useSettingsStore = defineStore('settings', {
     },
     togglePunctuationAutoConvert() {
       this.punctuationAutoConvert = !this.punctuationAutoConvert;
+      this.persist();
+    },
+    togglePunctuationAutoConvertOnType() {
+      this.punctuationAutoConvertOnType = !this.punctuationAutoConvertOnType;
       this.persist();
     },
     setPunctuationTarget(target: 'zh' | 'en') {

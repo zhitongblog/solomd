@@ -297,7 +297,12 @@ export function createWindowsPunctuationCaretGuard(
  * `view.composing` to ViewPlugins, but block widgets must be provided from a
  * StateField, where there is no EditorView.
  */
-export function imeCompositionGuard(): Extension {
+export interface ImeCompositionGuardOptions {
+  /** Optional punctuation transform applied when typing punctuation (default off). */
+  transformTyped?: (doc: string, pos: number, data: string) => string | null;
+}
+
+export function imeCompositionGuard(opts?: ImeCompositionGuardOptions): Extension {
   return [
     createWindowsPunctuationCaretGuard(isWindowsImeHost),
     EditorView.domEventHandlers({
@@ -314,7 +319,13 @@ export function imeCompositionGuard(): Extension {
             event.data,
           )
         ) {
-          const data = event.data!;
+          const rawData = event.data!;
+          const transformed = opts?.transformTyped?.(
+            view.state.doc.toString(),
+            view.state.selection.main.from,
+            rawData,
+          );
+          const data = transformed ?? rawData;
           event.preventDefault();
           const offset = computeWindowsPunctCaretOffset(data);
           // #436 — apply the punctuation to every selection range, not just

@@ -288,3 +288,204 @@ export function convertPunctuation(text: string, target: PunctuationTarget): str
 
   return out.join('');
 }
+
+const PAIRED_EN_MAP: Record<string, string> = {
+  '（）': '()',
+  '【】': '[]',
+  '“”': '""',
+  '‘’': "''",
+};
+
+const PAIRED_ZH_MAP: Record<string, string> = {
+  '()': '（）',
+  '[]': '【】',
+  '""': '“”',
+  "''": '‘’',
+};
+
+/**
+ * Determine whether `pos` in `doc` lies inside an inert Markdown region
+ * (YAML frontmatter, fenced code block, display math, inline code, inline math,
+ * HTML tag, or URL/email) where punctuation must NOT be auto-converted while typing.
+ */
+function isInertPositionForTyping(doc: string, pos: number): boolean {
+  const clamped = Math.max(0, Math.min(pos, doc.length));
+  // 1. YAML frontmatter
+  const fmLen = frontMatterLength(doc);
+  if (fmLen > 0 && clamped < fmLen) return true;
+
+  // 2. Scan lines up to `clamped` for open code fences or $$ display math blocks
+  let fenceChar = '';
+  let fenceLen = 0;
+  let inDisplayMath = false;
+  let lineStart = 0;
+  while (lineStart <= clamped) {
+    const nl = doc.indexOf('\n', lineStart);
+    const lineEnd = nl < 0 ? doc.length : nl;
+    if (lineEnd >= clamped) {
+      // `clamped` is on this line
+      if (fenceChar || inDisplayMath) return true;
+      break;
+    }
+    const line = doc.slice(lineStart, lineEnd);
+    if (fenceChar) {
+      const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1][0] === fenceChar && close[1].length >= fenceLen) {
+        fenceChar = '';
+        fenceLen = 0;
+      }
+    } else if (inDisplayMath) {
+      if (/^[ \t]*\$\$[ \t]*$/.test(line)) inDisplayMath = false;
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (open && !(open[1][0] === '`' && line.slice(open[0].length).includes('`'))) {
+        fenceChar = open[1][0];
+        fenceLen = open[1].length;
+      } else if (/^[ \t]*\$\$[ \t]*$/.test(line)) {
+        inDisplayMath = true;
+      }
+    }
+    if (nl < 0) break;
+    lineStart = nl + 1;
+  }
+
+  // 3. Inline contexts on the current line before `clamped`
+  const before = doc.slice(lineStart, clamped);
+  // Inside inline code (`...`)
+  let backticks = 0;
+  for (let i = 0; i < before.length; i++) {
+    if (before[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (before[i] === '`') backticks++;
+  }
+  if (backticks % 2 === 1) return true;
+
+  // Inside inline math ($...$)
+  let dollars = 0;
+  for (let i = 0; i < before.length; i++) {
+    if (before[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (before[i] === '$') {
+      if (before[i + 1] === '$') {
+        i++;
+        continue;
+      }
+      dollars++;
+    }
+  }
+  if (dollars % 2 === 1) return true;
+
+  // Inside an unclosed HTML tag (`<a href=...`)
+  const lastLt = before.lastIndexOf('<');
+  const lastGt = before.lastIndexOf('>');
+  if (lastLt > lastGt && /^<\/?[A-Za-z]/.test(before.slice(lastLt))) return true;
+
+  // Immediately inside a URL or email token
+  if (/(?:https?|ftp|file):\/\/[^\s<>"'`]*$/i.test(before)) return true;
+  if (/(?:^|\s)www\.[^\s<>"'`]*$/i.test(before)) return true;
+  if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]*$/.test(before)) return true;
+
+  return false;
+}
+
+/**
+ * Convert a single punctuation character (or paired punctuation commit from an
+ * IME) just typed at `pos` in `doc` according to `target` (`'zh' | 'en'`).
+ *
+ * Returns the converted string, or `null` when no conversion should happen
+ * (either not a convertible punctuation mark, or `pos` is in a protected
+ * Markdown/code/math/URL/number context).
+ */
+export function convertTypedPunctuationChar(
+  doc: string,
+  pos: number,
+  typed: string,
+  target: PunctuationTarget,
+): string | null {
+  if (!typed || typed.length > 2) return null;
+  const mode: PunctuationTarget = target === 'en' ? 'en' : 'zh';
+
+  // Fast exit before scanning document when the typed char isn't convertible.
+  if (typed.length === 2) {
+    const pair = mode === 'en' ? PAIRED_EN_MAP[typed] : PAIRED_ZH_MAP[typed];
+    if (!pair) return null;
+  } else {
+    const ch = typed[0];
+    if (mode === 'en') {
+      if (TO_EN[ch] === undefined) return null;
+    } else if (TO_ZH[ch] === undefined && ch !== '"' && ch !== "'") {
+      return null;
+    }
+  }
+
+  if (isInertPositionForTyping(doc, pos)) return null;
+
+  const lineStart = doc.lastIndexOf('\n', Math.max(0, pos - 1)) + 1;
+  const before = doc.slice(lineStart, pos);
+  const prev = pos > 0 ? doc[pos - 1] : undefined;
+  const next = pos < doc.length ? doc[pos] : undefined;
+
+  // Protect backslash-escaped characters (`\,`, `\.`, `\(`, etc.)
+  if (prev === '\\') return null;
+
+  if (mode === 'en') {
+    if (typed.length === 2) return PAIRED_EN_MAP[typed] ?? null;
+    return TO_EN[typed] ?? null;
+  }
+
+  // mode === 'zh'
+  if (typed.length === 2) {
+    // Protect Markdown link/image/task/wikilink brackets when typing `[]` / `()`
+    if (typed === '()' && prev === ']') return null;
+    if (typed === '[]' && (prev === '!' || prev === '[' || /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+$/.test(before))) {
+      return null;
+    }
+    return PAIRED_ZH_MAP[typed] ?? null;
+  }
+
+  const ch = typed;
+  // Protect Markdown structural syntax: links `![alt](url)`, wikilinks `[[...]]`,
+  // task checkboxes `- [ ]`, callouts `:::`, ordered lists `1.`, decimals `3.14`, times `12:30`.
+  if (ch === '[' && (prev === '!' || prev === '[' || /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+$/.test(before))) {
+    return null;
+  }
+  if (ch === ']' && (/\[[^\]\n]*$/.test(before) || prev === ']')) {
+    return null;
+  }
+  if (ch === '(' && prev === ']') return null;
+  if (ch === ')' && /\]\([^)\n]*$/.test(before)) return null;
+  if (ch === '!' && (before.trim() === '' || next === '[')) return null;
+  if (ch === '.') {
+    if (isDigit(prev) || isDigit(next) || prev === '.' || next === '.' || isAsciiAlnum(prev)) {
+      return null;
+    }
+    return '。';
+  }
+  if (ch === ':') {
+    if (
+      isDigit(prev) ||
+      prev === ':' ||
+      /(?:https?|ftp|file)$/i.test(before) ||
+      /^[ \t]*::?$/.test(before)
+    ) {
+      return null;
+    }
+    return '：';
+  }
+  if (ch === '"') {
+    const opens = (before.match(/“/g) || []).length;
+    const closes = (before.match(/”/g) || []).length;
+    return opens > closes ? '”' : '“';
+  }
+  if (ch === "'") {
+    if (isAsciiAlnum(prev)) return null; // apostrophe like don't / it's
+    const opens = (before.match(/‘/g) || []).length;
+    const closes = (before.match(/’/g) || []).length;
+    return opens > closes ? '’' : '‘';
+  }
+  return TO_ZH[ch] ?? null;
+}

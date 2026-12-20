@@ -1,0 +1,143 @@
+# Publishes Homebrew Cask (`zhitongblog/homebrew-tap`) and Scoop Bucket
+# (`zhitongblog/scoop-bucket`) manifests whenever a GitHub Release is published
+# (or on manual rerun for any existing tag).
+#
+# Required repository secrets (each channel skips gracefully if not set yet):
+#   HOMEBREW_TAP_TOKEN   — PAT with `contents: write` on zhitongblog/homebrew-tap
+#   SCOOP_BUCKET_TOKEN   — PAT with `contents: write` on zhitongblog/scoop-bucket
+
+name: Publish Packages (Homebrew & Scoop)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag, e.g. v5.6.3"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: packages-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish Homebrew Cask & Scoop Manifest
+    if: github.repository == 'zhitongblog/solomd'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Validate published release & ensure SHA256SUMS.txt covers all assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag: $TAG"
+            exit 1
+          fi
+          VERSION="${TAG#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+          is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [ "$is_draft" != "false" ]; then
+            echo "::error::Release $TAG is still a draft; publish it first."
+            exit 1
+          fi
+
+          # Refresh SHA256SUMS.txt if macOS .dmg or portable .zip was uploaded manually after draft CI.
+          mkdir -p /tmp/release-sums
+          if ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "SHA256SUMS.txt" --dir /tmp/release-sums 2>/dev/null; then
+            touch /tmp/release-sums/SHA256SUMS.txt
+          fi
+
+          NEED_REFRESH=0
+          for asset in "SoloMD_${VERSION}_universal.dmg" "SoloMD_${VERSION}_x64-portable.zip" "SoloMD_${VERSION}_arm64-portable.zip"; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+              if ! grep -Fq "$asset" /tmp/release-sums/SHA256SUMS.txt; then
+                NEED_REFRESH=1
+              fi
+            fi
+          done
+
+          if [ "$NEED_REFRESH" = "1" ]; then
+            echo "Refreshing SHA256SUMS.txt to cover newly uploaded assets…"
+            bash scripts/checksums.sh "$TAG"
+            rm -f /tmp/release-sums/SHA256SUMS.txt
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "SHA256SUMS.txt" --dir /tmp/release-sums
+          fi
+
+      - name: Render Homebrew Cask & Scoop manifests
+        run: |
+          node scripts/render-package-manifests.mjs \
+            --version "$VERSION" \
+            --sums /tmp/release-sums/SHA256SUMS.txt \
+            --out /tmp/dist-manifests
+
+      - name: Publish Homebrew Cask (zhitongblog/homebrew-tap)
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/dist-manifests/solomd.rb ]; then
+            echo "Skipping Homebrew: universal DMG not present in $TAG."
+            exit 0
+          fi
+          if [ -z "${TAP_TOKEN:-}" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; skipping zhitongblog/homebrew-tap push."
+            exit 0
+          fi
+          rm -rf /tmp/homebrew-tap
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/zhitongblog/homebrew-tap.git" /tmp/homebrew-tap
+          mkdir -p /tmp/homebrew-tap/Casks
+          cp /tmp/dist-manifests/solomd.rb /tmp/homebrew-tap/Casks/solomd.rb
+          cd /tmp/homebrew-tap
+          git config user.name "solomd-release-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add Casks/solomd.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "solomd ${VERSION}"
+            git push origin HEAD
+          else
+            echo "Homebrew Cask already up to date for ${VERSION}."
+          fi
+
+      - name: Publish Scoop Manifest (zhitongblog/scoop-bucket)
+        env:
+          BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/dist-manifests/solomd.json ]; then
+            echo "Skipping Scoop: x64 portable ZIP not present in $TAG."
+            exit 0
+          fi
+          if [ -z "${BUCKET_TOKEN:-}" ]; then
+            echo "::notice::SCOOP_BUCKET_TOKEN secret is not configured; skipping zhitongblog/scoop-bucket push."
+            exit 0
+          fi
+          rm -rf /tmp/scoop-bucket
+          git clone "https://x-access-token:${BUCKET_TOKEN}@github.com/zhitongblog/scoop-bucket.git" /tmp/scoop-bucket
+          mkdir -p /tmp/scoop-bucket/bucket
+          cp /tmp/dist-manifests/solomd.json /tmp/scoop-bucket/bucket/solomd.json
+          cd /tmp/scoop-bucket
+          git config user.name "solomd-release-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add bucket/solomd.json
+          if ! git diff --cached --quiet; then
+            git commit -m "solomd: Update to version ${VERSION}"
+            git push origin HEAD
+          else
+            echo "Scoop manifest already up to date for ${VERSION}."
+          fi

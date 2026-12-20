@@ -2011,6 +2011,19 @@ function onSelectPdfFont(v: string) {
           <label>
             <input
               type="checkbox"
+              :checked="settings.punctuationAutoConvertOnType"
+              @change="settings.togglePunctuationAutoConvertOnType()"
+            />
+            {{ isZhLocale ? '输入时自动转换中英文标点' : 'Convert punctuation automatically while typing' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '默认关闭。开启后，在正文中打字输入标点会自动按下方目标风格转换，并自动跳过代码块、行内代码、数学公式、URL、小数与 Markdown 语法。'
+              : 'Off by default. When enabled, punctuation typed in prose is converted to the target style below while skipping code blocks, math, URLs, decimals, and Markdown syntax.' }}
+          </div>
+          <label style="margin-top:8px;">
+            <input
+              type="checkbox"
               :checked="settings.punctuationAutoConvert"
               @change="settings.togglePunctuationAutoConvert()"
             />
