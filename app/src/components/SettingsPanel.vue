@@ -110,6 +110,13 @@ import {
 } from '../lib/user-plugins';
 import type { Theme } from '../types';
 
+const props = defineProps<{
+  open: boolean;
+  initialSection?: string | null;
+  initialSyncBranch?: string | null;
+}>();
+const emit = defineEmits<{ (e: 'close'): void }>();
+
 const isMobilePlatform = isIOS();
 // Quick capture needs an OS-level hotkey and a second window — neither exists
 // on Android or iOS, so the whole section stays off phones (isIOS alone would
@@ -563,13 +570,6 @@ async function setAsDefault() {
     settingDefault.value = false;
   }
 }
-
-const props = defineProps<{
-  open: boolean;
-  initialSection?: string | null;
-  initialSyncBranch?: string | null;
-}>();
-const emit = defineEmits<{ (e: 'close'): void }>();
 
 // Deep-link support: callers (toolbar AI button, RAG empty state, sync auth
 // expiry guide, etc.) pass `initial-section` (and optionally `initial-sync-branch`)

@@ -8759,7 +8759,7 @@ async fn baidu_ensure_remote_dir(
         };
         update_network_clock_from_response(&resp);
         if let Ok(json) = resp.json::<serde_json::Value>().await {
-            let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
+            let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
             let errmsg = json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
             if let Some(auth_err) = baidu_auth_error_message(errno, errmsg) {
                 return Err(auth_err);
@@ -8831,10 +8831,11 @@ async fn baidu_move_remote_item(
     {
         Ok(r) => r,
         Err(e) => {
+            let safe_err = sanitize_sync_error_message(&e.to_string());
             append_sync_log(
                 "cloud_api",
                 "push",
-                &format!("⚠️ 百度网盘云端改名请求失败，将回退为重新上传: {old_remote_rel} ➜ {new_remote_rel} ({e})"),
+                &format!("⚠️ 百度网盘云端改名请求失败，将回退为重新上传: {old_remote_rel} ➜ {new_remote_rel} ({safe_err})"),
             );
             return Ok(false);
         }
@@ -19693,5 +19694,15 @@ mod tests {
         // Auth error (-6 invalid token) -> propagate Err so sync stops cleanly
         let auth_err = serde_json::json!({ "errno": -6, "errmsg": "invalid access token" });
         assert!(parse_baidu_filemanager_move_response(&auth_err).is_err());
+    }
+
+    #[test]
+    fn issue_903_baidu_move_transport_error_redacts_access_token() {
+        let raw = "error sending request for url (https://pan.baidu.com/rest/2.0/xpan/file?method=filemanager&opera=rename&access_token=SECRET_LIVE_TOKEN_12345): operation timed out";
+        let safe = sanitize_sync_error_message(raw);
+        assert!(
+            !safe.contains("SECRET_LIVE_TOKEN_12345"),
+            "access_token must never leak into sync logs: {safe}"
+        );
     }
 }

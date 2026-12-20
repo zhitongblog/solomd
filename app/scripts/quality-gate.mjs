@@ -216,6 +216,27 @@ function checkStaticInvariants() {
     }
   }
 
+  // Verify no Vue <script setup> references `props.*` before `const props = defineProps(...)`
+  // (TDZ crash on mount when watch(() => props.x, ...) runs synchronously before defineProps).
+  for (const file of sourceFiles) {
+    if (!file.endsWith('.vue')) continue;
+    const content = fs.readFileSync(file, 'utf8');
+    const setupMatch = content.match(/<script\s+setup[^>]*>([\s\S]*?)<\/script>/);
+    if (!setupMatch) continue;
+    const body = setupMatch[1];
+    const defMatch = body.match(/\bconst\s+(\w+)\s*=\s*(?:withDefaults\s*\(\s*)?defineProps\b/);
+    if (!defMatch) continue;
+    const propVar = defMatch[1];
+    const before = body.slice(0, defMatch.index);
+    const useRe = new RegExp(`\\b${propVar}\\.`);
+    const hit = before.match(useRe);
+    if (hit) {
+      errors.push(
+        `[vue-props-tdz] ${rel(file)} references '${propVar}.' before 'const ${propVar} = defineProps(...)' (causes ReferenceError on mount)`,
+      );
+    }
+  }
+
   console.log(
     `    Checked ${sourceFiles.length} source files | ${invokedCommands.size} Tauri IPC commands | ${dispatchedEvents.size} custom events`,
   );
