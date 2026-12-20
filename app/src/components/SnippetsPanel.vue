@@ -129,14 +129,21 @@
     </Teleport>
 
     <!-- Add / Edit modal (#745 i18n keys, #747 ignore drag-select mouseup outside panel) -->
-    <div
-      v-if="editorOpen"
-      class="snippets-panel__modal-mask"
-      @pointerdown="onMaskPointerDown"
-      @pointerup="onMaskPointerUp"
-      @click="onMaskClick"
-    >
-      <div class="snippets-panel__modal" :style="modalStyle">
+    <Teleport to="body">
+      <div
+        v-if="editorOpen"
+        class="snippets-panel__modal-mask"
+        @pointerdown="onMaskPointerDown"
+        @pointerup="onMaskPointerUp"
+        @click="onMaskClick"
+      >
+        <div
+          class="snippets-panel__modal"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="editingId ? t('snippets.editTitle') : t('snippets.addTitle')"
+          :style="modalStyle"
+        >
         <header class="snippets-panel__modal-head" @pointerdown="onModalDragStart">
           <h4>{{ editingId ? t('snippets.editTitle') : t('snippets.addTitle') }}</h4>
           <button class="snippets-panel__close" @pointerdown.stop @click="editorOpen = false">×</button>
@@ -220,8 +227,9 @@
         <div class="snippets-panel__resize-e" @pointerdown="onModalResizeStart($event, 'e')" />
         <div class="snippets-panel__resize-s" @pointerdown="onModalResizeStart($event, 's')" />
         <div class="snippets-panel__resize-se" @pointerdown="onModalResizeStart($event, 'se')" />
+        </div>
       </div>
-    </div>
+    </Teleport>
   </div>
 </template>
 
@@ -921,15 +929,23 @@ function onGlobalCloseMenus(e: Event) {
 }
 
 function onCtxMenuKeydown(e: KeyboardEvent) {
-  if (!ctxMenu.value) return;
   if (e.isComposing || e.keyCode === 229) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') {
-    e.preventDefault();
-    e.stopPropagation();
-    ctxMenu.value = null;
-    return;
+    if (ctxMenu.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      ctxMenu.value = null;
+      return;
+    }
+    if (editorOpen.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      editorOpen.value = false;
+      return;
+    }
   }
+  if (!ctxMenu.value) return;
   let key = '';
   if (e.key && /^[a-zA-Z]$/.test(e.key)) {
     key = e.key.toUpperCase();

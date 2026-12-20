@@ -152,8 +152,11 @@ async function openTasksMindmap() {
   try {
     const fileInputs = await Promise.all(
       currentGroups.map(async (g): Promise<TaskMindmapFileInput> => {
-        const allowedLines = new Set(g.items.map((item) => item.line));
         const openTab = tabs.tabs.find((tb) => sameNotePath(tb.filePath, g.path));
+        const isDirtyOpenTab = openTab ? tabs.isDirty(openTab.id) : false;
+        // Do not filter unsaved live tab content by stale disk-indexed line numbers,
+        // otherwise inserting/deleting lines above tasks silently drops them.
+        const allowedLines = isDirtyOpenTab ? undefined : new Set(g.items.map((item) => item.line));
         let content = openTab?.content ?? '';
         if (!openTab) {
           try {

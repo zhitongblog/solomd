@@ -154,9 +154,15 @@ function onStagePointerDown(e: PointerEvent) {
 
 function onStagePointerMove(e: PointerEvent) {
   if (!panning) return;
+  // macOS WKWebView trackpad guard: abort stuck pan if primary button is no longer held.
+  if ((e.buttons & 1) === 0) {
+    stopPan();
+    return;
+  }
   const dx = e.clientX - panStartX;
   const dy = e.clientY - panStartY;
-  if (Math.abs(dx) > 4 || Math.abs(dy) > 4) panMoved = true;
+  if (!panMoved && Math.hypot(dx, dy) < 8) return;
+  panMoved = true;
   panX.value = panOrigX + dx;
   panY.value = panOrigY + dy;
 }
