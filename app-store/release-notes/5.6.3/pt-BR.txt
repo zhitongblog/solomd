@@ -1,0 +1,7 @@
+Novidades no SoloMD 5.6.3:
+- Visualização de Mapa Mental da nota inteira: visualize títulos e listas de toda a nota como um mapa mental interativo ao lado de Editar, Dividir, Visualizar e Leitura, com recolhimento de ramos, pan e seleção por retângulo, edição no local sem perda de frontmatter, tabelas, código ou LaTeX, exportação SVG/PNG e Ir para o código-fonte.
+- Renomeação WebDAV MOVE e estabilidade da ordem manual: renomear pastas e arquivos usa MOVE no servidor sem reenviar arquivos inalterados, com verificação prévia e suporte offline; snapshots preservam a posição de pastas excluídas e recriadas.
+- Recolhimento de conteúdo em todos os modos: blocos de código e títulos H1–H6 recolhíveis no Live Edit, editor plain-block e Visualizar/Leitura.
+- Conversão automática de pontuação ao digitar (opcional): desativada por padrão; ignora frontmatter, código, fórmulas, HTML, URLs e sintaxe Markdown.
+- Correções de renderização, LaTeX e editor: fórmulas LaTeX, tabelas em listas, blocos de alerta, rolagem, colagem, atalhos, negrito em tabelas, salto de busca, caminhos de imagem, tldraw e escala PDF do Excalidraw.
+- Refinamento de UI: barra de abas, barra de ferramentas, configurações, barra lateral e minimapa.

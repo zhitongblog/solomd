@@ -1,0 +1,7 @@
+Nieuw in SoloMD 5.6.3:
+- Mindmapweergave voor hele notities: visualiseer alle koppen en lijsten van een notitie als interactieve mindmap naast Bewerken, Gesplitst, Voorbeeld en Lezen, met inklapbare takken, pannen en kaderselectie, bewerken op locatie zonder verlies van frontmatter, tabellen, code of LaTeX, SVG/PNG-export en Ga naar bron.
+- WebDAV MOVE-hernoemen & stabiele mapvolgorde: hernoemen gebruikt server-side MOVE zonder ongewijzigde bestanden opnieuw te uploaden, met voorafgaande controle en offline ondersteuning; handmatige volgorde-snapshots behouden de positie van verwijderde en opnieuw aangemaakte mappen.
+- Overal inhoud inklappen: inklapbare codeblokken en H1–H6-koppen in Live Edit, plain-block-editor en Voorbeeld/Lezen.
+- Automatische interpunctie tijdens typen (optioneel): standaard uit; slaat code, formules, HTML, URL's en Markdown-syntaxis over.
+- Rendering-, LaTeX- en editorfixes: betere LaTeX-weergave, geneste tabellen in lijsten, waarschuwingsblokken, scrollen, plakken, sneltoetsen, vetgedrukt in tabellen, zoeksprongen, afbeeldingspaden, tldraw en Excalidraw-PDF-schaling.
+- UI-verbeteringen: tabbalk, werkbalk, instellingen, zijbalk en minimap verfijnd.

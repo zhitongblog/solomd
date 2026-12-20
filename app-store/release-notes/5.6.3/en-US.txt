@@ -1,0 +1,7 @@
+What is new in SoloMD 5.6.3:
+- Whole-Note Mindmap View: visualize an entire note's headings and lists as an interactive mindmap alongside Edit, Split, Preview and Reading views, with branch folding, pan and marquee selection, in-place section editing that preserves frontmatter, tables, code and LaTeX losslessly, SVG/PNG export and Go to Source.
+- WebDAV MOVE Rename & Tree Order Stability: folder and file renames on WebDAV now use server-side MOVE so unchanged files are not re-uploaded, with pre-rename unsynced checks and offline rename support; manual tree order snapshots preserve the rank of deleted-and-recreated folders.
+- Content Folding Everywhere: code-block folding and inline H1-H6 heading fold buttons across CodeMirror Live Edit, Windows Plain-Block Live Edit and Preview/Reading views, with fold-aware jump, scroll sync, copy and search.
+- Typing-Time Punctuation Auto-Convert (Opt-In): optional live CJK/English punctuation conversion while typing (off by default), automatically skipping frontmatter, code, math, HTML tags, URLs and Markdown syntax.
+- Rendering, LaTeX & Editor Fixes: fixed adjacent ASCII and space-padded LaTeX formulas, list formula overlap, list-nested tables and alert callout blocks; improved wheel scrolling, paste handling, shortcut customization, table bold formatting, search jump into viewport, Traditional/Simplified image path preservation, tldraw live editing and Excalidraw PDF scaling.
+- UI Polish: refined tab bar, toolbar, settings panel, sidebar, minimap and theme tokens.

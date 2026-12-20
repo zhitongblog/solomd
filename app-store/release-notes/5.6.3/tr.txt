@@ -1,0 +1,7 @@
+SoloMD 5.6.3 yenilikleri:
+- Tüm Not Zihin Haritası Görünümü: Düzenle, Böl, Önizleme ve Okuma modlarına ek olarak notun tüm başlık ve listelerini etkileşimli zihin haritası olarak görüntüleyin; dal katlama, kaydırma ve çerçeve seçimi, frontmatter/tablo/kod/LaTeX kaybı olmadan yerinde düzenleme, SVG/PNG dışa aktarma ve kaynağa gitme desteklenir.
+- WebDAV MOVE Yeniden Adlandırma ve Sıra Koruması: yeniden adlandırma işlemleri değişmeyen dosyaları tekrar yüklemeden sunucu tarafı MOVE kullanır; ön kontrol, çevrimdışı destek ve silinip yeniden oluşturulan klasörlerin manuel sıra koruması eklendi.
+- Her Modda İçerik Katlama: kod blokları ve H1–H6 başlıkları canlı düzenleme, düz blok düzenleyici ve önizleme/okuma modlarında katlanabilir.
+- Yazarken Otomatik Noktalama Dönüşümü (İsteğe Bağlı): varsayılan olarak kapalıdır; kod, matematik, HTML, URL ve Markdown sözdizimini atlar.
+- Oluşturma, LaTeX ve Düzenleyici Düzeltmeleri: LaTeX formülleri, liste içi tablolar, uyarı blokları, kaydırma, yapıştırma, kısayollar, tabloda kalın yazı, arama atlaması, görsel yolları, tldraw ve Excalidraw PDF ölçeklemesi iyileştirildi.
+- Arayüz İyileştirmeleri: sekme çubuğu, araç çubuğu, ayarlar, kenar çubuğu ve mini harita yenilendi.

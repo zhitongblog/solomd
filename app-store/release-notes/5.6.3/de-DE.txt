@@ -1,0 +1,7 @@
+Neu in SoloMD 5.6.3:
+- Mindmap-Ansicht für ganze Notizen: Visualisiert Überschriften und Listen einer gesamten Notiz als interaktive Mindmap neben Bearbeiten, Teilen, Vorschau und Lesen – mit Zweig-Faltung, Schwenken und Rahmenauswahl, direkter Abschnittsbearbeitung ohne Verlust von Frontmatter, Tabellen, Code oder LaTeX, SVG/PNG-Export und Sprung zum Quelltext.
+- WebDAV-MOVE-Umbenennung & stabile Ordnerreihenfolge: Ordner- und Dateiumbenennungen nutzen serverseitiges MOVE ohne erneutes Hochladen unveränderter Dateien, inklusive Vorabprüfung und Offline-Unterstützung; manuelle Sortier-Snapshots bewahren die Position gelöschter und neu erstellter Ordner.
+- Inhaltsfaltung überall: Codeblock-Faltung und Inline-Faltpfeile für H1–H6 in Live-Edit, Plain-Block-Editor und Vorschau/Lesemodus.
+- Automatische Zeichensetzung beim Tippen (optional): Optional aktivierbare Live-Konvertierung zwischen CJK- und englischer Zeichensetzung, die Code, Formeln, URLs und Markdown-Syntax ausspart.
+- Rendering-, LaTeX- & Editor-Korrekturen: Verbesserte LaTeX-Erkennung, verschachtelte Tabellen in Listen, Hinweisblöcke, stabileres Scrollen, Einfügen, Tastenkürzel, Tabellen-Fettdruck, Suchsprünge, Bildpfade bei T2S-Umwandlung, tldraw und Excalidraw-PDF-Skalierung.
+- UI-Feinschliff: Verbesserte Tableiste, Symbolleiste, Einstellungen, Seitenleiste und Minimap.

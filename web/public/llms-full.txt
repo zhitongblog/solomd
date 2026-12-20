@@ -1714,12 +1714,12 @@ Schema is the source of truth in
 
 # What's new (v4.0 – v4.8 release notes)
 
-v5.6.2 Dec 2026
+v5.6.3 Dec 2026
 ## A calmer place to write.
 
 5.0 is a redesign of every screen — a quiet window on the desktop, a real phone app on iPhone and Android, an iPad layout that gets out of the way — plus a full regression pass across every platform before it shipped.
- ⬇ Download v5.6.2 (Mac) Download (Windows) All assets →
- SoloMD 5.x (Latest) 57 SoloMD 4.x Archive 51 All Releases 108
+ ⬇ Download v5.6.3 (Mac) Download (Windows) All assets →
+ SoloMD 5.x (Latest) 58 SoloMD 4.x Archive 51 All Releases 109
 
 SoloMD 5.3
 ### Writing first. Tools out of the way.
@@ -1756,6 +1756,21 @@ macOS, Windows, Linux, iPhone and iPad, Android — the same window, the same sh
  Windows
  iPad
  iPhone
+
+ v5.6.3
+ Dec 2026
+
+### 5.6.3 — Lossless whole-note Mindmap View (#909), WebDAV server-side MOVE rename (#903) & manual tree order stability (#916), content folding across all surfaces, opt-in typing-time CJK/EN punctuation auto-convert, plus LaTeX, rendering, editor & UI polish (#888–#916).
+
+- Whole-Note Mindmap View (#909 / #908): added a lossless Mindmap view mode alongside Edit / Split / Preview / Reading (toolbar 5-segment switch, 15-locale View menu, and ⌘⌥⇧V / Ctrl+Alt+Shift+V shortcut) with branch folding, pan & marquee selection, in-place section editing preserving frontmatter/tables/code/LaTeX, SVG/PNG export, and Go to Source.
+
+- WebDAV MOVE Rename & Tree Order Stability (#903 / #916): WebDAV folder and file renames now issue server-side MOVE (with Overwrite: F, tombstone migration, 405/412 fallback, encrypted AEAD guard, pre-rename unsynced prompt, and offline rename support) so unchanged files are not re-uploaded; .solomd/order.json snapshots preserve the manual rank of deleted-and-recreated folders.
+
+- Content Folding Everywhere: added code-block folding and inline H1–H6 heading fold chevrons across CodeMirror Live Edit, Windows Plain-Block Live Edit, and Preview/Reading modes with fold-aware jump, scroll sync, copy, and search.
+
+- Typing-Time CJK/EN Punctuation Auto-Convert (Opt-In): new punctuationAutoConvertOnType setting (off by default, in Settings → Basics → Editor) skipping frontmatter, fenced/inline code, math, HTML tags, URLs/emails, decimals, times, and Markdown syntax.
+
+- LaTeX, Rendering, Editor & UI Fixes (#888, #891, #902, #904, #907, #910–#915): fixed adjacent ASCII $n$, space-padded $ (x,y)$, stray $$, list formula overlap, list-nested tables, and :::alert-xxx callouts; improved wheel scrolling, paste handling, shortcut customization, table Ctrl+B, RAG/GlobalSearch jump into viewport, Traditional/Simplified image path preservation, tldraw live-edit stability, Excalidraw PDF scaling, script snippet window bridge, and tab bar / toolbar / settings / sidebar / minimap polish.
 
  v5.6.2
  Dec 2026

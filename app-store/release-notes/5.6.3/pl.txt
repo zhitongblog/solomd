@@ -1,0 +1,7 @@
+Co nowego w SoloMD 5.6.3:
+- Widok mapy myśli całej notatki: wizualizuje wszystkie nagłówki i listy notatki jako interaktywną mapę myśli obok trybów Edycja, Podział, Podgląd i Czytanie, ze zwijaniem gałęzi, przesuwaniem i zaznaczaniem ramką, edycją na miejscu bez utraty frontmatter, tabel, kodu i LaTeX, eksportem SVG/PNG oraz przejściem do źródła.
+- Zmiana nazw WebDAV MOVE i stabilność kolejności ręcznej: zmiana nazw korzysta z MOVE po stronie serwera bez ponownego wysyłania niezmienionych plików, z kontrolą wstępną i obsługą offline; migawki kolejności zachowują pozycję usuniętych i odtworzonych folderów.
+- Zwijanie treści w każdym trybie: zwijanie bloków kodu i nagłówków H1–H6 w edycji na żywo, edytorze plain-block i podglądzie/czytaniu.
+- Automatyczna konwersja interpunkcji podczas pisania (opcjonalna): domyślnie wyłączona; pomija kod, wzory, HTML, adresy URL i składnię Markdown.
+- Poprawki renderowania, LaTeX i edytora: wzory LaTeX, tabele w listach, bloki alertów, przewijanie, wklejanie, skróty, pogrubienie w tabelach, skok wyszukiwania, ścieżki obrazów, tldraw i skalowanie PDF Excalidraw.
+- Dopracowanie interfejsu: pasek kart, pasek narzędzi, ustawienia, panel boczny i minimapa.
