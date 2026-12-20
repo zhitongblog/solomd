@@ -86,7 +86,7 @@ jobs:
             --sums /tmp/release-sums/SHA256SUMS.txt \
             --out /tmp/dist-manifests
 
-      - name: Publish Homebrew Cask (zhitongblog/homebrew-tap)
+      - name: Publish Homebrew Cask (zhitongblog/homebrew-solomd & homebrew-tap)
         env:
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
@@ -96,23 +96,31 @@ jobs:
             exit 0
           fi
           if [ -z "${TAP_TOKEN:-}" ]; then
-            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; skipping zhitongblog/homebrew-tap push."
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; skipping Homebrew tap push."
             exit 0
           fi
-          rm -rf /tmp/homebrew-tap
-          git clone "https://x-access-token:${TAP_TOKEN}@github.com/zhitongblog/homebrew-tap.git" /tmp/homebrew-tap
-          mkdir -p /tmp/homebrew-tap/Casks
-          cp /tmp/dist-manifests/solomd.rb /tmp/homebrew-tap/Casks/solomd.rb
-          cd /tmp/homebrew-tap
-          git config user.name "solomd-release-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add Casks/solomd.rb
-          if ! git diff --cached --quiet; then
-            git commit -m "solomd ${VERSION}"
-            git push origin HEAD
-          else
-            echo "Homebrew Cask already up to date for ${VERSION}."
-          fi
+          for tap_repo in zhitongblog/homebrew-solomd zhitongblog/homebrew-tap; do
+            dir="/tmp/${tap_repo//\//-}"
+            rm -rf "$dir"
+            if ! git clone "https://x-access-token:${TAP_TOKEN}@github.com/${tap_repo}.git" "$dir"; then
+              echo "::warning::Could not clone ${tap_repo}; skipping."
+              continue
+            fi
+            mkdir -p "$dir/Casks"
+            cp /tmp/dist-manifests/solomd.rb "$dir/Casks/solomd.rb"
+            (
+              cd "$dir"
+              git config user.name "solomd-release-bot"
+              git config user.email "actions@users.noreply.github.com"
+              git add Casks/solomd.rb
+              if ! git diff --cached --quiet; then
+                git commit -m "solomd ${VERSION}"
+                git push origin HEAD
+              else
+                echo "${tap_repo} already up to date for ${VERSION}."
+              fi
+            )
+          done
 
       - name: Publish Scoop Manifest (zhitongblog/scoop-bucket)
         env:

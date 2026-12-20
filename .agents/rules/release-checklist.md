@@ -68,12 +68,16 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
    ./scripts/checksums.sh vX.Y.Z
    ```
 
-5. **Publish (Undraft) the GitHub Release & Verify Download Links**:
+5. **Publish (Undraft) the GitHub Release, Bump Package Managers & Verify Download Links**:
    - Update the release notes and set `--draft=false --latest`:
      ```bash
      gh release edit vX.Y.Z --draft=false --latest --title "SoloMD vX.Y.Z" --notes-file <notes.md>
      ```
    - Verify with `gh release view vX.Y.Z` that the release is **Published (Latest)** (NOT `Draft`) and that all assets (`.dmg`, `.msi`, `-portable.zip`, `.deb`, `.rpm`, `.AppImage`, `.apk`, `.aab`, `.mcpb`, `SHA256SUMS.txt`) are present.
+   - Bump Homebrew tap, Chocolatey, Winget PR, and verify Scoop Extras:
+     ```bash
+     ./scripts/bump-package-managers.sh X.Y.Z
+     ```
 
 6. **Sync to Gitee & AtomGit China Mirrors, THEN Update & Deploy Website (`web/`)**:
    - First sync all release assets to Gitee & AtomGit:

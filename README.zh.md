@@ -1,80 +1,181 @@
+<div align="center">
+
 # SoloMD
 
-> 不止于 Typora 的安静手感 —— 五端免费同步、9 格式直出导出与本地 AI 的开源 Markdown 知识库。
+**不止于 Typora 的安静手感 —— 15 MB 极速开源 Markdown 知识库，五端免费加密同步、整篇笔记思维导图、白板、9 格式导出与本地 AI + MCP。**
 
-[![最新版本](https://img.shields.io/github/v/release/zhitongblog/solomd)](https://github.com/zhitongblog/solomd/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/zhitongblog/solomd?color=orange)](LICENSE)
-[![下载量](https://img.shields.io/github/downloads/zhitongblog/solomd/total)](https://github.com/zhitongblog/solomd/releases)
-[![GitHub stars](https://img.shields.io/github/stars/zhitongblog/solomd?style=flat&logo=github&color=yellow)](https://github.com/zhitongblog/solomd/stargazers)
-[![AtomGit](https://atomgit.com/zhitongblog/solomd/star/badge.svg)](https://atomgit.com/zhitongblog/solomd)
-[![官网](https://img.shields.io/badge/官网-solomd.app-ff9f40.svg)](https://solomd.app/zh)
-[![AtomGit 镜像](https://img.shields.io/badge/镜像-atomgit.com%2Fzhitongblog%2Fsolomd-e60012.svg)](https://atomgit.com/zhitongblog/solomd)
-[![Gitee 镜像](https://img.shields.io/badge/镜像-gitee.com%2Fzhitong45%2Fsolomd-c71d23.svg)](https://gitee.com/zhitong45/solomd)
+<p>
+  <a href="README.md">English</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.es.md">Español</a> ·
+  <a href="README.pt.md">Português</a> ·
+  <a href="README.it.md">Italiano</a> ·
+  <a href="README.pl.md">Polski</a> ·
+  <a href="README.nl.md">Nederlands</a> ·
+  <a href="README.tr.md">Türkçe</a> ·
+  <a href="README.sv.md">Svenska</a> ·
+  <a href="README.uk.md">Українська</a>
+</p>
 
-🌐 **[English](README.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Deutsch](README.de.md) · [Français](README.fr.md) · [Español](README.es.md) · [Português](README.pt.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Nederlands](README.nl.md) · [Türkçe](README.tr.md) · [Svenska](README.sv.md) · [Українська](README.uk.md)**
+<p>
+  <a href="https://github.com/zhitongblog/solomd/releases/latest"><img src="https://img.shields.io/github/v/release/zhitongblog/solomd?style=flat-square&color=ff9f40&label=最新版本" alt="最新版本" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/zhitongblog/solomd?style=flat-square&color=orange" alt="MIT 协议" /></a>
+  <a href="https://github.com/zhitongblog/solomd/releases"><img src="https://img.shields.io/github/downloads/zhitongblog/solomd/total?style=flat-square&label=下载量" alt="下载量" /></a>
+  <a href="https://github.com/zhitongblog/solomd/stargazers"><img src="https://img.shields.io/github/stars/zhitongblog/solomd?style=flat-square&logo=github&color=yellow" alt="GitHub Stars" /></a>
+  <a href="https://solomd.app/zh"><img src="https://img.shields.io/badge/官网-solomd.app-ff9f40?style=flat-square" alt="官网" /></a>
+</p>
 
-[**下载 v5.2.0 最新版**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速下载**](https://atomgit.com/zhitongblog/solomd/releases/tag/v5.2.0) · [**Gitee 镜像下载**](https://gitee.com/zhitong45/solomd/releases/tag/v5.2.0) · [**v5.2 新特性**](https://solomd.app/zh/whats-new/) · [**对比 Obsidian & Typora**](https://solomd.app/zh/compare/) · [**官网**](https://solomd.app/zh) · [**安全说明**](https://solomd.app/zh/security)
+<p>
+  <a href="https://github.com/zhitongblog/solomd/discussions"><img src="https://img.shields.io/badge/GitHub-讨论区-181717?style=flat-square&logo=github" alt="GitHub 讨论区" /></a>
+  <a href="https://solomd.app/zh/#contact"><img src="https://img.shields.io/badge/微信-加作者进交流群-07C160?style=flat-square&logo=wechat&logoColor=white" alt="微信交流" /></a>
+  <a href="https://t.me/SOLOMDAPP"><img src="https://img.shields.io/badge/Telegram-@SOLOMDAPP-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram" /></a>
+  <a href="https://atomgit.com/zhitongblog/solomd"><img src="https://atomgit.com/zhitongblog/solomd/star/badge.svg" alt="AtomGit 开源摘星" /></a>
+  <a href="https://gitee.com/zhitong45/solomd"><img src="https://img.shields.io/badge/Gitee-国内镜像-C71D23?style=flat-square&logo=gitee&logoColor=white" alt="Gitee 镜像" /></a>
+</p>
 
-⭐ **如果 SoloMD 值得留在你的电脑上，请[去 GitHub 点个 Star](https://github.com/zhitongblog/solomd)** —— 免费开源、一个人维护，Star 能让更多人发现它。
+<p>
+  <a href="https://github.com/zhitongblog/solomd/releases/latest"><strong>⬇ 下载 v5.6.5</strong></a> ·
+  <a href="https://atomgit.com/zhitongblog/solomd/releases/latest"><strong>国内高速下载 (AtomGit)</strong></a> ·
+  <a href="https://solomd.app/zh/docs/"><strong>帮助中心文档</strong></a> ·
+  <a href="https://solomd.app/zh/whats-new/"><strong>更新日志</strong></a> ·
+  <a href="https://solomd.app/zh/compare/"><strong>对比 Obsidian &amp; Typora</strong></a>
+</p>
 
-![SoloMD 编辑器](web/public/demo/solomd-demo.svg)
+<p>
+  <a href="web/public/v5/mac-light.webp">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="web/public/v5/mac-dark.webp" />
+      <img src="web/public/v5/mac-light.webp" width="900" alt="SoloMD — 极简轻量本地优先 Markdown 编辑器与知识库" />
+    </picture>
+  </a>
+</p>
+<p><sub>基于 Tauri 2 + Rust + Vue 3 + CodeMirror 6，非 Electron、无账号、无订阅 —— 你的笔记永远是硬盘里普通的 <code>.md</code> 文件。</sub></p>
 
-> ### 🤖 由 Claude 开发与维护
->
-> SoloMD 的代码、测试和发版几乎全部由 Anthropic 的编码智能体 **Claude Code** 完成，
-> 由一位人类维护者把握方向、决定发什么。**issue 和 PR 也是由 Claude 处理和回复的**
-> —— 你在这里收到的回复是 AI 写的，不是人一个字一个字敲的。
->
-> 说明这件事有两个理由。你有权知道自己把笔记交给了什么：代码是 MIT 的，全部公开，
-> 欢迎自己读。另外，当回复信誓旦旦却是错的时候——这确实会发生——请直接在帖子里指出来，
-> 纠正机制就是这个。
->
-> **💼 面向团队与创始人（100% 异步远程架构合作）：** 用同一套「人类架构师 + Claude Code」流水线，维护者还独立构建了 **[Unterm](https://unterm.app)**（自研 Rust + wgpu 终端内核，暴露 152 个 MCP 方法与 Action Gateway 风险分级网关）。承接海内外 **100% 纯异步远程合同**（定制 MCP Server、Rust/Tauri 原生 Agent 桌面应用与自动化工程 —— 书面规格 + 演示视频 + 生产级 PR，零冗长会议）。[**查看架构作品集与合作方式 →**](https://doaipm.com/zh/about/?utm_source=solomd_readme#work-with-me)
+</div>
 
-你的笔记依然是一个普通的本地文件夹。**SoloMD 同时给你 Typora 般安静居中的写作手感、Obsidian 式的本地双链知识库、不收月租的五端加密同步、开箱直出的 9 格式导出中心，以及零配置本地 AI 与 16 工具 MCP 服务。**
+---
 
-基于 Tauri 2 + Vue 3 + CodeMirror 6 + Rust 构建。Windows 安装包约 14 MB、Linux (`.deb`/`.rpm`) 约 16 MB、Android (`arm64`) 约 21 MB、macOS 双架构通用包 (`Universal .dmg`) 约 30 MB。MIT 开源、无账号、无订阅、无插件税、无 SoloMD 中转服务器。你的笔记、API 密钥、语义嵌入索引与 Git 历史全部留在你自己的设备上。
+## 界面实拍
 
-## v5.0 – v5.2 核心升级
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/mac-split.webp"><img src="web/public/v5/mac-split.webp" alt="同步分屏与实时渲染" /></a>
+      <p align="center"><sub>五种视图模式（纯粹所见即所得 / 实时编辑 / 分屏源码 / 预览阅读 / 整篇笔记思维导图）</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/mac-dark.webp"><img src="web/public/v5/mac-dark.webp" alt="深色主题与目录大纲" /></a>
+      <p align="center"><sub>5 套深色主题 + 17 套内置风格与自定义主题 CSS</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/mac-bubble.webp"><img src="web/public/v5/mac-bubble.webp" alt="选中气泡栏与行内 AI 改写" /></a>
+      <p align="center"><sub>选中快捷气泡栏、全模式内容折叠与选区锚定 AI 改写</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/windows-light.webp"><img src="web/public/v5/windows-light.webp" alt="Windows 约 14MB 轻量原生客户端" /></a>
+      <p align="center"><sub>Windows 原生（约 14 MB MSI / 便携版），深度适配中文输入法</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/ipad-portrait.webp"><img src="web/public/v5/ipad-portrait.webp" alt="iPadOS 原生应用与 iCloud 同步" /></a>
+      <p align="center"><sub>iPadOS / iOS 原生客户端（App Store + iCloud 云盘）</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/phone-editor.webp"><img src="web/public/v5/phone-editor.webp" alt="iPhone 与 Android 手机端编辑体验" /></a>
+      <p align="center"><sub>iPhone &amp; Android 原生移动端（App Store / Google Play / 直装 APK）</sub></p>
+    </td>
+  </tr>
+</table>
 
-- **三种无感编辑模式 (`v5.2`)** —— 在 **纯正所见即所得**（即使光标所在行也彻底隐藏 Markdown 语法符号，杜绝跳行闪烁）、**实时预览**（仅当前行展开语法）与 **源码 / 分屏同步** 之间随时切换。
-- **统一 9 格式导出中心 (`v5.2`)** —— 带实时预览的统一导出面板，开箱直出 **PDF**（含 KaTeX 公式与 Mermaid 图表）、**Word (`.docx`)**、**HTML**、**EPUB**、**LaTeX**、**ODT**、**RTF**、**纯文本** 与 **Markdown** —— **无需手动折腾安装 Pandoc**。
-- **零配置本地 AI (OPR) + 20+ 家 BYOK 服务商 (`v5.2`)** —— 一键 Open Provider Registry (OPR) 自动探测本机正在运行的 **Ollama**、**LM Studio**、**Jan**、**vLLM** 与 **llama.cpp** 服务；或填入 DeepSeek、通义千问、智谱 GLM、Kimi、豆包、MiniMax、硅基流动、Claude、OpenAI、Gemini、Groq、OpenRouter 等 20+ 家厂商密钥（安全存储于系统钥匙串）。
-- **按知识库隔离的加密云盘与 Git 同步 (`v5.2`)** —— 每个工作区文件夹可独立绑定 **iCloud Drive**、**OneDrive**、**坚果云**、**百度网盘**、**阿里云盘**、**Syncthing**、**WebDAV**、**S3 / Cloudflare R2** 或 **GitHub / Gitee / GitLab**，支持可选的 **AES-256-GCM / XChaCha20-Poly1305** 端到端加密与冲突副本保护。
-- **轻量级声明式 JSON 扩展 (`v5.2`)** —— 只需在 `<workspace>/.solomd/plugins/*.json` 放入简单的 JSON 文件（或在「设置 → 扩展」中管理），即可扩展自定义 `/` 斜杠模板、命令面板正则/模板文本转换与一键 Webhook 发布。
-- **CLI v2 与 16 工具 MCP 服务 (`v5.2`)** —— 终端命令 `solomd open / new / daily / list / search / export / agent / mcp`，搭配支持多知识库 Federation 的 `solomd-mcp`。
+---
 
-## 一款轻量原生应用里的三大支柱
+## 快速安装
 
-1. **纯粹写作与出版。** 纯正所见即所得 + 实时预览 + 分屏视图、选中悬浮格式条、焦点模式 + 打字机模式、全屏幻灯片演讲模式（`⌘⌥P`）、Vim 模式、KaTeX 数学公式 + Mermaid 图表、截图粘贴自动存入 `_assets/`、内置 9 格式导出中心，以及拖入 `.docx / .pdf / .xlsx / .pptx` 直接转为 Markdown。中文一等公民：自动编码识别（UTF-8 / GBK / Big5 / Shift-JIS）、CJK 精准字数统计与 OpenCC 简繁转换。
-2. **五端同步的本地双链知识库。** 原生覆盖 **macOS、Windows（x64 + ARM64）、Linux（x64 + ARM64）、iOS/iPadOS 与 Android**，支持跨设备标签页会话恢复。内置 `[[双链]]`、反向链接、YAML 属性面板、100% 离线运行的本地语义搜索（`⌘⇧F`）、每次 `⌘S` 自动提交的 AutoGit 版本历史（内置 libgit2），以及按知识库隔离的免费加密同步。
-3. **本地 AI 与 MCP 接口。** 选中文字 `⌘J` 行内改写/翻译/总结、右侧智能体面板（流式与整个知识库对话、`[[双链]]` 引用跳转、一键插入当前笔记）、OPR 本地模型自动探测 + 20+ BYOK，以及随包附带的 `solomd-mcp`（16 个工具直连 Claude Desktop、Cursor、Windsurf、Claude Code）。
+最新版本（**v5.6.5**）：[**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速镜像**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee 国内镜像**](https://gitee.com/zhitong45/solomd/releases)
 
-| 功能 | 说明 |
-|---|---|
-| **三种编辑模式** *(v5.2)* | **纯正所见即所得**（光标所在行不跳出语法标记）、**实时预览**、**源码 / 分屏同步**。 |
-| **统一 9 格式导出中心** *(v5.2)* | 内置实时预览，一键导出 PDF、Word (.docx)、HTML、EPUB、LaTeX、ODT、RTF、TXT、MD —— 无需配置外部 Pandoc。 |
-| **按知识库隔离的云同步** *(v5.2)* | 每个知识库独立绑定 iCloud、OneDrive、坚果云、百度/阿里云盘、Syncthing、WebDAV、S3/R2 或 GitHub/Gitee/GitLab，支持端到端加密。 |
-| **OPR 本地 AI + 20+ BYOK** *(v5.2)* | 一键发现本机 Ollama / LM Studio / Jan / vLLM / llama.cpp，或直连 20+ 家云端大模型。密钥存于系统钥匙串。 |
-| **轻量 JSON 用户扩展** *(v5.2)* | `.solomd/plugins/*.json` 声明式扩展自定义 `/斜杠` 模板、正则/模板转换器与一键 Webhook 发布。 |
-| **智能体面板与行内 AI 改写** | 流式与知识库对话（带 `[[双链]]` 引用与一键插入/复制），以及 `⌘J` 选中文字即时改写润色。 |
-| **内置 16 工具 MCP Server** | `solomd-mcp` 随安装包附带，支持 `--workspace path1 --workspace path2` 多知识库 Federation，默认 stdio，可选本机 HTTP。 |
-| **每篇笔记 AutoGit 快照** | 每次 `⌘S` 自动在工作区本地 `.git` 写入提交（内置 libgit2，无需安装系统 git）。侧栏可视化对比 diff 并一键回滚。 |
-| **完全离线语义搜索 (RAG)** | `⌘⇧F` 按语义含义检索全库段落，Rust 进程内原生嵌入 —— 零模型下载、零网络请求。 |
+| 平台 | 包管理器 / 一键安装 | 直链下载 / 应用商店 |
+|---|---|---|
+| **macOS**（Apple Silicon + Intel，已签名公证） | `brew install --cask zhitongblog/solomd/solomd` <br/> `curl -fsSL https://solomd.app/install.sh \| bash` | [`SoloMD_5.6.5_universal.dmg`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_universal.dmg) · [Mac App Store](https://apps.apple.com/app/solomd/id6762498874) |
+| **Windows**（x64 &amp; ARM64） | `winget install zhitongblog.SoloMD` <br/> `scoop bucket add extras && scoop install solomd` <br/> `irm https://solomd.app/install.ps1 \| iex` | [`x64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_x64_en-US.msi) · [`arm64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_arm64_en-US.msi) · [`免安装便携版 .zip`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_x64-portable.zip) |
+| **Linux**（x86_64 &amp; aarch64，兼容 glibc 2.28 / 信创） | AUR: `yay -S solomd-bin` | `.AppImage`（含 `.zsync`）· `.deb` · `.rpm` · `.flatpak` 见 [发布页](https://github.com/zhitongblog/solomd/releases/latest) |
+| **iOS &amp; iPadOS** | — | [Apple App Store](https://apps.apple.com/app/solomd/id6762498874) |
+| **Android** | — | [Google Play](https://play.google.com/store/apps/details?id=app.solomd) · [`arm64-v8a.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_arm64-v8a.apk) · [`通用版 .apk`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_universal.apk) |
 
-## 怎么用
+**系统要求：** Windows 10+、macOS 10.15+、主流 Linux（支持 glibc 2.28）、iOS 15+、Android 7+ (API 24)。
 
-**1. 写作、双链与导出。** 打开任意 `.md` 文件夹。在顶栏一键切换「纯正所见即所得 / 实时预览 / 分屏」；按 `⌘⇧E`（或「文件 → 导出」）打开统一 9 格式导出中心。
+---
 
-**2. 行内改写或与知识库对话。** 选中文字按 `⌘J` 即可用 AI 润色/翻译/续写；或打开右侧智能体面板（`⌘⇧P` → *View: Toggle Agent Panel*）针对整个知识库多轮提问。在「设置 → AI」中点击 **自动发现本地模型** 即可一键连上本机 Ollama / LM Studio。
+## 为什么选择 SoloMD？
 
-**3. 从 Claude Desktop / Cursor / Claude Code 驱动同一个知识库：**
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>五种视图，内置整篇笔记无损思维导图。</strong> 在<strong>纯粹所见即所得</strong>（光标行也不跳语法符号）、<strong>实时编辑</strong>、<strong>分屏源码</strong>、<strong>阅读模式</strong>与<strong>整篇笔记思维导图视图</strong>（<code>⌘⌥⇧V</code>）之间一键切换，还支持一键查看全库<strong>全局任务思维导图</strong>。</p>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>五端免费端到端加密同步，不收月租。</strong> 支持 iCloud、坚果云/Nextcloud/群晖 WebDAV、百度网盘/阿里云盘、OneDrive、Dropbox、S3/R2 以及<strong>按文件夹配置多个 Git 同步目标</strong>；WebDAV 与百度网盘重命名直走服务端 <code>MOVE</code>，内置分片同步 v2 与 <code>Argon2id + XChaCha20-Poly1305</code> 零知识加密。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>白板、图表、内容折叠与文档缩略图全内置。</strong> 原生嵌入 <strong>tldraw</strong> 与 <strong>Excalidraw</strong> 交互白板、<strong>Markmap</strong> 图形化导图编辑器与手绘 PNG 画板；全模式支持 H1–H6 标题与代码块折叠、可调宽度的<strong>文档缩略图（Minimap）</strong>，以及 Mermaid v11 / PlantUML / KaTeX 公式渲染。</p>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>9 格式直出导出、MDZip（<code>.mdz</code>）与办公粘贴。</strong> 无需安装 Pandoc 即可导出矢量 PDF（含页码目录与书签）、原生 Word（<code>.docx</code> 可编辑 MathML 公式 + 自定义模板）、带离线搜索侧栏的独立 HTML、高清长图、TextBundle（<code>.textpack</code>）与 <strong>MDZip（<code>.mdz</code>）</strong>；支持 Excel/WPS 直接贴表格及复制为 Word / 公众号富文本。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <p><strong>零配置本地 AI + 内置 16 工具 MCP Server。</strong> 一键发现本机 <strong>Ollama / LM Studio / Jan / vLLM / llama.cpp</strong>（OPR），或直连 DeepSeek / 通义千问 / GLM / Kimi / Claude / OpenAI 等 20+ 厂商（密钥存于系统钥匙串）。支持选区锚定 AI 改写（<code>⌘J</code>）、多模型智能体面板、Rust 离线语义检索，以及供 Claude Code / Cursor / Codex 调用的 <code>solomd-mcp</code>。</p>
+    </td>
+    <td width="50%" valign="top">
+      <p><strong>中文一等公民与高扩展自动化。</strong> 支持 CSP 安全沙箱执行的 JavaScript <strong>脚本代码片段</strong>（配可拖拽 CodeMirror 6 编辑框）、声明式 JSON 扩展、每次保存自动提交的 AutoGit 版本历史（内置 <code>libgit2</code>）、UTF-8 / GBK / Big5 / Shift-JIS 编码自动识别、OpenCC 简繁转换以及可选的中英文标点自动转换。</p>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 横向对比
+
+| | SoloMD v5.6 | Obsidian | Typora | MarkText |
+|---|---|---|---|---|
+| 协议 | **MIT 开源** | 闭源专有（免费） | 闭源付费（$14.99） | MIT（2023 年起停更） |
+| 技术栈 | **Tauri 2（Rust + 系统原生 WebView）** | Electron | Electron | Electron |
+| 平台 | **macOS · Win · Linux · iOS · Android** | macOS · Win · Linux · iOS · Android | 仅桌面端 | 仅桌面端 |
+| 安装包 | **~14 MB (Win) / ~16 MB (Linux) / ~30 MB (Mac 通用包)** | ~110 MB | ~70 MB | ~80 MB |
+| **纯粹所见即所得 + 实时编辑 + 分屏 + 思维导图** | **✅ 五种模式全齐** | 🟡 仅实时预览 | ✅（无导图） | ✅ |
+| **交互白板（tldraw + Excalidraw）** | **✅ 原生内置** | 🟡 需第三方插件 | ❌ | ❌ |
+| **全模式内容折叠与文档缩略图** | **✅ 编辑 + 预览全支持** | 🟡 仅折叠 | 🟡 仅折叠 | ❌ |
+| **9 格式直出导出 + MDZip（`.mdz`）** | **✅ 核心格式免装 Pandoc** | 🟡 仅 PDF（其余靠插件） | 🟡 需自行安装 Pandoc | ❌ |
+| **免费云盘与按文件夹 Git 同步** | **✅ WebDAV / 百度 MOVE / iCloud / S3 / Git** | ❌（官方同步 $96/年） | ❌ | ❌ |
+| **端到端加密（E2EE）** | **✅ 加密存于你自己的网盘/仓库** | ✅ 仅限付费官方同步 | ❌ | ❌ |
+| **零配置本地 AI（OPR）+ 20+ BYOK** | **✅ 内置（密钥存系统钥匙串）** | 🟡 需第三方插件 | ❌ | ❌ |
+| **内置 16 工具 MCP Server** | **✅ 多知识库 Federation（`solomd-mcp`）** | ❌（需社区插件） | ❌ | ❌ |
+| **离线语义搜索 (RAG) 与 AutoGit 历史** | **✅ 100% Rust 本地运行（`libgit2`）** | 🟡 需第三方插件 | ❌ | ❌ |
+| **中文编码 (GBK/Big5) + 简繁 + 标点转换** | **✅ 原生内置** | ❌ | ❌ | ❌ |
+
+详细对比：[vs Obsidian](https://solomd.app/zh/compare/vs-obsidian) · [vs Typora](https://solomd.app/zh/compare/vs-typora) · [vs Tolaria](https://solomd.app/zh/compare/vs-tolaria) · [vs MarkText](https://solomd.app/zh/compare/vs-marktext) · [功能地图](https://solomd.app/zh/docs/feature-map/)。
+
+---
+
+## 接入 AI 客户端（MCP 与 CLI）
+
+让 Claude Desktop、Claude Code、Cursor、Windsurf 或 Codex CLI 直接读写你的本地笔记库：
 
 ```bash
-# 打印 MCP 配置片段…
-solomd mcp-config
-# …或一键自动写入本机已安装的 AI 客户端：
+# 安装命令行工具
+curl -fsSL https://raw.githubusercontent.com/zhitongblog/solomd/main/scripts/install-cli.sh | bash
+
+# 一键写入本机已安装的 AI 客户端，或打印 MCP 配置片段：
 solomd mcp install
+solomd mcp-config
 ```
 
 ```json
@@ -88,124 +189,60 @@ solomd mcp install
 }
 ```
 
-多知识库 Federation 只需重复 `--workspace`：
-
-```json
-"args": [
-  "--workspace", "/Users/me/Documents/SoloMD",
-  "--workspace", "/Users/me/Documents/work-notes"
-]
-```
-
-**4. 或者在终端一句话交给 `claude` / `codex` CLI：**
+多知识库 Federation 只需重复 `--workspace`，或在终端直接运行：
 
 ```bash
 solomd agent "把这周的 daily 笔记整理成周报并提交"
 ```
 
-## 安装
-
-最新版本：[**v5.2.0（GitHub Releases）**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速镜像**](https://atomgit.com/zhitongblog/solomd/releases/tag/v5.2.0) · [**Gitee 国内镜像**](https://gitee.com/zhitong45/solomd/releases/tag/v5.2.0)。
-
-**系统要求：** Windows 10+、macOS 10.15+、主流 Linux 发行版、iOS 15+、Android 7+ (API 24)。
-
-### macOS — universal dmg（Apple Silicon + Intel，已签名 + 公证）
-
-```bash
-brew install --cask zhitongblog/solomd/solomd
-```
-
-或一行命令安装：
-
-```bash
-curl -fsSL https://solomd.app/install.sh | bash
-```
-
-或直接下载：[`SoloMD_5.2.0_universal.dmg`](https://github.com/zhitongblog/solomd/releases/download/v5.2.0/SoloMD_5.2.0_universal.dmg) · [Mac App Store](https://apps.apple.com/app/solomd/id6762498874)
-
-### Windows — x64 & ARM64
-
-- [`SoloMD_5.2.0_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.2.0/SoloMD_5.2.0_x64_en-US.msi) / [`SoloMD_5.2.0_arm64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.2.0/SoloMD_5.2.0_arm64_en-US.msi)
-- [`SoloMD_5.2.0_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/download/v5.2.0/SoloMD_5.2.0_x64-portable.zip) — 免安装便携版
-
-```powershell
-irm https://solomd.app/install.ps1 | iex
-```
-
-```powershell
-winget install solomd
-```
-
-### Linux — x86_64 + aarch64
-
-- `.AppImage`（通用）、`.deb`（Debian/Ubuntu）、`.rpm`（Fedora/RHEL）—— 两种架构均在 [发布页](https://github.com/zhitongblog/solomd/releases/latest)。
-- Arch 用户：[`solomd-bin`](https://aur.archlinux.org/packages/solomd-bin) (AUR)。
-
-### iPhone / iPad 与 Android
-
-- **iOS / iPadOS：** [App Store](https://apps.apple.com/app/solomd/id6762498874)
-- **Android：** [Google Play](https://play.google.com/store/apps/details?id=app.solomd) 或直接下载 [`SoloMD_5.2.0_universal.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.2.0/SoloMD_5.2.0_universal.apk)
-
-## 横向对比
-
-| | SoloMD v5.2 | Obsidian | Typora | MarkText |
-|---|---|---|---|---|
-| 协议 | **MIT 开源** | 闭源专有（免费） | 闭源付费（$14.99） | MIT（2023 年起停更） |
-| 技术栈 | Tauri 2（Rust + 系统原生 WebView） | Electron | Electron | Electron |
-| 平台 | **macOS · Win · Linux · iOS · Android** | macOS · Win · Linux · iOS · Android | 仅桌面端 | 仅桌面端 |
-| 安装包 | **~14 MB (Win) / ~16 MB (Linux) / ~30 MB (Mac 通用包)** | ~110 MB | ~70 MB | ~80 MB |
-| **纯正所见即所得 + 实时预览 + 分屏** | **✅ 三种模式全齐** | 🟡 仅实时预览 | ✅ | ✅ |
-| **内置 9 格式直出导出（免装 Pandoc）** | **✅ v5.2** | 🟡 仅 PDF（其余靠插件） | 🟡 需自行安装 Pandoc | ❌ |
-| **按知识库隔离的免费云盘与 Git 同步** | **✅ iCloud / OneDrive / 坚果云 / WebDAV / S3 / Git** | ❌（官方同步 $96/年） | ❌ | ❌ |
-| **端到端加密** | **✅ 加密存于你自己的网盘/仓库** | ✅ 仅限付费官方同步 | ❌ | ❌ |
-| **零配置本地 AI（OPR 自动探测）** | **✅ Ollama / LM Studio / Jan / vLLM** | 🟡 需第三方插件 | ❌ | ❌ |
-| **内置 BYOK AI 服务商** | **✅ 20+ 家（密钥存系统钥匙串）** | 🟡 单插件仅 1–2 家 | ❌ | ❌ |
-| **内置 MCP Server** | **✅ 16 工具 + 多知识库 Federation** | ❌（需社区插件） | ❌ | ❌ |
-| **轻量级声明式 JSON 扩展** | **✅ `.solomd/plugins/*.json`** | ✅ 重型 JS 插件 | ❌ | ❌ |
-| **本地离线语义搜索 (RAG)** | **✅ Rust 原生内嵌** | 🟡 需第三方插件 | ❌ | ❌ |
-| **每篇笔记自动版本历史** | **✅ AutoGit（内置 libgit2）** | 🟡 需手动配 git 插件 | ❌ | ❌ |
-| **中文编码 (GBK / Big5) + 简繁转换** | **✅ 自动识别** | ❌ | ❌ | ❌ |
-
-详细对比：[vs Obsidian](https://solomd.app/zh/compare/vs-obsidian) · [vs Typora](https://solomd.app/zh/compare/vs-typora) · [vs Tolaria](https://solomd.app/zh/compare/vs-tolaria) · [vs MarkText](https://solomd.app/zh/compare/vs-marktext)。
+---
 
 ## 隐私与安全
 
-纯客户端架构。你的 `.md` 文件留在你选择的本地文件夹中。API 密钥保存在操作系统钥匙串（macOS Keychain / Windows Credential Manager / Linux libsecret），**绝不写入 `localStorage` 或明文配置文件**。AI 请求从你的设备直连你选择的厂商或本机模型 —— 不经过任何 SoloMD 服务器中转。语义搜索嵌入索引与 AutoGit 仓库全部在本地运行。MCP server 默认走 stdio；可选的 HTTP 传输默认仅监听本机回环地址并支持 Bearer token 鉴权。全部源码基于 MIT 协议公开可审计。
+纯客户端架构。你的 `.md` 文件始终留在本地文件夹；API 密钥存于操作系统钥匙串（macOS Keychain / Windows Credential Manager / Linux `libsecret`），绝不写入明文配置；AI 请求从你的设备直连所选服务商或本地模型，零 SoloMD 中转；语义搜索索引与 AutoGit 历史完全本地运行；端到端加密同步采用 `Argon2id + XChaCha20-Poly1305` 与 `AES-256-GCM`，云端仅存密文；脚本代码片段通过严格 CSP 兼容的 `blob:` ES Module 运行（零 `'unsafe-eval'`），HTML 预览运行在禁用 `allow-same-origin` 的隔离沙箱中。
 
-端到端加密同步采用 AES-256-GCM（网盘 `.solomd-enc` 同步）与 Argon2id → XChaCha20-Poly1305（Git/远端同步）。明文永远留在你的设备上，远端只存储密文。所有接受路径参数的 Tauri 与 MCP 接口均内置路径穿越防护。
+完整安全说明：<https://solomd.app/zh/security>。
 
-完整说明：<https://solomd.app/zh/security>。
+---
 
 ## 从源码编译
 
-依赖:Rust(stable)、Node 18+、pnpm。
+依赖：Rust（stable）、Node 20+、pnpm。
 
 ```bash
 git clone https://github.com/zhitongblog/solomd.git
 cd solomd/app
 pnpm install
 pnpm tauri dev      # 热重载开发
-pnpm tauri build    # 打 release 包 → src-tauri/target/release/bundle/
+pnpm tauri build    # 打包发布 → src-tauri/target/release/bundle/
+npm run gate        # 运行四层质量门禁（静态检查、真实语料、前端单测、构建、Rust 单测）
 ```
 
-Linux 还需要 `libdbus-1-dev` 用于钥匙串后端。
+Linux 还需安装 `libdbus-1-dev`（钥匙串后端）。MCP 服务位于 `mcp-server/`。
 
-MCP server 是独立 crate,在 `mcp-server/` 目录;端到端测试用的 dev MCP harness 在 `dev-mcp/`。端到端测试入口:`scripts/v4-self-test.sh`(用 `--with-release --with-ollama --with-ui` 跑全量)。
+---
 
-## 贡献
+## 联系与交流
 
-欢迎 Issue / PR —— [开一个](https://github.com/zhitongblog/solomd/issues)。方向参考 [`docs/roadmap.md`](docs/roadmap.md)。v4.0 的工程笔记在 [solomd.app/blog/v4-0-0-how-we-built-it/](https://solomd.app/blog/v4-0-0-how-we-built-it/) —— 想理解工程原则后再 PR,从这里开始。
+⭐ **如果 SoloMD 值得留在你的电脑上，请[去 GitHub 点个 Star](https://github.com/zhitongblog/solomd)** —— 免费 MIT 开源，Star 能让更多创作者和开发者发现它。
 
-## 联系
+- **GitHub 社区与文档：** [Discussions 讨论区](https://github.com/zhitongblog/solomd/discussions) · [Issues 反馈](https://github.com/zhitongblog/solomd/issues) · [帮助中心](https://solomd.app/zh/docs/)
+- **微信（中文）：** 扫码加维护者好友，备注 `"SoloMD"` 直接通过并拉交流群
+- **Telegram（国际）：** [@SOLOMDAPP](https://t.me/SOLOMDAPP) — 发版通知与交流
 
-一个维护者,两个入口。异步:[GitHub Discussions](https://github.com/zhitongblog/solomd/discussions)。即时:
-
-- **Telegram(国际):** [@SOLOMDAPP](https://t.me/SOLOMDAPP) — 发版通知 + 闲聊
-- **微信(中文):** 扫码加我,备注 "SoloMD"
-
-<a href="https://solomd.app/#contact"><img src="web/public/contact/wechat.jpg" alt="微信 — 智通" width="180" /></a>
+<a href="https://solomd.app/zh/#contact"><img src="web/public/contact/wechat.jpg" alt="微信 — 智通" width="170" /></a>
 &nbsp;&nbsp;
-<a href="https://t.me/SOLOMDAPP"><img src="web/public/contact/telegram.jpg" alt="Telegram @SOLOMDAPP" width="180" /></a>
+<a href="https://t.me/SOLOMDAPP"><img src="web/public/contact/telegram.jpg" alt="Telegram @SOLOMDAPP" width="170" /></a>
+
+<details>
+<summary><strong>🤖 透明说明：AI 辅助工程实践与异步远程架构合作</strong></summary>
+<br />
+
+SoloMD 由一位人类维护者主导产品方向、架构设计与发版把关，日常编码、测试与 Issue 响应深度借助 AI 编程智能体（**Claude Code** / **Antigravity**）完成，并由严格的四层自动化质量门禁（`npm run gate` + 独立对抗性 Diff 审查 + 真实 macOS/Windows 端到端回归套件）兜底。全部源码基于 MIT 协议公开，如遇 Issue 自动回复有误，请直接在帖子里指出。
+
+**面向团队与创始人（100% 异步远程合作）：** 使用同一套「人类架构师 + AI 工程流水线」，维护者还独立构建了 **[Unterm](https://unterm.app)**（自研 Rust + `wgpu` 终端内核，暴露 152 个 MCP 方法），并承接海内外 **100% 纯异步远程合同**（定制 MCP Server、Rust/Tauri 原生 Agent 桌面应用与 AI 自动化工程 —— 书面规格 + 演示视频 + 生产级 PR，零冗长会议）。[**查看作品集与合作方式 →**](https://doaipm.com/zh/about/?utm_source=solomd_readme#work-with-me)
+
+</details>
 
 <!-- sponsors:start -->
 ## 赞助者
@@ -237,9 +274,9 @@ MCP server 是独立 crate,在 `mcp-server/` 目录;端到端测试用的 dev MC
 </table>
 <!-- ALL-CONTRIBUTORS-LIST:END -->
 
-## License & 致谢
+## License &amp; 致谢
 
-[MIT](LICENSE) © 2026 xiangdong li。SoloMD 站在 Tauri 2、Vue 3、CodeMirror 6、markdown-it、KaTeX、Mermaid、libgit2、Pandoc、Hunspell、`keyring-rs` 和 `rmcp` 的肩膀上。赞助:[GitHub Sponsors](https://github.com/sponsors/zhitongblog) 或 [solomd.app/#sponsor](https://solomd.app/#sponsor)。
+[MIT](LICENSE) © 2026 xiangdong li。SoloMD 站在 Tauri 2、Vue 3、CodeMirror 6、markdown-it、KaTeX、Mermaid、tldraw、Excalidraw、libgit2、Pandoc、Hunspell、`keyring-rs` 和 `rmcp` 的肩膀上。赞助：[GitHub Sponsors](https://github.com/sponsors/zhitongblog) 或 [solomd.app/zh/#sponsor](https://solomd.app/zh/#sponsor)。
 
 ### 开源托管与 G-Star 计划支持
 

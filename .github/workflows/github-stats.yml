@@ -1,0 +1,44 @@
+# Refreshes web/src/data/github-stats.json weekly (stars, forks, total release
+# downloads, and active contributors) so the website always reflects live growth.
+
+name: Refresh GitHub Stats & Contributors
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: github-stats
+  cancel-in-progress: true
+
+jobs:
+  refresh:
+    if: github.repository == 'zhitongblog/solomd'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Fetch GitHub stars, downloads, and contributors
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/update-github-stats.mjs
+
+      - name: Commit snapshot if changed
+        run: |
+          if git diff --quiet -- web/src/data/github-stats.json; then
+            echo "No changes to github-stats.json."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/src/data/github-stats.json
+          git commit -m "chore(web): refresh GitHub stats & contributors snapshot"
+          git push origin HEAD

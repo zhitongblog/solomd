@@ -1,0 +1,61 @@
+# Mirrors a published GitHub Release to Cloudflare R2 (e.g. https://dl.solomd.app)
+# for zero-egress global CDN downloads without Gitee's 1 GB quota cap.
+#
+# Required repository secrets (skips gracefully if unset):
+#   R2_ENDPOINT          — https://<account-id>.r2.cloudflarestorage.com
+#   R2_BUCKET            — R2 bucket name (e.g. solomd-releases)
+#   R2_ACCESS_KEY_ID     — R2 API token access key
+#   R2_SECRET_ACCESS_KEY — R2 API token secret key
+# Optional variable:
+#   R2_PUBLIC_BASE_URL   — Custom domain (defaults to https://dl.solomd.app)
+
+name: Mirror Release to Cloudflare R2
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag, e.g. v5.6.5"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mirror-r2-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Upload Release Assets to R2
+    if: github.repository == 'zhitongblog/solomd'
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check R2 credentials & download release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_PUBLIC_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${R2_ENDPOINT:-}" ] || [ -z "${R2_BUCKET:-}" ] || [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
+            echo "::notice::Cloudflare R2 secrets not configured yet; skipping R2 mirror."
+            exit 0
+          fi
+          mkdir -p /tmp/r2-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir /tmp/r2-assets --clobber
+          node scripts/mirror-r2-release.mjs --tag "$TAG" --dir /tmp/r2-assets
