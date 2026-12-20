@@ -40,10 +40,10 @@ built-in themes and marketplace themes keep working: they only set the existing 
 | `--hairline` | `rgba(31,30,28,.08)` | `rgba(255,255,255,.08)` | every separator |
 | `--text` | `#1F1E1C` | `#ECEAE6` | body |
 | `--text-2` | `#5E5B55` | `#A9A6A0` | secondary (icons, inactive tabs) |
-| `--text-3` | `#78756E` | `#8C8984` | captions, counts, placeholders |
+| `--text-3` | `#6B6861` | `#9A9791` | captions, counts, placeholders (≥ 4.5:1 on all surfaces) |
 | `--accent` | `#E07B39` | `#F0965A` | marks, caret, checkbox, focus ring |
 | `--accent-text` | `#B4561B` | `#F4A26B` | links, selected sidebar row label |
-| `--accent-strong` | `#B9561F` | `#E07B39` | primary-button fill (white label) |
+| `--accent-strong` | `#B9561F` | `#E07B39` | primary-button fill (`--accent-strong-fg`: `#FFFFFF` light / `#1A1A1A` dark, ≥ 4.5:1) |
 | `--accent-soft` | `rgba(224,123,57,.13)` | `rgba(240,150,90,.18)` | selected row, text selection |
 | `--select-inactive` | `rgba(31,30,28,.08)` | `rgba(255,255,255,.10)` | selection in an inactive window |
 
@@ -97,7 +97,8 @@ chrome** (📁 🗂 🧹 ✨ ⚙️ … all go).
   sidebar button.
 - Header = drag region (double-click zooms, as today). Tabs for a single pane render in the
   header; with a split, each pane keeps its own tab strip under its header and the header
-  shows none.
+  shows none. When the header strip is narrower than 250 px, the tabs collapse to a single
+  current-document switcher button (dirty dot + filename + chevron) that opens the tab list.
 - Segmented **实时 / 源码 / 预览** (`liveEdit` / `edit` / `preview`). Split and reading stay
   in the View menu and the palette.
 - Four icon buttons: search in folder, export ▾, right sidebar, more ▾. **More** holds
@@ -133,6 +134,8 @@ users who chose it, so every editing surface below still has to work in both (`?
 - Text column `max-width: 680px`, centred, 56 px top padding; follows the "fit width"
   setting when on.
 - Caret `--accent`; selection `--accent-soft` (`--select-inactive` when the window blurs).
+- Active line: a quiet accent tint (`--active-line-bg`: 7% accent in light, 11% in dark),
+  never a pink slab.
 - Blocks: quote = `--bg-elev` + 10 px radius, no left bar; code = `--bg-elev`, 10 px radius,
   13 px mono; inline code = `--fill-1`, 4 px radius, `--text` colour (not red).
 - **Selection bubble**: on a non-empty selection in live/source mode, a floating bar above it —
@@ -149,20 +152,23 @@ users who chose it, so every editing surface below still has to work in both (`?
   4 px padding, 28 px rows, 6 px row radius, hover `--fill-1`, shortcut in `--text-3`,
   separators `--hairline` with 4 px vertical margin.
 - Dialogs: 14 px radius, 24 px padding, title 17/600, primary button `--accent-strong`
-  (white), secondary `--fill-1`. Settings: left navigation with 16 px line icons, no emoji.
+  with `--accent-strong-fg`, secondary `--fill-1`. Settings: left navigation with 16 px line
+  icons, no emoji; Device ID (full UUID + copy) lives in Advanced, not the modal header.
 - Command palette / quick switcher: 640 px, 12 px radius, 44 px input, 34 px rows.
 
 ## 7. iPad
 
 Sidebar + editor in landscape (sidebar collapsible), editor only in portrait with the sidebar
-as an overlay. Header 52 px: sidebar button, title, preview, share, more. Formatting bar
-above the software keyboard (hidden with a hardware keyboard). Pointer hover states as on
-desktop; ⌘ shortcuts unchanged.
+as an overlay. The same overlay applies to any 601–1023 px window (including desktop windows
+dragged to that range) so the text column keeps the width. Header 52 px: sidebar button,
+title (or current-document switcher when space is tight), preview, share, more. Formatting
+bar above the software keyboard (hidden with a hardware keyboard). Pointer hover states as
+on desktop; ⌘ shortcuts unchanged. Coarse-pointer tab strip controls grow to 36 px.
 
 ## 8. iPhone (and Android phones)
 
-- **Home**: large title "笔记", search field, three cards (今天 / 收件箱 / 最近), folder list
-  (56 px rows with counts), floating new-note button.
+- **Home**: large title "笔记", 44 px search field, cards (今天 / 收件箱 / 最近 — 最近 only
+  when there is history), folder list (56 px rows with counts), floating new-note button.
 - **Editor**: back button with the folder name, preview and more buttons; text 15/1.8 with
   22 px margins; formatting bar above the keyboard (heading, bold, list, task, link, image,
   undo, hide keyboard).

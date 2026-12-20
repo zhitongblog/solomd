@@ -103,7 +103,10 @@ describe('#892 — Editor / preview minimap', () => {
     assert.match(src, /showEditorMinimap: boolean;/);
     assert.match(src, /showPreviewMinimap: boolean;/);
     assert.match(src, /minimapWidth: number;/);
-    assert.match(src, /showEditorMinimap: !isMobile\(\),/);
+    assert.match(
+      src,
+      /showEditorMinimap: !isMobile\(\) && \(typeof window === 'undefined' \|\| window\.innerWidth > 900\),/,
+    );
     assert.match(src, /showPreviewMinimap: false,/);
     assert.match(src, /minimapWidth: 72,/);
     assert.match(src, /merged\.minimapWidth = Number\.isFinite\(merged\.minimapWidth\)/);

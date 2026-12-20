@@ -227,9 +227,9 @@ export function activeLineExtension(on: boolean): Extension {
   // highlight bar height identical whether or not a blank line follows, and
   // keeps the text vertically centered inside the highlight bar.
   const lightTint =
-    'var(--active-line-bg, color-mix(in srgb, #f48fb1 24%, color-mix(in srgb, var(--accent) 10%, transparent)))';
+    'var(--active-line-bg, color-mix(in srgb, var(--accent) 7%, transparent))';
   const darkTint =
-    'var(--active-line-bg, color-mix(in srgb, #f48fb1 16%, color-mix(in srgb, var(--accent) 14%, transparent)))';
+    'var(--active-line-bg, color-mix(in srgb, var(--accent) 11%, transparent))';
   return EditorView.theme({
     '.cm-content': {
       isolation: 'isolate',

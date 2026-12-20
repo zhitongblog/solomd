@@ -1043,7 +1043,7 @@ function defaults(): Settings {
     paragraphSpacing: 0.9,
     wordWrap: true,
     showLineNumbers: false,
-    showEditorMinimap: !isMobile(),
+    showEditorMinimap: !isMobile() && (typeof window === 'undefined' || window.innerWidth > 900),
     showPreviewMinimap: false,
     minimapWidth: 72,
     sourceLineNumbers: true,

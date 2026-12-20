@@ -40,6 +40,20 @@ const macChord = usesCommandKey();
 const newTabChord = shortcutLabel('file.new', settings.keybindings, macChord);
 
 const tabsEl = ref<HTMLElement | null>(null);
+const rootEl = ref<HTMLElement | null>(null);
+const rootWidth = ref(0);
+// Inside the window header the strip yields to the view-mode switch and the
+// action buttons. When that leaves under 250px for the tabs themselves,
+// collapse the strip to a single current-document switcher instead of
+// clipping the active file name to a few pixels. The ~90px reserve covers the
+// all-tabs + new-tab buttons (36px each on coarse pointers).
+const COMPACT_TAB_STRIP_WIDTH = 250;
+const TABBAR_ACTIONS_RESERVE = 90;
+const COMPACT_HEADER_WIDTH = COMPACT_TAB_STRIP_WIDTH + TABBAR_ACTIONS_RESERVE;
+const compactHeader = computed(
+  () => props.placement === 'header' && rootWidth.value > 0 && rootWidth.value < COMPACT_HEADER_WIDTH,
+);
+const activeTab = computed(() => tabs.tabs.find((x) => x.id === props.activeTabId));
 
 // #263 / #306 — dragging a tab onto the editor splits it, and the new pane
 // had no visible way to close: closing its tab just refills the pane with
@@ -481,6 +495,7 @@ function measureTabsOverflow() {
   tabsOverflow.value = !!el && el.scrollWidth > el.clientWidth + 1;
 }
 let tabsRO: ResizeObserver | null = null;
+let rootRO: ResizeObserver | null = null;
 // Startup: no synchronous scrollWidth read in onMounted — that forced a
 // layout of the whole app mid-mount. ResizeObserver's initial notification
 // arrives right after the first layout (before paint), and tab-list changes
@@ -500,9 +515,16 @@ onMounted(() => {
   } else {
     scheduleMeasureTabsOverflow();
   }
+  if (typeof ResizeObserver !== 'undefined' && rootEl.value) {
+    rootRO = new ResizeObserver((entries) => {
+      rootWidth.value = Math.round(entries[0]?.contentRect.width ?? 0);
+    });
+    rootRO.observe(rootEl.value);
+  }
 });
 onBeforeUnmount(() => {
   tabsRO?.disconnect();
+  rootRO?.disconnect();
   if (tabsMeasureRaf) cancelAnimationFrame(tabsMeasureRaf);
   tabsMeasureRaf = 0;
 });
@@ -644,10 +666,25 @@ onBeforeUnmount(() => {
        shell inside the 52px window header, no chrome of its own; the empty
        part of the strip is a window drag region, the tabs are not. -->
   <div
+    ref="rootEl"
     class="pane-tabbar"
-    :class="`pane-tabbar--${placement}`"
+    :class="[`pane-tabbar--${placement}`, { 'pane-tabbar--compact': compactHeader }]"
   >
-    <div class="tabs" ref="tabsEl" @wheel.prevent="onTabsWheel">
+    <button
+      v-if="compactHeader && activeTab"
+      type="button"
+      class="tabbar__current"
+      :title="displayTabTooltip(activeTab, settings.tabTitleFromFirstLine)"
+      aria-haspopup="menu"
+      :aria-expanded="!!tabListPos"
+      @click.stop="toggleTabList"
+    >
+      <span v-if="activeTab.pinned" class="tab__pin" aria-hidden="true">📌</span>
+      <span class="tabbar__current-name">{{ displayTabTitle(activeTab, settings.tabTitleFromFirstLine) }}</span>
+      <span v-if="tabs.isDirty(activeTab.id)" class="tabbar__current-dot" aria-hidden="true" />
+      <Icon name="chevron-down" :size="14" class="tabbar__current-chevron" />
+    </button>
+    <div v-show="!compactHeader" class="tabs" ref="tabsEl" @wheel.prevent="onTabsWheel">
       <!-- #672 — Collapsible color-coded Tab Group chips -->
       <button
         v-for="grp in tabs.groups"
@@ -710,7 +747,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="tabbar__actions">
       <button
-        v-if="tabsOverflow || tabs.tabs.length > 1"
+        v-if="!compactHeader && (tabsOverflow || tabs.tabs.length > 1)"
         class="tabbar__btn"
         :class="{ 'tabbar__btn--open': tabListPos }"
         :title="t('tabMenu.allTabs')"
@@ -934,7 +971,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   max-width: 220px;
   height: 30px;
-  padding: 0 6px 0 12px;
+  padding: 0 4px 0 12px;
   border-radius: var(--r-md);
   cursor: default;
   font-size: 13px;
@@ -1015,8 +1052,8 @@ onBeforeUnmount(() => {
 .tab__end {
   position: relative;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1035,7 +1072,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-3);
   cursor: default;
@@ -1071,6 +1108,54 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   flex: 0 0 auto;
+}
+.pane-tabbar--compact .tabs__filler {
+  display: none;
+}
+.tabbar__current {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.tabbar__current:hover,
+.tabbar__current[aria-expanded="true"] {
+  background: var(--fill-1);
+}
+.tabbar__current:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.tabbar__current-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabbar__current-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--text-3);
+}
+.tabbar__current-chevron {
+  flex: 0 0 auto;
+  color: var(--text-3);
 }
 .tabbar__btn {
   flex: 0 0 auto;
@@ -1206,5 +1291,21 @@ onBeforeUnmount(() => {
 .tab-group-chip__count {
   font-size: 10.5px;
   opacity: 0.75;
+}
+@media (pointer: coarse) {
+  .tab {
+    height: 36px;
+  }
+  .tab__end {
+    width: 36px;
+    height: 36px;
+  }
+  .tabbar__btn {
+    width: 36px;
+    height: 36px;
+  }
+  .tabbar__current {
+    height: 36px;
+  }
 }
 </style>

@@ -10138,12 +10138,12 @@ const cls = computed(() => ({
 /* #467 / #486 — active editing line/block tint in non-dark and dark modes. */
 .plain-block-editor--hl-line .plain-block--active,
 .plain-block-editor--hl-line .plain-block--active .plain-block__textarea {
-  background: var(--active-line-bg, color-mix(in srgb, #f48fb1 24%, color-mix(in srgb, var(--accent) 10%, var(--bg))));
+  background: var(--active-line-bg, color-mix(in srgb, var(--accent) 7%, transparent));
   border-radius: 3px;
 }
 .cm-host--dark.plain-block-editor--hl-line .plain-block--active,
 .cm-host--dark.plain-block-editor--hl-line .plain-block--active .plain-block__textarea {
-  background: var(--active-line-bg, color-mix(in srgb, #f48fb1 16%, color-mix(in srgb, var(--accent) 14%, var(--bg))));
+  background: var(--active-line-bg, color-mix(in srgb, var(--accent) 11%, transparent));
   border-radius: 3px;
 }
 /* #316 — focus mode in the block live editor: one element per paragraph

@@ -2036,10 +2036,6 @@ onBeforeUnmount(() => {
     width: 40px;
     height: 40px;
   }
-  .seg__btn {
-    height: 32px;
-    padding: 0 14px;
-  }
 }
 /* ── Phone nav bar (5.0 §8) ──────────────────────────────────────────── */
 .toolbar--narrow {
@@ -2147,6 +2143,30 @@ onBeforeUnmount(() => {
 /* The switch needs ~180px; below ~640px it moves into "More". */
 .toolbar--narrow .seg {
   display: none;
+}
+/* 601–1023 px (iPad portrait and narrow desktop windows): trim the view-mode
+   switch so the document tabs / current-document switcher keep their room. */
+@media (min-width: 601px) and (max-width: 1023px) {
+  .seg {
+    margin: 0 2px;
+    padding: 2px;
+  }
+  .seg__thumb {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / 4);
+  }
+  .seg__btn {
+    padding: 0 8px;
+  }
+}
+/* Coarse pointer trumps the trim above: keep the segments finger-sized. */
+@media (pointer: coarse) {
+  .seg__btn {
+    height: 32px;
+    padding: 0 14px;
+  }
 }
 
 /* ── Windows title bar ─────────────────────────────────────────────────── */

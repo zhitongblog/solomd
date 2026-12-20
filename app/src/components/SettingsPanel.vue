@@ -529,13 +529,21 @@ onMounted(() => {
 async function copyAppVersion() {
   if (!appVersion.value) return;
   const text = `v${appVersion.value}`;
+  await copyWithToast(text, isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+}
+async function copyDeviceId() {
+  const id = settings.deviceId;
+  if (!id) return;
+  await copyWithToast(id, isZhLocale.value ? '已复制设备 ID' : 'Copied Device ID');
+}
+async function copyWithToast(text: string, okMessage: string) {
   try {
     await writeText(text);
-    toasts.success(isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+    toasts.success(okMessage);
   } catch {
     try {
       await navigator.clipboard?.writeText(text);
-      toasts.success(isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+      toasts.success(okMessage);
     } catch {
       /* ignore */
     }
@@ -587,7 +595,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return;
-    // #812 — Ensure the Settings header Device ID matches backend sync log UUID.
+    // #812 — Ensure the Settings Device ID matches backend sync log UUID.
     void useCloudSyncStore().ensureDeviceId().catch(() => {});
     applyInitialDeepLink();
   },
@@ -1313,18 +1321,6 @@ function onSelectPdfFont(v: string) {
     class="settings-modal"
     @update:model-value="emit('close')"
   >
-    <template #header>
-      <div class="settings-modal__title-wrap">
-        <h2 class="ds-modal__title">{{ t('settings.title') }}</h2>
-        <span
-          v-if="settings.deviceId"
-          class="settings-modal__device-id"
-          :title="settings.deviceId"
-        >
-          {{ settings.language === 'zh' ? '设备ID：' : 'Device ID: ' }}{{ settings.deviceId.slice(0, 8) }}
-        </span>
-      </div>
-    </template>
       <div class="settings__search">
         <input
           ref="searchInput"
@@ -1557,7 +1553,7 @@ function onSelectPdfFont(v: string) {
               <span>{{ settings.language === 'zh' ? '当前行色' : 'Active line' }}</span>
               <input
                 type="color"
-                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#f48fb1') : (settings.customActiveLineLight || '#f48fb1')"
+                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#e07b39') : (settings.customActiveLineLight || '#e07b39')"
                 style="width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:4px;cursor:pointer;background:transparent;"
                 @input="settings.setCustomThemeColors(themeFamily(settings.theme) === 'dark' ? { customActiveLineDark: ($event.target as HTMLInputElement).value } : { customActiveLineLight: ($event.target as HTMLInputElement).value })"
               />
@@ -2067,7 +2063,7 @@ function onSelectPdfFont(v: string) {
               <span>{{ settings.language === 'zh' ? '自定义颜色' : 'Custom color' }}</span>
               <input
                 type="color"
-                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#f48fb1') : (settings.customActiveLineLight || '#f48fb1')"
+                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#e07b39') : (settings.customActiveLineLight || '#e07b39')"
                 style="width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:4px;cursor:pointer;background:transparent;"
                 @input="settings.setCustomThemeColors(themeFamily(settings.theme) === 'dark' ? { customActiveLineDark: ($event.target as HTMLInputElement).value } : { customActiveLineLight: ($event.target as HTMLInputElement).value })"
               />
@@ -3878,6 +3874,23 @@ function onSelectPdfFont(v: string) {
           </div>
         </section>
 
+        <section data-cat="advanced">
+          <label>{{ isZhLocale ? '设备 ID' : 'Device ID' }}</label>
+          <div class="settings__device-id-row">
+            <code class="settings__device-id">{{ settings.deviceId || '—' }}</code>
+            <button type="button" :disabled="!settings.deviceId" @click="copyDeviceId">
+              {{ isZhLocale ? '复制' : 'Copy' }}
+            </button>
+          </div>
+          <div class="setting-hint">
+            {{
+              isZhLocale
+                ? '用于同步日志排查与 ${deviceId} 片段变量，不包含个人信息。'
+                : 'Used for sync-log diagnostics and the ${deviceId} snippet variable. Contains no personal information.'
+            }}
+          </div>
+        </section>
+
         <section v-if="!isMobilePlatform && !masBuild" data-cat="advanced">
           <div v-if="appVersion" class="setting-hint" style="margin-top: 0; margin-bottom: 8px; font-weight: 500;">
             {{ isZhLocale ? `当前版本：SoloMD v${appVersion}` : `Current version: SoloMD v${appVersion}` }}
@@ -4182,18 +4195,18 @@ function onSelectPdfFont(v: string) {
   height: 34px;
   min-height: 34px;
   padding: 0 10px;
-  background: color-mix(in srgb, #f59e0b 8%, var(--fill-1));
-  border: 1px solid color-mix(in srgb, #f59e0b 22%, var(--border, rgba(128, 128, 128, 0.16)));
+  background: color-mix(in srgb, var(--accent) 8%, var(--fill-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border, rgba(128, 128, 128, 0.16)));
   border-radius: 8px;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 .settings__nav-supporter:hover {
-  background: color-mix(in srgb, #f59e0b 14%, var(--fill-1));
-  border-color: color-mix(in srgb, #f59e0b 36%, var(--border, rgba(128, 128, 128, 0.25)));
+  background: color-mix(in srgb, var(--accent) 14%, var(--fill-1));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border, rgba(128, 128, 128, 0.25)));
 }
 .settings__nav-supporter .settings__nav-supporter-icon {
-  color: #f43f5e;
+  color: var(--accent);
 }
 .settings__nav-supporter-pill {
   flex-shrink: 0;
@@ -4201,16 +4214,13 @@ function onSelectPdfFont(v: string) {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
-  color: #b45309;
-  background: color-mix(in srgb, #f59e0b 18%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
-}
-:root[data-theme="dark"] .settings__nav-supporter-pill {
-  color: #fbbf24;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .settings__nav-supporter--active {
-  background: color-mix(in srgb, #f59e0b 12%, var(--fill-1));
-  border-color: color-mix(in srgb, #f59e0b 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--fill-1));
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .settings__nav-version-row {
   display: flex;
@@ -4263,12 +4273,8 @@ function onSelectPdfFont(v: string) {
   margin: 12px 0;
   padding: 13px 16px;
   border-radius: 10px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #f59e0b 8%, var(--bg-elev, var(--fill-1))) 0%,
-    color-mix(in srgb, #f43f5e 6%, var(--bg-elev, var(--fill-1))) 100%
-  );
-  border: 1px solid color-mix(in srgb, #f59e0b 26%, var(--border, rgba(128, 128, 128, 0.18)));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev, var(--fill-1)));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border, rgba(128, 128, 128, 0.18)));
 }
 .settings__body[data-active-cat="basics"] > .settings__supporter-guide[data-cat="basics"] {
   display: flex;
@@ -4295,12 +4301,9 @@ function onSelectPdfFont(v: string) {
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 999px;
-  color: #b45309;
-  background: color-mix(in srgb, #f59e0b 18%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
-}
-:root[data-theme="dark"] .settings__supporter-guide-tag {
-  color: #fbbf24;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .settings__supporter-guide-desc {
   margin: 0;
@@ -4313,17 +4316,17 @@ function onSelectPdfFont(v: string) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 13px;
+  height: 34px;
+  padding: 0 14px;
   border-radius: 8px;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
-  color: #fff !important;
-  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%) !important;
-  border: none !important;
-  box-shadow: 0 2px 6px rgba(225, 29, 72, 0.22);
-  cursor: pointer !important;
+  color: var(--accent-strong-fg);
+  background: var(--accent-strong);
+  border: none;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 25%, transparent);
+  cursor: pointer;
   transition: filter 0.15s ease, transform 0.12s ease;
 }
 .settings__supporter-guide-btn:hover {
@@ -4333,7 +4336,7 @@ function onSelectPdfFont(v: string) {
   transform: translateY(1px);
 }
 .settings__supporter-guide-heart {
-  color: #fff;
+  color: inherit;
   flex-shrink: 0;
 }
 @media (max-width: 640px) {
@@ -5162,21 +5165,44 @@ input[type='range']:disabled {
 .ds-modal.settings-modal .settings__body > div[data-cat] :is(h3, h4) {
   text-align: left;
 }
-.ds-modal.settings-modal .settings-modal__title-wrap {
+.ds-modal.settings-modal .settings__body > div[data-cat].settings__supporter-guide {
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev, var(--fill-1)));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border, rgba(128, 128, 128, 0.18)));
+}
+.ds-modal.settings-modal .settings__body > div[data-cat] button.settings__supporter-guide-btn:not([class*='--link']):not([class*='close']) {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-strong-fg);
+  background: var(--accent-strong);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 25%, transparent);
+  cursor: pointer;
+}
+.ds-modal.settings-modal .settings__body > div[data-cat] button.settings__supporter-guide-btn:not([class*='--link']):not([class*='close']):hover:not(:disabled) {
+  background: var(--accent-strong);
+  filter: brightness(1.06);
+}
+.settings__device-id-row {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
-.ds-modal.settings-modal .settings-modal__device-id {
-  font-size: 11px;
-  font-weight: 400;
+.settings__device-id {
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--font-mono);
-  color: var(--text-3);
-  opacity: 0.72;
-  letter-spacing: 0.01em;
+  font-size: 12px;
+  color: var(--text-2);
   user-select: text;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ds-modal.settings-modal .settings__preset-chips {
   display: flex;

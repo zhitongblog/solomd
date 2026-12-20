@@ -469,9 +469,10 @@ describe('v5.3.6 feedback: table drag-select, Mermaid zoom, non-MD highlighting 
     assert.equal(isCustomGlyphIcon('upload'), false);
     assert.equal(isCustomGlyphIcon('☁️'), true);
 
-    // #697: Settings modal header shows muted Device ID label instead of bold raw UUID in title
-    assert.match(settingsPanel, /settings-modal__device-id/);
-    assert.match(settingsPanel, /设备ID：/);
+    // #697 / UI polish — full Device ID + copy lives in Settings → Advanced, not the modal header
+    assert.match(settingsPanel, /settings__device-id/);
+    assert.match(settingsPanel, /copyDeviceId/);
+    assert.doesNotMatch(settingsPanel, /settings-modal__device-id/);
 
     // #701: Startup routine pull covers all enabled sync backends & StatsPill tracks live sync progress
     assert.match(ghSync, /function scheduleStartupPull/);

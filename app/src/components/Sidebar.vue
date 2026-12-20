@@ -235,6 +235,12 @@ const recentList = computed(() =>
     return { path, name, folder };
   }),
 );
+const showRecentCard = computed(() => recentList.value.length > 0);
+const showPhoneCards = computed(
+  () =>
+    showRecentCard.value ||
+    (hasFolder.value && (settings.dailyNotesEnabled || settings.inboxWorkflowEnabled)),
+);
 function toggleRecent(ev: MouseEvent) {
   recentOpen.value = !recentOpen.value;
   if (!recentOpen.value) return;
@@ -522,7 +528,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div class="sb__scroll">
-      <nav v-if="phone" class="sb__cards" :aria-label="t('phone.notes')">
+      <nav v-if="phone && showPhoneCards" class="sb__cards" :aria-label="t('phone.notes')">
         <button v-if="hasFolder && settings.dailyNotesEnabled" class="sb__card" type="button" @click="openToday">
           <Icon name="today" :size="20" class="sb__card-icon" />
           <span class="sb__card-label">{{ t('sidebar.today') }}</span>
@@ -538,7 +544,7 @@ onBeforeUnmount(() => {
           <span class="sb__card-label">{{ t('sidebar.inbox') }}</span>
           <span class="sb__card-sub">{{ t('phone.count', { n: inbox.inboxCount.value }) }}</span>
         </button>
-        <button class="sb__card" type="button" aria-haspopup="menu" :aria-expanded="recentOpen" @click.stop="toggleRecent">
+        <button v-if="showRecentCard" class="sb__card" type="button" aria-haspopup="menu" :aria-expanded="recentOpen" @click.stop="toggleRecent">
           <Icon name="recent" :size="20" class="sb__card-icon" />
           <span class="sb__card-label">{{ t('sidebar.recent') }}</span>
           <span class="sb__card-sub">{{ t('phone.count', { n: recentList.length }) }}</span>
@@ -1127,8 +1133,8 @@ onBeforeUnmount(() => {
 }
 .sb__row-tool {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1443,10 +1449,27 @@ onBeforeUnmount(() => {
   padding: 4px 16px 12px;
 }
 .sb--phone .sb__search {
-  height: 38px;
+  height: 44px;
   border-radius: var(--r-lg);
   font-size: 15px;
   padding: 0 12px;
+}
+.sb--phone .sb__search-field {
+  height: 44px;
+}
+.sb--phone .sb__primary {
+  height: 44px;
+}
+.sb--phone .sb__row {
+  height: auto;
+  min-height: 44px;
+}
+.sb--phone .sb__virtual-item .sb__row {
+  min-height: 44px;
+}
+.sb--phone .sb__row-tool {
+  width: 44px;
+  height: 44px;
 }
 .sb__cards {
   display: grid;

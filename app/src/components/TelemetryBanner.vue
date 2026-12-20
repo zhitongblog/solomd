@@ -57,7 +57,7 @@ function onDisable() {
   flex-shrink: 0;
 }
 .telemetry-banner__btn {
-  height: 24px;
+  height: 28px;
   padding: 0 10px;
   font: inherit;
   font-size: 12px;
@@ -83,5 +83,28 @@ function onDisable() {
 }
 .telemetry-banner__btn--primary:hover {
   filter: brightness(1.06);
+}
+@media (max-width: 640px) {
+  .telemetry-banner {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    padding: 6px 10px 6px 14px;
+  }
+  .telemetry-banner__text {
+    flex-basis: 100%;
+  }
+  .telemetry-banner__actions {
+    margin-left: auto;
+  }
+  .telemetry-banner__btn {
+    height: 36px;
+    padding: 0 12px;
+  }
+}
+@media (pointer: coarse) {
+  .telemetry-banner__btn {
+    min-height: 44px;
+    padding: 0 14px;
+  }
 }
 </style>
