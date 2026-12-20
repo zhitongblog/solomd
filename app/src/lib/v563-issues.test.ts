@@ -670,3 +670,27 @@ test('#920: AI rewrite picker resolves mnemonic keys under CJK IME and anchors p
   );
   assert.equal(above.top, 422);
 });
+
+test('D01b split scroll sync: aligns 8px top margin, uses directional guard, and settles post-CM-measure drift', () => {
+  const paneSrc = fs.readFileSync(new URL('../components/PaneContent.vue', import.meta.url), 'utf8');
+  assert.ok(
+    paneSrc.includes("const edAnchorY = editor.scrollTop > 0 ? editor.scrollTop + 8 : editor.scrollTop;"),
+    'onEditorScroll must include the 8px top margin matching getViewLine() and onPreviewScroll()',
+  );
+  assert.ok(
+    paneSrc.includes("let syncGuardOwner: 'editor' | 'preview' | null = null;") &&
+      paneSrc.includes("if (syncGuardOwner === 'preview' || activePane === 'preview') return;") &&
+      paneSrc.includes("if (syncGuardOwner === 'editor' || activePane === 'editor') return;"),
+    'split scroll sync must use a directional syncGuardOwner so rapid scrolls in the active pane are not dropped',
+  );
+  assert.ok(
+    paneSrc.includes('let previewSettleSeq = 0;') &&
+      paneSrc.includes('cancelPreviewSettle()') &&
+      paneSrc.includes('settle(3);'),
+    'onPreviewScroll must run a bounded sequence-guarded post-measure settle loop and cancel it on teardown/editor scroll',
+  );
+  assert.ok(
+    !paneSrc.includes('if (adjusted && remaining > 1)'),
+    'preview settle loop must not exit early on frame 1 before CodeMirror finishes measuring newly entered wrapped blocks',
+  );
+});

@@ -9,7 +9,19 @@
 ## 一、官方包管理器 & 基础设施一键动作（本周完成）
 
 ### 1. 提交 Homebrew 官方主库 Cask（`brew install --cask solomd`）
-SoloMD 已有 1,975 Stars，远超 Homebrew 官方 75 Star 收录门槛。严格符合 `brew audit --new --cask` 规范的公式已生成在 `packaging/homebrew/solomd.rb`。
+SoloMD 已有 1,975 Stars，远超 Homebrew 官方 75 Star 收录门槛。严格通过 `brew style`、`brew audit --cask --new --strict --online`、`brew livecheck` 与 `brew install/uninstall` 全部检查的公式已更新至 `packaging/homebrew/solomd.rb`（并已推送到 `zhitongblog/homebrew-cask:add-solomd-5.6.5`）。
+> 注意：`zhitongblog` 账号因 v0.1.x 早期连续提 PR 目前处于 Homebrew org block 状态（`GraphQL: User is blocked`），需通过 Homebrew Discussions 申诉解封，或由社区独立用户提交 `Casks/s/solomd.rb`。
+
+### 1b. 已提交的外部榜单与推荐通道（2026-12-20）
+- **HelloGitHub 月刊推荐**：https://github.com/521xueweihan/HelloGitHub/issues/5153
+- **awesome-mac（80k+ Stars，5 语种 README 同步提交）**：https://github.com/jaywcjlove/awesome-mac/pull/6326
+- **open-source-mac-os-apps（45k+ Stars）**：https://github.com/serhii-londar/open-source-mac-os-apps/pull/3134
+- **awesome-mcp-servers**：https://github.com/punkpeye/awesome-mcp-servers/pull/15034 （已开启）
+- **awesome-rust**：已收录（PR #2387 已合入）
+
+### 1c. 已上线双语硬核工程复盘博客（可直接投 HN / Lobste.rs / LINUX DO / V2EX）
+- **English (HN / Lobste.rs / Reddit)**：https://solomd.app/blog/v5-6-engineering-notes/
+- **中文（LINUX DO / V2EX / 掘金 / 知乎）**：https://solomd.app/zh/blog/v5-6-engineering-notes/
 
 ```bash
 # 1. Fork 或同步 zhitongblog/homebrew-cask，将 packaging/homebrew/solomd.rb 复制到 Casks/s/solomd.rb

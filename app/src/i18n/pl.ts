@@ -9,6 +9,7 @@ export const pl: I18n = {
   starPrompt: {
     message: 'Podoba Ci się SoloMD? Gwiazdka na GitHubie pomaga innym go znaleźć — jest darmowy i tworzony przez jedną osobę.',
     action: '★ Gwiazdka na GitHubie',
+    dismiss: "Nie pokazuj ponownie",
   },
   menubar: {
     unfoldAll: "Rozwiń wszystko",

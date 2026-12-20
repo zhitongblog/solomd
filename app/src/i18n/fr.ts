@@ -9,6 +9,7 @@ export const fr: I18n = {
   starPrompt: {
     message: 'SoloMD vous plaît ? Une étoile sur GitHub aide d\'autres personnes à le découvrir — il est gratuit et développé par une seule personne.',
     action: '★ Étoile sur GitHub',
+    dismiss: "Ne plus afficher",
   },
   menubar: {
     unfoldAll: "Tout déplier",

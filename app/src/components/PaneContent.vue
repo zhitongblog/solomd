@@ -334,7 +334,6 @@ function onDividerKeydown(e: KeyboardEvent) {
 // ---- Pane-scoped scroll sync ----
 let syncEditorScroll: (() => void) | null = null;
 let syncPreviewScroll: (() => void) | null = null;
-let syncGuard = false;
 // Pane width changes (divider drag, sidebar resize, window resize) reflow both
 // panes, so the line <-> pixel mapping the last scroll established is stale.
 // Re-run the editor -> preview sync once per frame while the size changes.
@@ -413,10 +412,40 @@ function bindScrollSync() {
     }, ms);
   };
   markScrollDriver = markActive;
-  const releaseSyncGuard = () => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        syncGuard = false;
+  let syncGuardOwner: 'editor' | 'preview' | null = null;
+  let syncGuardSeq = 0;
+  let guardRaf1 = 0;
+  let guardRaf2 = 0;
+  let previewSettleSeq = 0;
+  let previewSettleRaf = 0;
+  let resizeRaf = 0;
+
+  const cancelGuardRafs = () => {
+    if (guardRaf1) {
+      cancelAnimationFrame(guardRaf1);
+      guardRaf1 = 0;
+    }
+    if (guardRaf2) {
+      cancelAnimationFrame(guardRaf2);
+      guardRaf2 = 0;
+    }
+  };
+  const cancelPreviewSettle = () => {
+    previewSettleSeq++;
+    if (previewSettleRaf) {
+      cancelAnimationFrame(previewSettleRaf);
+      previewSettleRaf = 0;
+    }
+  };
+  const armSyncGuard = (owner: 'editor' | 'preview') => {
+    syncGuardOwner = owner;
+    const seq = ++syncGuardSeq;
+    cancelGuardRafs();
+    guardRaf1 = requestAnimationFrame(() => {
+      guardRaf1 = 0;
+      guardRaf2 = requestAnimationFrame(() => {
+        guardRaf2 = 0;
+        if (seq === syncGuardSeq) syncGuardOwner = null;
       });
     });
   };
@@ -425,6 +454,7 @@ function bindScrollSync() {
     if ((e.type === 'pointerdown' || e.type === 'mousedown') && (e as MouseEvent).button === 0) {
       pointerHeldIn = 'editor';
     }
+    cancelPreviewSettle();
     markActive('editor');
   };
   const previewIntent = (e: Event) => {
@@ -450,7 +480,8 @@ function bindScrollSync() {
   window.addEventListener('blur', clearPointerHeld, { passive: true });
 
   const onEditorScroll = () => {
-    if (syncGuard || activePane === 'preview') return;
+    if (syncGuardOwner === 'preview' || activePane === 'preview') return;
+    cancelPreviewSettle();
     const cmRef = editorRef.value as any;
     // Fractional: 12.5 = halfway down source line 12 (soft wrap included).
     let currentLine: number | null = null;
@@ -465,9 +496,8 @@ function bindScrollSync() {
       const emax = editor.scrollHeight - editor.clientHeight;
       const pmax = preview.scrollHeight - preview.clientHeight;
       if (emax > 0 && pmax > 0) {
-        syncGuard = true;
+        armSyncGuard('editor');
         preview.scrollTop = (editor.scrollTop / emax) * pmax;
-        releaseSyncGuard();
       }
       return;
     }
@@ -478,7 +508,8 @@ function bindScrollSync() {
     // has scrolled between the two anchors' lines. Pixel fractions (rather
     // than source-line fractions) keep the panes level even when the blocks
     // between anchors have very different heights in each pane (tall wrapped
-    // paragraphs, images).
+    // paragraphs, images). Match the 8px top margin used by getViewLine() and
+    // onPreviewScroll() so both directions agree to <= 1px.
     let target = aTop;
     const b = previewLines.find((e, i) => i > idx && e.line > a.line);
     if (b && currentLine > a.line) {
@@ -486,21 +517,21 @@ function bindScrollSync() {
       const yA = cmRef?.lineTopY ? cmRef.lineTopY(a.line) : null;
       const yB = cmRef?.lineTopY ? cmRef.lineTopY(b.line) : null;
       if (yA != null && yB != null && yB > yA) {
-        t = Math.max(0, Math.min(1, (editor.scrollTop - yA) / (yB - yA)));
+        const edAnchorY = editor.scrollTop > 0 ? editor.scrollTop + 8 : editor.scrollTop;
+        t = Math.max(0, Math.min(1, (edAnchorY - yA) / (yB - yA)));
       } else {
         t = Math.min(1, (currentLine - a.line) / (b.line - a.line));
       }
       target = aTop + t * (b.el.getBoundingClientRect().top - aTop);
     }
-    syncGuard = true;
+    armSyncGuard('editor');
     preview.scrollTop += target - wrapRect.top - 8;
-    releaseSyncGuard();
   };
 
-  const onPreviewScroll = () => {
-    if (syncGuard || activePane === 'editor') return;
+  const syncEditorToCurrentPreview = (): boolean => {
     const cmRef = editorRef.value as any;
     const previewLines = getPreviewElementsByLine(preview);
+    if (!previewLines.length) return false;
     const wrapTop = preview.getBoundingClientRect().top + 8;
     // Bracket the viewport top between two anchors, take the pixel fraction
     // scrolled between them, and scroll the editor to the same fraction
@@ -529,34 +560,78 @@ function bindScrollSync() {
     }
     const yA = cmRef?.lineTopY ? cmRef.lineTopY(a.line) : null;
     const yB = b && cmRef?.lineTopY ? cmRef.lineTopY(b.line) : null;
-    syncGuard = true;
     if (yA != null && (t === 0 || (yB != null && yB > yA))) {
-      editor.scrollTop = Math.max(0, yA + (yB != null ? t * (yB - yA) : 0) - 8);
-    } else if (cmRef?.scrollToLine) {
-      cmRef.scrollToLine(targetLine);
+      const emax = Math.max(0, editor.scrollHeight - editor.clientHeight);
+      const desired = Math.min(emax, Math.max(0, yA + (yB != null ? t * (yB - yA) : 0) - 8));
+      if (Math.abs(desired - editor.scrollTop) <= 1.5) return false;
+      armSyncGuard('preview');
+      editor.scrollTop = desired;
+      return true;
     }
-    releaseSyncGuard();
+    if (cmRef?.scrollToLine) {
+      armSyncGuard('preview');
+      cmRef.scrollToLine(targetLine);
+      return true;
+    }
+    return false;
+  };
+
+  const onPreviewScroll = () => {
+    if (syncGuardOwner === 'editor' || activePane === 'editor') return;
+    const moved = syncEditorToCurrentPreview();
+    if (!moved) return;
+    // CodeMirror 6 estimates heights for unmeasured off-screen wrapped blocks
+    // until the viewport actually lands on them, so a jump into a new section
+    // can shift `lineTopY()` by 200-350px on the next measure frame. Run a
+    // bounded post-measure settle pass (max 3 frames, cancelled on unmount or
+    // newer scroll) so the editor converges to within ~1px.
+    const seq = ++previewSettleSeq;
+    if (previewSettleRaf) {
+      cancelAnimationFrame(previewSettleRaf);
+      previewSettleRaf = 0;
+    }
+    const settle = (remaining: number) => {
+      previewSettleRaf = requestAnimationFrame(() => {
+        previewSettleRaf = 0;
+        if (
+          seq !== previewSettleSeq ||
+          activePane === 'editor' ||
+          syncGuardOwner === 'editor' ||
+          !editor.isConnected ||
+          !preview.isConnected
+        ) {
+          return;
+        }
+        syncEditorToCurrentPreview();
+        // Always finish the remaining settle frames even if this frame didn't
+        // move: CodeMirror's scroll listener queues its measure rAF *after*
+        // ours, so CM's HeightMap shift often lands later in frame 1 and is
+        // only visible on frame 2.
+        if (remaining > 1) {
+          settle(remaining - 1);
+        }
+      });
+    };
+    settle(3);
   };
 
   editor.addEventListener('scroll', onEditorScroll, { passive: true });
   preview.addEventListener('scroll', onPreviewScroll, { passive: true });
 
   if (typeof ResizeObserver !== 'undefined') {
-    let raf = 0;
     let first = true;
     resizeObserver = new ResizeObserver(() => {
       // The initial callback fires on observe(); nothing has reflowed yet.
       if (first) { first = false; return; }
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (activePane) return;
+      if (resizeRaf) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (activePane || !editor.isConnected || !preview.isConnected) return;
         // At the very top the anchor math lands on the first heading, not on
         // the preview's own top padding — keep both panes flush instead.
         if (editor.scrollTop <= 0) {
-          syncGuard = true;
+          armSyncGuard('editor');
           preview.scrollTop = 0;
-          releaseSyncGuard();
           return;
         }
         onEditorScroll();
@@ -566,6 +641,13 @@ function bindScrollSync() {
     resizeObserver.observe(preview);
   }
   syncEditorScroll = () => {
+    cancelGuardRafs();
+    cancelPreviewSettle();
+    if (resizeRaf) {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
+    syncGuardOwner = null;
     editor.removeEventListener('scroll', onEditorScroll);
     for (const ev of intentEvents) editor.removeEventListener(ev, editorIntent, true);
     window.removeEventListener('pointerup', clearPointerHeld);
@@ -574,6 +656,9 @@ function bindScrollSync() {
     window.removeEventListener('blur', clearPointerHeld);
   };
   syncPreviewScroll = () => {
+    cancelGuardRafs();
+    cancelPreviewSettle();
+    syncGuardOwner = null;
     preview.removeEventListener('scroll', onPreviewScroll);
     for (const ev of intentEvents) preview.removeEventListener(ev, previewIntent, true);
     if (activeTimer) clearTimeout(activeTimer);

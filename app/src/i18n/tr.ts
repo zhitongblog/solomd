@@ -9,6 +9,7 @@ export const tr: I18n = {
   starPrompt: {
     message: 'SoloMD\'yi beğendin mi? GitHub\'daki bir yıldız başkalarının da bulmasına yardım eder — ücretsiz ve tek bir kişi tarafından geliştiriliyor.',
     action: '★ GitHub\'da yıldız ver',
+    dismiss: "Bir daha gösterme",
   },
   menubar: {
     unfoldAll: "Tümünü genişlet",

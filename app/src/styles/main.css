@@ -409,6 +409,7 @@ button,
 .ptab,
 .stats-pill,
 .telemetry-banner,
+.star-banner,
 .cfb {
   -webkit-user-select: none;
   user-select: none;
@@ -535,11 +536,13 @@ mark.ps-mark.ps-mark--current {
 /* First-run telemetry notice: four lines of small print plus two buttons is
    ~90px of a 780px screen. Clamp it to two lines (the full text stays in
    Settings, where the toggle lives) and keep the buttons finger-sized. */
-:root.narrow-viewport .telemetry-banner {
+:root.narrow-viewport .telemetry-banner,
+:root.narrow-viewport .star-banner {
   padding: 6px 8px;
   gap: 8px;
 }
-:root.narrow-viewport .telemetry-banner__text {
+:root.narrow-viewport .telemetry-banner__text,
+:root.narrow-viewport .star-banner__text {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -547,7 +550,8 @@ mark.ps-mark.ps-mark--current {
   font-size: 11px;
   line-height: 1.35;
 }
-:root.narrow-viewport .telemetry-banner__btn {
+:root.narrow-viewport .telemetry-banner__btn,
+:root.narrow-viewport .star-banner__btn {
   min-height: 34px;
   white-space: nowrap;
 }

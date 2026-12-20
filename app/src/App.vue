@@ -9,7 +9,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { documentDir } from '@tauri-apps/api/path';
 import { openPath, openUrl } from '@tauri-apps/plugin-opener';
-import { recordDay, shouldPrompt, type StarPromptState } from './lib/star-prompt';
+import { markPromptDismissed, recordDay, shouldPrompt, type StarPromptState } from './lib/star-prompt';
 import { readText as readClipboardText } from '@tauri-apps/plugin-clipboard-manager';
 import { setMarkdownHardBreaks, setMarkdownAutoNumberHeadings, setMarkdownSmartQuotes } from './lib/markdown';
 import { openNewWindow } from './lib/new-window';
@@ -19,6 +19,7 @@ import { getActiveTableCellSession } from './lib/cm-live-blocks';
 import { clampContextMenuPosition } from './lib/context-menu-position';
 import Toolbar from './components/Toolbar.vue';
 import TelemetryBanner from './components/TelemetryBanner.vue';
+import StarPromptBanner from './components/StarPromptBanner.vue';
 import TileRoot from './components/TileRoot.vue';
 import StatsPill from './components/StatsPill.vue';
 import Outline from './components/Outline.vue';
@@ -1681,7 +1682,36 @@ async function reconcileIosFolder() {
  * in the first minute of a session, when the user came to write.
  */
 const STAR_PROMPT_KEY = 'solomd.starPrompt';
+const starPromptBannerOpen = ref(false);
+let starPromptTimer: ReturnType<typeof setTimeout> | null = null;
+let starPromptState: StarPromptState | null = null;
+
+function persistStarPromptDismissed() {
+  const today = new Date().toISOString().slice(0, 10);
+  starPromptState = markPromptDismissed(starPromptState, today);
+  starPromptBannerOpen.value = false;
+  try {
+    localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify(starPromptState));
+  } catch {
+    /* ignore storage write error */
+  }
+}
+
+function onStarPromptClick() {
+  persistStarPromptDismissed();
+  void openUrl('https://github.com/zhitongblog/solomd').catch(() => {});
+}
+
+function onStarPromptDismiss() {
+  persistStarPromptDismissed();
+}
+
 function scheduleStarPrompt() {
+  try {
+    if (getCurrentWindow().label !== 'main') return;
+  } catch {
+    /* non-Tauri browser preview — allow harmlessly */
+  }
   const today = new Date().toISOString().slice(0, 10);
   let state: StarPromptState | null = null;
   try {
@@ -1690,34 +1720,40 @@ function scheduleStarPrompt() {
     state = null;
   }
   const next = recordDay(state, today);
+  starPromptState = next;
   try {
     localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify(next));
   } catch {
     return; // no storage: we could never remember having asked
   }
   if (!shouldPrompt(next, today)) return;
-  setTimeout(() => {
+  if (starPromptTimer) clearTimeout(starPromptTimer);
+  starPromptTimer = setTimeout(() => {
+    starPromptTimer = null;
+    // Re-read storage after the 60s wait so a dismissal from another window or
+    // session never gets overridden or fires a duplicate review sheet.
     try {
-      localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify({ ...next, shown: true }));
+      const latest = JSON.parse(localStorage.getItem(STAR_PROMPT_KEY) || 'null') as StarPromptState | null;
+      if (latest) {
+        starPromptState = latest;
+        if (latest.shown) return;
+      }
     } catch {
-      return;
+      /* ignore storage read error */
     }
     // App Store builds ask for an App Store rating instead, with Apple's own
     // sheet and no custom question in front of it (src-tauri/src/store_review.rs).
     // Ratings are what that channel's ranking and conversion run on.
     if (IS_APP_STORE_BUILD) {
+      persistStarPromptDismissed();
       void invoke('request_store_review').catch(() => {});
       return;
     }
-    void import('./stores/toasts').then(({ useToastsStore }) => {
-      useToastsStore().push(
-        t('starPrompt.message'),
-        'info',
-        20000,
-        () => void openUrl('https://github.com/zhitongblog/solomd').catch(() => {}),
-        { actionLabel: t('starPrompt.action') },
-      );
-    });
+    // Non-App-Store desktop builds show a quiet, persistent one-line banner
+    // (StarPromptBanner.vue) instead of a 20s toast that vanishes unseen while
+    // the user is typing. `shown: true` is persisted only when the user clicks
+    // Star or Dismiss.
+    starPromptBannerOpen.value = true;
   }, 60_000);
 }
 
@@ -2415,6 +2451,10 @@ function onPageHide() {
 }
 
 onBeforeUnmount(() => {
+  if (starPromptTimer) {
+    clearTimeout(starPromptTimer);
+    starPromptTimer = null;
+  }
   if (persistSessionTimer) {
     clearTimeout(persistSessionTimer);
     persistSessionTimer = null;
@@ -3138,6 +3178,11 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       />
       <FormatBar v-if="showFormatBar" />
       <TelemetryBanner />
+      <StarPromptBanner
+        :open="starPromptBannerOpen"
+        @star="onStarPromptClick"
+        @dismiss="onStarPromptDismiss"
+      />
       <div class="workspace">
         <aside
           v-if="showRightSidebar && settings.outlineSide === 'left'"

@@ -9,6 +9,7 @@ export const ru: I18n = {
   starPrompt: {
     message: 'Нравится SoloMD? Звезда на GitHub помогает другим его найти — он бесплатный, и его делает один человек.',
     action: '★ Звезда на GitHub',
+    dismiss: "Больше не показывать",
   },
   menubar: {
     unfoldAll: "Развернуть всё",

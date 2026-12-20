@@ -42,8 +42,7 @@ export function renderHomebrewCask({ version, dmgSha256, repo = 'zhitongblog/sol
   version "${version}"
   sha256 "${sha}"
 
-  url "https://github.com/${repo}/releases/download/v#{version}/SoloMD_#{version}_universal.dmg",
-      verified: "github.com/${repo}/"
+  url "https://github.com/${repo}/releases/download/v#{version}/SoloMD_#{version}_universal.dmg"
   name "SoloMD"
   desc "Local-first Markdown editor with mindmap, whiteboards, E2EE sync, and AI"
   homepage "https://solomd.app/"
@@ -54,15 +53,19 @@ export function renderHomebrewCask({ version, dmgSha256, repo = 'zhitongblog/sol
   end
 
   auto_updates true
-  depends_on macos: ">= :catalina"
+  depends_on :macos
 
   app "SoloMD.app"
 
   zap trash: [
+    "~/Library/Application Scripts/app.solomd.quicklook",
     "~/Library/Application Support/app.solomd",
     "~/Library/Caches/app.solomd",
+    "~/Library/Containers/app.solomd.quicklook",
+    "~/Library/HTTPStorages/app.solomd.binarycookies",
     "~/Library/Preferences/app.solomd.plist",
     "~/Library/Saved Application State/app.solomd.savedState",
+    "~/Library/WebKit/app.solomd",
   ]
 end
 `;

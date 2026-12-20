@@ -9,6 +9,7 @@ export const uk: I18n = {
   starPrompt: {
     message: 'Подобається SoloMD? Зірка на GitHub допомагає іншим його знайти — він безкоштовний, і його робить одна людина.',
     action: '★ Зірка на GitHub',
+    dismiss: "Більше не показувати",
   },
   menubar: {
     unfoldAll: "Розгорнути все",

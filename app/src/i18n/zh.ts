@@ -10,6 +10,7 @@ export const zh: I18n = {
   starPrompt: {
     message: '觉得 SoloMD 好用？去 GitHub 点个 Star 吧——它由一个人开发、免费开源，Star 能让更多人发现它。',
     action: '★ 去点 Star',
+    dismiss: "不再提示",
   },
   menubar: {
     unfoldAll: "全部展开",

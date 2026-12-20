@@ -11,6 +11,7 @@ export const pt: I18n = {
   starPrompt: {
     message: 'Está gostando do SoloMD? Uma estrela no GitHub ajuda outras pessoas a encontrá-lo — é gratuito e feito por uma única pessoa.',
     action: '★ Estrela no GitHub',
+    dismiss: "Não mostrar novamente",
   },
   menubar: {
     unfoldAll: "Expandir tudo",

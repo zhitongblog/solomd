@@ -1,0 +1,193 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import Giscus from '../../components/Giscus.astro';
+
+const lang = 'en' as const;
+---
+
+<Layout
+  title="Lessons from 158k downloads: lossless Markdown mindmaps, E2EE sync vs WebDAV MOVE, and strict Tauri CSP"
+  description="Four concrete engineering problems from building SoloMD to v5.6.5 across 5 platforms: line-range lossless whole-note mindmaps, AEAD AAD vs server-side MOVE, blob: ES module scripting without unsafe-eval, and a 318px CodeMirror 6 scroll-sync bug."
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <article class="container blog-article">
+      <nav class="breadcrumbs">
+        <a href="/">Home</a> / <a href="/blog/">Blog</a> / <span>v5.6 Engineering Notes</span>
+      </nav>
+      <time>2026-12-20</time>
+      <h1>Lessons from 158k downloads: lossless mindmaps, E2EE sync vs server-side MOVE, and strict Tauri CSP</h1>
+      <p class="lead">
+        SoloMD recently passed <strong>158,000+ GitHub Release downloads</strong> across macOS, Windows, Linux, iOS, and Android.
+        Once a local-first Markdown editor stops being a weekend prototype and starts living on real people's 500-note vaults, the hard bugs are rarely about Markdown syntax — they live at the seams between parsers, cryptography, WebView security policies, and virtualized viewports.
+        Here are four engineering problems we hit in the v5.6 cycle and the exact trade-offs we shipped.
+      </p>
+
+      <h2>1. Lossless whole-note mindmap editing without corrupting Markdown</h2>
+      <p>
+        Standard Markmap fences (<code>```markmap</code>) are easy to edit graphically: the entire fence body is a pure bullet tree, so you can parse it into an AST, mutate the tree, and re-serialize the whole block.
+      </p>
+      <p>
+        Users asked for something much harder: <em>"Press one shortcut on any existing Markdown document and view/edit the whole note as a mindmap."</em>
+        The catch is obvious the moment you try a naive serialize-back approach: a real note contains YAML frontmatter, prose paragraphs, GFM tables, fenced code blocks, callouts, images, and <code>$$...$$</code> LaTeX blocks tucked underneath headings. Re-serializing from a mindmap tree would silently shred everything that isn't a heading or list item.
+      </p>
+      <p>
+        In <code>app/src/lib/note-mindmap.ts</code>, we treated the mindmap not as a serializer, but as a <strong>line-range patcher</strong>. Every parsed node records three exact 1-based line numbers:
+      </p>
+      <ul>
+        <li><code>line</code>: the heading or list item's own source line, plus its exact raw <code>prefix</code> (e.g. <code>## </code> or <code>  - [x] </code>).</li>
+        <li><code>contentEndLine</code>: the last non-blank line belonging to that node's subtree (including prose, code fences, and tables inside the section).</li>
+        <li><code>sectionEndLine</code>: the full section span up to the next sibling or parent boundary, including trailing blank lines.</li>
+      </ul>
+      <p>
+        Renaming a node touches <em>only</em> line <code>node.line</code> while preserving its original prefix. Toggling a checkbox flips only <code>[ ]</code> ↔ <code>[x]</code>. Reordering or reparenting a branch slices <code>[line .. sectionEndLine]</code> verbatim and adjusts heading depth or list indentation on outline lines alone — skipping fenced code interiors. Frontmatter, tables, LaTeX, and prose move along untouched byte-for-byte.
+      </p>
+
+      <h2>2. Server-side WebDAV / Baidu MOVE vs. AEAD authenticated encryption</h2>
+      <p>
+        One of the loudest sync complaints came from users reorganizing folders with hundreds of megabytes of local images: renaming <code>Projects/Draft</code> to <code>Archive/2026</code> caused our sync engine to delete the old remote directory and re-upload every unchanged file from scratch.
+      </p>
+      <p>
+        The fix for plaintext sync in <code>app/src-tauri/src/webdav_sync.rs</code> was straightforward: match removed paths against newly added paths by SHA-256 content hash, detect whole-directory renames where every child shares the same prefix shift, and issue an RFC 4918 WebDAV <code>MOVE</code> (with <code>Overwrite: F</code> so we never clobber an untracked remote directory) or Baidu Netdisk's <code>filemanager</code> <code>rename</code>/<code>move</code> API. If a server returns <code>405</code>/<code>501</code> or times out, we cleanly fall back to normal <code>PUT</code>.
+      </p>
+      <p>
+        Then our security audit caught a trap that would have silently bricked encrypted vaults:
+      </p>
+      <blockquote>
+        In SoloMD's end-to-end encrypted mode (<code>Argon2id + XChaCha20-Poly1305</code>), every <code>.enc</code> file binds its relative vault path (<code>local_rel</code>) into both the AEAD Associated Data (AAD) and nonce derivation — preventing a compromised server from swapping two encrypted files without detection.
+      </blockquote>
+      <p>
+        If you issue a server-side <code>MOVE</code> on <code>Projects/Draft/note.md.enc</code> → <code>Archive/2026/note.md.enc</code>, the ciphertext on the server still authenticates against <code>Projects/Draft/note.md</code>! The next device that pulls <code>Archive/2026/note.md.enc</code> tries to decrypt with the new path as AAD and fails authentication.
+      </p>
+      <p>
+        Our rule is now enforced in both code and unit tests: <strong>encrypted mode never uses server-side <code>MOVE</code></strong> — renamed encrypted files intentionally re-encrypt under the new path's AAD, while plaintext WebDAV and Baidu Netdisk vaults get zero-reupload instant folder moves.
+      </p>
+
+      <h2>3. Running user JavaScript snippets under strict Tauri CSP (zero <code>unsafe-eval</code>)</h2>
+      <p>
+        In v5.6 we added programmable JavaScript snippets so power users can automate frontmatter, formatting, or custom modal dialogs inside SoloMD. The first prototype compiled user code with <code>new AsyncFunction('api', 'solomd', 'ctx', body)</code>. It worked great in Vite dev mode — and exploded immediately in production Tauri builds.
+      </p>
+      <p>
+        Why? SoloMD's production Content Security Policy is intentionally strict: <code>script-src 'self' 'unsafe-inline' blob:</code> — <strong>no <code>'unsafe-eval'</code></strong>. We refused to weaken CSP across the entire app just to run snippets.
+      </p>
+      <p>
+        The clean workaround in <code>app/src/lib/snippet-script.ts</code> uses native ES module loading over a short-lived <code>blob:</code> URL:
+      </p>
+      <pre><code>export function buildSnippetScriptModuleSource(source: string): string &#123;
+  return `export default async function (api, solomd, ctx) &#123;\n$&#123;source&#125;\n;`
+    + `return typeof main === 'function' ? await main(api, ctx) : undefined;\n&#125;\n`;
+&#125;
+
+const blob = new Blob([moduleSource], &#123; type: 'text/javascript' &#125;);
+const url = URL.createObjectURL(blob);
+try &#123;
+  const mod = await import(/* @vite-ignore */ url);
+  return mod.default;
+&#125; finally &#123;
+  URL.revokeObjectURL(url);
+&#125;</code></pre>
+      <p>
+        Because <code>blob:</code> is already permitted by our CSP for Web Workers and dynamic assets, this compiles and executes cleanly across WebView2 (Windows), WKWebView (macOS/iOS), WebKitGTK (Linux), and Android WebView — with zero <code>'unsafe-eval'</code> and immediate URL revocation in <code>finally</code>. Custom snippet UIs run inside sandboxed <code>&lt;iframe srcdoc&gt;</code> dialogs (never <code>allow-same-origin</code>) talking to the host solely through <code>postMessage</code>.
+      </p>
+
+      <h2>4. Hunting a deterministic <code>-318px</code> CodeMirror 6 split-scroll bug</h2>
+      <p>
+        Our macOS end-to-end regression suite runs a split-pane scroll-sync test (<code>D01b</code>) that probes 10 editor-driven and 10 preview-driven positions on a mixed long document (headings, nested lists, code fences, tables). For weeks, 19 of 20 probes passed within 1px — and probe #8 (<code>Section 30</code>) failed deterministically by <strong><code>-318px</code></strong>.
+      </p>
+      <p>
+        Tracing it frame-by-frame revealed a subtle race with CodeMirror 6's virtualized <code>HeightMap</code>:
+      </p>
+      <ol>
+        <li><code>onPreviewScroll</code> computed the target Y using <code>view.lineBlockAt(line).top</code> — which relies on CodeMirror's <em>estimated</em> line heights for off-screen wrapped paragraphs — and jumped <code>editor.scrollTop</code> to <code>12144px</code>.</li>
+        <li>Setting <code>editor.scrollTop</code> queued CodeMirror's own <code>requestMeasure()</code> animation frame <em>after</em> our scroll handler's <code>requestAnimationFrame</code>.</li>
+        <li>On frame 1, our callback ran <em>first</em>, saw <code>|desired - scrollTop| &lt; 1.5px</code>, and exited early. One millisecond later on the exact same frame, CodeMirror measured the newly visible 7-line wrapped paragraph above line 252, grew <code>scrollHeight</code> by <code>+504px</code>, and scroll-anchoring shoved <code>editor.scrollTop</code> to <code>12453px</code> (+309px drift) with nobody left watching on frame 2.</li>
+      </ol>
+      <p>
+        Three small changes in <code>PaneContent.vue</code> eliminated both the drift and a separate 8px systematic offset:
+      </p>
+      <ul>
+        <li>Added the missing <code>+8px</code> top-margin alignment to <code>onEditorScroll</code> so it matches <code>getViewLine()</code> and <code>onPreviewScroll()</code> (bringing editor-driven gaps from <code>-9px</code> down to <code>0–2px</code>).</li>
+        <li>Replaced the single boolean <code>syncGuard</code> with a directional <code>syncGuardOwner: 'editor' | 'preview' | null</code> guarded by a monotonic sequence counter, so rapid wheel scrolling in the active pane never drops its own events while still blocking reverse echoes.</li>
+        <li>Kept the 3-frame post-measure settle pass running through all 3 <code>rAF</code> frames (cancelled immediately on unmount or reverse scroll) so frame 2 catches CodeMirror's post-measure HeightMap shift. Result: all 20 positions now pass within <strong>0–2px</strong> (<code>[1,0,0,1,0,1,0,1,0,1]</code>).</li>
+      </ul>
+
+      <h2>Bonus: Where memory actually goes in a Tauri Markdown app</h2>
+      <p>
+        People often ask whether rewriting a Tauri app's frontend or switching away from Rust would dramatically cut RAM. We profiled a live macOS SoloMD session with <code>vmmap</code>:
+      </p>
+      <ul>
+        <li><strong>Total resident footprint (~361 MB)</strong> across 4 processes</li>
+        <li><strong>Rust main process:</strong> ~35 MB (file watcher, workspace index, SQLite/FTS, sync engine, IPC)</li>
+        <li><strong>WKWebView Networking + GPU helpers:</strong> ~34 MB combined</li>
+        <li><strong>WKWebView WebContent:</strong> ~292 MB — of which ~191 MB is CoreAnimation / GPU backing layers and ~82 MB is WebKit allocator overhead; the actual JavaScript heap is under 10 MB.</li>
+      </ul>
+      <p>
+        The takeaway is humbling: when your UI runs inside a system WebView, 80% of memory is compositor backing surfaces and WebKit internals, not your Rust code or JS heap. The highest-leverage wins are lazy-loading heavy editors (Excalidraw, tldraw, KaTeX, Mermaid), keeping DOM node counts bounded, and avoiding needless full-document re-renders — which is where we're investing next.
+      </p>
+
+      <p class="thanks-row">
+        Source code (MIT): <a href="https://github.com/zhitongblog/solomd">github.com/zhitongblog/solomd</a> ·
+        Release notes: <a href="/whats-new/">What's New (v5.6.5)</a> ·
+        Docs: <a href="/docs/">Help Center</a> ·
+        Issues &amp; feedback: <a href="https://github.com/zhitongblog/solomd/issues">GitHub Issues</a>
+      </p>
+    </article>
+    <Giscus lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .blog-article { max-width: 820px; padding: 40px 20px 80px; }
+  .breadcrumbs { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+  .breadcrumbs a { color: inherit; }
+  .blog-article time { font-size: 13px; color: var(--text-muted); }
+  .blog-article h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); line-height: 1.16; margin: 8px 0 22px; }
+  .blog-article h2 { font-size: clamp(1.35rem, 2.5vw, 1.7rem); margin: 44px 0 14px; }
+  .blog-article .lead { font-size: 1.12rem; color: var(--text-muted); line-height: 1.65; margin-bottom: 24px; }
+  .blog-article p { line-height: 1.78; margin: 12px 0; }
+  .blog-article ul, .blog-article ol { padding-left: 22px; margin: 12px 0 18px; }
+  .blog-article li { margin: 7px 0; line-height: 1.72; }
+  .blog-article blockquote {
+    margin: 20px 0;
+    padding: 14px 18px;
+    border-left: 3px solid var(--accent);
+    background: var(--bg-soft);
+    border-radius: 0 8px 8px 0;
+    line-height: 1.7;
+  }
+  .blog-article code {
+    background: var(--bg-soft);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.9em;
+    font-family: var(--font-mono);
+    color: var(--accent-deep);
+  }
+  .blog-article pre {
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 16px 0 22px;
+  }
+  .blog-article pre code {
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    font-size: 0.88rem;
+    line-height: 1.6;
+  }
+  .blog-article a:not(.btn) { color: var(--accent); }
+  .thanks-row {
+    margin-top: 52px;
+    padding-top: 22px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+</style>

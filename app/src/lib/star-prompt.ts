@@ -3,7 +3,8 @@
  * after SoloMD has been opened on several different days — someone who keeps
  * coming back has an opinion worth asking for; someone on day one does not.
  *
- * Pure state in, state out; App.vue owns storage and the toast.
+ * Pure state in, state out; App.vue owns storage and renders the quiet
+ * StarPromptBanner (or triggers Apple's native review sheet on App Store builds).
  */
 
 export interface StarPromptState {
@@ -11,7 +12,7 @@ export interface StarPromptState {
   first: string;
   /** Distinct days the app was opened, most recent last (capped). */
   days: string[];
-  /** The prompt has been shown — never again. */
+  /** The prompt has been acknowledged/dismissed — never again. */
   shown: boolean;
 }
 
@@ -34,4 +35,17 @@ export function shouldPrompt(state: StarPromptState, today: string): boolean {
     state.days.length >= STAR_PROMPT_MIN_DAYS &&
     daysBetween(state.first, today) >= STAR_PROMPT_MIN_AGE_DAYS
   );
+}
+
+export function markPromptDismissed(state: StarPromptState | null, today: string): StarPromptState {
+  const base = state ?? { first: today, days: [today], shown: true };
+  return { ...base, shown: true };
+}
+
+export function shouldShowStarBanner(opts: {
+  open: boolean;
+  isAppStoreBuild: boolean;
+  telemetryNoticeAck: boolean;
+}): boolean {
+  return opts.open && !opts.isAppStoreBuild && opts.telemetryNoticeAck;
 }

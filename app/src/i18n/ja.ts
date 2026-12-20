@@ -9,6 +9,7 @@ export const ja: I18n = {
   starPrompt: {
     message: 'SoloMD を気に入っていただけましたか？GitHub のスターがほかの人に見つけてもらう一番の助けになります。個人開発の無料ソフトです。',
     action: '★ GitHub でスター',
+    dismiss: "今はしない",
   },
   menubar: {
     unfoldAll: "すべて展開",

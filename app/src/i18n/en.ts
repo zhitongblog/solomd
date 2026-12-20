@@ -9,6 +9,7 @@ export const en = {
   starPrompt: {
     message: 'Enjoying SoloMD? A GitHub star helps other people find it — it\'s made by one developer, and free.',
     action: '★ Star on GitHub',
+    dismiss: "Not now",
   },
   menubar: {
     unfoldAll: "Expand All",

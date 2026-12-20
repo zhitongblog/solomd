@@ -1,0 +1,193 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Header from '../../../components/Header.astro';
+import Footer from '../../../components/Footer.astro';
+import Giscus from '../../../components/Giscus.astro';
+
+const lang = 'zh' as const;
+---
+
+<Layout
+  title="15.8 万次下载之后：SoloMD v5.6 工程复盘 —— 无损整篇思维导图、端到端加密同步与严格 CSP 沙箱"
+  description="SoloMD 迭代至 v5.6.5（五端全覆盖、15.8 万+ GitHub Release 下载）过程中的四个真实工程难题复盘：基于行号区间的无损整篇思维导图、AEAD 认证加密与服务端 WebDAV MOVE 的冲突取舍、零 unsafe-eval 的 blob ES Module 脚本沙箱，以及一个确定性 -318px CodeMirror 6 分屏滚动跳变排查。"
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <article class="container blog-article">
+      <nav class="breadcrumbs">
+        <a href="/zh/">首页</a> / <a href="/zh/blog/">博客</a> / <span>v5.6 工程复盘</span>
+      </nav>
+      <time>2026-12-20</time>
+      <h1>15.8 万次下载之后：SoloMD v5.6 工程复盘</h1>
+      <p class="lead">
+        SoloMD 在 GitHub Release 上的累计下载量最近突破了 <strong>158,000 次</strong>（覆盖 macOS、Windows、Linux、iOS 与 Android 五端）。
+        当一款本地优先的 Markdown 编辑器走出玩具阶段、真正跑在大家几百上千篇笔记的真实目录里时，最棘手的工程问题往往已经不是 Markdown 语法本身，而是藏在<strong>解析器、密码学约束、WebView 安全策略和虚拟滚动视口</strong>的交界处。
+        这篇文章记录 v5.6 周期里我们踩过的四个硬核工程坑与最终取舍。
+      </p>
+
+      <h2>一、整篇笔记无损思维导图：为什么不能“解析成树再序列化回去”？</h2>
+      <p>
+        普通 <code>```markmap</code> 代码块的图形编辑其实不难：围栏里的内容本来就是一棵纯列表树，解析成 AST、改节点、再整块序列化写回即可。
+      </p>
+      <p>
+        但用户真正想要的是：<em>“对任意一篇正在写的普通 Markdown 长文，按一个快捷键直接切成思维导图浏览和编辑。”</em>
+        只要试过“整篇解析成树再序列化写回”，立刻就会撞墙：真实笔记里有 YAML Frontmatter、长段落正文、GFM 表格、围栏代码块、Callout 提示块、图片和 <code>$$...$$</code> 数学公式——它们都挂在标题下面。如果从导图树重新序列化，所有非大纲内容都会瞬间蒸发。
+      </p>
+      <p>
+        因此在 <code>app/src/lib/note-mindmap.ts</code> 中，我们把整篇导图做成了<strong>精确行号区间的原地补丁器（Line-Range Patcher）</strong>。解析器为每个节点记录三个 1-based 精确行号：
+      </p>
+      <ul>
+        <li><code>line</code>：当前标题或列表项本身的行号，以及它精确的原始前缀 <code>prefix</code>（例如 <code>## </code> 或 <code>  - [x] </code>）。</li>
+        <li><code>contentEndLine</code>：该节点子树所拥有的最后一个非空行（完整包含其下的正文、代码块与表格）。</li>
+        <li><code>sectionEndLine</code>：直到下一个同级或上级节点边界的完整节区末尾（含尾部空行）。</li>
+      </ul>
+      <p>
+        重命名节点时只改 <code>node.line</code> 这一行且原样保留前缀；勾选待办只翻转 <code>[ ]</code> ↔ <code>[x]</code>；拖拽重排或升降级分支时，整段搬运 <code>[line .. sectionEndLine]</code>，仅调整大纲行的标题级别或列表缩进，并显式跳过代码块围栏内部。Frontmatter、表格、公式与正文一字节都不丢。
+      </p>
+
+      <h2>二、WebDAV / 百度网盘服务端 MOVE 与端到端加密 AEAD 的隐蔽冲突</h2>
+      <p>
+        多端同步用户吐槽最多的一类体验问题是整理文件夹：把包含几百 MB 附件的 <code>Projects/Draft</code> 重命名为 <code>Archive/2026</code> 后，传统同步会把旧目录全删、再把所有未改动的文件重新上传一遍。
+      </p>
+      <p>
+        在 <code>app/src-tauri/src/webdav_sync.rs</code> 中，我们为明文同步补上了服务端移动优化：通过 SHA-256 内容哈希匹配本地删除与新增路径，识别出前缀一致的整目录重命名后，直接调用 RFC 4918 WebDAV <code>MOVE</code>（携带 <code>Overwrite: F</code>，绝不覆盖远端未追踪目录）或百度网盘 <code>filemanager</code> 的 <code>rename</code> / <code>move</code> 接口；遇到不支持 <code>MOVE</code> 的服务端（<code>405</code>/<code>501</code>）或网络超时，自动无痛回退为常规 <code>PUT</code> 上传。
+      </p>
+      <p>
+        但在做安全审计时，我们拦下了一个足以把加密库直接写坏的致命陷阱：
+      </p>
+      <blockquote>
+        在 SoloMD 的端到端加密模式（<code>Argon2id + XChaCha20-Poly1305</code>）中，每个 <code>.enc</code> 密文都把相对路径 <code>local_rel</code> 绑定进了 AEAD 的附加认证数据（AAD）与 nonce 派生中——用于防止恶意网盘服务端偷换两个密文文件的位置。
+      </blockquote>
+      <p>
+        如果对加密库直接执行服务端 <code>MOVE</code>，把 <code>Projects/Draft/note.md.enc</code> 移到 <code>Archive/2026/note.md.enc</code>，密文本身绑定的 AAD 依然是旧路径！另一台设备拉取新路径的密文并按新路径解密时，AEAD 认证必然直接报错。
+      </p>
+      <p>
+        因此这条不变量被写进了代码和 Rust 单元测试：<strong>加密模式刻意跳过服务端 <code>MOVE</code></strong>，重命名后按新路径 AAD 重新加密上传；明文 WebDAV 与百度网盘则享受零重传秒级目录移动。同时在对抗评审中我们还顺手抓出并修复了一处百度网盘网络异常日志可能打印带 <code>access_token</code> 查询串的问题，所有同步错误输出强制经过脱敏函数。
+      </p>
+
+      <h2>三、在 Tauri 严格 CSP 下安全运行用户 JS 脚本（零 <code>unsafe-eval</code>）</h2>
+      <p>
+        v5.6 引入了可编程 JavaScript 脚本片段，方便高频用户一键批处理 Frontmatter、格式化选中文本或弹出自定义交互表单。最初原型用 <code>new AsyncFunction('api', 'solomd', 'ctx', body)</code> 在 Vite 开发模式跑得飞快，一进 Tauri 正式包立刻被拦死。
+      </p>
+      <p>
+        原因是 SoloMD 生产环境的 CSP 刻意禁用了 <code>'unsafe-eval'</code>（仅保留 <code>script-src 'self' 'unsafe-inline' blob:</code>），我们绝不愿为了脚本功能给整个应用开安全口子。
+      </p>
+      <p>
+        最终在 <code>app/src/lib/snippet-script.ts</code> 里采用的方案非常干净：将用户脚本文本包装为标准 ES Module，塞进短生命周期的 <code>blob:</code> URL，通过原生动态 <code>import()</code> 编译执行，并在 <code>finally</code> 中立刻吊销 URL：
+      </p>
+      <pre><code>export function buildSnippetScriptModuleSource(source: string): string &#123;
+  return `export default async function (api, solomd, ctx) &#123;\n$&#123;source&#125;\n;`
+    + `return typeof main === 'function' ? await main(api, ctx) : undefined;\n&#125;\n`;
+&#125;
+
+const blob = new Blob([moduleSource], &#123; type: 'text/javascript' &#125;);
+const url = URL.createObjectURL(blob);
+try &#123;
+  const mod = await import(/* @vite-ignore */ url);
+  return mod.default;
+&#125; finally &#123;
+  URL.revokeObjectURL(url);
+&#125;</code></pre>
+      <p>
+        这套方案在 Windows WebView2、macOS/iOS WKWebView、Linux WebKitGTK 与 Android WebView 上完全通用，无需放开 <code>'unsafe-eval'</code>；自定义交互窗口则隔离在禁用 <code>allow-same-origin</code> 的 <code>&lt;iframe srcdoc&gt;</code> 沙箱中，仅通过 <code>postMessage</code> 与宿主通信。
+      </p>
+
+      <h2>四、追查一个确定性 <code>-318px</code> 的 CodeMirror 6 分屏滚动跳变</h2>
+      <p>
+        我们的 macOS 端到端回归套件里有一项分屏双向滚动同步用例（<code>D01b</code>）：在一篇混合长文档（标题、嵌套列表、代码块、表格）上分别从编辑区和预览区各测 10 个位置，要求双栏误差在 20px 以内。之前一直有个诡异现象：19 个点全部稳定在 0–1px，唯独预览区第 8 个点（<code>Section 30</code>）每次都稳定偏出 <strong><code>-318px</code></strong>。
+      </p>
+      <p>
+        逐帧打印 <code>requestAnimationFrame</code> 后，真相水落石出——这是 CodeMirror 6 虚拟视口 <code>HeightMap</code> 的经典帧序竞态：
+      </p>
+      <ol>
+        <li><code>onPreviewScroll</code> 根据 <code>view.lineBlockAt(line).top</code> 算目标位置并把 <code>editor.scrollTop</code> 跳到 <code>12144px</code>；但此时该区域尚未进入过视口，CodeMirror 返回的是未测量的<strong>估算高度</strong>。</li>
+        <li>赋值 <code>editor.scrollTop</code> 触发了编辑器的 <code>scroll</code> 事件，CodeMirror 的 <code>requestMeasure()</code> 帧回调排在了我们自己的 <code>requestAnimationFrame</code> <strong>之后</strong>。</li>
+        <li>第 1 帧时，我们的校验回调先跑，看到误差不到 <code>1.5px</code> 就提前退出了；紧接着在同一帧里晚 1 毫秒，CodeMirror 实际测量了刚进入视口的 7 行自动换行段落，把 <code>scrollHeight</code> 撑大了 <code>+504px</code>，浏览器滚动锚定把 <code>editor.scrollTop</code> 顺手推到了 <code>12453px</code>（多出 <code>+309px</code>），而此时已经没人会在第 2 帧把它拉回来了。</li>
+      </ol>
+      <p>
+        我们在 <code>PaneContent.vue</code> 里做了三处外科手术式修复：
+      </p>
+      <ul>
+        <li>给 <code>onEditorScroll</code> 补齐了与 <code>getViewLine()</code> / <code>onPreviewScroll()</code> 一致的 <code>+8px</code> 顶边距对齐，编辑区驱动的 10 个点误差直接从 <code>-9px</code> 降到 <code>0–2px</code>。</li>
+        <li>把单一布尔值 <code>syncGuard</code> 改为带单调递增序号的方向性锁 <code>syncGuardOwner: 'editor' | 'preview' | null</code>，避免同一侧连续滚轮事件被自己的锁误丢，同时彻底阻断反向回声。</li>
+        <li>让预览驱动后的 3 帧 <code>rAF</code> 收敛校验走完 3 帧（卸载或切换驱动侧时立即取消），第 2 帧稳稳接住 CodeMirror 的测量位移。实测双栏 20 个点位误差全部压进 <strong>0–2px</strong>（预览区 10 点误差：<code>[1,0,0,1,0,1,0,1,0,1]</code>）。</li>
+      </ul>
+
+      <h2>附记：用 <code>vmmap</code> 实测 Tauri Markdown 应用的内存到底去哪了</h2>
+      <p>
+        社区经常讨论“换个后端语言或者把 Rust 再压榨一下能不能把内存砍半”。我们在 macOS 上对真实运行的 SoloMD 实例跑了一次 <code>vmmap</code> 采样：
+      </p>
+      <ul>
+        <li><strong>四进程合计常驻内存（约 361 MB）</strong></li>
+        <li><strong>Rust 主进程：</strong>约 35 MB（文件监听、工作区索引、FTS/RAG、同步引擎与 IPC）</li>
+        <li><strong>WKWebView Networking + GPU 辅助进程：</strong>合计约 34 MB</li>
+        <li><strong>WKWebView WebContent：</strong>约 292 MB —— 其中约 191 MB 是 CoreAnimation / 图形合成层显存表面，约 82 MB 是 WebKit 自身分配器开销，真正的 JS 堆不到 10 MB。</li>
+      </ul>
+      <p>
+        数据非常诚实：在系统 WebView 架构下，80% 的内存都在图形合成表面和 WebKit 内部，而不是 Rust 后端或 JS 堆。真正高 ROI 的内存优化方向，是重型编辑组件（Excalidraw、tldraw、KaTeX、Mermaid）的按需懒加载、限制长文档 DOM 节点数与减少不必要的整页重排——这也是我们接下来持续投入的重点。
+      </p>
+
+      <p class="thanks-row">
+        开源仓库（MIT）：<a href="https://github.com/zhitongblog/solomd">github.com/zhitongblog/solomd</a> ·
+        更新日志：<a href="/zh/whats-new/">What's New (v5.6.5)</a> ·
+        帮助中心：<a href="/zh/docs/">使用文档</a> ·
+        问题与建议：<a href="https://github.com/zhitongblog/solomd/issues">GitHub Issues</a>
+      </p>
+    </article>
+    <Giscus lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .blog-article { max-width: 820px; padding: 40px 20px 80px; }
+  .breadcrumbs { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+  .breadcrumbs a { color: inherit; }
+  .blog-article time { font-size: 13px; color: var(--text-muted); }
+  .blog-article h1 { font-size: clamp(1.9rem, 4vw, 2.7rem); line-height: 1.18; margin: 8px 0 22px; }
+  .blog-article h2 { font-size: clamp(1.35rem, 2.5vw, 1.7rem); margin: 44px 0 14px; }
+  .blog-article .lead { font-size: 1.12rem; color: var(--text-muted); line-height: 1.68; margin-bottom: 24px; }
+  .blog-article p { line-height: 1.82; margin: 12px 0; }
+  .blog-article ul, .blog-article ol { padding-left: 22px; margin: 12px 0 18px; }
+  .blog-article li { margin: 7px 0; line-height: 1.76; }
+  .blog-article blockquote {
+    margin: 20px 0;
+    padding: 14px 18px;
+    border-left: 3px solid var(--accent);
+    background: var(--bg-soft);
+    border-radius: 0 8px 8px 0;
+    line-height: 1.75;
+  }
+  .blog-article code {
+    background: var(--bg-soft);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.9em;
+    font-family: var(--font-mono);
+    color: var(--accent-deep);
+  }
+  .blog-article pre {
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 16px 0 22px;
+  }
+  .blog-article pre code {
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    font-size: 0.88rem;
+    line-height: 1.6;
+  }
+  .blog-article a:not(.btn) { color: var(--accent); }
+  .thanks-row {
+    margin-top: 52px;
+    padding-top: 22px;
+    border-top: 1px solid var(--border);
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+</style>
