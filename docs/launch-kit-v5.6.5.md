@@ -14,10 +14,15 @@ SoloMD 已有 1,975 Stars，远超 Homebrew 官方 75 Star 收录门槛。严格
 
 ### 1b. 已提交的外部榜单与推荐通道（2026-12-20）
 - **HelloGitHub 月刊推荐**：https://github.com/521xueweihan/HelloGitHub/issues/5153
-- **awesome-mac（80k+ Stars，5 语种 README 同步提交）**：https://github.com/jaywcjlove/awesome-mac/pull/6326
-- **open-source-mac-os-apps（45k+ Stars）**：https://github.com/serhii-londar/open-source-mac-os-apps/pull/3134
-- **awesome-mcp-servers**：https://github.com/punkpeye/awesome-mcp-servers/pull/15034 （已开启）
-- **awesome-rust**：已收录（PR #2387 已合入）
+- **jaywcjlove/awesome-mac（80k+ Stars，5 语种 README）**：https://github.com/jaywcjlove/awesome-mac/pull/6326
+- **dkhamsing/open-source-ios-apps（54k+ Stars，iPhone & iPad）**：https://github.com/dkhamsing/open-source-ios-apps/pull/2660
+- **serhii-londar/open-source-mac-os-apps（45k+ Stars）**：https://github.com/serhii-londar/open-source-mac-os-apps/pull/3134
+- **punkpeye/awesome-mcp-servers（99k+ Stars）**：https://github.com/punkpeye/awesome-mcp-servers/pull/15034
+- **yzfly/Awesome-MCP-ZH（7.9k+ Stars，中文 MCP 生态）**：https://github.com/yzfly/Awesome-MCP-ZH/pull/1801
+- **0PandaDEV/awesome-windows（3.3k+ Stars）**：https://github.com/0PandaDEV/awesome-windows/pull/403
+- **tehtbl/awesome-note-taking（1k+ Stars，开源笔记专榜）**：https://github.com/tehtbl/awesome-note-taking/pull/244
+- **microsoft/winget-pkgs**：https://github.com/microsoft/winget-pkgs/pull/512299 （已合入）
+- **rust-unofficial/awesome-rust**：已收录（PR #2387 已合入）
 
 ### 1c. 已上线双语硬核工程复盘博客（可直接投 HN / Lobste.rs / LINUX DO / V2EX）
 - **English (HN / Lobste.rs / Reddit)**：https://solomd.app/blog/v5-6-engineering-notes/

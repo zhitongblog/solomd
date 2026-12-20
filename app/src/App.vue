@@ -9,7 +9,14 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { documentDir } from '@tauri-apps/api/path';
 import { openPath, openUrl } from '@tauri-apps/plugin-opener';
-import { markPromptDismissed, recordDay, shouldPrompt, type StarPromptState } from './lib/star-prompt';
+import {
+  markPromptDismissed,
+  parseStarPromptState,
+  recordDay,
+  recordPromptImpression,
+  shouldPrompt,
+  type StarPromptState,
+} from './lib/star-prompt';
 import { readText as readClipboardText } from '@tauri-apps/plugin-clipboard-manager';
 import { setMarkdownHardBreaks, setMarkdownAutoNumberHeadings, setMarkdownSmartQuotes } from './lib/markdown';
 import { openNewWindow } from './lib/new-window';
@@ -1715,7 +1722,7 @@ function scheduleStarPrompt() {
   const today = new Date().toISOString().slice(0, 10);
   let state: StarPromptState | null = null;
   try {
-    state = JSON.parse(localStorage.getItem(STAR_PROMPT_KEY) || 'null');
+    state = parseStarPromptState(localStorage.getItem(STAR_PROMPT_KEY));
   } catch {
     state = null;
   }
@@ -1732,11 +1739,12 @@ function scheduleStarPrompt() {
     starPromptTimer = null;
     // Re-read storage after the 60s wait so a dismissal from another window or
     // session never gets overridden or fires a duplicate review sheet.
+    const nowDay = new Date().toISOString().slice(0, 10);
     try {
-      const latest = JSON.parse(localStorage.getItem(STAR_PROMPT_KEY) || 'null') as StarPromptState | null;
+      const latest = parseStarPromptState(localStorage.getItem(STAR_PROMPT_KEY));
       if (latest) {
         starPromptState = latest;
-        if (latest.shown) return;
+        if (!shouldPrompt(latest, nowDay)) return;
       }
     } catch {
       /* ignore storage read error */
@@ -1749,10 +1757,17 @@ function scheduleStarPrompt() {
       void invoke('request_store_review').catch(() => {});
       return;
     }
+    // Never stack with TelemetryBanner or consume an impression while it is up.
+    if (!settings.telemetryNoticeAck) return;
     // Non-App-Store desktop builds show a quiet, persistent one-line banner
-    // (StarPromptBanner.vue) instead of a 20s toast that vanishes unseen while
-    // the user is typing. `shown: true` is persisted only when the user clicks
-    // Star or Dismiss.
+    // (StarPromptBanner.vue) for at most STAR_PROMPT_MAX_IMPRESSIONS (3)
+    // sessions total, and retire permanently on any click or once the cap hits.
+    starPromptState = recordPromptImpression(starPromptState, nowDay);
+    try {
+      localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify(starPromptState));
+    } catch {
+      return;
+    }
     starPromptBannerOpen.value = true;
   }, 60_000);
 }
