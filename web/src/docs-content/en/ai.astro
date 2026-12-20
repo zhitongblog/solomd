@@ -28,7 +28,8 @@ const { lang = 'en' } = Astro.props;
 
       <h2>Agent Panel: chat with your vault</h2>
       <ul>
-        <li>Open the right-sidebar <strong>Agent</strong> pane (requires an open workspace folder). Streamed multi-turn chat; every tool call the agent makes — reading a note, searching, writing — shows as an inline card.</li>
+        <li>Open the right-sidebar <strong>Agent</strong> pane (requires an open workspace folder). Switch saved multi-model profiles on the fly across <strong>Ask / Edit / Agent</strong> modes, mention specific files with <code>@note</code>, inspect collapsible reasoning cards, and tune thinking effort.</li>
+        <li>Streamed multi-turn chat; every tool call the agent makes — reading a note, searching, writing — shows as an inline card.</li>
         <li><strong>Writes are off by default.</strong> Enable “allow write” explicitly; a tool-loop cap keeps runs bounded.</li>
         <li><strong>Insert</strong> drops a reply into the active note at the cursor; <strong>Copy</strong> takes it to the clipboard.</li>
         <li>Every run is recorded — the <strong>Trace View</strong> replays what the agent read and changed, and Git history lets you roll any change back.</li>
@@ -43,7 +44,7 @@ const { lang = 'en' } = Astro.props;
 
       <h2>Inline writing tools</h2>
       <ul>
-        <li><strong>AI rewrite</strong> — select text, press <kbd>Ctrl/⌘ J</kbd>, choose a rewrite (polish, shorten, translate, fix grammar…). The result replaces the selection; undo works normally.</li>
+        <li><strong>AI rewrite</strong> — select text, press <kbd>Ctrl/⌘ J</kbd> to open the rewrite popup anchored right beside your selection with presets, quick commands, custom prompts, and IME-safe mnemonic access keys. The result replaces the selection; undo works normally.</li>
         <li><strong>CJK proofread</strong> — flags common Chinese typos with one-click fixes.</li>
       </ul>
 

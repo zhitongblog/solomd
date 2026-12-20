@@ -1,0 +1,6 @@
+Neu in SoloMD 5.6.5:
+- Wichtige Korrekturen: Behebt einen Initialisierungsfehler im Einstellungsdialog, der Einstellungen, Über und Hilfe blockieren konnte; korrigiert das Windows-MSI-Updater-Skript; schwärzt Baidu-Netdisk-Token in Synchronisierungsprotokollen.
+- Globale Aufgaben-Mindmap: Öffnen Sie direkt aus dem Aufgabenbereich eine interaktive Mindmap (Notiz -> H1–H3 -> Aufgaben -> Unteraufgaben) mit Balanciert-/Rechts-Layout, Zoom/Pan, Zweigfaltung, Live-Support für ungespeicherte Tabs und Klick-Sprung.
+- CSP-sichere Snippet-Skripte & CM6-Dialog: Skript-Snippets laufen über CSP-konforme Blob-ES-Module; der Snippet-Editor ist verschiebbar, größenveränderbar mit gespeicherter Größe und nutzt CodeMirror 6 mit JS/Markdown-Hervorhebung.
+- Serverseitiges Umbenennen/Verschieben für Baidu Netdisk: Ordner- und Dateiumbenennungen laufen ohne erneutes Hochladen unveränderter Dateien.
+- Schreib- & Whiteboard-Verbesserungen: KI-Umschreiben-Popup direkt neben der Auswahl mit IME-sicheren Tasten; Esc beendet den Inline-tldraw-Bearbeitungsmodus; größerer Abstand der schwebenden Tabellenleiste.

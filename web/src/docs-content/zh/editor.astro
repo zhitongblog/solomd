@@ -21,10 +21,12 @@ const { lang = 'en' } = Astro.props;
         <li><strong>数学公式（KaTeX &amp; LaTeX）</strong>：同时支持行内 <code>$…$</code> / <code>\(…\)</code> 与块级 <code>$$…$$</code> / <code>\[…\]</code>。</li>
         <li><strong>Mermaid v11 与 PlantUML 图表</strong>：代码块自动渲染为矢量图表，自动容错带括号/冒号的流程图节点标签，并支持图表内超链接悬停提示。</li>
         <li><strong>图片（含防盗链外链与列表/引用内图片）</strong>：支持本地相对路径、Windows 反斜杠路径、引用式图片以及百度文心/Gitee 等防盗链网络图片直接渲染。</li>
-        <li><strong>GitHub 提示块与内嵌 HTML</strong>：<code>&gt; [!NOTE]</code> / TIP / IMPORTANT / WARNING / CAUTION，以及块级与行内 HTML 标签。</li>
-        <li><strong>tldraw 手绘白板</strong>：输入 <code>```tldraw</code> 即可在笔记内直接画架构图或草图。</li>
-        <li><strong>Markmap 思维导图</strong>：<code>```markmap</code>（或 <code>```mm</code>）围栏渲染为思维导图，悬停点击 <strong>✎ 编辑思维导图</strong> 可在图形编辑器中编辑。见<a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a>。</li>
+        <li><strong>GitHub 提示块、容器提示块与内嵌 HTML</strong>：支持 <code>&gt; [!NOTE]</code> / TIP / IMPORTANT / WARNING / CAUTION 与 <code>:::alert-info</code> / <code>warning</code> / <code>tip</code> / <code>danger</code> 提示块，以及块级与行内 HTML 标签。</li>
+        <li><strong>交互式白板（tldraw 与 Excalidraw）</strong>：支持 <code>```tldraw</code>、<code>```excalidraw</code> 围栏及独立 <code>.excalidraw</code> 文件在笔记内直接画架构图或草图；行内 tldraw 编辑状态下按 <kbd>Esc</kbd> 即可干净退出回静态预览。</li>
+        <li><strong>Markmap 与整篇笔记思维导图视图</strong>：<code>```markmap</code>（或 <code>```mm</code>）围栏提供图形化编辑器，此外顶栏第 5 种视图模式<strong>思维导图</strong>（<kbd>Ctrl+Alt+Shift+V</kbd> / <kbd>⌘⌥⇧V</kbd>）可将整篇笔记无损渲染为可交互思维导图。见<a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a>。</li>
         <li><strong>绘图画布</strong>：<strong>插入 → 绘图…</strong> 打开快速手绘画布（手绘、长方形、正方形、圆），确认后以 PNG 图片插入笔记。</li>
+        <li><strong>全模式内容折叠（标题与代码块）</strong>：在 CodeMirror 实时编辑、Windows 纯文本块实时编辑及预览/阅读模式中支持 H1–H6 标题行内折叠与围栏代码块折叠，兼容跳转、同步滚动、搜索与复制。</li>
+        <li><strong>文档缩略图（Minimap）与预览整页翻页</strong>：编辑器右侧自带可调宽度（48–140px）文档缩略图（桌面端默认开启，预览/阅读模式可选开启），支持点击/拖动跳转与滚轮滚动；预览/阅读模式下 <kbd>PageUp</kbd>/<kbd>PageDown</kbd> 按整页翻页。</li>
       </ul>
 
       <h2>二、代码块高频技巧（很多人不知道的实用细节）</h2>
@@ -60,8 +62,9 @@ const { lang = 'en' } = Astro.props;
           <tr><th>复制为 Word</th><td>右键或编辑菜单 →「复制为 Word」，将排版、列表与原生公式一键粘贴进 Word / WPS。</td></tr>
           <tr><th>LanguageTool 语法检查</th><td>在「设置 → 语言与检查」中开启，支持多语种语法与文风检查（支持公共 API 或自建服务器）。</td></tr>
           <tr><th>中文校对與简繁转换</th><td>自动标出常见中英文混排标点错误与错别字（忽略文件名与省略号），支持一键简繁转换。</td></tr>
-          <tr><th>中英文标点自动转换</th><td>在「设置 → 编辑」中开启<strong>粘贴时自动转换中英文标点</strong>；或选中文字按 <kbd>Ctrl+Alt+;</kbd> / <kbd>Cmd+Alt+;</kbd>，按所选的中文或英文标点风格转换选区。代码、公式、链接与 frontmatter 会被保护。见<a href="/zh/docs/settings/">设置参考</a>。</td></tr>
-          <tr><th>片段与脚本片段</th><td>带变量的复用文本模板，以及可读写当前笔记的 JavaScript 脚本片段。见<a href="/zh/docs/snippets-scripts/">片段与脚本片段</a>。</td></tr>
+          <tr><th>中英文标点自动转换</th><td>在「设置 → 基础 → 编辑器」中可选开启<strong>粘贴时自动转换</strong>或<strong>输入时自动转换标点</strong>（默认关闭）；或选中文字按 <kbd>Ctrl+Alt+;</kbd> / <kbd>Cmd+Alt+;</kbd> 一键互换。Frontmatter、代码、公式、HTML 标签、URL、小数与 Markdown 语法均自动保护。见<a href="/zh/docs/settings/">设置参考</a>。</td></tr>
+          <tr><th>片段与脚本片段</th><td>带变量（含 <code>$&#123;version&#125;</code>、<code>$&#123;winver&#125;</code>、<code>$&#123;uuid&#125;</code>）的复用文本模板，以及采用可拖拽调尺寸 CodeMirror 6 编辑框与 CSP 安全沙箱执行的 JavaScript 脚本片段。见<a href="/zh/docs/snippets-scripts/">片段与脚本片段</a>。</td></tr>
+          <tr><th>表格工具栏跟随单元格</th><td>可在设置中开启「表格工具栏跟随活动单元格」，悬浮工具栏保持在活动单元格上方 1.5 倍行高处，不遮挡上一行正文。</td></tr>
           <tr><th>AI 改写</th><td>选中文字 → <kbd>Ctrl/⌘ + J</kbd>，支持润色、精简、翻译、续写（见 <a href="/zh/docs/ai/">AI 功能</a>）。</td></tr>
         </tbody>
       </table>

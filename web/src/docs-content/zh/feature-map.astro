@@ -41,7 +41,7 @@ const { lang = 'en' } = Astro.props;
       </tr>
       <tr>
         <th>了解编辑器能做什么</th>
-        <td>实时编辑、代码块、列表、写作与校对助手</td>
+        <td>实时编辑、内容折叠、缩略图、代码块、列表、写作与校对助手</td>
         <td><a href="/zh/docs/editor/">编辑器详解</a></td>
       </tr>
       <tr>
@@ -60,8 +60,8 @@ const { lang = 'en' } = Astro.props;
         <td><a href="/zh/docs/settings/">设置参考</a></td>
       </tr>
       <tr>
-        <th>用文件夹、标签和双链整理笔记</th>
-        <td>文件树、大纲、全文搜索、Bases、日记</td>
+        <th>用文件夹、标签、任务和双链整理笔记</th>
+        <td>文件树、大纲、统一搜索、任务与全局思维导图、Bases、日记</td>
         <td><a href="/zh/docs/workspace/">工作区与组织</a></td>
       </tr>
       <tr>
@@ -70,13 +70,13 @@ const { lang = 'en' } = Astro.props;
         <td><a href="/zh/docs/images/">图片、缩放与图床</a></td>
       </tr>
       <tr>
-        <th>导出 PDF、Word (.docx) 或 HTML</th>
-        <td>导出中心、复制为 Word、公众号富文本复制</td>
+        <th>导出 PDF、Word (.docx)、HTML 或 MDZip (.mdz)</th>
+        <td>导出中心、MDZip/TextBundle、复制为 Word、公众号富文本复制</td>
         <td><a href="/zh/docs/export/">导出与复制</a></td>
       </tr>
       <tr>
         <th>多设备同步或备份笔记</th>
-        <td>WebDAV、加密保险库目录、GitHub 同步、Git 快照</td>
+        <td>WebDAV/百度网盘服务端 MOVE、按文件夹 Git 目标、加密保险库、Git 快照</td>
         <td><a href="/zh/docs/sync/">同步、历史与个人网盘加密备份</a></td>
       </tr>
       <tr>
@@ -106,7 +106,7 @@ const { lang = 'en' } = Astro.props;
       </tr>
       <tr>
         <th>画图形、画板或思维导图</th>
-        <td>绘图画布、tldraw 白板、Markmap 图形编辑器、Mermaid / PlantUML</td>
+        <td>整篇笔记思维导图视图、全局任务思维导图、绘图画布、tldraw/Excalidraw 白板、Markmap、Mermaid</td>
         <td><a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a></td>
       </tr>
     </tbody>
@@ -155,19 +155,19 @@ const { lang = 'en' } = Astro.props;
     </li>
   </ol>
 
-  <h2>本次更新新增的指南</h2>
+  <h2>本次更新新增与完善的指南</h2>
   <ul>
     <li>
-      <a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a> —— 用鼠标手绘、可视化编辑 Markmap 思维导图、
-      嵌入 tldraw 白板。
+      <a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a> —— 整篇笔记思维导图视图（<code>⌘⌥⇧V</code> / <code>Ctrl+Alt+Shift+V</code>）、全局任务思维导图、Excalidraw 与 tldraw 白板、Markmap 图形编辑器与绘图画布。
     </li>
     <li>
-      <a href="/zh/docs/snippets-scripts/">片段与脚本片段</a> —— 带变量的文本模板，以及可以修改当前笔记、
-      打开自定义窗口的 JavaScript 脚本片段。
+      <a href="/zh/docs/editor/">编辑器详解</a> —— 标题与代码块折叠、编辑器与预览缩略图、输入/粘贴标点自动转换、表格工具栏跟随单元格。
     </li>
     <li>
-      <a href="/zh/docs/settings/">设置参考</a> 与 <a href="/zh/docs/shortcuts/">键盘快捷键大全</a> ——
-      补充了中英文标点自动转换（<code>Ctrl+Alt+;</code> / <code>Cmd+Alt+;</code>）。
+      <a href="/zh/docs/sync/">同步、历史与个人网盘加密备份</a> —— WebDAV 与百度网盘服务端 <code>MOVE</code> 重命名、按文件夹配置 Git 同步目标、分片同步引擎 v2。
+    </li>
+    <li>
+      <a href="/zh/docs/snippets-scripts/">片段与脚本片段</a> —— CSP 安全的 JavaScript 脚本片段、可拖拽 CodeMirror 6 片段编辑框与内置变量。
     </li>
   </ul>
 

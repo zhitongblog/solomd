@@ -50,6 +50,7 @@ const FAQ = [
         <li><strong>Remote folder</strong>: e.g. <code>/SoloMD</code>.</li>
         <li><strong>Enable End-to-End Encryption (recommended)</strong>: toggle on E2EE and set an encryption passphrase so every note is encrypted locally before upload.</li>
         <li>Click <strong>Test Connection</strong>, then use <strong>Upload to WebDAV</strong> or <strong>Download from WebDAV</strong> across your devices.</li>
+        <li><strong>Server-side <code>MOVE</code> rename &amp; Sharded Sync v2</strong>: folder and file renames on WebDAV (and Baidu Netdisk) execute server-side <code>MOVE</code>/<code>rename</code> so unchanged files are not re-uploaded, with pre-rename unsynced checks, offline rename support, side-by-side conflict diff merging, Repair Upload, and manual tree-order rank preservation across deletes/recreates.</li>
       </ol>
 
       <h3>Mode 2: Local Cloud Drive Encrypted Vault Folder (OneDrive, iCloud, Dropbox, Google Drive, Baidu, Aliyun, Quark)</h3>
@@ -88,6 +89,7 @@ const FAQ = [
         <li><strong>Create a Personal Access Token</strong> at <code>github.com → Settings → Developer settings → Personal access tokens</code> (Fine-grained with <strong>Contents: Read and write</strong>, or Classic with <strong><code>repo</code></strong> scope).</li>
         <li>Paste the token in <strong>Settings → Sync → GitHub</strong> and link an existing repo or let SoloMD create a private vault repository.</li>
         <li><strong>Optional E2EE</strong>: enable a passphrase so SoloMD pushes an encrypted shadow copy to GitHub instead of plaintext.</li>
+        <li><strong>Per-Folder Git Sync Targets</strong>: bind different subfolders under one workspace root to separate Git repositories (GitHub, GitLab, Gitea, or custom remotes) — saves and mutations route automatically to the most specific enabled target with independent status, push/pull, auto-push timers, and E2EE.</li>
       </ol>
 
       <h2>4. Mobile Sync (iCloud / Android SAF / Syncthing)</h2>

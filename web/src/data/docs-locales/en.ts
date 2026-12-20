@@ -94,8 +94,8 @@ const en: DocsLocaleMessages = {
     },
     editor: {
       title: 'The Editor',
-      lead: 'Live rendering, two-stage Ctrl+A & indented code blocks in lists, exact table cell clicks & Excel paste, auto-numbered headings, math, whiteboards and drawing.',
-      keywords: 'wysiwyg live edit focus typewriter table excel formula whiteboard drawing punctuation',
+      lead: 'Live rendering, content folding, document minimap, two-stage Ctrl+A & indented code blocks, exact table cell clicks & Excel paste, auto-numbered headings, math, whiteboards and drawing.',
+      keywords: 'wysiwyg live edit folding minimap focus typewriter table excel formula whiteboard excalidraw drawing punctuation',
     },
     'markdown-syntax': {
       title: 'Markdown Syntax Reference',
@@ -114,8 +114,8 @@ const en: DocsLocaleMessages = {
     },
     workspace: {
       title: 'Workspace & Organization',
-      lead: 'Custom-sortable file tree, outline, full-text search, #tags, [[backlinks]], Bases properties table, daily notes, inbox, and iOS/Android vaults.',
-      keywords: 'workspace file tree outline search tags backlinks graph daily notes inbox properties bases',
+      lead: 'Custom-sortable file tree, outline, unified search, Tasks & Global Tasks Mindmap, #tags, [[backlinks]], Bases, MDZip (.mdz), daily notes, inbox, and iOS/Android vaults.',
+      keywords: 'workspace file tree outline search semantic tasks mindmap tags backlinks graph daily notes inbox properties bases mdz mdzip',
     },
     images: {
       title: 'Images, Sizing & Image Hosting',
@@ -124,13 +124,13 @@ const en: DocsLocaleMessages = {
     },
     export: {
       title: 'Export & Copy',
-      lead: 'Vector PDF (with TOC & page numbers), native DOCX, standalone HTML, PNG, Copy as Word, Rich HTML copy, and Excel/Word paste.',
-      keywords: 'export pdf word docx html png epub copy rich text wechat pandoc print',
+      lead: 'Vector PDF (with TOC & page numbers), native DOCX, standalone HTML, PNG, MDZip (.mdz), TextBundle, Copy as Word, Rich HTML copy, and Excel/Word paste.',
+      keywords: 'export pdf word docx html png epub mdz mdzip textpack copy rich text wechat pandoc print',
     },
     sync: {
       title: 'Sync, History & Encrypted Cloud Backup',
-      lead: 'Three Personal Cloud Drive E2EE sync modes (WebDAV, Local Encrypted Vault Folder, Direct Cloud OpenAPI), GitHub sync, and local Git snapshots.',
-      keywords: 'sync backup webdav nutstore onedrive baidu aliyun quark github encryption e2ee history git autogit 401',
+      lead: 'WebDAV & Baidu Netdisk server-side MOVE sync, Local Encrypted Vaults, Direct Cloud OpenAPI, per-folder Git sync targets, Sharded Sync v2, and local Git snapshots.',
+      keywords: 'sync backup webdav move rename nutstore onedrive baidu aliyun quark github per-folder git encryption e2ee history autogit 401',
     },
     icloud: {
       title: 'Sync with iCloud',
@@ -159,8 +159,8 @@ const en: DocsLocaleMessages = {
     },
     'drawing-diagrams': {
       title: 'Drawing, Whiteboards & Mind Maps',
-      lead: 'Sketch with the freehand and shape canvas, build tldraw whiteboards, edit Markmap mind maps visually, and render Mermaid or PlantUML diagrams.',
-      keywords: 'drawing canvas freehand shapes rectangle square circle tldraw whiteboard markmap mindmap mermaid plantuml diagram',
+      lead: 'Whole-Note Mindmap View, Global Tasks Mindmap, freehand/shape canvas, tldraw & Excalidraw whiteboards, graphical Markmap editor, and Mermaid or PlantUML diagrams.',
+      keywords: 'drawing canvas freehand shapes tldraw excalidraw whiteboard markmap mindmap whole-note tasks mindmap mermaid plantuml diagram',
     },
   },
 };

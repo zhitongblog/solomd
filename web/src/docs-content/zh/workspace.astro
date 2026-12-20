@@ -32,7 +32,8 @@ const { lang = 'en' } = Astro.props;
       <table class="kb-table">
         <thead><tr><th>面板</th><th>显示内容</th></tr></thead>
         <tbody>
-          <tr><th>搜索 (<kbd>Ctrl/⌘+Shift+F</kbd>)</th><td>工作区文件夹的 ripgrep 级极速全文搜索（支持大小写、全词、正则表达式）。</td></tr>
+          <tr><th>搜索 (<kbd>Ctrl/⌘+Shift+F</kbd>)</th><td>统一右侧栏搜索面板，支持当前笔记 / 当前文件夹 / 整个知识库三档范围、语义 / 正则 / 大小写 / 全词开关、可折叠分组与 <kbd>F3</kbd> / <kbd>Shift+F3</kbd> 逐条跳转。</td></tr>
+          <tr><th>任务与全局思维导图</th><td>汇总全库 <code>- [ ]</code> 待办事项，支持直接勾选、筛选以及一键打开<strong>全局任务思维导图</strong>（<code>笔记 → H1–H3 → 任务 → 子任务</code>）并点击直达任务行。</td></tr>
           <tr><th>反向链接</th><td>所有通过 <code>[[笔记]]</code>、<code>[[文件夹/笔记]]</code> 或 <code>[[笔记.md]]</code> 链接到当前笔记的笔记（自动忽略代码块内的示例）。</td></tr>
           <tr><th>关系与邻域图谱</th><td>解析 front-matter 中的类型化关系（如 <code>depends_on</code>、<code>part_of</code>）并提供以当前笔记为中心的交互式关系网络图。</td></tr>
           <tr><th>标签</th><td>汇总工作区里的全部 <code>#标签</code>（支持中文标签，自动过滤表格与代码中的十六进制颜色码 <code>#fff</code>）。</td></tr>
@@ -50,7 +51,8 @@ const { lang = 'en' } = Astro.props;
 
       <h2>五、日记、快速记录与收集箱</h2>
       <ul>
-        <li><strong>每日笔记（<kbd>Ctrl/⌘ + D</kbd>）</strong>：一键打开或按模板创建今天的日记，昨天/明天日记一键直达。</li>
+        <li><strong>每日笔记（<kbd>Ctrl/⌘ + D</kbd>）</strong>：一键打开或按模板创建今天的日记（支持平铺、<code>YYYY</code> 或 <code>YYYY/MM</code> 嵌套子目录），昨天/明天日记一键直达。</li>
+        <li><strong>MDZip（<code>.mdz</code>）单文件与未引用附件清理</strong>：原生支持打开、编辑、粘贴图片并原位保存 <code>.mdz</code> 单文件笔记容器；支持扫描清理 <code>_assets/</code> 中未被任何笔记引用的冗余图片与附件。</li>
         <li><strong>快速记录（<kbd>Ctrl/⌘ + Alt + Shift + M</kbd>）与收集箱</strong>：随时呼出轻量记录窗，连同浏览器扩展 Web Clipper 剪藏的网页一起汇入收集箱，通过「标记已整理并前进」逐条归档。</li>
       </ul>
 

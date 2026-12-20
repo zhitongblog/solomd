@@ -1,0 +1,6 @@
+Nouveautés de SoloMD 5.6.5 :
+- Correctifs critiques : corrige une erreur d'initialisation des Réglages qui pouvait bloquer l'ouverture des dialogues Réglages, À propos et Aide ; corrige le script de mise à jour MSI Windows ; masque les jetons Baidu Netdisk dans les journaux de synchronisation.
+- Carte mentale globale des tâches : ouvrez une carte mentale interactive depuis le panneau Tâches (Note -> H1–H3 -> Tâches -> Sous-tâches) avec dispositions équilibrée et à droite, zoom/pan, pliage, prise en charge des onglets non enregistrés et saut au clic.
+- Scripts d'extraits compatibles CSP et éditeur CM6 : exécution via modules ES blob sans unsafe-eval ; dialogue d'extraits déplaçable, redimensionnable avec taille mémorisée et éditeur CodeMirror 6.
+- Renommage/déplacement côté serveur sur Baidu Netdisk sans renvoyer les fichiers inchangés.
+- Finitions écriture et tableau blanc : fenêtre de réécriture IA ancrée près de la sélection avec raccourcis compatibles IME ; Échap quitte le mode édition tldraw ; meilleur dégagement de la barre d'outils de tableau.

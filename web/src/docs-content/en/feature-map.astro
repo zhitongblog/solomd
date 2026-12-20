@@ -43,7 +43,7 @@ const { lang = 'en' } = Astro.props;
       </tr>
       <tr>
         <th>Understand what the editor can do</th>
-        <td>Live Edit, code blocks, lists, proofreading helpers</td>
+        <td>Live Edit, content folding, minimap, code blocks, lists, proofreading</td>
         <td><a href="/docs/editor/">The Editor</a></td>
       </tr>
       <tr>
@@ -62,8 +62,8 @@ const { lang = 'en' } = Astro.props;
         <td><a href="/docs/settings/">Settings Reference</a></td>
       </tr>
       <tr>
-        <th>Organize notes into folders, tags, and backlinks</th>
-        <td>File tree, outline, full-text search, Bases, daily notes</td>
+        <th>Organize notes into folders, tags, tasks, and backlinks</th>
+        <td>File tree, outline, unified search, Tasks &amp; Global Mindmap, Bases, daily notes</td>
         <td><a href="/docs/workspace/">Workspace &amp; Organization</a></td>
       </tr>
       <tr>
@@ -72,13 +72,13 @@ const { lang = 'en' } = Astro.props;
         <td><a href="/docs/images/">Images, Sizing &amp; Image Hosting</a></td>
       </tr>
       <tr>
-        <th>Export to PDF, Word (.docx), or HTML</th>
-        <td>Export center, Copy as Word, rich HTML copy</td>
+        <th>Export to PDF, Word (.docx), HTML, or MDZip (.mdz)</th>
+        <td>Export center, MDZip/TextBundle, Copy as Word, rich HTML copy</td>
         <td><a href="/docs/export/">Export &amp; Copy</a></td>
       </tr>
       <tr>
         <th>Sync across devices or back up my notes</th>
-        <td>WebDAV, encrypted vault folders, GitHub sync, Git snapshots</td>
+        <td>WebDAV/Baidu MOVE sync, per-folder Git targets, encrypted vaults, Git snapshots</td>
         <td><a href="/docs/sync/">Sync, History &amp; Encrypted Cloud Backup</a></td>
       </tr>
       <tr>
@@ -108,7 +108,7 @@ const { lang = 'en' } = Astro.props;
       </tr>
       <tr>
         <th>Draw shapes, whiteboards, or mind maps</th>
-        <td>Drawing canvas, tldraw, Markmap graphical editor, Mermaid / PlantUML</td>
+        <td>Whole-Note Mindmap View, Global Tasks Mindmap, Drawing canvas, tldraw &amp; Excalidraw, Markmap, Mermaid</td>
         <td><a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a></td>
       </tr>
     </tbody>
@@ -162,16 +162,21 @@ const { lang = 'en' } = Astro.props;
   <h2>Newest guides in this release</h2>
   <ul>
     <li>
-      <a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a> — draw with your mouse,
-      edit Markmap fences visually, and embed tldraw whiteboards.
+      <a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a> — Whole-Note Mindmap View
+      (<code>⌘⌥⇧V</code> / <code>Ctrl+Alt+Shift+V</code>), Global Tasks Mindmap, Excalidraw &amp; tldraw
+      whiteboards, Markmap graphical editor, and drawing canvas.
     </li>
     <li>
-      <a href="/docs/snippets-scripts/">Snippets &amp; Script Snippets</a> — reusable text templates with
-      variables, plus JavaScript snippets that can edit the current note and open custom windows.
+      <a href="/docs/editor/">The Editor</a> — content folding for headings and code blocks, Editor &amp;
+      Preview Minimap, typing-time &amp; paste punctuation conversion, and follow-cell table toolbar.
     </li>
     <li>
-      <a href="/docs/settings/">Settings Reference</a> and <a href="/docs/shortcuts/">Keyboard Shortcuts</a> —
-      updated for automatic punctuation conversion (<code>Ctrl+Alt+;</code> / <code>Cmd+Alt+;</code>).
+      <a href="/docs/sync/">Sync, History &amp; Encrypted Cloud Backup</a> — server-side WebDAV &amp; Baidu
+      Netdisk <code>MOVE</code>/rename, per-folder Git sync targets, and Sharded Sync v2.
+    </li>
+    <li>
+      <a href="/docs/snippets-scripts/">Snippets &amp; Script Snippets</a> — CSP-safe JavaScript snippet
+      scripts with a resizable CodeMirror 6 dialog and built-in variables.
     </li>
   </ul>
 

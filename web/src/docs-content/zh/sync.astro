@@ -50,6 +50,7 @@ const FAQ = [
         <li><strong>远程目录</strong>：填写如 <code>/SoloMD</code>。</li>
         <li><strong>开启端到端加密（推荐）</strong>：勾选「启用端到端加密 (E2EE)」并设置加密主密码。开启后，所有笔记在上传前均在本地加密，网盘后台看到的全是密文。</li>
         <li>点击 <strong>「测试连接」</strong> 验证通过后，即可随时点击 <strong>「加密上传到 WebDAV」</strong> 或在另一台设备上填入相同配置与主密码点击 <strong>「从 WebDAV 下载并解密」</strong>。</li>
+        <li><strong>服务端 <code>MOVE</code> 重命名与分片同步引擎 v2</strong>：WebDAV 与百度网盘重命名文件夹/文件时直接执行服务端移动/重命名，无需重复上传未改动文件；支持重命名前未同步预检、离线重命名、并排可视化冲突合并、修复上传以及目录删除重建后的手动排序保护。</li>
       </ol>
 
       <h3>方案 2：本地个人网盘同步目录加密保险库（适合百度网盘 / 阿里云盘 / 夸克 / OneDrive / iCloud）</h3>
@@ -93,6 +94,7 @@ const FAQ = [
         </li>
         <li>打开 <strong>设置 → 同步 → GitHub</strong>，粘贴 Token 并关联已有仓库（或一键新建私有仓库）。</li>
         <li><strong>可选端到端加密</strong>：开启 E2EE 口令后，SoloMD 推送到 GitHub 的是加密影子副本，GitHub 上只存密文。</li>
+        <li><strong>按文件夹配置多个 Git 同步目标</strong>：同一工作区根目录下可为不同子文件夹分别绑定独立的 Git 仓库（支持 GitHub、GitLab、Gitea 与自定义远端），保存与变更自动路由到最具体的启用目标，并拥有各自的状态、推送/拉取、定时自动推送与端到端加密。</li>
       </ol>
 
       <h2>四、手机与平板同步（iCloud / Android SAF / Syncthing）</h2>

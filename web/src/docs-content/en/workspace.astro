@@ -32,7 +32,8 @@ const { lang = 'en' } = Astro.props;
       <table class="kb-table">
         <thead><tr><th>Pane</th><th>What it shows</th></tr></thead>
         <tbody>
-          <tr><th>Search (<kbd>Ctrl/⌘+Shift+F</kbd>)</th><td>Ripgrep-fast full-text search across the workspace folder (case, whole word, regex).</td></tr>
+          <tr><th>Search (<kbd>Ctrl/⌘+Shift+F</kbd>)</th><td>Unified right-sidebar search with 3-way scope (Current Note / Current Folder / Entire Vault), Semantic / Regex / Case / Whole-Word toggles, collapsible file groups, and <kbd>F3</kbd> / <kbd>Shift+F3</kbd> stepping.</td></tr>
+          <tr><th>Tasks &amp; Global Mindmap</th><td>Aggregates every <code>- [ ]</code> task across the workspace with one-click toggle, filters, and a <strong>Show Mindmap</strong> view (<code>Note → H1–H3 → Tasks → Subtasks</code>) with click-to-jump.</td></tr>
           <tr><th>Backlinks</th><td>Every note linking to the current one via <code>[[note]]</code>, <code>[[folder/note]]</code>, or <code>[[note.md]]</code> (ignoring code fences).</td></tr>
           <tr><th>Relationships &amp; Neighborhood</th><td>Typed forward + inverse links from front-matter and an interactive neighborhood graph explorer.</td></tr>
           <tr><th>Tags</th><td>All <code>#tags</code> in the workspace (including CJK tags, while ignoring hex color codes like <code>#fff</code> in tables and code).</td></tr>
@@ -50,7 +51,8 @@ const { lang = 'en' } = Astro.props;
 
       <h2>5. Daily notes, Quick Capture &amp; Inbox</h2>
       <ul>
-        <li><strong>Daily notes (<kbd>Ctrl/⌘ + D</kbd>)</strong>: opens today’s daily note on demand; yesterday and tomorrow are one command away.</li>
+        <li><strong>Daily notes (<kbd>Ctrl/⌘ + D</kbd>)</strong>: opens today’s daily note on demand (supports flat, <code>YYYY</code>, or <code>YYYY/MM</code> nested subfolders); yesterday and tomorrow are one command away.</li>
+        <li><strong>MDZip (<code>.mdz</code>) &amp; Unused Assets Cleanup</strong>: open, edit, paste images into, and save single-file <code>.mdz</code> containers natively; run the <code>_assets/</code> unused attachments scanner to move orphaned images/files to Trash cleanly.</li>
         <li><strong>Quick Capture (<kbd>Ctrl/⌘ + Alt + Shift + M</kbd>) &amp; Inbox</strong>: capture thoughts from anywhere or from the Web Clipper browser extension, and triage them with “Mark Organized &amp; Advance”.</li>
       </ul>
 

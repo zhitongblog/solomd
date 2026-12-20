@@ -92,8 +92,8 @@ const zh: DocsLocaleMessages = {
     },
     editor: {
       title: '编辑器详解',
-      lead: '实时所见即所得、代码块两段式 Ctrl+A 与列表内缩进代码块、表格点击直达与 Excel 粘贴、标题自动多级编号、公式、白板与手绘。',
-      keywords: '编辑器 实时预览 所见即所得 专注模式 打字机 表格 excel 公式 白板 手绘 标点转换',
+      lead: '实时所见即所得、标题与代码块折叠、文档缩略图、代码块两段式 Ctrl+A、表格点击直达与 Excel 粘贴、标题自动编号、公式、白板与手绘。',
+      keywords: '编辑器 实时预览 所见即所得 折叠 内容折叠 缩略图 minimap 专注模式 打字机 表格 excel 公式 白板 excalidraw 手绘 标点转换',
     },
     'markdown-syntax': {
       title: 'Markdown 语法参考',
@@ -112,8 +112,8 @@ const zh: DocsLocaleMessages = {
     },
     workspace: {
       title: '工作区与组织',
-      lead: '文件树自定义拖拽排序、大纲跳转、全文搜索、#标签、[[反向链接]]、Bases 属性表格、日记、收集箱与手机/iPad 工作区。',
-      keywords: '工作区 文件树 大纲 搜索 标签 反向链接 知识图谱 日记 收集箱 属性 bases',
+      lead: '文件树自定义拖拽排序、大纲跳转、统一搜索、任务与全局任务思维导图、#标签、[[反向链接]]、Bases、MDZip (.mdz)、日记与移动端工作区。',
+      keywords: '工作区 文件树 大纲 搜索 语义搜索 任务 全局任务 思维导图 标签 反向链接 知识图谱 日记 收集箱 属性 bases mdz mdzip',
     },
     images: {
       title: '图片、缩放与图床',
@@ -122,13 +122,13 @@ const zh: DocsLocaleMessages = {
     },
     export: {
       title: '导出与复制',
-      lead: '矢量 PDF（带目录页码）、原生 Word (.docx)、独立 HTML、长图、复制为 Word、公众号富文本复制与 Excel/Word 互转。',
-      keywords: '导出 pdf word docx html 长图 公众号 复制 富文本 pandoc 打印 epub',
+      lead: '矢量 PDF（带目录页码）、原生 Word (.docx)、独立 HTML、长图、MDZip (.mdz)、TextBundle、复制为 Word、公众号富文本复制与 Excel/Word 互转。',
+      keywords: '导出 pdf word docx html 长图 mdz mdzip textpack 公众号 复制 富文本 pandoc 打印 epub',
     },
     sync: {
       title: '同步、历史与个人网盘加密备份',
-      lead: '坚果云 WebDAV、百度/阿里/夸克/OneDrive 本地加密保险库、网盘 OpenAPI 免客户端直连、GitHub 同步与 Git 快照回滚。',
-      keywords: '同步 备份 坚果云 webdav 百度网盘 阿里云盘 夸克 onedrive github 加密 端到端 历史 快照 401',
+      lead: 'WebDAV 与百度网盘服务端 MOVE 重命名、本地加密保险库、网盘 OpenAPI、按文件夹配置 Git 同步目标、分片同步 v2 与 Git 快照回滚。',
+      keywords: '同步 备份 坚果云 webdav move 重命名 百度网盘 阿里云盘 夸克 onedrive github 按文件夹 git 加密 端到端 历史 快照 401',
     },
     icloud: {
       title: '用 iCloud 同步（Mac + iPhone/iPad）',
@@ -157,8 +157,8 @@ const zh: DocsLocaleMessages = {
     },
     'drawing-diagrams': {
       title: '绘图、白板与思维导图',
-      lead: '使用手绘与形状画布、tldraw 白板、图形化 Markmap 思维导图编辑器、Mermaid、PlantUML 以及图表导出。',
-      keywords: '绘图 手绘 画布 画笔 矩形 正方形 圆形 白板 tldraw markmap 思维导图 mermaid plantuml 图表',
+      lead: '整篇笔记思维导图视图、全局任务思维导图、手绘与形状画布、tldraw 与 Excalidraw 白板、Markmap 图形编辑器及 Mermaid/PlantUML 图表。',
+      keywords: '绘图 手绘 画布 白板 tldraw excalidraw markmap 思维导图 整篇笔记 全局任务 mermaid plantuml 图表',
     },
   },
 };

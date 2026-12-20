@@ -259,10 +259,12 @@ In Live Edit mode, formatting renders in place and only the line under the caret
 - Math (KaTeX & LaTeX): inline $…$ / \(…\) and block $$…$$ / \[…\].
 - Mermaid v11 & PlantUML diagrams: fences render as crisp diagrams with automatic label quoting for special characters and hover tooltips on embedded links.
 - Images everywhere: standalone images, images inside list items or blockquotes, linked images, reference-style images, and anti-hotlink external URLs (with automatic no-referrer) render directly in Live Edit.
-- GitHub-style callouts & embedded HTML: > [!NOTE] / TIP / IMPORTANT / WARNING / CAUTION and inline/block HTML tags.
-- tldraw Whiteboards: a ```tldraw fence embeds a live drawing canvas saved right inside your Markdown note.
-- Markmap mind maps: a ```markmap (or ```mm) fence renders as a mind map; hover and click ✎ Edit Mindmap to edit it in a graphical editor. See Drawing, Whiteboards & Mind Maps.
+- GitHub-style & container callouts + embedded HTML: > [!NOTE] / TIP / IMPORTANT / WARNING / CAUTION, :::alert-info / warning / tip / danger container blocks, and inline/block HTML tags.
+- Interactive Whiteboards (tldraw & Excalidraw): embed a ```tldraw or ```excalidraw fence (or open standalone .excalidraw files) right inside your Markdown notes; press Esc to exit inline tldraw edit mode back to static preview.
+- Markmap mind maps & Whole-Note Mindmap View: a ```markmap (or ```mm) fence renders as a mind map with a graphical editor, and the 5th toolbar view mode Mindmap (Ctrl+Alt+Shift+V / ⌘⌥⇧V) turns any entire Markdown note into an interactive, lossless mind map. See Drawing, Whiteboards & Mind Maps.
 - Drawing canvas: Insert → Draw… opens a quick sketch canvas (freehand, rectangle, square, circle). The drawing is inserted as a PNG image.
+- Content folding (headings & code blocks): fold and unfold H1–H6 sections and fenced code blocks across CodeMirror Live Edit, Windows Plain-Block Live Edit, and Preview/Reading modes with fold-aware jump, scroll sync, search, and copy.
+- Document Minimap & full-page preview stepping: an adjustable (48–140 px) minimap beside the editor (on by default on desktop) and optionally in Preview/Reading views with click/drag jump and wheel scrolling; PageUp/PageDown in Preview/Reading step one full visible page.
 ### 2. Code block power tricks
 
 - Two-stage Ctrl/⌘ + A inside code fences: when the caret is inside a fenced code block, pressing Ctrl/⌘ + A once selects only the code block body; pressing Ctrl/⌘ + A a second time selects the entire document.
@@ -286,8 +288,9 @@ In Live Edit mode, formatting renders in place and only the line under the caret
  | Copy as Word | Edit or right-click → “Copy as Word” to paste formatted prose, lists, and native equations straight into Microsoft Word or WPS.
  | LanguageTool grammar check | Enable in Settings → Language & Check for multi-language grammar and style checking (public API or self-hosted server).
  | CJK proofreading | Flags CJK punctuation and spacing issues while ignoring filenames and ellipses.
- | Punctuation conversion | Turn on Convert punctuation automatically when pasting in Settings → Editor, or select text and press Ctrl+Alt+; / Cmd+Alt+; to convert to your chosen Chinese or English punctuation style. Code, math, links, and front-matter are left untouched. See Settings.
- | Snippets & script snippets | Reusable text templates with variables, or runnable JavaScript snippets that edit the current note. See Snippets & Script Snippets.
+ | Punctuation conversion | Turn on Convert punctuation automatically when pasting or Convert punctuation while typing (off by default) in Settings → Basics → Editor, or select text and press Ctrl+Alt+; / Cmd+Alt+; to convert to Chinese or English punctuation. Frontmatter, code, math, HTML tags, URLs, decimals, and Markdown syntax are skipped. See Settings.
+ | Snippets & script snippets | Reusable text templates with variables (including ${version}, ${winver}, ${uuid}), or CSP-safe JavaScript snippets edited in a resizable CodeMirror 6 dialog. See Snippets & Script Snippets.
+ | Table toolbar follow cell | Optionally enable Table toolbar follows active cell in Settings so the floating table toolbar stays anchored 1.5 rows above the active cell without covering the row above.
  | AI rewrite | Select text → Ctrl/⌘ + J. See AI features.
 
 ### 5. Focus modes, scroll memory & CJK IME stability
@@ -331,7 +334,8 @@ Open a folder once; the file tree, outline, backlinks, properties table, and ful
 
 Right-click the sidebar (or use the command palette) to toggle panes; drag to reorder and resize. Hide the whole strip with Ctrl/⌘ + Alt + B.
  | | Pane | What it shows
- | Search (Ctrl/⌘+Shift+F) | Ripgrep-fast full-text search across the workspace folder (case, whole word, regex).
+ | Search (Ctrl/⌘+Shift+F) | Unified right-sidebar search with 3-way scope (Current Note / Current Folder / Entire Vault), Semantic / Regex / Case / Whole-Word toggles, collapsible file groups, and F3 / Shift+F3 stepping.
+ | Tasks & Global Mindmap | Aggregates every - [ ] task across the workspace with one-click toggle, filters, and a Show Mindmap view (Note → H1–H3 → Tasks → Subtasks) with click-to-jump.
  | Backlinks | Every note linking to the current one via [[note]], [[folder/note]], or [[note.md]] (ignoring code fences).
  | Relationships & Neighborhood | Typed forward + inverse links from front-matter and an interactive neighborhood graph explorer.
  | Tags | All #tags in the workspace (including CJK tags, while ignoring hex color codes like #fff in tables and code).
@@ -345,7 +349,8 @@ Right-click the sidebar (or use the command palette) to toggle panes; drag to re
 - Saved views: persistent filtered note lists stored as .solomd/views/*.yml in the workspace, listed under the file tree.
 ### 5. Daily notes, Quick Capture & Inbox
 
-- Daily notes (Ctrl/⌘ + D): opens today’s daily note on demand; yesterday and tomorrow are one command away.
+- Daily notes (Ctrl/⌘ + D): opens today’s daily note on demand (supports flat, YYYY, or YYYY/MM nested subfolders); yesterday and tomorrow are one command away.
+- MDZip (.mdz) & Unused Assets Cleanup: open, edit, paste images into, and save single-file .mdz containers natively; run the _assets/ unused attachments scanner to move orphaned images/files to Trash cleanly.
 - Quick Capture (Ctrl/⌘ + Alt + Shift + M) & Inbox: capture thoughts from anywhere or from the Web Clipper browser extension, and triage them with “Mark Organized & Advance”.
 ### 6. iPhone, iPad & Android Workspaces
 
@@ -389,6 +394,7 @@ Open Settings → Sync (or File → Sync & History) to configure any of the thre
 - Remote folder: e.g. /SoloMD.
 - Enable End-to-End Encryption (recommended): toggle on E2EE and set an encryption passphrase so every note is encrypted locally before upload.
 - Click Test Connection, then use Upload to WebDAV or Download from WebDAV across your devices.
+- Server-side MOVE rename & Sharded Sync v2: folder and file renames on WebDAV (and Baidu Netdisk) execute server-side MOVE/rename so unchanged files are not re-uploaded, with pre-rename unsynced checks, offline rename support, side-by-side conflict diff merging, Repair Upload, and manual tree-order rank preservation across deletes/recreates.
 #### Mode 2: Local Cloud Drive Encrypted Vault Folder (OneDrive, iCloud, Dropbox, Google Drive, Baidu, Aliyun, Quark)
 
 If you already run a desktop cloud drive client that syncs a local folder on your computer:
@@ -417,6 +423,7 @@ Want cloud backup without installing a desktop sync client — and without expos
 - Create a Personal Access Token at github.com → Settings → Developer settings → Personal access tokens (Fine-grained with Contents: Read and write, or Classic with repo scope).
 - Paste the token in Settings → Sync → GitHub and link an existing repo or let SoloMD create a private vault repository.
 - Optional E2EE: enable a passphrase so SoloMD pushes an encrypted shadow copy to GitHub instead of plaintext.
+- Per-Folder Git Sync Targets: bind different subfolders under one workspace root to separate Git repositories (GitHub, GitLab, Gitea, or custom remotes) — saves and mutations route automatically to the most specific enabled target with independent status, push/pull, auto-push timers, and E2EE.
 ### 4. Mobile Sync (iCloud / Android SAF / Syncthing)
 
 - iPhone / iPad + Mac (iCloud): place your notes folder in iCloud Drive and open the same folder via the Files app on iOS/iPadOS (see Sync with iCloud).
@@ -468,7 +475,8 @@ SoloMD works fully without AI. Turn it on and it works inside your notes — wit
 
 ### Agent Panel: chat with your vault
 
-- Open the right-sidebar Agent pane (requires an open workspace folder). Streamed multi-turn chat; every tool call the agent makes — reading a note, searching, writing — shows as an inline card.
+- Open the right-sidebar Agent pane (requires an open workspace folder). Switch saved multi-model profiles on the fly across Ask / Edit / Agent modes, mention specific files with @note, inspect collapsible reasoning cards, and tune thinking effort.
+- Streamed multi-turn chat; every tool call the agent makes — reading a note, searching, writing — shows as an inline card.
 - Writes are off by default. Enable “allow write” explicitly; a tool-loop cap keeps runs bounded.
 - Insert drops a reply into the active note at the cursor; Copy takes it to the clipboard.
 - Every run is recorded — the Trace View replays what the agent read and changed, and Git history lets you roll any change back.
@@ -480,7 +488,7 @@ Recipes are saved agent prompts that run on a schedule (daily digest,
 
 ### Inline writing tools
 
-- AI rewrite — select text, press Ctrl/⌘ J, choose a rewrite (polish, shorten, translate, fix grammar…). The result replaces the selection; undo works normally.
+- AI rewrite — select text, press Ctrl/⌘ J to open the rewrite popup anchored right beside your selection with presets, quick commands, custom prompts, and IME-safe mnemonic access keys. The result replaces the selection; undo works normally.
 - CJK proofread — flags common Chinese typos with one-click fixes.
 ### Semantic (RAG) search
 
@@ -1074,6 +1082,7 @@ Get your Markdown out to PDF, Word, standalone HTML, or the clipboard — and br
  | Word (.docx) | Office collaboration & formal submissions | True .docx structure: native Word math equations, ==highlight==, underline, sub/superscripts, <kbd>, callouts, footnotes, embedded local/web images, Mermaid/PlantUML diagrams, and independent ordered-list numbering per section.
  | Standalone HTML | Offline sharing & single-file archives | Truly self-contained: local images are embedded, Mermaid diagrams are embedded as inline SVG, and KaTeX math styles/fonts plus your custom theme CSS are inlined so it opens offline instantly.
  | Image (PNG) | Social sharing & long screenshots | Captures the full rendered document as a single high-DPI PNG.
+ | MDZip (.mdz) & TextBundle (.textpack) | Portable single-file notes with embedded images | Packages the Markdown note and all local images/attachments into one self-contained archive that SoloMD can also open, edit, paste images into, and save in place.
 
 ### Copy to clipboard (Edit menu or right-click menu)
  | | Action | Best for
@@ -1714,12 +1723,12 @@ Schema is the source of truth in
 
 # What's new (v4.0 – v4.8 release notes)
 
-v5.6.3 Dec 2026
+v5.6.5 Dec 2026
 ## A calmer place to write.
 
 5.0 is a redesign of every screen — a quiet window on the desktop, a real phone app on iPhone and Android, an iPad layout that gets out of the way — plus a full regression pass across every platform before it shipped.
- ⬇ Download v5.6.3 (Mac) Download (Windows) All assets →
- SoloMD 5.x (Latest) 58 SoloMD 4.x Archive 51 All Releases 109
+ ⬇ Download v5.6.5 (Mac) Download (Windows) All assets →
+ SoloMD 5.x (Latest) 59 SoloMD 4.x Archive 51 All Releases 110
 
 SoloMD 5.3
 ### Writing first. Tools out of the way.
@@ -1756,6 +1765,21 @@ macOS, Windows, Linux, iPhone and iPad, Android — the same window, the same sh
  Windows
  iPad
  iPhone
+
+ v5.6.5
+ Dec 2026
+
+### 5.6.5 — Critical Settings modal & Windows MSI updater hotfixes, Baidu Netdisk server-side rename/move (#903) & token redaction, Global Tasks Mindmap (#917), CSP-safe snippet scripts (#918), resizable CM6 snippet dialog (#919), AI rewrite anchor & IME (#920), whiteboard Esc (#921), table toolbar gap (#894), and refreshed help center docs.
+
+- Critical Hotfixes (Settings Modal & Windows MSI Updater): fixed a TDZ crash in SettingsPanel.vue that could block opening Settings, About, Help, and other modals (plus a permanent [vue-props-tdz] quality-gate rule); fixed stray double braces in the Windows MSI in-app updater PowerShell script so in-app upgrades install cleanly without falling back to the browser.
+
+- Baidu Netdisk Server-Side Rename/Move (#903) & Security: folder and file renames on Baidu Netdisk now execute server-side filemanager?opera=rename|move without re-uploading unchanged files (with encryption AEAD guard and upload fallback), and transport failure logs now redact Baidu OAuth access_tokens.
+
+- Global Tasks Mindmap (#917): added a Show Mindmap button to the Tasks panel displaying all workspace tasks (Root → Note → H1–H3 → Tasks → Subtasks) with Balanced & Right layouts, zoom/pan/fit (with macOS trackpad guard), branch folding, dirty open-tab support, and click-to-jump.
+
+- CSP-Safe Snippet Scripts (#918) & Resizable CM6 Snippet Dialog (#919): script snippets now compile via blob: ES module dynamic import (zero unsafe-eval); the snippet editor dialog is draggable, resizable with persisted bounds, teleported with role="dialog" and IME-safe Esc, and backed by CodeMirror 6.
+
+- AI Rewrite (#920), Whiteboard Esc (#921) & Table Toolbar (#894): anchored the AI rewrite popup beside the active selection with physical-key IME handling; pressing Esc exits inline tldraw whiteboard editing back to static preview; offset follow-active-cell table toolbar by 1.5× row height so the row above stays uncovered.
 
  v5.6.3
  Dec 2026

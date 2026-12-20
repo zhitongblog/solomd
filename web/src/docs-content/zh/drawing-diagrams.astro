@@ -42,16 +42,15 @@ const { lang = 'en' } = Astro.props;
     <a href="/zh/docs/images/">图片、缩放与图床</a>。
   </p>
 
-  <h2>2. tldraw 白板</h2>
+  <h2>2. 交互式白板（tldraw 与 Excalidraw）</h2>
   <p>
-    插入 <code>```tldraw</code> 围栏代码块（输入 <code>/whiteboard</code> 也有快捷入口），即可在 Markdown
-    文件中嵌入交互式 <a href="https://tldraw.dev/">tldraw</a> 白板。
+    插入 <code>```tldraw</code> 或 <code>```excalidraw</code> 围栏代码块（输入 <code>/whiteboard</code> 有快捷入口），也可以直接在工作区中打开独立的 <code>.excalidraw</code> 文件。
   </p>
   <ul>
-    <li>在实时编辑和预览中，白板会实时替换围栏源码显示；白板状态以快照形式保存在围栏内部。</li>
-    <li>在画板上的每次修改都会自动写回 Markdown 围栏，正常保存和同步即可保留白板。</li>
-    <li>由于内容为 JSON，不建议手动编辑围栏源码，请直接在白板上操作。</li>
-    <li>导出 PDF / 图片时会把当前快照栅格化，因此白板也会出现在导出文档中。</li>
+    <li>在实时编辑和预览中，白板会实时替换围栏源码显示；状态以快照形式保存在围栏内部或 <code>.excalidraw</code> 文件中。</li>
+    <li>在画板上的每次修改都会自动写回，正常保存和同步即可完整保留白板。</li>
+    <li>行内 <strong>tldraw</strong> 白板处于编辑状态时，按 <kbd>Esc</kbd> 即可干净退出回到静态预览（若有弹窗或正在输入图形文字会自动让行）。</li>
+    <li>导出 PDF、HTML、DOCX、PNG 或打印时，白板均会按清晰比例导出。</li>
   </ul>
 
   <h2>3. 用 Markdown 写 Markmap 思维导图</h2>
@@ -144,7 +143,22 @@ const { lang = 'en' } = Astro.props;
     也会提交。关闭编辑器时，整棵树会写回 Markdown 围栏。
   </p>
 
-  <h2>5. Mermaid 与 PlantUML 图表</h2>
+  <h2>5. 整篇笔记思维导图视图与全局任务思维导图</h2>
+  <ul>
+    <li>
+      <strong>整篇笔记无损思维导图视图</strong>：在工具栏切换到第 5 种视图<strong>思维导图</strong>，或使用
+      <em>视图 → 思维导图</em> / <kbd>Ctrl+Alt+Shift+V</kbd> / <kbd>⌘⌥⇧V</kbd>，即可将整篇笔记的标题与列表
+      转为可交互导图，支持分支折叠、平移框选、SVG/PNG 导出、跳转源码，以及无损保留 Frontmatter、正文、表格、
+      代码块与 LaTeX 的就地编辑。
+    </li>
+    <li>
+      <strong>全局任务思维导图</strong>：在右侧栏<strong>任务</strong>面板点击<strong>思维导图</strong>，即可按
+      <code>根节点 → 笔记 → H1–H3 → 任务 → 子任务</code> 汇总查看全库任务，支持左右平衡与向右布局、缩放/平移/自适应、
+      分支折叠、未保存标签页实时内容及点击直达对应任务行。
+    </li>
+  </ul>
+
+  <h2>6. Mermaid 与 PlantUML 图表（含右键菜单）</h2>
   <p><strong>Mermaid</strong> 围栏在本地渲染，无需联网：</p>
   <pre><code>```mermaid
 flowchart LR
@@ -159,9 +173,10 @@ flowchart LR
       需要在<a href="/zh/docs/settings/">设置</a>中打开<strong>渲染 PlantUML 图表</strong>；图表源码会发送到该服务器，
       敏感内容请改为指向自建服务器。
     </li>
+    <li>图表单击放大默认为可选关闭；在任意图表上右键即可选择<strong>放大查看</strong>、<strong>复制为图片</strong>或<strong>编辑图表</strong>。</li>
   </ul>
 
-  <h2>6. 该用哪一种？</h2>
+  <h2>7. 该用哪一种？</h2>
   <table class="kb-table">
     <thead>
       <tr>
@@ -192,14 +207,19 @@ flowchart LR
         <td>可以，直接改围栏源码</td>
       </tr>
       <tr>
+        <td>把整篇笔记或全库任务以脑图浏览与编辑</td>
+        <td><a href="#5-整篇笔记思维导图视图与全局任务思维导图">整篇笔记 / 全局任务思维导图</a></td>
+        <td>可以，无损就地编辑并跳转源码</td>
+      </tr>
+      <tr>
         <td>由 PlantUML 服务器生成的 UML 图</td>
-        <td><a href="#5-mermaid-与-plantuml-图表">PlantUML</a></td>
+        <td><a href="#6-mermaid-与-plantuml-图表含右键菜单">PlantUML</a></td>
         <td>可以，直接改围栏源码</td>
       </tr>
     </tbody>
   </table>
 
-  <h2>7. 相关指南</h2>
+  <h2>8. 相关指南</h2>
   <ul>
     <li><a href="/zh/docs/markdown-syntax/">Markdown 语法参考</a>——代码块、公式、Mermaid、tldraw 与 Markmap 的完整围栏语法。</li>
     <li><a href="/zh/docs/images/">图片、缩放与图床</a>——插入的 PNG 保存在哪里，以及如何缩放或上传。</li>
