@@ -1,6 +1,6 @@
 cask "solomd" do
-  version "5.6.5"
-  sha256 "dbb1dcee665d6a47d4c40147c94d88d94f7a350d288ab2a37d0b311f3dc6bf1e"
+  version "5.6.6"
+  sha256 "e05447d7e46c6408c2ea82c1ca3ae2eeb2243f700b02cec6f460b6dd2f65df91"
 
   url "https://github.com/zhitongblog/solomd/releases/download/v#{version}/SoloMD_#{version}_universal.dmg"
   name "SoloMD"
