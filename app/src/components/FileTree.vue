@@ -1028,9 +1028,10 @@ const EditRowAtRoot = () => renderEditRow(0);
 function onTreeBlankClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null;
   if (!target) return;
-  if (target.closest('.ftree__item, .ftree__section, .ftree__menu, button, input')) return;
+  if (target.closest('.ftree__item, .ftree__section, .ftree__menu, .ftree__edit, button, input, select, textarea, a')) return;
   selected.value = null;
   multiSelected.value = new Set();
+  treeEl.value?.focus({ preventScroll: true });
 }
 
 function openCtx(e: MouseEvent, node: Node | null) {

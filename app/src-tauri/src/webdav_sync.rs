@@ -20056,8 +20056,8 @@ mod tests {
 
         // Verify ciphertext encrypted under old AAD decrypts cleanly using preserved `crypto_aad_rel`
         let key = [0x42u8; 32];
-        let ct = crate::crypto::encrypt_bytes(&key, "old_dir/note1.md", b"secret note").unwrap();
-        let pt = crate::crypto::decrypt_bytes(&key, "old_dir/note1.md", &ct).unwrap();
+        let ct = super::super::crypto::encrypt_bytes(&key, "old_dir/note1.md", b"secret note").unwrap();
+        let pt = super::super::crypto::decrypt_bytes(&key, "old_dir/note1.md", &ct).unwrap();
         assert_eq!(pt, b"secret note");
     }
 }
