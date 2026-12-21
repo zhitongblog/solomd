@@ -671,6 +671,40 @@ test('#920: AI rewrite picker resolves mnemonic keys under CJK IME and anchors p
   assert.equal(above.top, 422);
 });
 
+test('#922: markmap supports right/balanced/org layouts and theme palettes persisted in YAML frontmatter', async () => {
+  const {
+    applyMarkmapMeta,
+    layoutMarkmapTree,
+    markmapThemeById,
+    parseMarkmapMeta,
+    parseMarkmapTree,
+    renderMarkmapSvg,
+  } = await import('./markmap-render.ts');
+
+  const base = '# Root\n## Branch A\n- Leaf 1\n## Branch B\n- Leaf 2\n';
+  // Default meta produces clean body with no extra frontmatter
+  assert.equal(applyMarkmapMeta(base, { layout: 'right', theme: 'default' }), base);
+
+  // Non-default layout + theme round-trips cleanly through YAML frontmatter
+  const withMeta = applyMarkmapMeta(base, { layout: 'balanced', theme: 'forest' });
+  assert.deepEqual(parseMarkmapMeta(withMeta), { layout: 'balanced', theme: 'forest' });
+
+  const tree = parseMarkmapTree(withMeta);
+  const bal = layoutMarkmapTree(tree, { layout: 'balanced', theme: 'forest' });
+  assert.equal(bal.mode, 'balanced');
+  assert.equal(bal.root.color, markmapThemeById('forest').rootColor);
+  assert.ok(bal.root.children.some((c) => c.side === 1) && bal.root.children.some((c) => c.side === -1));
+
+  // Org chart places children below root (child.y > root.y + root.height)
+  const org = layoutMarkmapTree(tree, { layout: 'org', theme: 'ocean' });
+  assert.equal(org.mode, 'org');
+  assert.ok(org.root.children.every((c) => c.y > org.root.y + org.root.height));
+
+  // Rendered SVG honors the theme palette & layout
+  const svg = renderMarkmapSvg(withMeta);
+  assert.ok(svg.includes(markmapThemeById('forest').rootColor));
+});
+
 test('D01b split scroll sync: aligns 8px top margin, uses directional guard, and settles post-CM-measure drift', () => {
   const paneSrc = fs.readFileSync(new URL('../components/PaneContent.vue', import.meta.url), 'utf8');
   assert.ok(

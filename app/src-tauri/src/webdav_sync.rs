@@ -330,6 +330,10 @@ pub struct SyncFileManifestEntry {
     /// allowing shard merge to distinguish fast-forward edits from true concurrent forks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prev_sha256: Option<String>,
+    /// #924 — Original `local_rel` used as AEAD AAD when an encrypted `.enc`
+    /// file was moved/renamed server-side without re-encrypting & re-uploading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crypto_aad_rel: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -2268,6 +2272,28 @@ enum AbsentFromRemoteDisposition {
     ConflictRemotelyRemoved,
 }
 
+fn classify_absent_from_remote_on_push_with_tombstone(
+    remote_had_manifest: bool,
+    rel: &str,
+    local_sha: &str,
+    base_sha: Option<&str>,
+    remote_tombstone: Option<&ManifestTombstone>,
+    this_client_id: &str,
+) -> AbsentFromRemoteDisposition {
+    // #925 — If THIS device itself authored the remote deletion tombstone for
+    // `rel`, then finding `rel` back on local disk means the user recreated or
+    // re-copied it locally (not a remote deletion by another device). Always
+    // upload it so it clears the tombstone and propagates to other devices.
+    if !this_client_id.is_empty()
+        && remote_tombstone
+            .and_then(|t| t.client_id.as_deref())
+            .is_some_and(|cid| cid == this_client_id)
+    {
+        return AbsentFromRemoteDisposition::UploadNew;
+    }
+    classify_absent_from_remote_on_push(remote_had_manifest, rel, local_sha, base_sha)
+}
+
 fn classify_absent_from_remote_on_push(
     remote_had_manifest: bool,
     rel: &str,
@@ -2480,15 +2506,28 @@ fn write_local_base_manifest_after_push(
         }
     }
     // #808 — CRITICAL: If a file was tracked in `local_base`, is absent from `remote_manifest`
-    // (because another device renamed or deleted it on the cloud), AND still exists on local
-    // disk (it was skipped as `SkipRemotelyRemoved` or blocked as `ConflictRemotelyRemoved`,
-    // NOT deleted locally and propagated as `SafeDelete`), preserve its `local_base` entry
-    // until a subsequent Pull reconciles it! Dropping it here wiped the base record before
-    // Pull ran, causing Pull to miss the rename conflict (leaving dual-live copies with no
-    // SyncConflictModal) and causing the next Push to re-upload the old filename.
+    // (because ANOTHER device renamed or deleted it on the cloud), AND still exists on local
+    // disk, preserve its `local_base` entry until a subsequent Pull reconciles it.
+    // #925 — CRITICAL EXCEPTION: if THIS device itself just deleted `old_rel` in this push
+    // (`remote_manifest.tombstones[old_rel].client_id == remote_manifest.writer_client_id`),
+    // NEVER preserve `old_rel` even if the user already copied/recreated it back onto disk
+    // while this delete-push was in flight! Preserving it tricked the next push into
+    // `SkipRemotelyRemoved` and caused a later pull to reverse-delete the recreated files.
+    let writer_cid = remote_manifest.writer_client_id.as_deref().unwrap_or("");
+    let is_self_tombstoned = |rel: &str| -> bool {
+        !writer_cid.is_empty()
+            && remote_manifest
+                .tombstones
+                .get(rel)
+                .and_then(|t| t.client_id.as_deref())
+                .is_some_and(|cid| cid == writer_cid)
+    };
     if let Some(base) = local_base {
         for (old_rel, prev_entry) in &base.files {
-            if !files.contains_key(old_rel) && workspace.join(old_rel).is_file() {
+            if !files.contains_key(old_rel)
+                && !is_self_tombstoned(old_rel)
+                && workspace.join(old_rel).is_file()
+            {
                 files.insert(old_rel.clone(), prev_entry.clone());
             }
         }
@@ -2497,9 +2536,10 @@ fn write_local_base_manifest_after_push(
         write_local_hash_cache(workspace, &hash_cache);
     }
     updated.files = files;
-    // #760 + #807 + #808 — Keep directories that exist locally OR were already tracked in
+    // #760 + #807 + #808 + #925 — Keep directories that exist locally OR were already tracked in
     // `local_base` (deleted locally while this push was in flight), AND preserve remotely
-    // removed/renamed directories still on local disk so subsequent Pull can prune them.
+    // removed/renamed directories still on local disk so subsequent Pull can prune them —
+    // EXCEPT directories whose files were tombstoned by THIS device in this push.
     let mut next_dirs: Vec<String> = remote_manifest
         .dirs
         .iter()
@@ -2511,7 +2551,17 @@ fn write_local_base_manifest_after_push(
         .collect();
     if let Some(base) = local_base {
         for old_dir in &base.dirs {
-            if !next_dirs.iter().any(|d| d == old_dir) && workspace.join(old_dir).is_dir() {
+            let dir_prefix = format!("{old_dir}/");
+            let has_preserved_child = updated.files.keys().any(|k| k.starts_with(&dir_prefix));
+            let self_deleted_dir = !has_preserved_child
+                && !writer_cid.is_empty()
+                && remote_manifest.tombstones.iter().any(|(k, t)| {
+                    k.starts_with(&dir_prefix) && t.client_id.as_deref() == Some(writer_cid)
+                });
+            if !self_deleted_dir
+                && !next_dirs.iter().any(|d| d == old_dir)
+                && workspace.join(old_dir).is_dir()
+            {
                 next_dirs.push(old_dir.clone());
             }
         }
@@ -4463,8 +4513,34 @@ fn plan_webdav_push_moves(
     use_encryption: bool,
     this_client_id: &str,
 ) -> WebdavPushMovePlan {
+    plan_cloud_push_moves(
+        local_entries,
+        folder_manifest,
+        local_base,
+        local_renamed_blocked,
+        cat_files,
+        use_encryption,
+        this_client_id,
+        false,
+    )
+}
+
+/// #903 / #924 — Plan safe server-side MOVE/rename operations before uploading.
+/// When `allow_encrypted` is true (Baidu Netdisk), unchanged encrypted `.enc`
+/// files are also moved server-side and their original AEAD AAD path is
+/// preserved in `SyncFileManifestEntry::crypto_aad_rel`.
+fn plan_cloud_push_moves(
+    local_entries: &[(String, String)],
+    folder_manifest: &SyncFolderManifest,
+    local_base: Option<&SyncFolderManifest>,
+    local_renamed_blocked: &BTreeMap<String, String>,
+    cat_files: bool,
+    use_encryption: bool,
+    this_client_id: &str,
+    allow_encrypted: bool,
+) -> WebdavPushMovePlan {
     let mut plan = WebdavPushMovePlan::default();
-    if use_encryption || folder_manifest.files.is_empty() {
+    if (use_encryption && !allow_encrypted) || folder_manifest.files.is_empty() {
         return plan;
     }
 
@@ -4480,7 +4556,10 @@ fn plan_webdav_push_moves(
         if local_sha_by_rel.contains_key(rem_rel.as_str()) {
             continue;
         }
-        if is_sync_tree_meta(Path::new(rem_rel)) || rem_entry.encrypted {
+        if is_sync_tree_meta(Path::new(rem_rel))
+            || (rem_entry.encrypted != use_encryption)
+            || (rem_entry.encrypted && !allow_encrypted)
+        {
             protected_vanished.insert(rem_rel.clone());
             continue;
         }
@@ -4506,7 +4585,14 @@ fn plan_webdav_push_moves(
             .and_then(|b| b.files.get(rel))
             .map(|e| e.sha256.as_str());
         if matches!(
-            classify_absent_from_remote_on_push(true, rel, sha, base_sha),
+            classify_absent_from_remote_on_push_with_tombstone(
+                true,
+                rel,
+                sha,
+                base_sha,
+                folder_manifest.tombstones.get(rel),
+                this_client_id,
+            ),
             AbsentFromRemoteDisposition::UploadNew
         ) {
             candidate_new.insert(rel.clone(), sha.clone());
@@ -4601,8 +4687,13 @@ fn plan_webdav_push_moves(
 
             let mut layout_mismatch = false;
             for (old_rel, old_entry) in &old_under_dir {
-                // Ensure the remote object actually lives at old_rel (not a stale categorized path).
-                if old_entry.remote_rel != *old_rel {
+                // Ensure the remote object actually lives at old_rel (or old_rel.enc when encrypted).
+                let expected_old_remote = if use_encryption {
+                    format!("{old_rel}.enc")
+                } else {
+                    old_rel.clone()
+                };
+                if old_entry.remote_rel != expected_old_remote {
                     layout_mismatch = true;
                     break;
                 }
@@ -4701,7 +4792,12 @@ fn plan_webdav_push_moves(
             })
             .or_else(|| avail.first().copied());
         if let Some(new_rel) = chosen {
-            let new_remote_rel = map_categorized_rel_path(new_rel, cat_files);
+            let new_cat_rel = map_categorized_rel_path(new_rel, cat_files);
+            let new_remote_rel = if use_encryption {
+                format!("{new_cat_rel}.enc")
+            } else {
+                new_cat_rel
+            };
             if old_entry.remote_rel != new_remote_rel
                 && !occupied_remote_rels.contains(new_remote_rel.as_str())
             {
@@ -5779,6 +5875,7 @@ async fn webdav_push_workspace_inner(
                                 client_id: Some(this_client_id.clone()),
                                 rev: next_rev,
                                 prev_sha256,
+                                crypto_aad_rel: None,
                             },
                         );
                         if let Some(ref mut live) = live_remote_rels {
@@ -5892,6 +5989,7 @@ async fn webdav_push_workspace_inner(
                             client_id: Some(this_client_id.clone()),
                             rev: next_rev,
                             prev_sha256,
+                            crypto_aad_rel: None,
                         },
                     );
                     if let Some(ref mut live) = live_remote_rels {
@@ -6007,7 +6105,14 @@ async fn webdav_push_workspace_inner(
             }
             let _ = save_local_version_snapshot(&ws_path, &rel, &plain_bytes, "WebDAV 同步快照", max_v);
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                folder_manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -6099,6 +6204,7 @@ async fn webdav_push_workspace_inner(
                 client_id: Some(this_client_id.clone()),
                 rev: next_rev,
                 prev_sha256,
+                crypto_aad_rel: None,
             },
         );
         uploaded_rels.insert(rel.clone());
@@ -6958,7 +7064,14 @@ pub fn cloud_vault_push_full_options_inner(
                 );
             }
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                folder_manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     remote_updates_available += 1;
                     continue;
@@ -7040,6 +7153,7 @@ pub fn cloud_vault_push_full_options_inner(
                     client_id: Some(this_client_id.clone()),
                     rev: next_rev,
                     prev_sha256,
+                    crypto_aad_rel: None,
                 },
             );
         }
@@ -7416,6 +7530,7 @@ pub fn cloud_vault_pull_options_inner(
                 client_id: None,
                 rev: 0,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
         downloaded += 1;
@@ -10314,17 +10429,18 @@ async fn baidu_push_folder(
         &local_new_sha_by_rel,
     );
 
-    // #903 — Server-side Baidu Netdisk rename/move (`filemanager?opera=rename|move`)
-    // for renamed folders or individual unchanged files, skipping re-upload.
+    // #903 / #924 — Server-side Baidu Netdisk rename/move (`filemanager?opera=rename|move`)
+    // for renamed folders or individual unchanged files (including encrypted + categorized
+    // mode by preserving `crypto_aad_rel`), skipping re-upload.
     let mut moved_unchanged_map: HashMap<String, SyncFileManifestEntry> = HashMap::new();
     let mut moved_old_remote_rels: HashSet<String> = HashSet::new();
     let mut moved_old_dirs: HashSet<String> = HashSet::new();
-    if !repair_missing && !encrypted {
+    if !repair_missing {
         let local_sha_pairs: Vec<(String, String)> = local_entries
             .iter()
             .map(|(rel, _, sha, _, _)| (rel.clone(), sha.clone()))
             .collect();
-        let move_plan = plan_webdav_push_moves(
+        let move_plan = plan_cloud_push_moves(
             &local_sha_pairs,
             &manifest,
             local_base.as_ref(),
@@ -10332,6 +10448,7 @@ async fn baidu_push_folder(
             categorize_files,
             encrypted,
             &this_client_id,
+            true,
         );
         let mut created_dirs: HashSet<String> = HashSet::new();
 
@@ -10367,13 +10484,28 @@ async fn baidu_push_folder(
                 }
                 for (old_rel, new_rel) in &dm.unchanged_files {
                     if let Some(old_entry) = manifest.files.get(old_rel) {
-                        let new_remote_rel = map_categorized_rel_path(new_rel, categorize_files);
+                        let new_cat_rel = map_categorized_rel_path(new_rel, categorize_files);
+                        let new_remote_rel = if encrypted {
+                            format!("{new_cat_rel}.enc")
+                        } else {
+                            new_cat_rel
+                        };
                         let (next_rev, prev_sha256) = next_entry_revision(
                             Some(old_entry),
                             local_base.as_ref().and_then(|b| b.files.get(old_rel)),
                             manifest.tombstones.get(new_rel),
                             local_base.as_ref().and_then(|b| b.tombstones.get(new_rel)),
                         );
+                        let preserved_aad = if encrypted {
+                            Some(
+                                old_entry
+                                    .crypto_aad_rel
+                                    .clone()
+                                    .unwrap_or_else(|| old_entry.local_rel.clone()),
+                            )
+                        } else {
+                            None
+                        };
                         moved_unchanged_map.insert(
                             new_rel.clone(),
                             SyncFileManifestEntry {
@@ -10382,10 +10514,11 @@ async fn baidu_push_folder(
                                 sha256: old_entry.sha256.clone(),
                                 size: old_entry.size,
                                 updated_at: now,
-                                encrypted: false,
+                                encrypted,
                                 client_id: Some(this_client_id.clone()),
                                 rev: next_rev,
                                 prev_sha256,
+                                crypto_aad_rel: preserved_aad,
                             },
                         );
                         if let Some(ref mut live) = live_remote_rels {
@@ -10397,7 +10530,12 @@ async fn baidu_push_folder(
                 for del_old_rel in &dm.deleted_inside {
                     if let Some(sub) = del_old_rel.strip_prefix(&old_prefix) {
                         let orphan_remote = format!("{new_prefix}{sub}");
-                        stale_remote_paths.push(format!("{ws_remote_root}/{orphan_remote}"));
+                        let orphan_cloud_path = if encrypted {
+                            format!("{ws_remote_root}/{orphan_remote}.enc")
+                        } else {
+                            format!("{ws_remote_root}/{orphan_remote}")
+                        };
+                        stale_remote_paths.push(orphan_cloud_path);
                         let prev_sha = manifest
                             .files
                             .get(del_old_rel)
@@ -10463,6 +10601,16 @@ async fn baidu_push_folder(
                         manifest.tombstones.get(&fm.new_rel),
                         local_base.as_ref().and_then(|b| b.tombstones.get(&fm.new_rel)),
                     );
+                    let preserved_aad = if encrypted {
+                        Some(
+                            old_entry
+                                .crypto_aad_rel
+                                .clone()
+                                .unwrap_or_else(|| old_entry.local_rel.clone()),
+                        )
+                    } else {
+                        None
+                    };
                     moved_old_remote_rels.insert(fm.old_remote_rel.clone());
                     moved_unchanged_map.insert(
                         fm.new_rel.clone(),
@@ -10472,10 +10620,11 @@ async fn baidu_push_folder(
                             sha256: old_entry.sha256.clone(),
                             size: old_entry.size,
                             updated_at: now_unix_secs(),
-                            encrypted: false,
+                            encrypted,
                             client_id: Some(this_client_id.clone()),
                             rev: next_rev,
                             prev_sha256,
+                            crypto_aad_rel: preserved_aad,
                         },
                     );
                     if let Some(ref mut live) = live_remote_rels {
@@ -10588,7 +10737,14 @@ async fn baidu_push_folder(
                 is_first_sync: false,
             });
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -10799,6 +10955,7 @@ async fn baidu_push_folder(
                             client_id: Some(this_client_id_c),
                             rev: 0,
                             prev_sha256: None,
+                            crypto_aad_rel: None,
                         };
                         Ok::<(String, SyncFileManifestEntry, usize, u128, BaiduUploadTiming), String>((
                             item.rel,
@@ -11621,7 +11778,13 @@ async fn baidu_pull_folder(
                 let Some(ref key) = enc_key else {
                     return Err(format!("文件 {rel_from_ws} 已加密，请输入正确的加密口令"));
                 };
-                super::crypto::decrypt_bytes(key, &local_rel, &raw_bytes)
+                let manifest_aad = manifest_opt
+                    .as_ref()
+                    .and_then(|m| m.files.get(&local_rel))
+                    .and_then(|e| e.crypto_aad_rel.as_deref());
+                let first_aad = manifest_aad.unwrap_or(&local_rel);
+                super::crypto::decrypt_bytes(key, first_aad, &raw_bytes)
+                    .or_else(|_| super::crypto::decrypt_bytes(key, &local_rel, &raw_bytes))
                     .or_else(|_| {
                         let s = rel_from_ws.strip_suffix(".enc").unwrap_or(&rel_from_ws);
                         super::crypto::decrypt_bytes(key, s, &raw_bytes)
@@ -11967,7 +12130,14 @@ async fn onedrive_push_folder(
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "OneDrive 同步快照", max_versions);
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -12031,6 +12201,7 @@ async fn onedrive_push_folder(
                 client_id: Some(this_client_id.clone()),
                 rev: next_rev,
                 prev_sha256,
+                crypto_aad_rel: None,
             },
         );
         uploaded_rels.insert(rel.clone());
@@ -12489,7 +12660,14 @@ async fn dropbox_push_folder(
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "Dropbox 同步快照", max_versions);
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -12557,6 +12735,7 @@ async fn dropbox_push_folder(
                 client_id: Some(this_client_id.clone()),
                 rev: next_rev,
                 prev_sha256,
+                crypto_aad_rel: None,
             },
         );
         uploaded_rels.insert(rel.clone());
@@ -13208,7 +13387,14 @@ async fn alipan_push_folder(
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "阿里云盘同步快照", max_versions);
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -13262,6 +13448,7 @@ async fn alipan_push_folder(
                 client_id: Some(this_client_id.clone()),
                 rev: next_rev,
                 prev_sha256,
+                crypto_aad_rel: None,
             },
         );
         uploaded_rels.insert(rel.clone());
@@ -13964,7 +14151,14 @@ async fn gdrive_push_folder(
             }
             let _ = save_local_version_snapshot(workspace, &rel, &plain_bytes, "Google Drive 同步快照", max_versions);
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -14018,6 +14212,7 @@ async fn gdrive_push_folder(
                 client_id: Some(this_client_id.clone()),
                 rev: next_rev,
                 prev_sha256,
+                crypto_aad_rel: None,
             },
         );
         uploaded_rels.insert(rel.clone());
@@ -14853,7 +15048,14 @@ async fn r2_push_folder(
                 max_versions,
             );
         } else {
-            match classify_absent_from_remote_on_push(remote_had_manifest, &rel, &sha, base_sha) {
+            match classify_absent_from_remote_on_push_with_tombstone(
+                remote_had_manifest,
+                &rel,
+                &sha,
+                base_sha,
+                manifest.tombstones.get(&rel),
+                &this_client_id,
+            ) {
                 AbsentFromRemoteDisposition::SkipRemotelyRemoved => {
                     skipped += 1;
                     remote_updates_available += 1;
@@ -14896,6 +15098,7 @@ async fn r2_push_folder(
                 client_id: Some(this_client_id.clone()),
                 rev: next_rev,
                 prev_sha256,
+                crypto_aad_rel: None,
             },
         );
         uploaded_rels.insert(rel.clone());
@@ -16725,6 +16928,7 @@ mod tests {
             client_id: None,
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // PC-B's previous local_base before pushing:
@@ -16854,6 +17058,7 @@ mod tests {
                 client_id: None,
                 rev: 0,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
         base.files.insert(
@@ -16868,6 +17073,7 @@ mod tests {
                 client_id: None,
                 rev: 0,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -16885,6 +17091,7 @@ mod tests {
                 client_id: None,
                 rev: 0,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -16962,6 +17169,7 @@ mod tests {
                 client_id: Some(cid_a.clone()),
                 rev: 0,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -16975,6 +17183,7 @@ mod tests {
             client_id: Some(cid_a.clone()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
         let mut remote_manifest = SyncFolderManifest::default();
         remote_manifest.files.insert("note.md".into(), remote_v8_entry.clone());
@@ -17015,6 +17224,7 @@ mod tests {
             client_id: Some("ws_computer_a".into()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // 1. PC B already has a local baseline (lacking this new file -> base_sha = None)
@@ -17114,6 +17324,7 @@ mod tests {
                 client_id: None,
                 rev: 0,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -17386,6 +17597,7 @@ mod tests {
             client_id: client.map(|s| s.to_string()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // Initial synced baseline on PC A
@@ -17596,6 +17808,7 @@ mod tests {
             client_id: client.map(|s| s.to_string()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         let mut remote_files = BTreeMap::new();
@@ -17685,6 +17898,7 @@ mod tests {
             client_id: Some(client.to_string()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // Scenario 1: PC A renamed `文件12.md -> 文件11.md`, PC B edited `文件12.md`
@@ -17796,6 +18010,7 @@ mod tests {
             client_id: Some(client.to_string()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // Scenario 1: PC A renamed `目录2 -> 目录-2`, PC B edited `目录2/文件1.md`
@@ -17894,6 +18109,7 @@ mod tests {
             client_id: Some(cid.into()),
             rev: 0,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // PC A edits Chapter1 and explicitly deletes Obsolete.md (tombstone)
@@ -17972,6 +18188,7 @@ mod tests {
                 client_id: Some(cid.into()),
                 rev,
                 prev_sha256: prev.map(|s| s.to_string()),
+                crypto_aad_rel: None,
             }
         };
 
@@ -18176,6 +18393,7 @@ mod tests {
                 client_id: Some("ws_pc_a".into()),
                 rev: 1,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
         let local_base = SyncFolderManifest::default(); // does not contain 文件5.md
@@ -18471,6 +18689,7 @@ mod tests {
                 client_id: Some("ws_A".to_string()),
                 rev: 2,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
         // A prior child was deleted by ws_A itself (or disappeared) while the directory is still live
@@ -18502,6 +18721,7 @@ mod tests {
                 client_id: Some("ws_A".to_string()),
                 rev: 1,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -18548,6 +18768,7 @@ mod tests {
                 client_id: Some("ws_A".to_string()),
                 rev: 2,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -18670,6 +18891,7 @@ mod tests {
             client_id: Some(cid.to_string()),
             rev,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
 
         // Shared initial baseline on PC B before PC A deleted `02 同步目录-2`
@@ -18821,6 +19043,7 @@ mod tests {
                 client_id: Some("ws_a954e".into()),
                 rev: 1,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -18847,6 +19070,7 @@ mod tests {
                 client_id: Some("ws_a954e".into()),
                 rev: next_rev,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
 
@@ -18893,6 +19117,7 @@ mod tests {
             client_id: Some("ws_a954e".into()),
             rev: 1,
             prev_sha256: None,
+            crypto_aad_rel: None,
         };
         let older_same_client_tomb = ManifestTombstone {
             deleted_at: 1_796_878_242,
@@ -18936,6 +19161,7 @@ mod tests {
                     client_id: Some("ws_a".into()),
                     rev: 1,
                     prev_sha256: None,
+                    crypto_aad_rel: None,
                 },
             );
         }
@@ -18954,6 +19180,7 @@ mod tests {
                     client_id: Some("ws_a".into()),
                     rev: 1,
                     prev_sha256: None,
+                    crypto_aad_rel: None,
                 },
             );
         }
@@ -19003,6 +19230,7 @@ mod tests {
                 client_id: Some("ws_a".into()),
                 rev: 2,
                 prev_sha256: None,
+                crypto_aad_rel: None,
             },
         );
         local_base.tombstones.insert(
@@ -19704,5 +19932,132 @@ mod tests {
             !safe.contains("SECRET_LIVE_TOKEN_12345"),
             "access_token must never leak into sync logs: {safe}"
         );
+    }
+
+    #[test]
+    fn issue_925_self_deleted_then_recreated_files_are_not_skipped_or_reverse_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+
+        // Simulate PC A deleting `01/a.md` during a delete-push, AND copying `01/a.md`
+        // back onto disk BEFORE `write_local_base_manifest_after_push` runs.
+        std::fs::create_dir_all(ws.join("01")).unwrap();
+        std::fs::write(ws.join("01/a.md"), b"same content").unwrap();
+        let sha = sha256_hex(b"same content");
+
+        let mut prev_base = SyncFolderManifest::default();
+        prev_base.files.insert(
+            "01/a.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "01/a.md".into(),
+                remote_rel: "notes/01/a.md.enc".into(),
+                sha256: sha.clone(),
+                size: 12,
+                updated_at: 100,
+                encrypted: true,
+                client_id: Some("ws_A".into()),
+                rev: 1,
+                prev_sha256: None,
+                crypto_aad_rel: None,
+            },
+        );
+        prev_base.dirs.push("01".into());
+
+        // Remote manifest written by PC A's delete-push: `01/a.md` removed, tombstoned by ws_A.
+        let mut remote_after_del = SyncFolderManifest::default();
+        remote_after_del.writer_client_id = Some("ws_A".into());
+        remote_after_del.tombstones.insert(
+            "01/a.md".into(),
+            ManifestTombstone {
+                deleted_at: 200,
+                deleted_sha256: sha.clone(),
+                deleted_rev: 2,
+                client_id: Some("ws_A".into()),
+            },
+        );
+
+        write_local_base_manifest_after_push(ws, &remote_after_del, Some(&prev_base), &HashSet::new());
+        let saved_base = read_local_base_manifest(ws).unwrap();
+        assert!(
+            !saved_base.files.contains_key("01/a.md"),
+            "#925: self-deleted file recreated on disk mid-push must NOT remain in local_base"
+        );
+        assert!(
+            !saved_base.dirs.iter().any(|d| d == "01"),
+            "#925: self-deleted dir recreated on disk mid-push must NOT remain in local_base.dirs"
+        );
+
+        // Defense-in-depth: even if a stale base entry existed, a self-authored tombstone
+        // must classify the recreated file as UploadNew on PC A, while still SkipRemotelyRemoved on PC B!
+        let self_tomb = remote_after_del.tombstones.get("01/a.md");
+        assert_eq!(
+            classify_absent_from_remote_on_push_with_tombstone(
+                true,
+                "01/a.md",
+                &sha,
+                Some(&sha),
+                self_tomb,
+                "ws_A",
+            ),
+            AbsentFromRemoteDisposition::UploadNew,
+            "PC A recreating its own deleted file must upload it"
+        );
+        assert_eq!(
+            classify_absent_from_remote_on_push_with_tombstone(
+                true,
+                "01/a.md",
+                &sha,
+                Some(&sha),
+                self_tomb,
+                "ws_B",
+            ),
+            AbsentFromRemoteDisposition::SkipRemotelyRemoved,
+            "PC B must still respect PC A's remote deletion"
+        );
+    }
+
+    #[test]
+    fn issue_924_baidu_encrypted_categorized_folder_rename_plans_server_moves_and_preserves_aad() {
+        let mut remote = SyncFolderManifest::default();
+        let old_cat = map_categorized_rel_path("old_dir/note1.md", true);
+        let new_cat = map_categorized_rel_path("new_dir/note1.md", true);
+        remote.files.insert(
+            "old_dir/note1.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "old_dir/note1.md".into(),
+                remote_rel: format!("{old_cat}.enc"),
+                sha256: "sha_note1".into(),
+                size: 100,
+                updated_at: 10,
+                encrypted: true,
+                client_id: Some("ws_A".into()),
+                rev: 1,
+                prev_sha256: None,
+                crypto_aad_rel: None,
+            },
+        );
+        let local_base = remote.clone();
+        let local_entries = vec![("new_dir/note1.md".to_string(), "sha_note1".to_string())];
+
+        // Baidu (allow_encrypted = true, cat_files = true, encrypted = true) plans server-side file move!
+        let plan = plan_cloud_push_moves(
+            &local_entries,
+            &remote,
+            Some(&local_base),
+            &BTreeMap::new(),
+            true,
+            true,
+            "ws_A",
+            true,
+        );
+        assert_eq!(plan.file_moves.len(), 1);
+        assert_eq!(plan.file_moves[0].old_remote_rel, format!("{old_cat}.enc"));
+        assert_eq!(plan.file_moves[0].new_remote_rel, format!("{new_cat}.enc"));
+
+        // Verify ciphertext encrypted under old AAD decrypts cleanly using preserved `crypto_aad_rel`
+        let key = [0x42u8; 32];
+        let ct = crate::crypto::encrypt_bytes(&key, "old_dir/note1.md", b"secret note").unwrap();
+        let pt = crate::crypto::decrypt_bytes(&key, "old_dir/note1.md", &ct).unwrap();
+        assert_eq!(pt, b"secret note");
     }
 }

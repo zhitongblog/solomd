@@ -6,6 +6,107 @@
  * self-contained horizontal SVG mindmap with color-coded cubic Bézier curves.
  */
 
+export type MarkmapLayoutMode = 'right' | 'balanced' | 'org';
+export type MarkmapThemeId = 'default' | 'ocean' | 'forest' | 'sunset' | 'mono';
+
+export interface MarkmapMeta {
+  layout: MarkmapLayoutMode;
+  theme: MarkmapThemeId;
+}
+
+export interface MarkmapThemeDef {
+  id: MarkmapThemeId;
+  labelZh: string;
+  labelEn: string;
+  rootColor: string;
+  branches: readonly string[];
+}
+
+export const MARKMAP_THEMES: readonly MarkmapThemeDef[] = [
+  {
+    id: 'default',
+    labelZh: '默认多彩',
+    labelEn: 'Default',
+    rootColor: '#2563eb',
+    branches: ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'],
+  },
+  {
+    id: 'ocean',
+    labelZh: '海洋蓝',
+    labelEn: 'Ocean',
+    rootColor: '#1d4ed8',
+    branches: ['#0284c7', '#0891b2', '#2563eb', '#0ea5e9', '#4f46e5', '#0d9488'],
+  },
+  {
+    id: 'forest',
+    labelZh: '森系绿',
+    labelEn: 'Forest',
+    rootColor: '#047857',
+    branches: ['#10b981', '#059669', '#14b8a6', '#65a30d', '#0d9488', '#22c55e'],
+  },
+  {
+    id: 'sunset',
+    labelZh: '落日暖',
+    labelEn: 'Sunset',
+    rootColor: '#ea580c',
+    branches: ['#f97316', '#e11d48', '#f59e0b', '#ec4899', '#dc2626', '#d97706'],
+  },
+  {
+    id: 'mono',
+    labelZh: '极简灰',
+    labelEn: 'Mono',
+    rootColor: '#334155',
+    branches: ['#475569', '#64748b', '#334155', '#6b7280', '#4b5563', '#52525b'],
+  },
+];
+
+export function markmapThemeById(id: string | undefined): MarkmapThemeDef {
+  return MARKMAP_THEMES.find((t) => t.id === id) ?? MARKMAP_THEMES[0];
+}
+
+/**
+ * #922 — Parse optional YAML frontmatter (`layout:` / `theme:`) from a
+ * ```markmap fence body. Defaults to `{ layout: 'right', theme: 'default' }`.
+ */
+export function parseMarkmapMeta(source: string): MarkmapMeta {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(String(source ?? ''));
+  let layout: MarkmapLayoutMode = 'right';
+  let theme: MarkmapThemeId = 'default';
+  if (m) {
+    for (const rawLine of m[1].split(/\r?\n/)) {
+      const kv = /^\s*([a-zA-Z0-9_-]+)\s*:\s*([a-zA-Z0-9_-]+)\s*$/.exec(rawLine);
+      if (!kv) continue;
+      const k = kv[1].toLowerCase();
+      const v = kv[2].toLowerCase();
+      if (k === 'layout' && (v === 'right' || v === 'balanced' || v === 'org')) {
+        layout = v;
+      } else if (
+        k === 'theme' &&
+        (v === 'default' || v === 'ocean' || v === 'forest' || v === 'sunset' || v === 'mono')
+      ) {
+        theme = v;
+      }
+    }
+  }
+  return { layout, theme };
+}
+
+/**
+ * #922 — Attach `layout:` / `theme:` YAML frontmatter to a serialized markmap
+ * body only when non-default so standard blocks stay unchanged.
+ */
+export function applyMarkmapMeta(body: string, meta: Partial<MarkmapMeta>): string {
+  const stripped = String(body ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const layout: MarkmapLayoutMode = meta.layout ?? 'right';
+  const theme: MarkmapThemeId = meta.theme ?? 'default';
+  if (layout === 'right' && theme === 'default') return stripped;
+  const headerLines = ['---'];
+  if (layout !== 'right') headerLines.push(`layout: ${layout}`);
+  if (theme !== 'default') headerLines.push(`theme: ${theme}`);
+  headerLines.push('---');
+  return `${headerLines.join('\n')}\n${stripped}`;
+}
+
 export interface MarkmapNode {
   label: string;
   children: MarkmapNode[];
@@ -91,14 +192,7 @@ export function parseMarkmapTree(source: string): MarkmapNode {
   return virtualRoot;
 }
 
-const BRANCH_COLORS = [
-  '#3b82f6', // blue
-  '#10b981', // emerald
-  '#f59e0b', // amber
-  '#ec4899', // pink
-  '#8b5cf6', // violet
-  '#06b6d4', // cyan
-];
+// Default branch palette lives in `MARKMAP_THEMES[0].branches`.
 
 function estimateTextWidth(text: string, fontSize: number): number {
   let units = 0;
@@ -117,6 +211,8 @@ export interface MarkmapLayoutNode {
   width: number;
   height: number;
   color: string;
+  /** Direction relative to parent: `1` right, `-1` left (balanced), `0` top-down (org). */
+  side?: 1 | -1 | 0;
   children: MarkmapLayoutNode[];
 }
 
@@ -124,26 +220,61 @@ export interface MarkmapLayout {
   root: MarkmapLayoutNode;
   width: number;
   height: number;
+  mode?: MarkmapLayoutMode;
 }
 
 /**
- * Compute the horizontal tree layout (node boxes + canvas size) shared by the
- * SVG renderer and the graphical mindmap editor (#887).
+ * #922 — Build the SVG cubic Bézier path between `parent` and `child` matching
+ * the active layout mode (`right`, `balanced`, or `org`).
  */
-export function layoutMarkmapTree(root: MarkmapNode): MarkmapLayout {
-  const colWidths = new Map<number, number>();
+export function buildMarkmapEdgePath(
+  parent: MarkmapLayoutNode,
+  child: MarkmapLayoutNode,
+  mode: MarkmapLayoutMode = 'right',
+): string {
+  if (mode === 'org') {
+    const x1 = Math.round(parent.x + parent.width / 2);
+    const y1 = parent.y + parent.height;
+    const x2 = Math.round(child.x + child.width / 2);
+    const y2 = child.y;
+    const cy = Math.round((y1 + y2) / 2);
+    return `M ${x1} ${y1} C ${x1} ${cy}, ${x2} ${cy}, ${x2} ${y2}`;
+  }
+  const goLeft = child.side === -1;
+  const x1 = goLeft ? parent.x : parent.x + parent.width;
+  const y1 = Math.round(parent.y + parent.height / 2);
+  const x2 = goLeft ? child.x + child.width : child.x;
+  const y2 = Math.round(child.y + child.height / 2);
+  const cx = Math.round((x1 + x2) / 2);
+  return `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
+}
 
-  function buildLayout(node: MarkmapNode, depth: number, branchIdx: number): MarkmapLayoutNode {
+/**
+ * Compute the tree layout (node boxes + canvas size) shared by the SVG
+ * renderer and the graphical mindmap editor (#887 / #922).
+ */
+export function layoutMarkmapTree(
+  root: MarkmapNode,
+  options?: Partial<MarkmapMeta>,
+): MarkmapLayout {
+  const mode: MarkmapLayoutMode = options?.layout ?? 'right';
+  const palette = markmapThemeById(options?.theme);
+
+  function buildLayout(
+    node: MarkmapNode,
+    depth: number,
+    branchIdx: number,
+    side: 1 | -1 | 0,
+  ): MarkmapLayoutNode {
     const fontSize = depth === 0 ? 15 : depth === 1 ? 13.5 : 12.5;
     const width = estimateTextWidth(node.label, fontSize);
     const height = depth === 0 ? 34 : 28;
-    colWidths.set(depth, Math.max(colWidths.get(depth) ?? 0, width));
     const color =
       depth === 0
-        ? '#2563eb'
-        : BRANCH_COLORS[branchIdx % BRANCH_COLORS.length];
+        ? palette.rootColor
+        : palette.branches[branchIdx % palette.branches.length];
     const children = node.children.map((child, idx) =>
-      buildLayout(child, depth + 1, depth === 0 ? idx : branchIdx),
+      buildLayout(child, depth + 1, depth === 0 ? idx : branchIdx, side),
     );
     return {
       label: node.label,
@@ -153,74 +284,191 @@ export function layoutMarkmapTree(root: MarkmapNode): MarkmapLayout {
       width,
       height,
       color,
+      side,
       children,
     };
   }
 
-  const tree = buildLayout(root, 0, 0);
+  const tree = buildLayout(root, 0, 0, mode === 'org' ? 0 : 1);
 
-  // Compute X positions per depth column
-  const colX = new Map<number, number>();
-  let curX = 24;
-  const maxDepth = Math.max(0, ...Array.from(colWidths.keys()));
-  for (let d = 0; d <= maxDepth; d++) {
-    colX.set(d, curX);
-    curX += (colWidths.get(d) ?? 80) + 56;
+  if (mode === 'org') {
+    const H_GAP = 24;
+    const V_GAP = 48;
+    const subWidth = new Map<MarkmapLayoutNode, number>();
+    const measureW = (n: MarkmapLayoutNode): number => {
+      if (n.children.length === 0) {
+        subWidth.set(n, n.width);
+        return n.width;
+      }
+      const kidsW =
+        n.children.reduce((acc, c) => acc + measureW(c), 0) +
+        H_GAP * (n.children.length - 1);
+      const w = Math.max(n.width, kidsW);
+      subWidth.set(n, w);
+      return w;
+    };
+    measureW(tree);
+    const assignOrg = (n: MarkmapLayoutNode, leftX: number, topY: number) => {
+      const sw = subWidth.get(n) ?? n.width;
+      n.x = Math.round(leftX + (sw - n.width) / 2);
+      n.y = topY;
+      if (n.children.length === 0) return;
+      const kidsTotal =
+        n.children.reduce((acc, c) => acc + (subWidth.get(c) ?? c.width), 0) +
+        H_GAP * (n.children.length - 1);
+      let curX = leftX + (sw - kidsTotal) / 2;
+      const nextY = topY + n.height + V_GAP;
+      for (const c of n.children) {
+        const cw = subWidth.get(c) ?? c.width;
+        assignOrg(c, curX, nextY);
+        curX += cw + H_GAP;
+      }
+    };
+    assignOrg(tree, 24, 24);
+  } else if (mode === 'balanced') {
+    const H_GAP = 56;
+    const V_GAP = 14;
+    const subHeight = new Map<MarkmapLayoutNode, number>();
+    const leafCount = (n: MarkmapLayoutNode): number =>
+      n.children.length === 0 ? 1 : n.children.reduce((s, c) => s + leafCount(c), 0);
+    const setSideDeep = (n: MarkmapLayoutNode, side: 1 | -1) => {
+      n.side = side;
+      for (const c of n.children) setSideDeep(c, side);
+    };
+    const measureH = (n: MarkmapLayoutNode): number => {
+      if (n.children.length === 0) {
+        subHeight.set(n, n.height);
+        return n.height;
+      }
+      const kidsH =
+        n.children.reduce((acc, c) => acc + measureH(c), 0) +
+        V_GAP * (n.children.length - 1);
+      const h = Math.max(n.height, kidsH);
+      subHeight.set(n, h);
+      return h;
+    };
+    const rightKids: MarkmapLayoutNode[] = [];
+    const leftKids: MarkmapLayoutNode[] = [];
+    let rw = 0;
+    let lw = 0;
+    for (const c of tree.children) {
+      const w = leafCount(c);
+      if (rw <= lw) {
+        setSideDeep(c, 1);
+        rightKids.push(c);
+        rw += w;
+      } else {
+        setSideDeep(c, -1);
+        leftKids.push(c);
+        lw += w;
+      }
+      measureH(c);
+    }
+    const assignSide = (n: MarkmapLayoutNode, edgeX: number, centerY: number) => {
+      const side = n.side === -1 ? -1 : 1;
+      n.x = side === 1 ? edgeX : edgeX - n.width;
+      n.y = Math.round(centerY - n.height / 2);
+      if (n.children.length === 0) return;
+      const totalH =
+        n.children.reduce((acc, c) => acc + (subHeight.get(c) ?? c.height), 0) +
+        V_GAP * (n.children.length - 1);
+      let curY = centerY - totalH / 2;
+      const nextEdge = side === 1 ? n.x + n.width + H_GAP : n.x - H_GAP;
+      for (const c of n.children) {
+        const ch = subHeight.get(c) ?? c.height;
+        assignSide(c, nextEdge, curY + ch / 2);
+        curY += ch + V_GAP;
+      }
+    };
+    tree.x = 0;
+    tree.y = -Math.round(tree.height / 2);
+    const placeGroup = (kids: MarkmapLayoutNode[], side: 1 | -1) => {
+      if (kids.length === 0) return;
+      const totalH =
+        kids.reduce((acc, c) => acc + (subHeight.get(c) ?? c.height), 0) +
+        V_GAP * (kids.length - 1);
+      let curY = -totalH / 2;
+      const edgeX = side === 1 ? tree.x + tree.width + H_GAP : tree.x - H_GAP;
+      for (const c of kids) {
+        const ch = subHeight.get(c) ?? c.height;
+        assignSide(c, edgeX, curY + ch / 2);
+        curY += ch + V_GAP;
+      }
+    };
+    placeGroup(rightKids, 1);
+    placeGroup(leftKids, -1);
+  } else {
+    // Classic unidirectional right layout
+    const colWidths = new Map<number, number>();
+    const collectW = (n: MarkmapLayoutNode) => {
+      colWidths.set(n.depth, Math.max(colWidths.get(n.depth) ?? 0, n.width));
+      for (const c of n.children) collectW(c);
+    };
+    collectW(tree);
+
+    const colX = new Map<number, number>();
+    let curX = 24;
+    const maxDepth = Math.max(0, ...Array.from(colWidths.keys()));
+    for (let d = 0; d <= maxDepth; d++) {
+      colX.set(d, curX);
+      curX += (colWidths.get(d) ?? 80) + 56;
+    }
+
+    let nextLeafY = 24;
+    const rowGap = 14;
+    const assignCoords = (n: MarkmapLayoutNode) => {
+      n.x = colX.get(n.depth) ?? 24;
+      if (n.children.length === 0) {
+        n.y = nextLeafY;
+        nextLeafY += n.height + rowGap;
+        return;
+      }
+      for (const c of n.children) assignCoords(c);
+      const first = n.children[0];
+      const last = n.children[n.children.length - 1];
+      const midY = (first.y + first.height / 2 + (last.y + last.height / 2)) / 2;
+      n.y = Math.round(midY - n.height / 2);
+    };
+    assignCoords(tree);
   }
 
-  // Assign Y positions bottom-up from leaves
-  let nextLeafY = 24;
-  const rowGap = 14;
-
-  function assignCoords(n: MarkmapLayoutNode): void {
-    n.x = colX.get(n.depth) ?? 24;
-    if (n.children.length === 0) {
-      n.y = nextLeafY;
-      nextLeafY += n.height + rowGap;
-      return;
-    }
-    for (const c of n.children) {
-      assignCoords(c);
-    }
-    const first = n.children[0];
-    const last = n.children[n.children.length - 1];
-    const midY = (first.y + first.height / 2 + (last.y + last.height / 2)) / 2;
-    n.y = Math.round(midY - n.height / 2);
-  }
-
-  assignCoords(tree);
-
-  // Ensure no node has y < 16
+  // Normalize coordinates so minX >= 24 and minY >= 20
+  let minX = Infinity;
   let minY = Infinity;
-  let maxX = 0;
-  let maxY = 0;
-  function measureBounds(n: MarkmapLayoutNode) {
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const measureBounds = (n: MarkmapLayoutNode) => {
+    minX = Math.min(minX, n.x);
     minY = Math.min(minY, n.y);
     maxX = Math.max(maxX, n.x + n.width);
     maxY = Math.max(maxY, n.y + n.height);
     for (const c of n.children) measureBounds(c);
-  }
+  };
   measureBounds(tree);
-  if (minY < 16) {
-    const shift = 16 - minY;
+  const shiftX = minX < 24 ? 24 - minX : 0;
+  const shiftY = minY < 20 ? 20 - minY : 0;
+  if (shiftX !== 0 || shiftY !== 0) {
     const shiftAll = (n: MarkmapLayoutNode) => {
-      n.y += shift;
+      n.x += shiftX;
+      n.y += shiftY;
       for (const c of n.children) shiftAll(c);
     };
     shiftAll(tree);
-    maxY += shift;
+    maxX += shiftX;
+    maxY += shiftY;
   }
 
   const totalWidth = Math.max(240, maxX + 28);
   const totalHeight = Math.max(80, maxY + 24);
-  return { root: tree, width: totalWidth, height: totalHeight };
+  return { root: tree, width: totalWidth, height: totalHeight, mode };
 }
 
 /**
  * Render a Markdown mindmap source string into a standalone SVG string.
  */
 export function renderMarkmapSvg(source: string): string {
-  const layout = layoutMarkmapTree(parseMarkmapTree(source));
+  const meta = parseMarkmapMeta(source);
+  const layout = layoutMarkmapTree(parseMarkmapTree(source), meta);
   const tree = layout.root;
   const totalWidth = layout.width;
   const totalHeight = layout.height;
@@ -229,14 +477,10 @@ export function renderMarkmapSvg(source: string): string {
   const nodes: string[] = [];
 
   function emitSvg(n: MarkmapLayoutNode) {
-    const x1 = n.x + n.width;
-    const y1 = Math.round(n.y + n.height / 2);
     for (const c of n.children) {
-      const x2 = c.x;
-      const y2 = Math.round(c.y + c.height / 2);
-      const cx = Math.round((x1 + x2) / 2);
+      const d = buildMarkmapEdgePath(n, c, layout.mode);
       paths.push(
-        `<path d="M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}" fill="none" stroke="${c.color}" stroke-width="2" stroke-linecap="round" opacity="0.85" />`,
+        `<path d="${d}" fill="none" stroke="${c.color}" stroke-width="2" stroke-linecap="round" opacity="0.85" />`,
       );
       emitSvg(c);
     }

@@ -43,7 +43,9 @@ function loadLayoutMode(): TaskMindmapLayoutMode {
 const layoutMode = ref<TaskMindmapLayoutMode>(loadLayoutMode());
 const collapsed = ref<Set<string>>(new Set());
 const stageRef = ref<HTMLElement | null>(null);
-const scale = ref(1);
+const maximized = ref(false);
+const DEFAULT_SCALE = 1.1;
+const scale = ref(DEFAULT_SCALE);
 const panX = ref(0);
 const panY = ref(0);
 
@@ -54,13 +56,39 @@ function setLayoutMode(mode: TaskMindmapLayoutMode) {
   } catch {
     /* ignore */
   }
-  void nextTick(() => fitToView());
+  void nextTick(() => resetToDefaultZoom());
+}
+
+function onHeaderDblClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('button')) return;
+  toggleMaximized();
+}
+
+function toggleMaximized() {
+  maximized.value = !maximized.value;
+  void nextTick(() => resetToDefaultZoom());
 }
 
 const layout = computed(() => {
   if (!props.tree) return null;
   return layoutTaskMindmap(props.tree, layoutMode.value, collapsed.value);
 });
+
+/** #923 — Default 110% zoom centered cleanly on the root node so text is immediately readable. */
+function resetToDefaultZoom() {
+  const stage = stageRef.value;
+  if (!stage) return;
+  const sw = stage.clientWidth || 960;
+  const sh = stage.clientHeight || 600;
+  scale.value = DEFAULT_SCALE;
+  if (layoutMode.value === 'right') {
+    panX.value = Math.round(Math.min(180, sw * 0.16));
+  } else {
+    panX.value = Math.round(sw / 2);
+  }
+  panY.value = Math.round(sh / 2);
+}
 
 function fitToView() {
   const l = layout.value;
@@ -131,6 +159,7 @@ function onWheel(e: WheelEvent) {
 
 let panning = false;
 let panMoved = false;
+let panPointerId: number | null = null;
 let panStartX = 0;
 let panStartY = 0;
 let panOrigX = 0;
@@ -140,8 +169,10 @@ function onStagePointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
   const target = e.target as HTMLElement | null;
   if (target?.closest('[data-fold-btn]')) return;
+  e.preventDefault();
   panning = true;
   panMoved = false;
+  panPointerId = e.pointerId;
   panStartX = e.clientX;
   panStartY = e.clientY;
   panOrigX = panX.value;
@@ -161,8 +192,19 @@ function onStagePointerMove(e: PointerEvent) {
   }
   const dx = e.clientX - panStartX;
   const dy = e.clientY - panStartY;
-  if (!panMoved && Math.hypot(dx, dy) < 8) return;
-  panMoved = true;
+  if (!panMoved) {
+    if (Math.hypot(dx, dy) < 8) return;
+    panMoved = true;
+    // Defer pointer capture until dragging actually starts so plain clicks on
+    // child task nodes are never retargeted away from `@click="onNodeClick"`.
+    if (panPointerId !== null) {
+      try {
+        stageRef.value?.setPointerCapture(panPointerId);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
   panX.value = panOrigX + dx;
   panY.value = panOrigY + dy;
 }
@@ -170,6 +212,14 @@ function onStagePointerMove(e: PointerEvent) {
 function stopPan() {
   if (!panning) return;
   panning = false;
+  if (panPointerId !== null) {
+    try {
+      stageRef.value?.releasePointerCapture(panPointerId);
+    } catch {
+      /* ignore */
+    }
+    panPointerId = null;
+  }
   window.removeEventListener('pointermove', onStagePointerMove);
   window.removeEventListener('pointerup', stopPan);
   window.removeEventListener('pointercancel', stopPan);
@@ -215,7 +265,7 @@ watch(
   ([isOpen, tree]) => {
     if (isOpen && tree) {
       collapsed.value = new Set();
-      void nextTick(() => fitToView());
+      void nextTick(() => resetToDefaultZoom());
     }
   },
 );
@@ -232,9 +282,9 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="tm-modal__mask" @click.self="emit('close')">
-      <div class="tm-modal" role="dialog" :aria-label="isZh ? '全局任务思维导图' : 'Global Tasks Mindmap'">
-        <header class="tm-modal__head">
+    <div v-if="open" class="tm-modal__mask" :class="{ 'is-maximized': maximized }" @click.self="emit('close')">
+      <div class="tm-modal" :class="{ 'is-maximized': maximized }" role="dialog" :aria-label="isZh ? '全局任务思维导图' : 'Global Tasks Mindmap'">
+        <header class="tm-modal__head" @dblclick="onHeaderDblClick">
           <div class="tm-modal__title-wrap">
             <h3 class="tm-modal__title">{{ isZh ? '全局任务思维导图' : 'Global Tasks Mindmap' }}</h3>
             <span class="tm-modal__hint">
@@ -267,10 +317,21 @@ onBeforeUnmount(() => {
               {{ isZh ? '折叠到文件' : 'Collapse' }}
             </button>
             <button type="button" class="tm-modal__btn" @click="zoomBy(1 / 1.2)" :title="isZh ? '缩小' : 'Zoom out'">−</button>
-            <button type="button" class="tm-modal__btn" @click="fitToView" :title="isZh ? '适应窗口' : 'Fit'">
+            <button type="button" class="tm-modal__btn" @click="resetToDefaultZoom" :title="isZh ? '重置为 110%' : 'Reset to 110%'">
               {{ Math.round(scale * 100) }}%
             </button>
             <button type="button" class="tm-modal__btn" @click="zoomBy(1.2)" :title="isZh ? '放大' : 'Zoom in'">+</button>
+            <button type="button" class="tm-modal__btn" @click="fitToView" :title="isZh ? '适应窗口' : 'Fit to view'">
+              {{ isZh ? '适应' : 'Fit' }}
+            </button>
+            <button
+              type="button"
+              class="tm-modal__btn"
+              :title="maximized ? (isZh ? '还原窗口' : 'Restore') : (isZh ? '最大化' : 'Maximize')"
+              @click="toggleMaximized"
+            >
+              {{ maximized ? '❐' : '⛶' }}
+            </button>
             <button type="button" class="tm-modal__close" :aria-label="isZh ? '关闭' : 'Close'" @click="emit('close')">×</button>
           </div>
         </header>
@@ -395,6 +456,9 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 20px;
 }
+.tm-modal__mask.is-maximized {
+  padding: 0;
+}
 .tm-modal {
   width: min(1320px, 94vw);
   height: min(840px, 90vh);
@@ -405,6 +469,12 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+.tm-modal.is-maximized {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  border: none;
 }
 .tm-modal__head {
   display: flex;
@@ -488,6 +558,8 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   cursor: grab;
+  touch-action: none;
+  user-select: none;
   background: var(--bg);
 }
 .tm-modal__stage:active {

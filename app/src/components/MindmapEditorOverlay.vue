@@ -24,9 +24,15 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSettingsStore } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import {
+  MARKMAP_THEMES,
+  applyMarkmapMeta,
+  buildMarkmapEdgePath,
   layoutMarkmapTree,
+  parseMarkmapMeta,
+  type MarkmapLayoutMode,
   type MarkmapLayoutNode,
   type MarkmapNode,
+  type MarkmapThemeId,
 } from '../lib/markmap-render';
 import {
   addMarkmapChild,
@@ -95,6 +101,8 @@ const labels = computed(() =>
 
 const open = ref(false);
 const tree = ref<MarkmapNode>({ label: 'Mindmap', children: [] });
+const layoutMode = ref<MarkmapLayoutMode>('right');
+const themeId = ref<MarkmapThemeId>('default');
 const selectedPath = ref<MindmapPath>([]);
 const selectedPaths = ref<MindmapPath[]>([[]]);
 const editingPath = ref<MindmapPath | null>(null);
@@ -112,7 +120,9 @@ let lastFocusedBeforeOpen: HTMLElement | null = null;
 
 let current: { tabId: string; fenceIndex?: number; lastBody: string } | null = null;
 
-const layout = computed(() => layoutMarkmapTree(tree.value));
+const layout = computed(() =>
+  layoutMarkmapTree(tree.value, { layout: layoutMode.value, theme: themeId.value }),
+);
 
 interface RenderedNode {
   path: MindmapPath;
@@ -133,14 +143,9 @@ const flatNodes = computed<RenderedNode[]>(() => {
 const edges = computed<Array<{ d: string; color: string }>>(() => {
   const out: Array<{ d: string; color: string }> = [];
   const walk = (n: MarkmapLayoutNode) => {
-    const x1 = n.x + n.width;
-    const y1 = Math.round(n.y + n.height / 2);
     for (const c of n.children) {
-      const x2 = c.x;
-      const y2 = Math.round(c.y + c.height / 2);
-      const cx = Math.round((x1 + x2) / 2);
       out.push({
-        d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+        d: buildMarkmapEdgePath(n, c, layout.value.mode),
         color: c.color,
       });
       walk(c);
@@ -220,7 +225,10 @@ function commitTree(nextTree: MarkmapNode, recordUndo = true): void {
   }
   tree.value = nextTree;
   if (!current) return;
-  const nextBody = serializeMarkmapTree(nextTree, labels.value.untitled);
+  const nextBody = applyMarkmapMeta(
+    serializeMarkmapTree(nextTree, labels.value.untitled),
+    { layout: layoutMode.value, theme: themeId.value },
+  );
   if (nextBody === current.lastBody) return;
   const cur = current;
   const tab = tabs.tabs.find((x) => x.id === cur.tabId);
@@ -241,6 +249,19 @@ function commitTree(nextTree: MarkmapNode, recordUndo = true): void {
     }
   }
   cur.lastBody = nextBody;
+}
+
+function onLayoutChange(next: MarkmapLayoutMode): void {
+  layoutMode.value = next;
+  commitTree(tree.value, false);
+  overlayRef.value?.focus();
+  void nextTick(() => centerAndFit(true));
+}
+
+function onThemeChange(next: MarkmapThemeId): void {
+  themeId.value = next;
+  commitTree(tree.value, false);
+  overlayRef.value?.focus();
 }
 
 function undo(): void {
@@ -473,7 +494,10 @@ function onKeydown(e: KeyboardEvent): void {
   if (
     targetInsideOverlay &&
     target &&
-    (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
   ) {
     return;
   }
@@ -655,6 +679,9 @@ function onOpen(e: Event): void {
     }
   }
   current = { tabId: detail.tabId || '', fenceIndex, lastBody };
+  const meta = parseMarkmapMeta(fresh);
+  layoutMode.value = meta.layout;
+  themeId.value = meta.theme;
   tree.value = parseMarkmapTree(fresh);
   setSingleSelection([]);
   editingPath.value = null;
@@ -727,6 +754,27 @@ onBeforeUnmount(() => {
         <span class="mm-overlay__sep" />
         <button type="button" class="mm-overlay__btn" :title="labels.moveUp" :disabled="selectedPath.length === 0" @click="moveSelected(-1)">↑</button>
         <button type="button" class="mm-overlay__btn" :title="labels.moveDown" :disabled="selectedPath.length === 0" @click="moveSelected(1)">↓</button>
+        <span class="mm-overlay__sep" />
+        <select
+          class="mm-overlay__select"
+          :value="layoutMode"
+          :title="isZh ? '导图布局' : 'Layout'"
+          @change="onLayoutChange(($event.target as HTMLSelectElement).value as MarkmapLayoutMode)"
+        >
+          <option value="right">{{ isZh ? '向右布局' : 'Right' }}</option>
+          <option value="balanced">{{ isZh ? '平衡布局' : 'Balanced' }}</option>
+          <option value="org">{{ isZh ? '组织结构图' : 'Org Chart' }}</option>
+        </select>
+        <select
+          class="mm-overlay__select"
+          :value="themeId"
+          :title="isZh ? '主题配色' : 'Theme'"
+          @change="onThemeChange(($event.target as HTMLSelectElement).value as MarkmapThemeId)"
+        >
+          <option v-for="th in MARKMAP_THEMES" :key="th.id" :value="th.id">
+            {{ isZh ? th.labelZh : th.labelEn }}
+          </option>
+        </select>
         <span class="mm-overlay__sep" />
         <button type="button" class="mm-overlay__btn" :title="labels.zoomOut" @click="zoomBy(-0.1)">−</button>
         <span class="mm-overlay__zoom">{{ Math.round(zoom * 100) }}%</span>
@@ -881,6 +929,19 @@ onBeforeUnmount(() => {
   margin: 0 3px;
   background: var(--border);
   flex: 0 0 auto;
+}
+.mm-overlay__select {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-soft, var(--fill-1));
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mm-overlay__select:hover {
+  border-color: var(--accent, #2563eb);
 }
 .mm-overlay__zoom {
   font-size: 11.5px;
