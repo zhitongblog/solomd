@@ -1,18 +1,18 @@
 {
   "repo": "zhitongblog/solomd",
   "updatedAt": "2026-12-21",
-  "stars": 1976,
+  "stars": 1980,
   "forks": 151,
-  "openIssues": 41,
-  "releaseCount": 185,
-  "latestTag": "v5.6.5",
-  "totalDownloads": 159954,
+  "openIssues": 36,
+  "releaseCount": 186,
+  "latestTag": "v5.6.6",
+  "totalDownloads": 160702,
   "contributors": [
     {
       "login": "zhitongblog",
       "avatar": "https://avatars.githubusercontent.com/u/257219176?v=4",
       "url": "https://github.com/zhitongblog",
-      "contributions": 997
+      "contributions": 1001
     },
     {
       "login": "chenghaitao",
@@ -63,33 +63,9 @@
       "contributions": 2
     },
     {
-      "login": "xu-qian123",
-      "avatar": "https://avatars.githubusercontent.com/u/106873455?v=4",
-      "url": "https://github.com/xu-qian123",
-      "contributions": 1
-    },
-    {
-      "login": "link2005-lab",
-      "avatar": "https://avatars.githubusercontent.com/u/251828421?v=4",
-      "url": "https://github.com/link2005-lab",
-      "contributions": 1
-    },
-    {
-      "login": "jysz",
-      "avatar": "https://avatars.githubusercontent.com/u/64071415?v=4",
-      "url": "https://github.com/jysz",
-      "contributions": 1
-    },
-    {
-      "login": "gregoreficint",
-      "avatar": "https://avatars.githubusercontent.com/u/40721505?v=4",
-      "url": "https://github.com/gregoreficint",
-      "contributions": 1
-    },
-    {
-      "login": "gonwe",
-      "avatar": "https://avatars.githubusercontent.com/u/62340229?v=4",
-      "url": "https://github.com/gonwe",
+      "login": "vishalhabib99",
+      "avatar": "https://avatars.githubusercontent.com/u/265632417?v=4",
+      "url": "https://github.com/vishalhabib99",
       "contributions": 1
     },
     {
@@ -99,9 +75,33 @@
       "contributions": 1
     },
     {
-      "login": "vishalhabib99",
-      "avatar": "https://avatars.githubusercontent.com/u/265632417?v=4",
-      "url": "https://github.com/vishalhabib99",
+      "login": "gonwe",
+      "avatar": "https://avatars.githubusercontent.com/u/62340229?v=4",
+      "url": "https://github.com/gonwe",
+      "contributions": 1
+    },
+    {
+      "login": "gregoreficint",
+      "avatar": "https://avatars.githubusercontent.com/u/40721505?v=4",
+      "url": "https://github.com/gregoreficint",
+      "contributions": 1
+    },
+    {
+      "login": "jysz",
+      "avatar": "https://avatars.githubusercontent.com/u/64071415?v=4",
+      "url": "https://github.com/jysz",
+      "contributions": 1
+    },
+    {
+      "login": "link2005-lab",
+      "avatar": "https://avatars.githubusercontent.com/u/251828421?v=4",
+      "url": "https://github.com/link2005-lab",
+      "contributions": 1
+    },
+    {
+      "login": "xu-qian123",
+      "avatar": "https://avatars.githubusercontent.com/u/106873455?v=4",
+      "url": "https://github.com/xu-qian123",
       "contributions": 1
     },
     {

@@ -9,7 +9,7 @@ const lang = 'zh' as const;
 
 <Layout
   title="15.8 万次下载之后：SoloMD v5.6 工程复盘 —— 无损整篇思维导图、端到端加密同步与严格 CSP 沙箱"
-  description="SoloMD 迭代至 v5.6.5（五端全覆盖、15.8 万+ GitHub Release 下载）过程中的四个真实工程难题复盘：基于行号区间的无损整篇思维导图、AEAD 认证加密与服务端 WebDAV MOVE 的冲突取舍、零 unsafe-eval 的 blob ES Module 脚本沙箱，以及一个确定性 -318px CodeMirror 6 分屏滚动跳变排查。"
+  description="SoloMD 迭代至 v5.6.6（五端全覆盖、16 万+ GitHub Release 下载）过程中的四个真实工程难题复盘：基于行号区间的无损整篇思维导图、AEAD 认证加密与服务端 MOVE 的冲突与 v5.6.6 crypto_aad_rel 解法、零 unsafe-eval 的 blob ES Module 脚本沙箱，以及一个确定性 -318px CodeMirror 6 分屏滚动跳变排查。"
   lang={lang}
 >
   <Header lang={lang} />
@@ -63,7 +63,10 @@ const lang = 'zh' as const;
         如果对加密库直接执行服务端 <code>MOVE</code>，把 <code>Projects/Draft/note.md.enc</code> 移到 <code>Archive/2026/note.md.enc</code>，密文本身绑定的 AAD 依然是旧路径！另一台设备拉取新路径的密文并按新路径解密时，AEAD 认证必然直接报错。
       </p>
       <p>
-        因此这条不变量被写进了代码和 Rust 单元测试：<strong>加密模式刻意跳过服务端 <code>MOVE</code></strong>，重命名后按新路径 AAD 重新加密上传；明文 WebDAV 与百度网盘则享受零重传秒级目录移动。同时在对抗评审中我们还顺手抓出并修复了一处百度网盘网络异常日志可能打印带 <code>access_token</code> 查询串的问题，所有同步错误输出强制经过脱敏函数。
+        因此在 v5.6.5 中我们先采取了保守策略并写进 Rust 单元测试：<strong>加密模式默认跳过服务端 <code>MOVE</code></strong>，重命名后按新路径 AAD 重新加密上传；明文 WebDAV 与百度网盘则享受零重传秒级目录移动。同时在对抗评审中我们还顺手抓出并修复了一处百度网盘网络异常日志可能打印带 <code>access_token</code> 查询串的问题，所有同步错误输出强制经过脱敏函数。
+      </p>
+      <p>
+        <strong>v5.6.6 演进（<code>#924</code>）：</strong> 为了让百度网盘加密库用户在批量整理归类文件夹时同样享受零重传秒级移动，我们在 v5.6.6 的 <code>manifest.json</code> 条目中引入了可选字段 <code>crypto_aad_rel</code>：服务端移动 <code>.enc</code> 密文时保留其最初加密时的原始路径（即使连续重命名 <code>A → B → C</code> 也始终锚定首次加密路径）；拉取解密时优先使用 <code>crypto_aad_rel</code> 作为 AAD，在不削弱 AEAD 完整性的前提下彻底打通了加密库的服务端目录移动。
       </p>
 
       <h2>三、在 Tauri 严格 CSP 下安全运行用户 JS 脚本（零 <code>unsafe-eval</code>）</h2>
@@ -130,7 +133,7 @@ try &#123;
 
       <p class="thanks-row">
         开源仓库（MIT）：<a href="https://github.com/zhitongblog/solomd">github.com/zhitongblog/solomd</a> ·
-        更新日志：<a href="/zh/whats-new/">What's New (v5.6.5)</a> ·
+        更新日志：<a href="/zh/whats-new/">What's New (v5.6.6)</a> ·
         帮助中心：<a href="/zh/docs/">使用文档</a> ·
         问题与建议：<a href="https://github.com/zhitongblog/solomd/issues">GitHub Issues</a>
       </p>

@@ -15,6 +15,8 @@ DOCS = [
     ('Docs: https://solomd.app/docs/workspace/', 'dist/docs/workspace/index.html'),
     ('Docs: https://solomd.app/docs/sync/', 'dist/docs/sync/index.html'),
     ('Docs: https://solomd.app/docs/ai/', 'dist/docs/ai/index.html'),
+    ('Docs: https://solomd.app/docs/drawing-diagrams/', 'dist/docs/drawing-diagrams/index.html'),
+    ('Docs: https://solomd.app/docs/snippets-scripts/', 'dist/docs/snippets-scripts/index.html'),
     ('Docs: https://solomd.app/docs/settings/', 'dist/docs/settings/index.html'),
     ('Images & attachments (paste destination)', 'dist/docs/images/index.html'),
     ('Keyboard shortcuts', 'dist/docs/shortcuts/index.html'),
@@ -26,7 +28,7 @@ DOCS = [
     ('Privacy policy', 'dist/privacy/index.html'),
     ('Security model', 'dist/security/index.html'),
     ('Agents & recipes (v4)', 'dist/agents/index.html'),
-    ("What's new (v4.0 – v4.8 release notes)", 'dist/whats-new/index.html'),
+    ("What's new (v4.0 – v5.6.6 release notes)", 'dist/whats-new/index.html'),
 ]
 
 

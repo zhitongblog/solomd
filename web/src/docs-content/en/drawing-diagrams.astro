@@ -84,8 +84,9 @@ const { lang = 'en' } = Astro.props;
 ```</code></pre>
   <ul>
     <li>The fence stays ordinary Markdown — you can edit the outline as text or with the graphical editor, and it remains readable in any other Markdown tool.</li>
+    <li><strong>Layouts &amp; themes:</strong> choose from <strong>3 layouts</strong> (<code>right</code>, <code>balanced</code>, <code>org</code>) and <strong>5 color themes</strong> (<code>default</code>, <code>ocean</code>, <code>forest</code>, <code>sunset</code>, <code>mono</code>) directly in the editor toolbar or via YAML frontmatter inside the <code>```markmap</code> fence (any extra custom YAML frontmatter keys are preserved on save).</li>
     <li>Hover the rendered map and click <strong>✎ Edit Mindmap</strong>, double-click the map, or choose <strong>Mindmap editor</strong> from the chart's right-click context menu to open the graphical editor.</li>
-    <li>The graphical editor writes changes back as canonical Markdown (root <code>#</code> heading, two-space indented <code>-</code> bullets), so both editors always agree.</li>
+    <li>The graphical editor writes changes back as canonical Markdown (root <code>#</code> heading, two-space indented <code>-</code> bullets), supports <strong>Export PNG</strong> and <strong>Copy as Image</strong> (with theme-aware dark/light backgrounds across all 5 dark themes), and jumps accurately to the matching source line when navigating back to the document.</li>
   </ul>
 
   <h2>4. The graphical mindmap editor</h2>
@@ -165,7 +166,8 @@ const { lang = 'en' } = Astro.props;
       <strong>Global Tasks Mindmap</strong>: click <strong>Show Mindmap</strong> in the right-sidebar
       <strong>Tasks</strong> panel to view all workspace tasks as a single interactive tree
       (<code>Root → Note → H1–H3 → Tasks → Subtasks</code>) with Balanced and Right layouts, zoom/pan/fit,
-      branch folding, live unsaved-tab support, and click-to-jump directly to the task line.
+      branch folding, live unsaved-tab support, <strong>Export PNG</strong> / <strong>Copy as Image</strong>,
+      and click-to-jump directly to the task line.
     </li>
   </ul>
 
@@ -205,7 +207,7 @@ flowchart LR
       </tr>
       <tr>
         <td>A freeform board with shapes, arrows, and sticky notes</td>
-        <td><a href="#2-tldraw-whiteboards">tldraw whiteboard</a></td>
+        <td><a href="#2-interactive-whiteboards-tldraw-excalidraw">tldraw / Excalidraw whiteboard</a></td>
         <td>Yes, on the board</td>
       </tr>
       <tr>
@@ -215,7 +217,7 @@ flowchart LR
       </tr>
       <tr>
         <td>A structured diagram written as code</td>
-        <td><a href="#5-mermaid-and-plantuml-diagrams">Mermaid</a></td>
+        <td><a href="#6-mermaid-and-plantuml-diagrams-with-right-click-menu">Mermaid</a></td>
         <td>Yes, edit the fence</td>
       </tr>
       <tr>

@@ -153,8 +153,15 @@ const { lang = 'en' } = Astro.props;
     </li>
     <li>Only one script runs at a time; starting a second one while the first is busy shows “A script is already running”. Errors are reported with the snippet name.</li>
     <li>
-      The editor dialog includes <strong>Insert Example</strong> and <strong>View Full API Docs</strong>
-      buttons for a quick start and the complete reference.
+      <strong>CSP-safe execution &amp; CodeMirror 6 editor:</strong> script snippets execute via short-lived
+      <code>blob:</code> ES module dynamic imports (zero <code>unsafe-eval</code>). The New / Edit Snippet
+      dialog is powered by CodeMirror 6, can be dragged and resized with remembered bounds, won't dismiss
+      accidentally on backdrop clicks, and closes cleanly with IME-safe <kbd>Esc</kbd>.
+    </li>
+    <li>
+      The editor dialog includes <strong>Insert Example</strong>, <strong>View Full API Docs</strong>, and
+      <strong>Export Complete API Reference (.md)</strong> buttons — export saves a complete offline
+      Markdown reference guide directly to disk for quick lookup or AI-assisted script writing.
     </li>
   </ul>
 

@@ -76,8 +76,9 @@ const { lang = 'en' } = Astro.props;
 ```</code></pre>
   <ul>
     <li>围栏本身仍是普通 Markdown：你可以直接编辑文本大纲，也可以用图形编辑器修改，在其他 Markdown 工具中依然可读。</li>
+    <li><strong>多布局与多主题：</strong>内置 <strong>3 种布局</strong>（<code>right</code> 向右 / <code>balanced</code> 左右平衡 / <code>org</code> 组织架构）与 <strong>5 套配色主题</strong>（<code>default</code> / <code>ocean</code> / <code>forest</code> / <code>sunset</code> / <code>mono</code>），可在图形编辑器工具栏一键切换，或直接写在 <code>```markmap</code> 围栏的 YAML Frontmatter 中（保存时自动保留其他自定义 Frontmatter 键值）。</li>
     <li>鼠标悬停在渲染后的导图上点击 <strong>✎ 编辑思维导图</strong>、双击导图，或从图表右键菜单选择<strong>思维导图编辑</strong>，即可打开图形编辑器。</li>
-    <li>图形编辑器会把修改写回规范化的 Markdown（根节点为 <code>#</code> 标题，子节点为两个空格缩进的 <code>-</code> 列表项），两种编辑方式始终一致。</li>
+    <li>图形编辑器会把修改写回规范化的 Markdown（根节点为 <code>#</code> 标题，子节点为两个空格缩进的 <code>-</code> 列表项），支持 <strong>导出 PNG</strong> 与 <strong>复制为图片</strong>（自动适配全部 5 款暗色主题背景），并支持从节点精准跳转回对应源码行。</li>
   </ul>
 
   <h2>4. 图形化思维导图编辑器</h2>
@@ -154,7 +155,7 @@ const { lang = 'en' } = Astro.props;
     <li>
       <strong>全局任务思维导图</strong>：在右侧栏<strong>任务</strong>面板点击<strong>思维导图</strong>，即可按
       <code>根节点 → 笔记 → H1–H3 → 任务 → 子任务</code> 汇总查看全库任务，支持左右平衡与向右布局、缩放/平移/自适应、
-      分支折叠、未保存标签页实时内容及点击直达对应任务行。
+      分支折叠、未保存标签页实时内容、<strong>导出 PNG / 复制为图片</strong>，以及点击直达对应任务行。
     </li>
   </ul>
 
@@ -193,7 +194,7 @@ flowchart LR
       </tr>
       <tr>
         <td>自由画板，包含图形、箭头、便签</td>
-        <td><a href="#2-tldraw-白板">tldraw 白板</a></td>
+        <td><a href="#2-交互式白板tldraw-与-excalidraw">tldraw / Excalidraw 白板</a></td>
         <td>可以，在白板上编辑</td>
       </tr>
       <tr>
@@ -203,7 +204,7 @@ flowchart LR
       </tr>
       <tr>
         <td>用代码描述的结构化图表</td>
-        <td><a href="#5-mermaid-与-plantuml-图表">Mermaid</a></td>
+        <td><a href="#6-mermaid-与-plantuml-图表含右键菜单">Mermaid</a></td>
         <td>可以，直接改围栏源码</td>
       </tr>
       <tr>

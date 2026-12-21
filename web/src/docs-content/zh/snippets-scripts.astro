@@ -142,8 +142,14 @@ const { lang = 'en' } = Astro.props;
     </li>
     <li>同一时间只能运行一个脚本；前一个未结束时再运行会提示“A script is already running, please wait”。脚本出错时会带上片段名称提示。</li>
     <li>
-      编辑对话框内置<strong>插入示例</strong>（Insert Example）和<strong>查看完整 API 文档</strong>
-      （View Full API Docs）按钮，可快速上手并查阅完整参考。
+      <strong>严格 CSP 安全执行与 CodeMirror 6 编辑器：</strong> 脚本片段通过短生命周期 <code>blob:</code> ES Module
+      动态导入执行（零 <code>unsafe-eval</code>）。新建/编辑片段弹窗内置 CodeMirror 6 编辑器，支持拖拽与调整尺寸记忆、
+      防点击外部遮罩误关，以及防输入法误触的 <kbd>Esc</kbd> 关闭。
+    </li>
+    <li>
+      编辑对话框内置<strong>插入示例</strong>（Insert Example）、<strong>查看完整 API 文档</strong>
+      （View Full API Docs）以及<strong>一键导出完整 API 文档（.md）</strong>按钮，可直接导出离线 Markdown
+      完整接口手册，方便随时查阅或交给 AI 辅助编写脚本。
     </li>
   </ul>
 

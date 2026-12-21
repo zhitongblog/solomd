@@ -9,7 +9,7 @@ const lang = 'en' as const;
 
 <Layout
   title="Lessons from 158k downloads: lossless Markdown mindmaps, E2EE sync vs WebDAV MOVE, and strict Tauri CSP"
-  description="Four concrete engineering problems from building SoloMD to v5.6.5 across 5 platforms: line-range lossless whole-note mindmaps, AEAD AAD vs server-side MOVE, blob: ES module scripting without unsafe-eval, and a 318px CodeMirror 6 scroll-sync bug."
+  description="Four concrete engineering problems from building SoloMD to v5.6.6 across 5 platforms: line-range lossless whole-note mindmaps, AEAD AAD vs server-side MOVE (and the v5.6.6 crypto_aad_rel solution), blob: ES module scripting without unsafe-eval, and a 318px CodeMirror 6 scroll-sync bug."
   lang={lang}
 >
   <Header lang={lang} />
@@ -63,7 +63,10 @@ const lang = 'en' as const;
         If you issue a server-side <code>MOVE</code> on <code>Projects/Draft/note.md.enc</code> → <code>Archive/2026/note.md.enc</code>, the ciphertext on the server still authenticates against <code>Projects/Draft/note.md</code>! The next device that pulls <code>Archive/2026/note.md.enc</code> tries to decrypt with the new path as AAD and fails authentication.
       </p>
       <p>
-        Our rule is now enforced in both code and unit tests: <strong>encrypted mode never uses server-side <code>MOVE</code></strong> — renamed encrypted files intentionally re-encrypt under the new path's AAD, while plaintext WebDAV and Baidu Netdisk vaults get zero-reupload instant folder moves.
+        Our initial rule in v5.6.5 was conservative and enforced in unit tests: <strong>encrypted mode skipped server-side <code>MOVE</code></strong> so renamed encrypted files re-encrypted under the new path's AAD, while plaintext WebDAV and Baidu Netdisk vaults got zero-reupload instant folder moves.
+      </p>
+      <p>
+        <strong>v5.6.6 Update (<code>#924</code>):</strong> Users organizing large encrypted vaults on Baidu Netdisk still wanted instant zero-reupload folder moves. In v5.6.6 we solved this cleanly by storing an optional <code>crypto_aad_rel</code> field in <code>manifest.json</code> whenever an encrypted <code>.enc</code> file is moved server-side — recording the original pre-rename relative path (preserving the very first AAD across chained renames <code>A → B → C</code>). On pull, SoloMD decrypts with <code>crypto_aad_rel</code> when present and falls back gracefully if an older client wrote the manifest, giving encrypted Baidu Netdisk vaults instant server-side moves without weakening AEAD authentication.
       </p>
 
       <h2>3. Running user JavaScript snippets under strict Tauri CSP (zero <code>unsafe-eval</code>)</h2>
@@ -130,7 +133,7 @@ try &#123;
 
       <p class="thanks-row">
         Source code (MIT): <a href="https://github.com/zhitongblog/solomd">github.com/zhitongblog/solomd</a> ·
-        Release notes: <a href="/whats-new/">What's New (v5.6.5)</a> ·
+        Release notes: <a href="/whats-new/">What's New (v5.6.6)</a> ·
         Docs: <a href="/docs/">Help Center</a> ·
         Issues &amp; feedback: <a href="https://github.com/zhitongblog/solomd/issues">GitHub Issues</a>
       </p>
