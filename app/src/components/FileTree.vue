@@ -1034,14 +1034,19 @@ function openCtxAt(x: number, y: number, node: Node | null) {
   // #741 — Close any previously open main/context menu before opening ours.
   window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'filetree-ctx' } }));
   // Right-clicking a row selects it (the usual desktop convention), so the
-  // menu's actions and "new file" agree about what "here" means. Empty-area
-  // clicks keep whatever was selected. Preserve multi-selection when right-clicking
-  // an item that is already part of it (#742).
+  // menu's actions and "new file" agree about what "here" means. Right-clicking
+  // empty space targets the vault root instead, so drop the row highlight —
+  // leaving a folder selected there reads as "create inside that folder".
+  // Preserve multi-selection when right-clicking an item that is already part
+  // of it (#742).
   if (node) {
     if (!(multiSelected.value.size > 1 && multiSelected.value.has(node.path))) {
       multiSelected.value = new Set();
     }
     selected.value = { path: node.path, isDir: !!node.is_dir };
+  } else {
+    selected.value = null;
+    multiSelected.value = new Set();
   }
   ctx.value = { x, y, node };
   // Keep it on screen: on a phone a press near the right or bottom edge
@@ -2977,10 +2982,23 @@ function closeFolder() {
 }
 
 // Close the context menu on any outside click / right-click / escape (#741).
-function onWindowClick() {
+function onWindowClick(e: MouseEvent) {
   filterOpen.value = false;
   sortOpen.value = false;
   if (switcherOpen.value) closeSwitcher();
+  // VS Code-style: clicking empty tree space drops the row selection, so the
+  // next create / shortcut targets the vault root.
+  const target = e.target as HTMLElement | null;
+  if (
+    target &&
+    treeEl.value?.contains(target) &&
+    !target.closest('.ftree__item, .ftree__section, .ftree__menu, .ftree__edit, .ftree__filter-banner, .ftree__inbox, input, textarea, select, button') &&
+    (selected.value || multiSelected.value.size)
+  ) {
+    selected.value = null;
+    multiSelected.value = new Set();
+    treeEl.value.focus({ preventScroll: true });
+  }
   if (!ctx.value) return;
   // The click that ends the long-press which opened the menu.
   if (Date.now() - ctxOpenedAt < 700) return;
@@ -3467,13 +3485,13 @@ onBeforeUnmount(() => {
       @click.stop
     >
       <template v-if="!ctx.node || ctx.node.is_dir">
-        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.newFile') || 'New File' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>N</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.batchNewFiles') || 'Batch New Files...' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>B</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.newFolder') || 'New Folder' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>F</u>)</span></span>
         </button>
       </template>
