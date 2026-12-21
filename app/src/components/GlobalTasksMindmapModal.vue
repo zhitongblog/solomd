@@ -14,6 +14,9 @@ import {
   type TaskMindmapNode,
 } from '../lib/tasks-mindmap';
 import { useSettingsStore } from '../stores/settings';
+import { useToastsStore } from '../stores/toasts';
+import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
+import { themeFamily } from '../lib/themes';
 
 const props = defineProps<{
   open: boolean;
@@ -27,7 +30,58 @@ const emit = defineEmits<{
 }>();
 
 const settings = useSettingsStore();
+const toasts = useToastsStore();
 const isZh = computed(() => settings.language?.startsWith('zh') ?? true);
+
+const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
+function readShowGrid(): boolean {
+  try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
+}
+const showGrid = ref(readShowGrid());
+function toggleGrid() {
+  showGrid.value = !showGrid.value;
+  try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+}
+const svgRef = ref<SVGSVGElement | null>(null);
+async function copyAsImage() {
+  const svg = svgRef.value;
+  const l = layout.value;
+  if (!svg || !l) return;
+  try {
+    const isDark = themeFamily(settings.theme) === 'dark';
+    const fg = isDark ? '#e5e7eb' : '#1f2937';
+    const bg = isDark ? '#1e1e1e' : '#ffffff';
+    // Clone the SVG with explicit tight viewBox + concrete inline styles so
+    // XMLSerializer -> <img> rasterization never loses scoped CSS or CSS vars.
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('viewBox', `${l.minX} ${l.minY} ${l.width} ${l.height}`);
+    clone.setAttribute('width', String(Math.ceil(l.width)));
+    clone.setAttribute('height', String(Math.ceil(l.height)));
+    clone.style.background = bg;
+    const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+    styleEl.textContent = [
+      `.tm-node__bg { fill: transparent; }`,
+      `.tm-node__label { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; fill: ${fg}; }`,
+      `.tm-node__label.is-root { font-size: 14px; font-weight: 600; fill: #ffffff; }`,
+      `.tm-node__label.is-done { text-decoration: line-through; opacity: 0.65; }`,
+      `.tm-node__check { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; }`,
+      `.tm-node__fold-count { font-family: system-ui, sans-serif; font-size: 9px; font-weight: 700; fill: #ffffff; }`,
+    ].join('\n');
+    clone.insertBefore(styleEl, clone.firstChild);
+    clone.querySelectorAll('circle[fill="var(--bg)"]').forEach((c) => c.setAttribute('fill', bg));
+    const g = clone.querySelector('g');
+    if (g) g.removeAttribute('transform');
+    const ok = await copyDiagramSvgToClipboard(clone, isZh.value);
+    if (ok) {
+      toasts.success(isZh.value ? '已复制全局任务思维导图到剪贴板' : 'Copied tasks mindmap image to clipboard');
+    } else {
+      toasts.error(isZh.value ? '复制图片失败' : 'Failed to copy image');
+    }
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
 
 const LAYOUT_KEY = 'solomd.tasksMindmap.layout';
 function loadLayoutMode(): TaskMindmapLayoutMode {
@@ -144,6 +198,11 @@ function collapseToFiles() {
 
 function onWheel(e: WheelEvent) {
   e.preventDefault();
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
+    // #926 — Shift + wheel pans horizontally.
+    panX.value -= Math.round(e.deltaX || e.deltaY);
+    return;
+  }
   const stage = stageRef.value;
   if (!stage) return;
   const rect = stage.getBoundingClientRect();
@@ -263,6 +322,7 @@ function onKeydown(e: KeyboardEvent) {
 watch(
   [() => props.open, () => props.tree],
   ([isOpen, tree]) => {
+    if (isOpen) showGrid.value = readShowGrid();
     if (isOpen && tree) {
       collapsed.value = new Set();
       void nextTick(() => resetToDefaultZoom());
@@ -282,7 +342,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="tm-modal__mask" :class="{ 'is-maximized': maximized }" @click.self="emit('close')">
+    <div v-if="open" class="tm-modal__mask" :class="{ 'is-maximized': maximized }">
       <div class="tm-modal" :class="{ 'is-maximized': maximized }" role="dialog" :aria-label="isZh ? '全局任务思维导图' : 'Global Tasks Mindmap'">
         <header class="tm-modal__head" @dblclick="onHeaderDblClick">
           <div class="tm-modal__title-wrap">
@@ -324,6 +384,12 @@ onBeforeUnmount(() => {
             <button type="button" class="tm-modal__btn" @click="fitToView" :title="isZh ? '适应窗口' : 'Fit to view'">
               {{ isZh ? '适应' : 'Fit' }}
             </button>
+            <button type="button" class="tm-modal__btn" :class="{ 'is-active': showGrid }" :aria-pressed="showGrid" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">
+              {{ isZh ? '网格' : 'Grid' }}
+            </button>
+            <button type="button" class="tm-modal__btn" :title="isZh ? '复制为图片到剪贴板' : 'Copy image to clipboard'" @click="copyAsImage">
+              {{ isZh ? '复制图片' : 'Copy Image' }}
+            </button>
             <button
               type="button"
               class="tm-modal__btn"
@@ -339,6 +405,7 @@ onBeforeUnmount(() => {
         <div
           ref="stageRef"
           class="tm-modal__stage"
+          :class="{ 'is-grid': showGrid }"
           @wheel="onWheel"
           @pointerdown="onStagePointerDown"
         >
@@ -348,7 +415,7 @@ onBeforeUnmount(() => {
           <div v-else-if="!layout || !tree || tree.children.length === 0" class="tm-modal__empty">
             {{ isZh ? '当前筛选条件下没有可显示的任务' : 'No matching tasks to display' }}
           </div>
-          <svg v-else class="tm-modal__svg">
+          <svg v-else ref="svgRef" class="tm-modal__svg">
             <g :transform="`translate(${panX}, ${panY}) scale(${scale})`">
               <path
                 v-for="edge in layout.edges"
@@ -537,8 +604,10 @@ onBeforeUnmount(() => {
   border-radius: 6px;
   cursor: pointer;
 }
-.tm-modal__btn:hover {
+.tm-modal__btn:hover,
+.tm-modal__btn.is-active {
   border-color: var(--accent);
+  color: var(--accent);
 }
 .tm-modal__close {
   border: none;
@@ -561,6 +630,11 @@ onBeforeUnmount(() => {
   touch-action: none;
   user-select: none;
   background: var(--bg);
+}
+.tm-modal__stage.is-grid {
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--text, #888) 12%, transparent) 1px, transparent 1px) 0 0 / 20px 20px,
+    var(--bg);
 }
 .tm-modal__stage:active {
   cursor: grabbing;

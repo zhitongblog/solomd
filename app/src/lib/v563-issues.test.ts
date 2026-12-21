@@ -705,6 +705,19 @@ test('#922: markmap supports right/balanced/org layouts and theme palettes persi
   assert.ok(svg.includes(markmapThemeById('forest').rootColor));
 });
 
+test('#928: buildSnippetScriptApiMarkdown generates complete AI-friendly zh/en reference with commands table & examples', async () => {
+  const { buildSnippetScriptApiMarkdown } = await import('./snippet-script-docs.ts');
+  const zh = buildSnippetScriptApiMarkdown('zh');
+  assert.ok(zh.includes('## 4. 对话框接口 `api.dialog`'));
+  assert.ok(zh.includes('## 6. 自定义 HTML 窗口 `api.window.open(options)`'));
+  assert.ok(zh.includes('## 7. SoloMD 原子命令 ID 全量对照表'));
+  assert.ok(zh.includes('solomdWindow.onMessage') && zh.includes('file.exportPdf'));
+
+  const en = buildSnippetScriptApiMarkdown('en');
+  assert.ok(en.includes('# SoloMD Script Snippet API Reference'));
+  assert.ok(en.includes('## 6. Atomic Command ID Reference'));
+});
+
 test('D01b split scroll sync: aligns 8px top margin, uses directional guard, and settles post-CM-measure drift', () => {
   const paneSrc = fs.readFileSync(new URL('../components/PaneContent.vue', import.meta.url), 'utf8');
   assert.ok(
@@ -727,4 +740,30 @@ test('D01b split scroll sync: aligns 8px top margin, uses directional guard, and
     !paneSrc.includes('if (adjusted && remaining > 1)'),
     'preview settle loop must not exit early on frame 1 before CodeMirror finishes measuring newly entered wrapped blocks',
   );
+});
+
+test('#931: DsModal defaults closeOnBackdrop to false with compact header bar and interactive modals ignore outside clicks', () => {
+  const dsModal = fs.readFileSync(new URL('../ui/DsModal.vue', import.meta.url), 'utf8');
+  assert.match(dsModal, /closeOnBackdrop:\s*false/);
+  assert.match(dsModal, /\.ds-modal__head\s*\{[\s\S]*padding:\s*12px\s+var\(--sp-5\);/);
+
+  const noBackdropCloseFiles = [
+    '../components/GlobalTasksMindmapModal.vue',
+    '../components/SnippetsPanel.vue',
+    '../components/AIRewriteOverlay.vue',
+    '../components/CustomExportDialog.vue',
+    '../components/DrawingCanvas.vue',
+    '../components/FormulaEditor.vue',
+    '../components/CjkProofread.vue',
+    '../components/RecipesSettings.vue',
+    '../components/ThemeMarketplace.vue',
+    '../components/AndroidFolderPicker.vue',
+  ];
+  for (const rel of noBackdropCloseFiles) {
+    const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+    assert.ok(
+      !/@click\.self=/.test(src) && !/@mousedown\.self=/.test(src),
+      `${rel} must not dismiss on backdrop click`,
+    );
+  }
 });

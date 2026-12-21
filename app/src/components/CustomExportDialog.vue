@@ -83,30 +83,6 @@ function sourceFolderFromTree(): string {
   return sourceFolderFor(treeSelection()) ?? '';
 }
 
-/**
- * #551 — `@click.self` on the backdrop closes the dialog on ANY click whose
- * target resolves to the backdrop. A drag that starts in a text field and ends
- * outside the panel makes the backdrop the nearest common ancestor of the
- * mousedown / mouseup targets, so Chromium fires `click` on it and the whole
- * window disappears mid-selection. Require both ends of the gesture to be on
- * the backdrop itself before dismissing.
- */
-let backdropPointerDown = false;
-let backdropPointerUp = false;
-function onBackdropPointerDown(e: PointerEvent) {
-  backdropPointerDown = e.button === 0 && e.target === e.currentTarget;
-  backdropPointerUp = false;
-}
-function onBackdropPointerUp(e: PointerEvent) {
-  backdropPointerUp = e.target === e.currentTarget;
-}
-function onBackdropClick(e: MouseEvent) {
-  const shouldClose = backdropPointerDown && backdropPointerUp && e.target === e.currentTarget;
-  backdropPointerDown = false;
-  backdropPointerUp = false;
-  if (shouldClose) emit('close');
-}
-
 /** #553 — the success toast gets a one-click way into the output folder. */
 function notifyExportSuccess(message: string, dir: string) {
   toasts.push(
@@ -608,9 +584,6 @@ async function runCustomExport() {
   <div
     v-if="open"
     class="custom-export-backdrop"
-    @pointerdown="onBackdropPointerDown"
-    @pointerup="onBackdropPointerUp"
-    @click.self="onBackdropClick"
   >
     <div class="custom-export-dialog" role="dialog" aria-modal="true">
       <div class="custom-export__header">
@@ -861,7 +834,6 @@ async function runCustomExport() {
     <div
       v-if="overwritePromptOpen"
       class="custom-export-subbackdrop"
-      @click.self="settleOverwritePrompt('cancel')"
     >
       <div class="custom-export-subdialog" role="alertdialog" aria-modal="true">
         <div class="custom-export__header">
@@ -906,7 +878,6 @@ async function runCustomExport() {
     <div
       v-if="renamePromptOpen"
       class="custom-export-subbackdrop"
-      @click.self="cancelRenamePrompt"
     >
       <div class="custom-export-subdialog" role="dialog" aria-modal="true">
         <div class="custom-export__header">

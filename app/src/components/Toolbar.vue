@@ -126,6 +126,18 @@ const customCommandItems = computed(() => {
 function hasToolbarItem(id: ToolbarItemId): boolean {
   return activeToolbarItems.value.has(id);
 }
+// #930 — Honor the exact user-configured order from `settings.toolbarItems` across
+// built-in controls (viewMode, search, export, rightSidebar, more, …) and custom commands.
+const toolbarItemOrder = computed(() => {
+  const map = new Map<string, number>();
+  normalizedToolbarItems.value.forEach((id, idx) => map.set(id, idx));
+  return map;
+});
+function toolbarOrderStyle(id: string): Record<string, string | number> | undefined {
+  if (isNarrow.value) return undefined;
+  const idx = toolbarItemOrder.value.get(id);
+  return idx !== undefined ? { order: idx } : { order: 999 };
+}
 /** #708 — Resolve custom user-selected icon (SVG name or emoji glyph) for built-in toolbar buttons. */
 function builtinIconFor(id: ToolbarItemId, fallback: string): string {
   return settings.toolbarItemIcons?.[id] || fallback;
@@ -1242,7 +1254,7 @@ onBeforeUnmount(() => {
           :class="{ 'seg--none': segIndex < 0 }"
           role="radiogroup"
           :aria-label="t('header.viewModes')"
-          :style="{ '--seg-i': Math.max(0, segIndex), '--seg-n': segModes.length }"
+          :style="{ '--seg-i': Math.max(0, segIndex), '--seg-n': segModes.length, ...toolbarOrderStyle('viewMode') }"
         >
           <span class="seg__thumb" aria-hidden="true" />
           <button
@@ -1275,6 +1287,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('newFile')"
             class="icon-btn"
+            :style="toolbarOrderStyle('newFile')"
             @click="files.newFile()"
             :title="t('toolbarCustom.item.newFile')"
             :aria-label="t('toolbarCustom.item.newFile')"
@@ -1285,6 +1298,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('save')"
             class="icon-btn"
+            :style="toolbarOrderStyle('save')"
             @click="files.saveActive()"
             :title="t('toolbarCustom.item.save')"
             :aria-label="t('toolbarCustom.item.save')"
@@ -1295,6 +1309,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('outline')"
             class="icon-btn"
+            :style="toolbarOrderStyle('outline')"
             :class="{ active: !!tabs.activeTab?.showOutline && !settings.rightSidebarHidden }"
             @click="onToggleOutlineQuick"
             :title="t('toolbarCustom.item.outline')"
@@ -1306,6 +1321,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('inspector')"
             class="icon-btn"
+            :style="toolbarOrderStyle('inspector')"
             :class="{ active: settings.showInspector && !settings.rightSidebarHidden }"
             @click="onToggleInspectorQuick"
             :title="t('toolbarCustom.item.inspector')"
@@ -1317,6 +1333,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && isMarkdown && hasToolbarItem('insertFrontmatter')"
             class="icon-btn"
+            :style="toolbarOrderStyle('insertFrontmatter')"
             @click="onInsertFrontmatterQuick"
             :title="t('toolbarCustom.item.insertFrontmatter')"
             :aria-label="t('toolbarCustom.item.insertFrontmatter')"
@@ -1327,6 +1344,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('formatBar')"
             class="icon-btn"
+            :style="toolbarOrderStyle('formatBar')"
             :class="{ active: settings.formatBar || settings.showFormattingBar }"
             @click="settings.toggleFormatBar()"
             :title="t('toolbarCustom.item.formatBar')"
@@ -1338,6 +1356,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('focusMode')"
             class="icon-btn"
+            :style="toolbarOrderStyle('focusMode')"
             :class="{ active: settings.focusMode }"
             @click="settings.toggleFocusMode()"
             :title="t('toolbarCustom.item.focusMode')"
@@ -1349,6 +1368,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('theme')"
             class="icon-btn"
+            :style="toolbarOrderStyle('theme')"
             @click="onToggleThemeQuick"
             :title="t('toolbarCustom.item.theme')"
             :aria-label="t('toolbarCustom.item.theme')"
@@ -1359,6 +1379,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('gitAdd') && gitQuick.isGitRepo.value"
             class="icon-btn"
+            :style="toolbarOrderStyle('gitAdd')"
             :disabled="gitQuick.busyAdd.value"
             @click="gitQuick.gitAdd()"
             :title="t('gitQuick.addTitle')"
@@ -1370,6 +1391,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('gitPull') && gitQuick.isGitRepo.value"
             class="icon-btn"
+            :style="toolbarOrderStyle('gitPull')"
             :disabled="gitQuick.busyPull.value"
             @click="gitQuick.gitPull()"
             :title="t('gitQuick.pullTitle')"
@@ -1381,6 +1403,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('gitPush') && gitQuick.isGitRepo.value"
             class="icon-btn"
+            :style="toolbarOrderStyle('gitPush')"
             :disabled="gitQuick.busyPush.value"
             @click="gitQuick.gitPush()"
             :title="t('gitQuick.pushTitle')"
@@ -1392,6 +1415,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('settings')"
             class="icon-btn"
+            :style="toolbarOrderStyle('settings')"
             @click="$emit('open-settings')"
             :title="t('toolbarCustom.item.settings')"
             :aria-label="t('toolbarCustom.item.settings')"
@@ -1403,6 +1427,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('search')"
             class="icon-btn"
+            :style="toolbarOrderStyle('search')"
             @click="$emit('open-search')"
             :title="tip('toolbar.searchTooltip', 'search.global')"
             :aria-label="t('toolbar.searchTooltip')"
@@ -1412,7 +1437,7 @@ onBeforeUnmount(() => {
             <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '搜索' : 'Search' }}</span>
           </button>
 
-          <div v-if="hasToolbarItem('export') || isNarrow" class="dropdown">
+          <div v-if="hasToolbarItem('export') || isNarrow" class="dropdown" :style="toolbarOrderStyle('export')">
         <button
           ref="exportBtnRef"
           class="icon-btn"
@@ -1502,12 +1527,13 @@ onBeforeUnmount(() => {
         </Teleport>
       </div>
 
-      <!-- #665 — User-added arbitrary command palette actions -->
+      <!-- #665 / #930 — User-added arbitrary command palette actions -->
       <button
         v-for="item in customCommandItems"
         v-show="!isNarrow"
         :key="item.id"
         class="icon-btn"
+        :style="toolbarOrderStyle(item.id)"
         @click="runCustomToolbarCommand(item)"
         :title="item.label"
         :aria-label="item.label"
@@ -1520,6 +1546,7 @@ onBeforeUnmount(() => {
       <button
         v-if="!isNarrow && hasToolbarItem('rightSidebar')"
         class="icon-btn"
+        :style="toolbarOrderStyle('rightSidebar')"
         :class="{ active: !settings.rightSidebarHidden }"
         @click="settings.toggleRightSidebar"
         :title="tip('toolbar.rightSidebarTooltip', 'view.toggleRightSidebar')"
@@ -1531,7 +1558,7 @@ onBeforeUnmount(() => {
         <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '侧栏' : 'Sidebar' }}</span>
       </button>
 
-      <div v-if="hasToolbarItem('more') || isNarrow" class="dropdown">
+      <div v-if="hasToolbarItem('more') || isNarrow" class="dropdown" :style="toolbarOrderStyle('more')">
         <button
           ref="moreBtnRef"
           class="icon-btn"
@@ -1980,10 +2007,9 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .toolbar__actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+  /* #930 — Flatten into parent `.toolbar__right` flex container so CSS `order`
+     reorders built-in buttons, viewMode seg, and custom commands together. */
+  display: contents;
 }
 .dropdown {
   position: relative;

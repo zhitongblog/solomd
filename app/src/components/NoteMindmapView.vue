@@ -34,6 +34,7 @@ import {
   type NoteMindmapNode,
 } from '../lib/note-mindmap';
 import { svgToPngBlob } from '../lib/mermaid-export';
+import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
 
 const props = defineProps<{
   tab: Tab;
@@ -107,6 +108,15 @@ const zoom = ref(1);
 const panX = ref(40);
 const panY = ref(40);
 const panning = ref(false);
+// #926 — Toggleable dot-grid background shared across all mindmap views.
+const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
+const showGrid = ref((() => {
+  try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
+})());
+function toggleGrid(): void {
+  showGrid.value = !showGrid.value;
+  try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+}
 const marquee = ref<{ x: number; y: number; w: number; h: number } | null>(null);
 
 const undoStack = ref<string[]>([]);
@@ -337,6 +347,12 @@ function onEditKeydown(ev: KeyboardEvent): void {
 
 function selectNode(path: number[], ev?: MouseEvent): void {
   if (editingPath.value !== null) commitEdit(true);
+  // #926 — Alt+Click jumps directly to the node's source line.
+  if (ev?.altKey) {
+    setSingleSelection(path);
+    jumpToSelectedSource();
+    return;
+  }
   if (ev && (ev.ctrlKey || ev.metaKey)) {
     const key = pathKey(path);
     const exists = selectedPaths.value.some((p) => pathKey(p) === key);
@@ -484,6 +500,9 @@ function onCanvasWheel(e: WheelEvent): void {
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
     zoomBy(e.deltaY < 0 ? 0.1 : -0.1);
+  } else if (e.shiftKey) {
+    // #926 — Shift + wheel pans horizontally.
+    panX.value -= Math.round(e.deltaX || e.deltaY);
   } else {
     panX.value -= Math.round(e.deltaX);
     panY.value -= Math.round(e.deltaY);
@@ -695,6 +714,23 @@ async function exportSvg(): Promise<void> {
   }
 }
 
+async function copyAsImage(): Promise<void> {
+  try {
+    const isDark = themeFamily(settings.theme) === 'dark';
+    const svgStr = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, { dark: isDark });
+    const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+    const svgEl = doc.documentElement as unknown as SVGElement;
+    const ok = await copyDiagramSvgToClipboard(svgEl, isZh.value);
+    if (ok) {
+      toasts.success(isZh.value ? '已复制思维导图图片到剪贴板' : 'Copied mindmap image to clipboard');
+    } else {
+      toasts.error(isZh.value ? '复制图片失败' : 'Failed to copy image');
+    }
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
+
 async function exportPng(): Promise<void> {
   try {
     const isDark = themeFamily(settings.theme) === 'dark';
@@ -766,7 +802,10 @@ watch(
     collapsedIds.value = new Set();
     editingPath.value = null;
     setSingleSelection([]);
-    void nextTick(() => centerAndFit(true));
+    void nextTick(() => {
+      zoom.value = 1;
+      centerAndFit(false);
+    });
   },
 );
 
@@ -792,7 +831,8 @@ watch(
 
 onMounted(() => {
   void nextTick(() => {
-    centerAndFit(true);
+    zoom.value = 1;
+    centerAndFit(false);
     rootEl.value?.focus({ preventScroll: true });
   });
 });
@@ -844,7 +884,9 @@ defineExpose({ scrollToLine, centerAndFit });
         <span class="note-mm__zoom">{{ Math.round(zoom * 100) }}%</span>
         <button type="button" class="note-mm__btn" @click="zoomBy(0.1)">+</button>
         <button type="button" class="note-mm__btn" :title="labels.fit" @click="centerAndFit(true)">{{ isZh ? '适应' : 'Fit' }}</button>
+        <button type="button" class="note-mm__btn" :class="{ 'note-mm__btn--accent': showGrid }" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">{{ isZh ? '网格' : 'Grid' }}</button>
         <span class="note-mm__sep" />
+        <button type="button" class="note-mm__btn" @click="copyAsImage">{{ isZh ? '复制图片' : 'Copy Image' }}</button>
         <button type="button" class="note-mm__btn" @click="exportSvg">SVG</button>
         <button type="button" class="note-mm__btn" @click="exportPng">PNG</button>
       </div>
@@ -853,7 +895,7 @@ defineExpose({ scrollToLine, centerAndFit });
     <div
       ref="canvasRef"
       class="note-mm__canvas"
-      :class="{ 'is-panning': panning }"
+      :class="{ 'is-panning': panning, 'note-mm__canvas--no-grid': !showGrid }"
       @mousedown="onCanvasMouseDown"
       @contextmenu.prevent
       @wheel="onCanvasWheel"
@@ -1018,6 +1060,9 @@ defineExpose({ scrollToLine, centerAndFit });
 }
 .note-mm__canvas.is-panning {
   cursor: grabbing;
+}
+.note-mm__canvas.note-mm__canvas--no-grid {
+  background: var(--bg, #fff);
 }
 .note-mm__marquee {
   position: absolute;

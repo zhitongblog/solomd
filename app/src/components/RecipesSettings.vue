@@ -525,7 +525,7 @@ async function installCookbookEntry(entry: CookbookEntry) {
     </template>
 
     <!-- Wizard modal -->
-    <div v-if="showWizard" class="recipes__modalBackdrop" @click.self="showWizard = false">
+    <div v-if="showWizard" class="recipes__modalBackdrop">
       <div class="recipes__modal">
         <h4>{{ t('recipes.wizardHeading') }}</h4>
         <label>
@@ -585,7 +585,7 @@ async function installCookbookEntry(entry: CookbookEntry) {
     </div>
 
     <!-- YAML editor modal -->
-    <div v-if="editing" class="recipes__modalBackdrop" @click.self="cancelYamlEdit">
+    <div v-if="editing" class="recipes__modalBackdrop">
       <div class="recipes__modal recipes__modalLarge">
         <h4>{{ t('recipes.yamlEditorHeading', { name: editing.name }) }}</h4>
         <textarea v-model="editingYaml" rows="20" class="recipes__yamlEditor"></textarea>
@@ -602,7 +602,6 @@ async function installCookbookEntry(entry: CookbookEntry) {
     <div
       v-if="showCookbook"
       class="recipes__modalBackdrop"
-      @click.self="showCookbook = false"
     >
       <div class="recipes__modal recipes__modal--wide">
         <div class="recipes__modalHead">

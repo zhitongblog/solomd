@@ -247,7 +247,7 @@ async function confirm() {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="draw-mask" @mousedown.self="emit('cancel')">
+    <div v-if="open" class="draw-mask">
       <div class="draw-panel" role="dialog" aria-modal="true" :aria-label="isZh ? '绘图' : 'Draw'">
         <div class="draw-head">
           <span class="draw-title">{{ isZh ? '绘图' : 'Draw' }}</span>

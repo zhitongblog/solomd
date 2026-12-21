@@ -23,12 +23,17 @@ export const MINDMAP_OPEN_EVENT = 'solomd:mindmap-open';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSettingsStore } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
+import { useTilesStore } from '../stores/tiles';
+import { useToastsStore } from '../stores/toasts';
+import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
+import { themeFamily } from '../lib/themes';
 import {
   MARKMAP_THEMES,
   applyMarkmapMeta,
   buildMarkmapEdgePath,
   layoutMarkmapTree,
   parseMarkmapMeta,
+  renderMarkmapSvg,
   type MarkmapLayoutMode,
   type MarkmapLayoutNode,
   type MarkmapNode,
@@ -57,6 +62,19 @@ import {
 
 const settings = useSettingsStore();
 const tabs = useTabsStore();
+const tiles = useTilesStore();
+const toasts = useToastsStore();
+
+const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
+function readShowGrid(): boolean {
+  try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
+}
+const showGrid = ref(readShowGrid());
+function toggleGrid(): void {
+  showGrid.value = !showGrid.value;
+  try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+}
+let jumpTimer: ReturnType<typeof setTimeout> | null = null;
 
 const isZh = computed(() => (settings.language || '').toLowerCase().startsWith('zh'));
 const labels = computed(() =>
@@ -338,6 +356,11 @@ function onEditKeydown(ev: KeyboardEvent): void {
 
 function selectNode(path: MindmapPath, ev?: MouseEvent): void {
   if (editingPath.value !== null) commitEdit(true);
+  // #926 — Alt+Click jumps directly to this node's line inside the ```markmap source.
+  if (ev?.altKey) {
+    jumpToNodeSource(path);
+    return;
+  }
   if (ev && (ev.ctrlKey || ev.metaKey)) {
     const key = markmapPathKey(path);
     const exists = selectedPaths.value.some((p) => markmapPathKey(p) === key);
@@ -473,10 +496,70 @@ function resetZoom(): void {
   centerAndFit(true);
 }
 
+function jumpToNodeSource(path: MindmapPath): void {
+  if (!current) return;
+  const node = getMarkmapNode(tree.value, path);
+  const label = node?.label?.trim() || '';
+  const tab = tabs.tabs.find((x) => x.id === current?.tabId);
+  let targetLine = 1;
+  if (tab) {
+    const content = tab.content || '';
+    const fences = findMarkmapFences(content);
+    const fence =
+      (current.fenceIndex !== undefined ? fences[current.fenceIndex] : undefined) ?? fences[0];
+    if (fence) {
+      const prefixLines = content.slice(0, fence.bodyFrom).split(/\r?\n/).length;
+      targetLine = prefixLines;
+      if (label) {
+        const bodyLines = fence.body.split(/\r?\n/);
+        const idx = bodyLines.findIndex((l) => l.includes(label));
+        if (idx >= 0) targetLine = prefixLines + idx;
+      }
+    }
+  }
+  close();
+  if (jumpTimer !== null) clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(() => {
+    jumpTimer = null;
+    window.dispatchEvent(
+      new CustomEvent('solomd:outline-goto', {
+        detail: { line: Math.max(1, targetLine), paneId: tiles.focusedPaneId },
+      }),
+    );
+  }, 60);
+}
+
+async function copyAsImage(): Promise<void> {
+  try {
+    const body = applyMarkmapMeta(
+      serializeMarkmapTree(tree.value, labels.value.untitled),
+      { layout: layoutMode.value, theme: themeId.value },
+    );
+    const isDark = themeFamily(settings.theme) === 'dark';
+    const svgStr = renderMarkmapSvg(body);
+    const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+    const svgEl = doc.documentElement as unknown as SVGElement;
+    // Resolve concrete colors so XMLSerializer -> <img> never falls back to dark-on-dark.
+    svgEl.style.color = isDark ? '#e5e7eb' : '#1f2937';
+    svgEl.style.background = isDark ? '#1e1e1e' : '#ffffff';
+    const ok = await copyDiagramSvgToClipboard(svgEl, isZh.value);
+    if (ok) {
+      toasts.success(isZh.value ? '已复制思维导图图片到剪贴板' : 'Copied mindmap image to clipboard');
+    } else {
+      toasts.error(isZh.value ? '复制图片失败' : 'Failed to copy image');
+    }
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
+
 function onCanvasWheel(e: WheelEvent): void {
   e.preventDefault();
   if (e.ctrlKey || e.metaKey) {
     zoomBy(e.deltaY < 0 ? 0.1 : -0.1);
+  } else if (e.shiftKey) {
+    // #926 — Shift + wheel pans horizontally.
+    panX.value -= Math.round(e.deltaX || e.deltaY);
   } else {
     panX.value -= Math.round(e.deltaX);
     panY.value -= Math.round(e.deltaY);
@@ -679,6 +762,11 @@ function onOpen(e: Event): void {
     }
   }
   current = { tabId: detail.tabId || '', fenceIndex, lastBody };
+  if (jumpTimer !== null) {
+    clearTimeout(jumpTimer);
+    jumpTimer = null;
+  }
+  showGrid.value = readShowGrid();
   const meta = parseMarkmapMeta(fresh);
   layoutMode.value = meta.layout;
   themeId.value = meta.theme;
@@ -696,7 +784,9 @@ function onOpen(e: Event): void {
   lastFocusedBeforeOpen?.blur();
   void nextTick(() => {
     overlayRef.value?.focus();
-    centerAndFit(true);
+    // #926 — Default to 100% zoom centered so nodes stay legible on open.
+    zoom.value = 1;
+    centerAndFit(false);
   });
 }
 
@@ -717,6 +807,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (jumpTimer !== null) {
+    clearTimeout(jumpTimer);
+    jumpTimer = null;
+  }
   window.removeEventListener(MINDMAP_OPEN_EVENT, onOpen);
   window.removeEventListener('keydown', onKeydown, true);
   window.removeEventListener('paste', onPaste, true);
@@ -780,6 +874,8 @@ onBeforeUnmount(() => {
         <span class="mm-overlay__zoom">{{ Math.round(zoom * 100) }}%</span>
         <button type="button" class="mm-overlay__btn" :title="labels.zoomIn" @click="zoomBy(0.1)">＋</button>
         <button type="button" class="mm-overlay__btn" :title="labels.zoomReset" @click="resetZoom">{{ labels.zoomReset }}</button>
+        <button type="button" class="mm-overlay__btn" :class="{ 'mm-overlay__btn--active': showGrid }" :aria-pressed="showGrid" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">{{ isZh ? '网格' : 'Grid' }}</button>
+        <button type="button" class="mm-overlay__btn" :title="isZh ? '复制为图片到剪贴板' : 'Copy image to clipboard'" @click="copyAsImage">{{ isZh ? '复制图片' : 'Copy Image' }}</button>
       </div>
       <button type="button" class="mm-overlay__done" :title="`${labels.done} (Esc)`" @click="close">
         {{ labels.done }}
@@ -789,7 +885,7 @@ onBeforeUnmount(() => {
     <div
       ref="canvasRef"
       class="mm-overlay__canvas"
-      :class="{ 'mm-overlay__canvas--panning': panning }"
+      :class="{ 'mm-overlay__canvas--panning': panning, 'mm-overlay__canvas--no-grid': !showGrid }"
       @mousedown="onCanvasMouseDown"
       @wheel="onCanvasWheel"
       @contextmenu.prevent
@@ -940,8 +1036,10 @@ onBeforeUnmount(() => {
   font-size: 12px;
   cursor: pointer;
 }
-.mm-overlay__select:hover {
+.mm-overlay__select:hover,
+.mm-overlay__btn--active {
   border-color: var(--accent, #2563eb);
+  color: var(--accent, #2563eb);
 }
 .mm-overlay__zoom {
   font-size: 11.5px;
@@ -963,6 +1061,9 @@ onBeforeUnmount(() => {
 }
 .mm-overlay__canvas--panning {
   cursor: grabbing;
+}
+.mm-overlay__canvas--no-grid {
+  background: var(--bg);
 }
 .mm-overlay__marquee {
   position: absolute;

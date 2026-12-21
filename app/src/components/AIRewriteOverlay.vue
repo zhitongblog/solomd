@@ -579,7 +579,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="open" class="ai-overlay__backdrop" :class="{ 'ai-overlay__backdrop--anchored': !!popupPos }" @click.self="onReject">
+  <div v-if="open" class="ai-overlay__backdrop" :class="{ 'ai-overlay__backdrop--anchored': !!popupPos }">
     <div ref="dialogRef" class="ai-overlay" :style="dialogStyle" tabindex="-1" role="dialog" aria-label="AI rewrite">
       <header class="ai-overlay__head">
         <span class="ai-overlay__title">{{ t('ai.rewrite') }}</span>

@@ -100,7 +100,7 @@ const visible = computed(() => themes.visibleThemes);
 </script>
 
 <template>
-  <div v-if="open" class="tm__backdrop" @click.self="emit('close')">
+  <div v-if="open" class="tm__backdrop">
     <div class="tm" role="dialog" :aria-label="t('themes.title')">
       <header class="tm__header">
         <h2>{{ t('themes.title') }}</h2>

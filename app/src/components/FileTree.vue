@@ -1025,6 +1025,14 @@ provide(FTREE_EDIT, { editing, editInTree, renderEditRow });
 // would be torn down — and lose focus — on every keystroke.
 const EditRowAtRoot = () => renderEditRow(0);
 
+function onTreeBlankClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+  if (target.closest('.ftree__item, .ftree__section, .ftree__menu, button, input')) return;
+  selected.value = null;
+  multiSelected.value = new Set();
+}
+
 function openCtx(e: MouseEvent, node: Node | null) {
   e.preventDefault();
   e.stopPropagation();
@@ -1034,14 +1042,17 @@ function openCtxAt(x: number, y: number, node: Node | null) {
   // #741 — Close any previously open main/context menu before opening ours.
   window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'filetree-ctx' } }));
   // Right-clicking a row selects it (the usual desktop convention), so the
-  // menu's actions and "new file" agree about what "here" means. Empty-area
-  // clicks keep whatever was selected. Preserve multi-selection when right-clicking
-  // an item that is already part of it (#742).
+  // menu's actions and "new file" agree about what "here" means.
+  // #927 — Right-clicking blank space clears selection so the user clearly sees
+  // that "New File / New Folder" targets the vault root instead of a subfolder.
   if (node) {
     if (!(multiSelected.value.size > 1 && multiSelected.value.has(node.path))) {
       multiSelected.value = new Set();
     }
     selected.value = { path: node.path, isDir: !!node.is_dir };
+  } else {
+    selected.value = null;
+    multiSelected.value = new Set();
   }
   ctx.value = { x, y, node };
   // Keep it on screen: on a phone a press near the right or bottom edge
@@ -3121,6 +3132,7 @@ onBeforeUnmount(() => {
     class="ftree"
     tabindex="-1"
     @keydown="onTreeKey"
+    @click="onTreeBlankClick"
     :class="{ 'ftree--fullnames': settings.explorerFullNames, 'ftree--embedded': props.embedded, 'ftree--editing': !!editing }"
     :style="props.embedded ? undefined : { '--file-tree-width': settings.fileTreeWidth + 'px' }"
     @contextmenu.prevent="openCtx($event, null)"
@@ -3467,13 +3479,13 @@ onBeforeUnmount(() => {
       @click.stop
     >
       <template v-if="!ctx.node || ctx.node.is_dir">
-        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.newFile') || 'New File' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>N</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.batchNewFiles') || 'Batch New Files...' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>B</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.newFolder') || 'New Folder' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>F</u>)</span></span>
         </button>
       </template>

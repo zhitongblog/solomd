@@ -274,7 +274,7 @@ void lang;
 
 <template>
   <Teleport to="body">
-  <div v-if="open" class="proof__backdrop" @click.self="emit('close')">
+  <div v-if="open" class="proof__backdrop">
     <div class="proof" role="dialog" aria-label="CJK Proofread">
       <header class="proof__head">
         <h2 class="proof__title">{{ t('proofread.heading') }}</h2>

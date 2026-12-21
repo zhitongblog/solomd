@@ -128,14 +128,11 @@
       </div>
     </Teleport>
 
-    <!-- Add / Edit modal (#745 i18n keys, #747 ignore drag-select mouseup outside panel) -->
+    <!-- Add / Edit modal (#745 i18n keys, #931 do not dismiss on backdrop click) -->
     <Teleport to="body">
       <div
         v-if="editorOpen"
         class="snippets-panel__modal-mask"
-        @pointerdown="onMaskPointerDown"
-        @pointerup="onMaskPointerUp"
-        @click="onMaskClick"
       >
         <div
           class="snippets-panel__modal"
@@ -195,6 +192,9 @@
             <div class="snippets-panel__script-actions">
               <button type="button" class="snippets-panel__var-chip" @click="appendVarToken(SNIPPET_SCRIPT_EXAMPLE)">
                 {{ t('snippets.insertExample') }}
+              </button>
+              <button type="button" class="snippets-panel__var-chip" @click="exportScriptApiDocs">
+                {{ settings.language === 'zh' ? '下载完整 API 文档 (.md)' : 'Download API Docs (.md)' }}
               </button>
             </div>
             <details class="snippets-panel__docs">
@@ -288,6 +288,7 @@ import {
   SNIPPET_SCRIPT_API_DOCS_EN,
   SNIPPET_SCRIPT_API_DOCS_ZH,
   SNIPPET_SCRIPT_EXAMPLE,
+  buildSnippetScriptApiMarkdown,
 } from '../lib/snippet-script-docs';
 
 const props = defineProps<{
@@ -840,25 +841,6 @@ function saveDraft() {
   editorOpen.value = false;
 }
 
-// #747 — require both pointerdown and pointerup on the backdrop itself so
-// drag-selecting text inside inputs/textarea and releasing outside does not
-// accidentally dismiss the snippet modal.
-let maskPointerDown = false;
-let maskPointerUp = false;
-function onMaskPointerDown(e: PointerEvent) {
-  maskPointerDown = e.button === 0 && e.target === e.currentTarget;
-  maskPointerUp = false;
-}
-function onMaskPointerUp(e: PointerEvent) {
-  maskPointerUp = e.target === e.currentTarget;
-}
-function onMaskClick(e: MouseEvent) {
-  const ok = maskPointerDown && maskPointerUp && e.target === e.currentTarget;
-  maskPointerDown = false;
-  maskPointerUp = false;
-  if (ok) editorOpen.value = false;
-}
-
 async function removeSnippet(item: SnippetItem) {
   // #746 — confirm before deleting a snippet so accidental clicks cannot lose data.
   const msg = t('snippets.confirmDelete', { name: item.name });
@@ -960,6 +942,45 @@ function onCtxMenuKeydown(e: KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
     btn.click();
+  }
+}
+
+async function exportScriptApiDocs() {
+  const md = buildSnippetScriptApiMarkdown(settings.language || 'zh');
+  const defaultName = settings.language === 'zh'
+    ? 'SoloMD-脚本片段API参考手册.md'
+    : 'SoloMD-Script-API-Reference.md';
+  let targetPath: string | null = null;
+  try {
+    targetPath = await saveDialog({
+      defaultPath: defaultName,
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    });
+  } catch {
+    // Non-Tauri browser preview fallback
+    try {
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = defaultName;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toasts.error(String(err));
+    }
+    return;
+  }
+  if (!targetPath) return;
+  try {
+    await invoke('write_file', { path: targetPath, content: md, encoding: 'UTF-8' });
+    toasts.success(
+      settings.language === 'zh'
+        ? `已导出脚本 API 文档：${defaultName}`
+        : `Exported Script API docs: ${defaultName}`,
+    );
+  } catch (e) {
+    toasts.error(String(e));
   }
 }
 

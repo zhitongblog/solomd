@@ -40,7 +40,7 @@ const props = withDefaults(
     persistKey?: string;
   }>(),
   {
-    closeOnBackdrop: true,
+    closeOnBackdrop: false,
     width: '480px',
     teleport: true,
     resizable: false,
@@ -499,7 +499,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: 20px var(--sp-5) 4px;
+  padding: 12px var(--sp-5);
+  background: var(--bg-sub, var(--bg-pop));
+  border-bottom: var(--bd-hair);
 }
 .ds-modal__head--draggable {
   cursor: move;
@@ -574,10 +576,10 @@ onBeforeUnmount(() => {
 }
 .ds-modal__title {
   margin: 0;
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--text);
 }
 .ds-modal__close {
@@ -604,7 +606,7 @@ onBeforeUnmount(() => {
   box-shadow: var(--ring);
 }
 .ds-modal__body {
-  padding: var(--sp-3) var(--sp-5) var(--sp-5);
+  padding: var(--sp-4) var(--sp-5) var(--sp-5);
   overflow-y: auto;
   color: var(--text);
   font-size: 13px;

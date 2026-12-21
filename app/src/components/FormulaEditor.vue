@@ -199,7 +199,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="fx__backdrop" @click.self="emit('close')" @keydown="onKeydown">
+  <div class="fx__backdrop" @keydown="onKeydown">
     <div class="fx" role="dialog" aria-modal="true">
       <header class="fx__head">
         <span class="fx__title">{{ t('formulaEditor.heading') }}</span>

@@ -60,7 +60,30 @@ const promoters = ref<string[]>([
   'TolsAI',
   'Alan Hsu',
 ]);
-const testers = ref<string[]>(['张工', '冰瞬若风', 'tyysoft(太阳雨)', 'lcfactorization', 'ScienceZone', 'Limoncello-Zoey', 'davi-jorge-art', 'zhuhaisto', 'licryle', 'ed-edwin', 'xjfnet', 'Snowboy801']);
+const testers = ref<string[]>([
+  '张工',
+  '冰瞬若风',
+  'tyysoft(太阳雨)',
+  'lcfactorization',
+  'ScienceZone',
+  'Limoncello-Zoey',
+  'davi-jorge-art',
+  'zhuhaisto',
+  'licryle',
+  'ed-edwin',
+  'xjfnet',
+  'Snowboy801',
+  'nickzengxl',
+  'Howard-Zhou-77',
+  'FFS-GmbH',
+  'yamsjix',
+  'zhouchangsong',
+  'stonerockone',
+  'ja-plus',
+  'lduperval',
+  'SupremeIdol',
+  '0xGenesi',
+]);
 let sponsorsLoaded = false;
 async function loadSponsors() {
   if (IS_APP_STORE_BUILD || sponsorsLoaded) return;
