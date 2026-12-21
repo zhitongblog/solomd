@@ -1,0 +1,5 @@
+Nieuw in SoloMD 5.6.6:
+- Markmap-mindmaps (#922 / #926): 3 indelingen (Rechts, Gebalanceerd, Organogram), 5 kleurthema’s, PNG-export/kopie voor alle 5 donkere thema’s en springen naar bronregel.
+- Globale taken-mindmap (#923): kopiëren als afbeelding / exporteren naar PNG en vloeiendere bediening.
+- Cloudsync en Baidu Netdisk (#924 / #925): server-side map-hernoeming voor versleutelde kluizen met behoud van AEAD AAD (update alle apparaten naar 5.6.6+) en fix voor lokaal verwijderde en opnieuw aangemaakte bestanden.
+- Gesplitst scrollen en UI-verbeteringen (#927-#931): scroll-sync in gesplitste weergave binnen 0–2 px, rechtsklik in lege bestandsboomruimte maakt aan in hoofdmap, exacte volgorde voor aangepaste werkbalk, export van Script API-handleiding (.md) en dialoogvensters sluiten niet meer per ongeluk bij klikken erbuiten.

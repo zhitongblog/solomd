@@ -767,3 +767,24 @@ test('#931: DsModal defaults closeOnBackdrop to false with compact header bar an
     );
   }
 });
+
+test('v5.6.6 review regressions: diagramBackground uses themeFamily across all 5 dark themes & applyMarkmapMeta preserves custom YAML keys', async () => {
+  const { applyMarkmapMeta, parseMarkmapMeta } = await import('./markmap-render.ts');
+  const srcWithCustomFm = '---\ntitle: Architecture\nmaxWidth: 320\nlayout: org\n---\n# Root\n- Child';
+  const updated = applyMarkmapMeta(srcWithCustomFm, { layout: 'balanced', theme: 'ocean' });
+  assert.ok(updated.includes('title: Architecture'), 'custom title frontmatter key must be preserved');
+  assert.ok(updated.includes('maxWidth: 320'), 'custom maxWidth frontmatter key must be preserved');
+  assert.deepEqual(parseMarkmapMeta(updated), { layout: 'balanced', theme: 'ocean' });
+  // Resetting layout+theme to default still keeps custom frontmatter keys
+  const reset = applyMarkmapMeta(updated, { layout: 'right', theme: 'default' });
+  assert.ok(reset.includes('title: Architecture') && reset.includes('maxWidth: 320'));
+  assert.ok(!/layout:|theme:/.test(reset));
+
+  // Verify mermaid-export.ts uses themeFamily() rather than hardcoding data-theme === 'dark'
+  const exportSrc = fs.readFileSync(new URL('./mermaid-export.ts', import.meta.url), 'utf8');
+  assert.ok(exportSrc.includes('themeFamily('), 'diagramBackground must use themeFamily() for all 5 dark themes');
+  assert.ok(
+    !exportSrc.includes("getAttribute('data-theme') === 'dark'"),
+    'diagramBackground must not hardcode only data-theme === dark',
+  );
+});

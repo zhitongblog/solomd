@@ -1,0 +1,5 @@
+Co nowego w SoloMD 5.6.6:
+- Mapy myśli Markmap (#922 / #926): 3 układy (Prawy, Zrównoważony, Schemat organizacyjny), 5 motywów kolorystycznych, kopiowanie/eksport PNG dla wszystkich 5 ciemnych motywów i skok do źródła.
+- Globalna mapa myśli zadań (#923): kopiowanie jako obraz / eksport PNG i płynniejsza obsługa.
+- Synchronizacja w chmurze i Baidu Netdisk (#924 / #925): przenoszenie zaszyfrowanych folderów po stronie serwera z zachowaniem AEAD AAD (zaktualizuj wszystkie urządzenia do 5.6.6+) oraz poprawka dla plików odtworzonych po lokalnym usunięciu.
+- Synchronizacja przewijania i interfejs (#927-#931): dokładność synchronizacji w widoku podzielonym 0–2 px, kliknięcie pustego obszaru drzewa plików tworzy w katalogu głównym, dokładna kolejność własnego paska narzędzi, eksport dokumentacji API skryptów (.md) oraz ochrona okien dialogowych przed przypadkowym zamknięciem kliknięciem poza oknem.

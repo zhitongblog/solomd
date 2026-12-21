@@ -1,0 +1,5 @@
+SoloMD 5.6.6 yenilikleri:
+- Markmap Zihin Haritaları (#922 / #926): 3 düzen (Sağa, Dengeli, Organizasyon), 5 renk teması, 5 koyu temanın tamamında doğru arka planla PNG dışa aktarma/kopyalama ve kaynak satıra atlama.
+- Genel Görev Zihin Haritası (#923): görsel olarak kopyalama / PNG dışa aktarma ve daha akıcı etkileşim.
+- Bulut Eşitleme ve Baidu Netdisk (#924 / #925): şifreli klasör yeniden adlandırmalarında AEAD AAD korunarak sunucu taraflı taşıma (tüm cihazları 5.6.6+ sürümüne güncelleyin) ve yerel silme sonrası yeniden oluşturulan dosyalar için düzeltme.
+- Bölünmüş Kaydırma ve Arayüz (#927-#931): bölünmüş görünüm kaydırma sapması 0–2 px seviyesine indirildi, dosya ağacında boş alana sağ tıklama kök dizinde oluşturur, özel araç çubuğu sıralaması tam uygulanır, Script API kılavuzu (.md) tek tıkla dışa aktarılır ve pencereler dışarıya yanlışlıkla tıklanınca kapanmaz.

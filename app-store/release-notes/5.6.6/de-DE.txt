@@ -1,0 +1,5 @@
+Neu in SoloMD 5.6.6:
+- Markmap-Mindmap-Layouts & Themes (#922 / #926): Rechts-, Balanciert- und Organigramm-Layouts, 5 Farbthemes, PNG-Export/Bildkopie für alle 5 dunklen Themes sowie Klick-Sprung zum Quelltext.
+- Globale Aufgaben-Mindmap (#923): Bildkopie/PNG-Export und verfeinerte Zoom-/Pan-Steuerung.
+- Cloud-Sync & Baidu Netdisk (#924 / #925): Serverseitiges Umbenennen verschlüsselter Ordner unter Beibehaltung der AEAD-AAD (alle synchronisierten Geräte auf 5.6.6+ aktualisieren) sowie Korrektur für lokal gelöschte und neu erstellte Dateien.
+- Split-Scroll-Sync & UI-Feinschliff (#927-#931): CodeMirror-6-Scroll-Drift behoben (0–2 px Genauigkeit), Leerbereich-Rechtsklick im Dateibaum erstellt im Stammordner, exakte benutzerdefinierte Symbolleisten-Reihenfolge, Export der Skript-API-Dokumentation (.md) und Schutz vor versehentlichem Schließen von Dialogen per Hintergrundklick.

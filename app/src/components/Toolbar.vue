@@ -2007,7 +2007,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .toolbar__actions {
-  /* #930 — Flatten into parent `.toolbar__right` flex container so CSS `order`
+  /* #930 — Flatten into parent `.toolbar__dock-wrap` flex container so CSS `order`
      reorders built-in buttons, viewMode seg, and custom commands together. */
   display: contents;
 }

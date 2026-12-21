@@ -93,18 +93,31 @@ export function parseMarkmapMeta(source: string): MarkmapMeta {
 
 /**
  * #922 — Attach `layout:` / `theme:` YAML frontmatter to a serialized markmap
- * body only when non-default so standard blocks stay unchanged.
+ * body only when non-default so standard blocks stay unchanged, while
+ * preserving any unrelated user-authored frontmatter keys (e.g. `title`,
+ * `maxWidth`, `colorFreezeLevel`).
  */
 export function applyMarkmapMeta(body: string, meta: Partial<MarkmapMeta>): string {
-  const stripped = String(body ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const raw = String(body ?? '');
+  const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(raw);
+  const stripped = fmMatch ? raw.slice(fmMatch[0].length) : raw;
+  const preservedLines = fmMatch
+    ? fmMatch[1]
+        .split(/\r?\n/)
+        .filter((ln) => {
+          const kv = /^\s*([a-zA-Z0-9_-]+)\s*:/.exec(ln);
+          if (!kv) return ln.trim().length > 0;
+          const key = kv[1].toLowerCase();
+          return key !== 'layout' && key !== 'theme';
+        })
+    : [];
   const layout: MarkmapLayoutMode = meta.layout ?? 'right';
   const theme: MarkmapThemeId = meta.theme ?? 'default';
-  if (layout === 'right' && theme === 'default') return stripped;
-  const headerLines = ['---'];
-  if (layout !== 'right') headerLines.push(`layout: ${layout}`);
-  if (theme !== 'default') headerLines.push(`theme: ${theme}`);
-  headerLines.push('---');
-  return `${headerLines.join('\n')}\n${stripped}`;
+  const nextFmLines = [...preservedLines];
+  if (layout !== 'right') nextFmLines.push(`layout: ${layout}`);
+  if (theme !== 'default') nextFmLines.push(`theme: ${theme}`);
+  if (nextFmLines.length === 0) return stripped;
+  return `---\n${nextFmLines.join('\n')}\n---\n${stripped}`;
 }
 
 export interface MarkmapNode {

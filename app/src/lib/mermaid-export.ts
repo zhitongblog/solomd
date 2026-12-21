@@ -7,6 +7,9 @@
  * an <img> render keeps the styling without any external fetches.
  */
 
+import { themeFamily } from './themes';
+import type { Theme } from '../types';
+
 export interface SvgPngOptions {
   /** Rasterization scale over the SVG's intrinsic size (default 2×). */
   scale?: number;
@@ -64,10 +67,11 @@ export async function svgToPngBlob(svg: SVGElement, opts: SvgPngOptions = {}): P
   });
 }
 
-/** Theme-matched export background: dark diagrams get a dark canvas. */
+/** Theme-matched export background: all 5 dark themes get a dark canvas. */
 export function diagramBackground(): string {
+  const theme = (document.documentElement.getAttribute('data-theme') || 'light') as Theme;
   const isDark =
-    document.documentElement.getAttribute('data-theme') === 'dark' ||
+    themeFamily(theme) === 'dark' ||
     document.documentElement.classList.contains('dark');
   return isDark ? '#1e1e1e' : '#ffffff';
 }

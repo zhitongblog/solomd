@@ -974,10 +974,11 @@ async function exportScriptApiDocs() {
   if (!targetPath) return;
   try {
     await invoke('write_file', { path: targetPath, content: md, encoding: 'UTF-8' });
+    const savedName = targetPath.split(/[\\/]/).pop() || defaultName;
     toasts.success(
       settings.language === 'zh'
-        ? `已导出脚本 API 文档：${defaultName}`
-        : `Exported Script API docs: ${defaultName}`,
+        ? `已导出脚本 API 文档：${savedName}`
+        : `Exported Script API docs: ${savedName}`,
     );
   } catch (e) {
     toasts.error(String(e));

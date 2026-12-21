@@ -4525,6 +4525,41 @@ fn plan_webdav_push_moves(
     )
 }
 
+/// #924 — Preserve the original pre-rename `local_rel` AEAD AAD across one or
+/// more chained server-side `.enc` moves without re-encrypting.
+fn resolve_moved_crypto_aad(
+    old_entry: &SyncFileManifestEntry,
+    encrypted: bool,
+) -> Option<String> {
+    if !encrypted {
+        return None;
+    }
+    Some(
+        old_entry
+            .crypto_aad_rel
+            .clone()
+            .unwrap_or_else(|| old_entry.local_rel.clone()),
+    )
+}
+
+/// #924 — Decrypt a cloud `.enc` payload trying preserved `crypto_aad_rel`
+/// first, then `local_rel`, then the un-suffixed remote relative path.
+fn decrypt_cloud_enc_bytes(
+    key: &[u8; 32],
+    local_rel: &str,
+    rel_from_ws: &str,
+    manifest_aad: Option<&str>,
+    raw_bytes: &[u8],
+) -> Result<Vec<u8>, String> {
+    let first_aad = manifest_aad.unwrap_or(local_rel);
+    super::crypto::decrypt_bytes(key, first_aad, raw_bytes)
+        .or_else(|_| super::crypto::decrypt_bytes(key, local_rel, raw_bytes))
+        .or_else(|_| {
+            let s = rel_from_ws.strip_suffix(".enc").unwrap_or(rel_from_ws);
+            super::crypto::decrypt_bytes(key, s, raw_bytes)
+        })
+}
+
 /// #903 / #924 — Plan safe server-side MOVE/rename operations before uploading.
 /// When `allow_encrypted` is true (Baidu Netdisk), unchanged encrypted `.enc`
 /// files are also moved server-side and their original AEAD AAD path is
@@ -10496,16 +10531,7 @@ async fn baidu_push_folder(
                             manifest.tombstones.get(new_rel),
                             local_base.as_ref().and_then(|b| b.tombstones.get(new_rel)),
                         );
-                        let preserved_aad = if encrypted {
-                            Some(
-                                old_entry
-                                    .crypto_aad_rel
-                                    .clone()
-                                    .unwrap_or_else(|| old_entry.local_rel.clone()),
-                            )
-                        } else {
-                            None
-                        };
+                        let preserved_aad = resolve_moved_crypto_aad(old_entry, encrypted);
                         moved_unchanged_map.insert(
                             new_rel.clone(),
                             SyncFileManifestEntry {
@@ -10583,7 +10609,15 @@ async fn baidu_push_folder(
             }
         }
 
-        for fm in &move_plan.file_moves {
+        let total_file_moves = move_plan.file_moves.len();
+        for (move_idx, fm) in move_plan.file_moves.iter().enumerate() {
+            emit_sync_progress(
+                "cloud_api",
+                "push",
+                move_idx + 1,
+                total_file_moves,
+                &format!("移动云端文件：{} ➜ {}", fm.old_rel, fm.new_rel),
+            );
             if baidu_move_remote_item(
                 client,
                 token,
@@ -10601,16 +10635,7 @@ async fn baidu_push_folder(
                         manifest.tombstones.get(&fm.new_rel),
                         local_base.as_ref().and_then(|b| b.tombstones.get(&fm.new_rel)),
                     );
-                    let preserved_aad = if encrypted {
-                        Some(
-                            old_entry
-                                .crypto_aad_rel
-                                .clone()
-                                .unwrap_or_else(|| old_entry.local_rel.clone()),
-                        )
-                    } else {
-                        None
-                    };
+                    let preserved_aad = resolve_moved_crypto_aad(old_entry, encrypted);
                     moved_old_remote_rels.insert(fm.old_remote_rel.clone());
                     moved_unchanged_map.insert(
                         fm.new_rel.clone(),
@@ -11782,13 +11807,21 @@ async fn baidu_pull_folder(
                     .as_ref()
                     .and_then(|m| m.files.get(&local_rel))
                     .and_then(|e| e.crypto_aad_rel.as_deref());
-                let first_aad = manifest_aad.unwrap_or(&local_rel);
-                super::crypto::decrypt_bytes(key, first_aad, &raw_bytes)
-                    .or_else(|_| super::crypto::decrypt_bytes(key, &local_rel, &raw_bytes))
-                    .or_else(|_| {
-                        let s = rel_from_ws.strip_suffix(".enc").unwrap_or(&rel_from_ws);
-                        super::crypto::decrypt_bytes(key, s, &raw_bytes)
-                    })?
+                match decrypt_cloud_enc_bytes(key, &local_rel, &rel_from_ws, manifest_aad, &raw_bytes)
+                {
+                    Ok(pt) => pt,
+                    Err(reason) => {
+                        append_sync_log(
+                            "cloud_api",
+                            "pull",
+                            &format!(
+                                "解密失败 {local_rel}（请检查加密口令或确认多端均已升级至 v5.6.6+）：{reason}"
+                            ),
+                        );
+                        failed_downloads.push((local_rel, format!("解密失败：{reason}")));
+                        continue;
+                    }
+                }
             } else {
                 raw_bytes
             };
@@ -20054,10 +20087,50 @@ mod tests {
         assert_eq!(plan.file_moves[0].old_remote_rel, format!("{old_cat}.enc"));
         assert_eq!(plan.file_moves[0].new_remote_rel, format!("{new_cat}.enc"));
 
-        // Verify ciphertext encrypted under old AAD decrypts cleanly using preserved `crypto_aad_rel`
+        // Verify ciphertext encrypted under original AAD decrypts cleanly across
+        // single rename (`old_dir -> new_dir`), chained rename (`new_dir -> final_dir`),
+        // and fresh edit re-upload (clearing `crypto_aad_rel: None`).
+        let old_entry = remote.files.get("old_dir/note1.md").unwrap();
+        let aad_after_first = resolve_moved_crypto_aad(old_entry, true);
+        assert_eq!(aad_after_first.as_deref(), Some("old_dir/note1.md"));
+
+        let moved_once = SyncFileManifestEntry {
+            local_rel: "new_dir/note1.md".into(),
+            remote_rel: format!("{new_cat}.enc"),
+            crypto_aad_rel: aad_after_first,
+            ..old_entry.clone()
+        };
+        let aad_after_second = resolve_moved_crypto_aad(&moved_once, true);
+        assert_eq!(
+            aad_after_second.as_deref(),
+            Some("old_dir/note1.md"),
+            "chained rename must preserve the original pre-rename AEAD AAD"
+        );
+        assert_eq!(resolve_moved_crypto_aad(&moved_once, false), None);
+
         let key = [0x42u8; 32];
         let ct = super::super::crypto::encrypt_bytes(&key, "old_dir/note1.md", b"secret note").unwrap();
-        let pt = super::super::crypto::decrypt_bytes(&key, "old_dir/note1.md", &ct).unwrap();
+        let final_cat = map_categorized_rel_path("final_dir/note1.md", true);
+        let pt = decrypt_cloud_enc_bytes(
+            &key,
+            "final_dir/note1.md",
+            &format!("{final_cat}.enc"),
+            aad_after_second.as_deref(),
+            &ct,
+        )
+        .unwrap();
         assert_eq!(pt, b"secret note");
+
+        // Wrong AAD without manifest_aad fails cleanly instead of silently corrupting
+        assert!(
+            decrypt_cloud_enc_bytes(
+                &key,
+                "final_dir/note1.md",
+                &format!("{final_cat}.enc"),
+                None,
+                &ct,
+            )
+            .is_err()
+        );
     }
 }

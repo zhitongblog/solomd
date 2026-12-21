@@ -512,7 +512,30 @@ function jumpToNodeSource(path: MindmapPath): void {
       targetLine = prefixLines;
       if (label) {
         const bodyLines = fence.body.split(/\r?\n/);
-        const idx = bodyLines.findIndex((l) => l.includes(label));
+        // Skip leading YAML frontmatter (`--- ... ---`) so a node named `org`
+        // or `forest` does not accidentally jump to `layout: org` / `theme: forest`.
+        let startIdx = 0;
+        if (bodyLines[0]?.trim() === '---') {
+          const closeIdx = bodyLines.findIndex((l, i) => i > 0 && l.trim() === '---');
+          if (closeIdx > 0) startIdx = closeIdx + 1;
+        }
+        const stripPrefix = (l: string) =>
+          l.trim().replace(/^#{1,6}\s+/, '').replace(/^[-*+]\s+/, '').replace(/^\d+[.)]\s+/, '').trim();
+        let idx = -1;
+        for (let i = startIdx; i < bodyLines.length; i++) {
+          if (stripPrefix(bodyLines[i]) === label) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx < 0) {
+          for (let i = startIdx; i < bodyLines.length; i++) {
+            if (bodyLines[i].includes(label)) {
+              idx = i;
+              break;
+            }
+          }
+        }
         if (idx >= 0) targetLine = prefixLines + idx;
       }
     }
