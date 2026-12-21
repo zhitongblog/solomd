@@ -1,18 +1,18 @@
 {
   "repo": "zhitongblog/solomd",
-  "updatedAt": "2026-12-20",
-  "stars": 1975,
-  "forks": 150,
-  "openIssues": 40,
+  "updatedAt": "2026-12-21",
+  "stars": 1976,
+  "forks": 151,
+  "openIssues": 41,
   "releaseCount": 185,
   "latestTag": "v5.6.5",
-  "totalDownloads": 158796,
+  "totalDownloads": 159954,
   "contributors": [
     {
       "login": "zhitongblog",
       "avatar": "https://avatars.githubusercontent.com/u/257219176?v=4",
       "url": "https://github.com/zhitongblog",
-      "contributions": 991
+      "contributions": 997
     },
     {
       "login": "chenghaitao",
