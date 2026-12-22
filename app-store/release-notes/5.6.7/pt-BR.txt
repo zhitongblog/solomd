@@ -1,0 +1,5 @@
+Novidades no SoloMD 5.6.7:
+- Mapas mentais unificados (#935 / #936): mapa mental de nota, tarefas globais e editor Markmap agora oferecem 3 layouts (Direita, Equilibrado, Organograma), 5 temas de cor e Copiar imagem / Exportar SVG / PNG; ir para o código-fonte alinha a linha no topo da tela.
+- Estabilidade do minimapa e blocos incorporados (#939): eliminado o tremor do minimapa ao rolar; seleção e cópia no local dentro de cartões `![[...]]` sem recolher, com botões Copiar/Fonte e rolagem horizontal em tabelas largas.
+- Setas de recolher títulos na pré-visualização (#937): movidas para a margem esquerda com opção de ativar/desativar nas Configurações.
+- Sincronização e área de trabalho (#933 / #934): renomeação única de pasta no servidor no modo categorizado + criptografado do Baidu Netdisk; corrigido «Navegação → Novo tipo» quando outra aba lateral está ativa.

@@ -1,0 +1,5 @@
+Nouveautés de SoloMD 5.6.7 :
+- Cartes mentales unifiées (#935 / #936) : la vue carte mentale, les tâches globales et l’éditeur Markmap proposent tous 3 dispositions (Droite, Équilibrée, Organigramme), 5 thèmes et l’export Copier image / SVG / PNG ; le saut vers la source aligne la ligne cible en haut de l’écran.
+- Stabilité de la minimap et des blocs intégrés (#939) : suppression du scintillement de la minimap au défilement ; sélection et copie sur place dans les cartes `![[...]]` sans repliement, avec boutons Copier/Source et défilement horizontal des tableaux larges.
+- Flèches de repli des titres en aperçu (#937) : déplacées dans la marge gauche au survol avec une option dédiée dans les Réglages.
+- Synchronisation et espace de travail (#933 / #934) : renommage serveur en une seule opération pour Baidu Netdisk catégorisé + chiffré ; correction de « Navigation → Nouveau type » lorsque un autre onglet latéral est actif.

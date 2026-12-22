@@ -1,0 +1,5 @@
+Novità in SoloMD 5.6.7:
+- Mappe mentali unificate (#935 / #936): mappa mentale della nota, attività globali ed editor Markmap supportano tutti 3 layout (Destra, Bilanciato, Organigramma), 5 temi colore ed esportazione Copia immagine / SVG / PNG; il salto al sorgente allinea la riga in cima alla finestra.
+- Stabilità di minimappa e blocchi incorporati (#939): eliminato lo sfarfallio della minimappa durante lo scorrimento; selezione e copia sul posto nelle schede `![[...]]` senza richiuderle, con pulsanti Copia/Sorgente e tabelle larghe scorrevoli.
+- Frecce di chiusura dei titoli in anteprima (#937): spostate nel margine sinistro con interruttore dedicato nelle Impostazioni.
+- Sincronizzazione e area di lavoro (#933 / #934): rinomina cartella lato server in una sola richiesta per Baidu Netdisk categorizzato e cifrato; risolto «Navigazione → Nuovo tipo» quando è attiva un’altra scheda laterale.

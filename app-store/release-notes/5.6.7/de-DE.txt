@@ -1,0 +1,5 @@
+Neu in SoloMD 5.6.7:
+- Einheitliche Mindmap-Layouts, Themen & Exporte (#935 / #936): Notiz-Mindmap, Globale Aufgaben-Mindmap und Markmap-Editor unterstützen jetzt alle 3 Layouts (Rechts, Ausgewogen, Organigramm), 5 Farbthemen sowie Bild kopieren / SVG / PNG-Export; der Sprung zum Quelltext scrollt die Zielzeile zuverlässig an den oberen Rand.
+- Minimap- & Einbettungs-Stabilität (#939): Flackern der Dokument-Minimap beim Scrollen behoben; Text in eingebetteten `![[...]]`-Karten lässt sich direkt markieren und kopieren ohne einzuklappen, mit Kopieren/Quelltext-Schaltflächen und horizontal scrollbaren Tabellen.
+- Vorschau-Überschriftenfaltung (#937): Faltpfeile in den linken Rand verschoben und per Einstellung umschaltbar gemacht.
+- Sync & Arbeitsbereich (#933 / #934): Einzelnes serverseitiges Ordner-Umbenennen im kategorisierten + verschlüsselten Baidu-Netdisk-Modus; „Navigation → Neuer Typ“ öffnet nun zuverlässig in jedem Seitenleisten-Tab.
