@@ -237,6 +237,48 @@ function checkStaticInvariants() {
     }
   }
 
+  // Verify Windows WiX MSI template preserves non-advertised file associations,
+  // dedicated file_icon.ico DefaultIcon entries, .md ShellNew, ICE69 component
+  // isolation, and Handlebars \\{{ escaping.
+  const wixTemplatePath = path.join(APP_DIR, 'src-tauri', 'wix', 'main.wxs');
+  if (fs.existsSync(wixTemplatePath)) {
+    const wixSrc = fs.readFileSync(wixTemplatePath, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    if (!wixSrc.includes('icons\\file_icon.ico') || !wixSrc.includes('DefaultIcon')) {
+      errors.push(
+        '[wix-file-icon] app/src-tauri/wix/main.wxs must write DefaultIcon pointing to [INSTALLDIR]icons\\file_icon.ico for file associations',
+      );
+    }
+    if (!wixSrc.includes('Advertise="no"') || !wixSrc.includes('TargetFile="Path"')) {
+      errors.push(
+        '[wix-file-assoc] app/src-tauri/wix/main.wxs must use non-advertised ProgId/Extension with TargetFile="Path"',
+      );
+    }
+    if (!wixSrc.includes('Software\\Classes\\.md\\ShellNew')) {
+      errors.push(
+        '[wix-shellnew] app/src-tauri/wix/main.wxs must register .md\\ShellNew for Explorer "New -> Markdown Document"',
+      );
+    }
+    const badEscapes = wixSrc.match(/(?<!\\)\\\{\{/g);
+    if (badEscapes) {
+      errors.push(
+        `[wix-handlebars-escape] app/src-tauri/wix/main.wxs contains ${badEscapes.length} single-backslash \\{{ expression(s); use \\\\{{ so Handlebars does not eat the backslash`,
+      );
+    }
+    const regCompMatch = wixSrc.match(/<Component\s+Id="RegistryEntries"[\s\S]*?<\/Component>/);
+    if (regCompMatch) {
+      // Strip optional deep_link_protocols block (unused on desktop) before checking ICE69
+      const regBody = regCompMatch[0].replace(
+        /\{\{#each deep_link_protocols[\s\S]*?\{\{\/each~?\}\}/g,
+        '',
+      );
+      if (/\[[!#]Path\]/.test(regBody)) {
+        errors.push(
+          '[wix-ice69] Component RegistryEntries must not reference [!Path]/[#Path] across features; place those entries in Component Path',
+        );
+      }
+    }
+  }
+
   console.log(
     `    Checked ${sourceFiles.length} source files | ${invokedCommands.size} Tauri IPC commands | ${dispatchedEvents.size} custom events`,
   );

@@ -180,11 +180,38 @@
                      shadows the real command and triggers the "only valid for
                      products that are currently installed" error on double-click. -->
                 <RemoveRegistryValue Id="RemoveStrayVerbCommand_{{ext}}" Root="HKLM" Key="Software\Classes\\{{../../product_name}}.{{ext}}\shell\open\command" Name="command" />
+                <!-- Dedicated document icon for each SoloMD.<ext> ProgId.
+                     Non-advertised <ProgId> writes no DefaultIcon on its own,
+                     so without this Windows Explorer falls back to the app icon
+                     or a blank white sheet icon. -->
+                <RegistryKey Root="HKLM" Key="Software\Classes\\{{../../product_name}}.{{ext}}\DefaultIcon">
+                    <RegistryValue Type="string" Value="&quot;[INSTALLDIR]icons\file_icon.ico&quot;,0" />
+                </RegistryKey>
                 {{/each~}}
                 {{/each~}}
+                <!-- #429 — Windows Explorer right-click "New -> Markdown Document (.md)" -->
+                <RegistryKey Root="HKLM" Key="Software\Classes\.md\ShellNew">
+                    <RegistryValue Name="NullFile" Type="string" Value="" />
+                </RegistryKey>
+                <RegistryKey Root="HKLM" Key="Software\Classes\.md\\{{product_name}}.md\ShellNew">
+                    <RegistryValue Name="NullFile" Type="string" Value="" />
+                </RegistryKey>
             </Component>
             <Component Id="Path" Guid="{{path_component_guid}}" Win64="$(var.Win64)">
                 <File Id="Path" Source="{{main_binary_path}}" KeyPath="yes" Checksum="yes"/>
+                <!-- Register Applications\SoloMD.exe in the Path component (same
+                     component as File Id="Path" to avoid WiX ICE69 cross-feature
+                     reference errors) so users who pick SoloMD.exe directly via
+                     "Open with -> Choose another app" also get the document icon. -->
+                <RegistryKey Root="HKLM" Key="Software\Classes\Applications\\{{product_name}}.exe">
+                    <RegistryValue Name="FriendlyAppName" Type="string" Value="{{product_name}}" />
+                    <RegistryKey Key="DefaultIcon">
+                        <RegistryValue Type="string" Value="&quot;[INSTALLDIR]icons\file_icon.ico&quot;,0" />
+                    </RegistryKey>
+                    <RegistryKey Key="shell\open\command">
+                        <RegistryValue Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+                    </RegistryKey>
+                </RegistryKey>
                 {{#each file_associations as |association| ~}}
                 {{#each association.ext as |ext| ~}}
                 <!-- File associations must NOT be advertised. An advertised Verb
