@@ -503,6 +503,8 @@ export const pl: I18n = {
     codeBlockLineNumbersHint: 'Dodaje rynnę 1, 2, 3… do każdego ogrodzonego bloku kodu w podglądzie. Dziedziczone przez eksporty PDF/DOCX/obraz.',
     folding: 'Zwijanie sekcji nagłówków',
     foldingHint: 'Dodaje strzałki zwijania obok nagłówków i włącza polecenia zwijania (zwiń sekcję lub pokaż dokument do wybranego poziomu nagłówka).',
+    previewHeadingFold: 'Pokaż przyciski zwijania nagłówków w Podglądzie / Czytaniu',
+    previewHeadingFoldHint: 'Wyłącz, aby zachować czyste wyrównanie nagłówków w podglądzie bez wyłączania zwijania w edytorze.',
     printTheme: 'Styl wydruku',
     printThemeLight: 'Zawsze jasny',
     printThemeDark: 'Zawsze ciemny',

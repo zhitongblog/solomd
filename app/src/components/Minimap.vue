@@ -31,14 +31,18 @@ interface MapColors {
 
 let rafDraw = 0;
 let rafViewport = 0;
+let previewRedrawTimer = 0;
 let dragging = false;
 let boundScroller: HTMLElement | null = null;
 let roScroller: HTMLElement | null = null;
 let roContent: HTMLElement | null = null;
-let resizeObserver: ResizeObserver | null = null;
+let rootResizeObserver: ResizeObserver | null = null;
+let contentResizeObserver: ResizeObserver | null = null;
 let mutationObserver: MutationObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 let retryTimers: number[] = [];
+let lastEditorDrawSig = '';
+let lastPreviewScrollHeight = -1;
 
 function stageEl(): HTMLElement | null {
   return rootEl.value?.parentElement ?? null;
@@ -102,15 +106,15 @@ function bindScroller(scroller: HTMLElement | null): void {
 }
 
 function observeTargets(scroller: HTMLElement | null): void {
-  if (!resizeObserver) return;
+  if (!contentResizeObserver) return;
   if (scroller !== roScroller) {
     if (roScroller) {
       try {
-        resizeObserver.unobserve(roScroller);
+        contentResizeObserver.unobserve(roScroller);
       } catch {}
     }
     roScroller = scroller;
-    if (scroller) resizeObserver.observe(scroller);
+    if (scroller) contentResizeObserver.observe(scroller);
   }
   const content =
     props.variant === 'preview'
@@ -119,12 +123,24 @@ function observeTargets(scroller: HTMLElement | null): void {
   if (content !== roContent) {
     if (roContent) {
       try {
-        resizeObserver.unobserve(roContent);
+        contentResizeObserver.unobserve(roContent);
       } catch {}
     }
     roContent = content;
-    if (content) resizeObserver.observe(content);
+    if (content) contentResizeObserver.observe(content);
   }
+}
+
+function editorTextFingerprint(text: string): string {
+  const len = text.length;
+  if (len === 0) return '0';
+  let h = 2166136261 >>> 0;
+  const step = Math.max(1, Math.floor(len / 512));
+  for (let i = 0; i < len; i += step) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return `${len}:${h.toString(36)}`;
 }
 
 function fillRoundRect(
@@ -374,7 +390,31 @@ function draw(): void {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const pxW = Math.max(1, Math.round(cssW * dpr));
   const pxH = Math.max(1, Math.round(cssH * dpr));
-  if (canvas.width !== pxW || canvas.height !== pxH) {
+  const scroller = resolveScroller();
+  bindScroller(scroller);
+  observeTargets(scroller);
+  const colors = readColors();
+  const canvasResized = canvas.width !== pxW || canvas.height !== pxH;
+  // #939 — In editor mode, the minimap stripes depend solely on text + canvas
+  // size + theme colors (never on CodeMirror virtual-scroll HeightMap changes).
+  // Skip redundant clearRect/redraws so scrolling/jumping never flickers.
+  // Only cache `lastEditorDrawSig` once `scroller` actually exists, and clear
+  // it on preview/missing-scroller draws so delayed mounts or variant switches
+  // never leave the canvas blank or stale.
+  if (props.variant !== 'preview' && scroller) {
+    const sig = `${pxW}x${pxH}|${colors.body}|${colors.accent}|${colors.muted}|${editorTextFingerprint(props.text || '')}`;
+    if (!canvasResized && sig === lastEditorDrawSig) {
+      updateViewport(scroller);
+      return;
+    }
+    lastEditorDrawSig = sig;
+  } else {
+    lastEditorDrawSig = '';
+    if (props.variant === 'preview' && scroller) {
+      lastPreviewScrollHeight = scroller.scrollHeight;
+    }
+  }
+  if (canvasResized) {
     canvas.width = pxW;
     canvas.height = pxH;
   }
@@ -382,10 +422,6 @@ function draw(): void {
   if (!ctx) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssW, cssH);
-  const scroller = resolveScroller();
-  bindScroller(scroller);
-  observeTargets(scroller);
-  const colors = readColors();
   if (scroller) {
     if (props.variant === 'preview') drawPreviewBlocks(ctx, cssW, cssH, colors, scroller);
     else drawEditorLines(ctx, cssW, cssH, colors);
@@ -483,11 +519,31 @@ watch(
 onMounted(() => {
   const root = rootEl.value;
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver(() => requestDraw());
-    if (root) resizeObserver.observe(root);
+    rootResizeObserver = new ResizeObserver(() => requestDraw());
+    if (root) rootResizeObserver.observe(root);
+    // #939 — Scroller / content height changes during CodeMirror virtual scroll
+    // only affect the viewport highlight thumb in editor mode, never the canvas.
+    contentResizeObserver = new ResizeObserver(() => {
+      if (props.variant !== 'preview') {
+        requestViewport();
+        return;
+      }
+      requestViewport();
+      const scroller = resolveScroller();
+      const nextH = scroller?.scrollHeight ?? -1;
+      if (Math.abs(nextH - lastPreviewScrollHeight) <= 4) return;
+      if (previewRedrawTimer) window.clearTimeout(previewRedrawTimer);
+      previewRedrawTimer = window.setTimeout(() => {
+        previewRedrawTimer = 0;
+        requestDraw();
+      }, 120);
+    });
   }
   if (typeof MutationObserver !== 'undefined') {
-    themeObserver = new MutationObserver(() => requestDraw());
+    themeObserver = new MutationObserver(() => {
+      lastEditorDrawSig = '';
+      requestDraw();
+    });
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['class', 'style', 'data-theme', 'data-skin'],
@@ -497,7 +553,9 @@ onMounted(() => {
       mutationObserver = new MutationObserver(() => {
         const scroller = resolveScroller();
         const content = props.variant === 'preview' ? resolveContent(scroller) : null;
-        if (scroller !== boundScroller || content !== roContent) requestDraw();
+        if (scroller !== boundScroller || (props.variant === 'preview' && content !== roContent)) {
+          requestDraw();
+        }
       });
       mutationObserver.observe(stage, { childList: true, subtree: true });
     }
@@ -512,14 +570,20 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (rafDraw) cancelAnimationFrame(rafDraw);
   if (rafViewport) cancelAnimationFrame(rafViewport);
+  if (previewRedrawTimer) window.clearTimeout(previewRedrawTimer);
   rafDraw = 0;
   rafViewport = 0;
+  previewRedrawTimer = 0;
   for (const id of retryTimers) window.clearTimeout(id);
   retryTimers = [];
   if (boundScroller) boundScroller.removeEventListener('scroll', onScrollerEvent);
   boundScroller = null;
-  resizeObserver?.disconnect();
-  resizeObserver = null;
+  roScroller = null;
+  roContent = null;
+  rootResizeObserver?.disconnect();
+  rootResizeObserver = null;
+  contentResizeObserver?.disconnect();
+  contentResizeObserver = null;
   mutationObserver?.disconnect();
   mutationObserver = null;
   themeObserver?.disconnect();

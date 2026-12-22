@@ -503,6 +503,8 @@ export const ko: I18n = {
     codeBlockLineNumbersHint: '미리보기의 각 펜스 코드 블록에 1, 2, 3… 줄 번호 거터를 추가. PDF / DOCX / 이미지 내보내기에도 적용.',
     folding: '제목 접기',
     foldingHint: '제목 옆에 접기 화살표를 표시하고 접기 명령(현재 섹션 접기, 지정한 제목 수준까지만 표시)을 활성화합니다.',
+    previewHeadingFold: '미리보기 / 읽기 모드에서 제목 접기 기호 표시',
+    previewHeadingFoldHint: '끄면 편집기 접기 기능은 유지하면서 미리보기와 읽기 모드의 제목 정렬을 깔끔하게 표시합니다.',
     printTheme: '인쇄 스타일',
     printThemeLight: '항상 밝게',
     printThemeDark: '항상 어둡게',

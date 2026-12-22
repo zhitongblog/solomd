@@ -503,6 +503,8 @@ export const nl: I18n = {
     codeBlockLineNumbersHint: 'Voegt een 1, 2, 3…-goot toe aan elk afgebakend codeblok in het voorbeeld. Overgenomen door PDF/DOCX/afbeelding-exports.',
     folding: 'Kopsecties inklappen',
     foldingHint: 'Toont inklappijlen naast koppen en schakelt de inklapopdrachten in (een sectie inklappen of het document tot een kopniveau tonen).',
+    previewHeadingFold: 'Inklapknoppen voor koppen tonen in Voorbeeld / Leesmodus',
+    previewHeadingFoldHint: 'Schakel uit voor een strakke uitlijning in Voorbeeld en Leesmodus terwijl inklappen in de editor actief blijft.',
     printTheme: 'Afdrukstijl',
     printThemeLight: 'Altijd licht',
     printThemeDark: 'Altijd donker',

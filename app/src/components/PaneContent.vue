@@ -164,7 +164,21 @@ function gotoLine(line: number, highlightQuery?: string, highlightOpts?: Highlig
   }
 }
 
+let mindmapJumpSeq = 0;
+let mindmapJumpTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelMindmapJump() {
+  mindmapJumpSeq += 1;
+  if (mindmapJumpTimer !== null) {
+    clearTimeout(mindmapJumpTimer);
+    mindmapJumpTimer = null;
+  }
+}
+
 function onMindmapJumpToLine(line: number) {
+  cancelMindmapJump();
+  const seq = ++mindmapJumpSeq;
+  const targetTabId = props.tab?.id;
   const targetMode =
     settings.lastNonMindmapViewMode === 'mindmap' ||
     settings.lastNonMindmapViewMode === 'reading' ||
@@ -172,10 +186,20 @@ function onMindmapJumpToLine(line: number) {
       ? 'liveEdit'
       : settings.lastNonMindmapViewMode;
   settings.setViewMode(targetMode);
+  const runJump = (attempt = 0) => {
+    mindmapJumpTimer = null;
+    if (seq !== mindmapJumpSeq || props.tab?.id !== targetTabId) return;
+    if (!editorRef.value && attempt < 6) {
+      mindmapJumpTimer = setTimeout(() => runJump(attempt + 1), 30);
+      return;
+    }
+    // Editor.gotoLine already runs an rAF + 180ms settle pass to align the
+    // target line to viewport top after CodeMirror measures live blocks.
+    gotoLine(line);
+  };
   void nextTick(() => {
-    setTimeout(() => {
-      gotoLine(line);
-    }, 60);
+    if (seq !== mindmapJumpSeq || props.tab?.id !== targetTabId) return;
+    mindmapJumpTimer = setTimeout(() => runJump(0), 40);
   });
 }
 
@@ -871,6 +895,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelMindmapJump();
   if (mountRestoreTimer) {
     clearTimeout(mountRestoreTimer);
     mountRestoreTimer = null;

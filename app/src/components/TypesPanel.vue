@@ -24,10 +24,9 @@
  * i18n keys (en.ts): types.heading, types.empty, types.openFolder,
  *   types.newTypeTooltip, types.customizeTooltip, types.openLensTooltip
  */
-import { ref, computed, watch } from 'vue';
+import { ref, computed } from 'vue';
 import { createTypeRequested } from '../lib/create-type-request';
 import Icons from './Icons.vue';
-import CreateTypeDialog from './CreateTypeDialog.vue';
 import TypeCustomizePopover from './TypeCustomizePopover.vue';
 import PanelHeader from './panel/PanelHeader.vue';
 import { useTypesStore } from '../stores/types';
@@ -55,20 +54,11 @@ function isCollapsed(name: string): boolean {
   return collapsed.value[name] === true;
 }
 
-// Create dialog ------------------------------------------------------------
-const createOpen = ref(false);
-// The `type.create` command (command palette) dispatches this so a new type
-// can be created without having to click the panel's `+`.
-// The Types: New Type… command (see lib/create-type-request.ts).
-watch(
-  createTypeRequested,
-  (asked) => {
-    if (!asked) return;
-    createTypeRequested.value = false;
-    createOpen.value = true;
-  },
-  { immediate: true },
-);
+// Create dialog lives in App.vue (driven by `createTypeRequested`) so
+// "Navigate -> New Type..." works even when TypesPanel is not the active tab.
+function openCreateDialog() {
+  createTypeRequested.value = true;
+}
 
 // Customize popover --------------------------------------------------------
 const customizeOpen = ref(false);
@@ -127,7 +117,7 @@ function memberPinned(
         class="rp-icon-btn"
         :title="t('types.newTypeTooltip')"
         :aria-label="t('types.newTypeTooltip')"
-        @click="createOpen = true"
+        @click="openCreateDialog"
       >
         <Icons name="plus" :size="14" />
       </button>
@@ -217,7 +207,6 @@ function memberPinned(
       </section>
     </div>
 
-    <CreateTypeDialog :open="createOpen" @close="createOpen = false" />
     <TypeCustomizePopover
       :open="customizeOpen"
       :type-name="customizeName"

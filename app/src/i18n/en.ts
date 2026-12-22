@@ -506,6 +506,8 @@ export const en = {
     codeBlockLineNumbersHint: 'Adds a 1, 2, 3… gutter to each fenced code block in the preview. Inherited by PDF / DOCX / image exports.',
     folding: 'Fold heading sections',
     foldingHint: 'Adds fold arrows beside headings and enables the Fold commands (collapse a section, or show the document down to a chosen heading level).',
+    previewHeadingFold: 'Show heading fold buttons in Preview / Reading mode',
+    previewHeadingFoldHint: 'Turn off for clean, distraction-free heading alignment in Preview and Reading modes while keeping editor folding active.',
     printTheme: 'Print style',
     printThemeLight: 'Always light',
     printThemeDark: 'Always dark',

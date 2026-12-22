@@ -9,7 +9,14 @@
  * ranges of headings and list items so non-outline body content is NEVER lost.
  */
 
-import type { MarkmapLayout, MarkmapLayoutNode } from './markmap-render';
+import {
+  buildMarkmapEdgePath,
+  markmapThemeById,
+  type MarkmapLayout,
+  type MarkmapLayoutMode,
+  type MarkmapLayoutNode,
+  type MarkmapThemeId,
+} from './markmap-render';
 
 export type NoteMindmapNodeKind = 'root' | 'heading' | 'list';
 
@@ -429,15 +436,6 @@ function countDescendants(node: NoteMindmapNode): number {
   return total;
 }
 
-const BRANCH_COLORS = [
-  '#3b82f6', // blue
-  '#10b981', // emerald
-  '#f59e0b', // amber
-  '#ec4899', // pink
-  '#8b5cf6', // violet
-  '#06b6d4', // cyan
-];
-
 function estimateNodeCardWidth(node: NoteMindmapNode, depth: number, collapsed: boolean): number {
   const fontSize = depth === 0 ? 14 : depth === 1 ? 13 : 12.5;
   let units = 0;
@@ -460,37 +458,45 @@ function estimateNodeCardWidth(node: NoteMindmapNode, depth: number, collapsed: 
   return Math.min(440, Math.max(64, Math.ceil(units * fontSize) + extraPx));
 }
 
+export interface NoteMindmapLayoutOptions {
+  layout?: MarkmapLayoutMode;
+  theme?: MarkmapThemeId;
+}
+
 /**
  * Compute layout for a `NoteMindmapNode` tree, honoring `collapsedIds` so
  * collapsed branches hide their subtrees and display a hidden-count badge.
- * Accounts for heading badges, task checkboxes, and body-content dots so
- * node labels render without unexpected ellipsis truncation.
+ * Supports `right`, `balanced`, and `org` layouts plus all 5 Markmap themes (#935).
  */
 export function layoutNoteMindmap(
   root: NoteMindmapNode,
   collapsedIds: ReadonlySet<string> = new Set(),
+  opts: NoteMindmapLayoutOptions = {},
 ): {
   layout: MarkmapLayout;
   items: NoteMindmapLayoutItem[];
   edges: Array<{ d: string; color: string }>;
 } {
+  const mode: MarkmapLayoutMode = opts.layout ?? 'right';
+  const palette = markmapThemeById(opts.theme);
   const colWidths = new Map<number, number>();
 
   function buildLayout(
     node: NoteMindmapNode,
     depth: number,
     branchIdx: number,
+    side: 1 | -1 | 0,
   ): MarkmapLayoutNode {
     const collapsed = collapsedIds.has(node.id);
     const width = estimateNodeCardWidth(node, depth, collapsed);
     const height = depth === 0 ? 34 : 28;
     colWidths.set(depth, Math.max(colWidths.get(depth) ?? 0, width));
     const color =
-      depth === 0 ? '#2563eb' : BRANCH_COLORS[branchIdx % BRANCH_COLORS.length];
+      depth === 0 ? palette.rootColor : palette.branches[branchIdx % palette.branches.length];
     const children = collapsed
       ? []
       : node.children.map((child, idx) =>
-          buildLayout(child, depth + 1, depth === 0 ? idx : branchIdx),
+          buildLayout(child, depth + 1, depth === 0 ? idx : branchIdx, side),
         );
     return {
       label: node.label,
@@ -500,64 +506,178 @@ export function layoutNoteMindmap(
       width,
       height,
       color,
+      side,
       children,
     };
   }
 
-  const layoutRoot = buildLayout(root, 0, 0);
+  const layoutRoot = buildLayout(root, 0, 0, mode === 'org' ? 0 : 1);
 
-  // Compute X positions per depth column
-  const colX = new Map<number, number>();
-  let curX = 24;
-  const maxDepth = Math.max(0, ...Array.from(colWidths.keys()));
-  for (let d = 0; d <= maxDepth; d += 1) {
-    colX.set(d, curX);
-    curX += (colWidths.get(d) ?? 90) + 58;
-  }
-
-  // Assign Y positions bottom-up from leaves
-  let nextLeafY = 24;
-  const rowGap = 14;
-  function assignCoords(n: MarkmapLayoutNode): void {
-    n.x = colX.get(n.depth) ?? 24;
-    if (n.children.length === 0) {
-      n.y = nextLeafY;
-      nextLeafY += n.height + rowGap;
-      return;
+  if (mode === 'org') {
+    const H_GAP = 24;
+    const V_GAP = 48;
+    const subWidth = new Map<MarkmapLayoutNode, number>();
+    const measureW = (n: MarkmapLayoutNode): number => {
+      if (n.children.length === 0) {
+        subWidth.set(n, n.width);
+        return n.width;
+      }
+      const kidsW =
+        n.children.reduce((acc, c) => acc + measureW(c), 0) +
+        H_GAP * (n.children.length - 1);
+      const w = Math.max(n.width, kidsW);
+      subWidth.set(n, w);
+      return w;
+    };
+    measureW(layoutRoot);
+    const assignOrg = (n: MarkmapLayoutNode, leftX: number, topY: number) => {
+      const sw = subWidth.get(n) ?? n.width;
+      n.x = Math.round(leftX + (sw - n.width) / 2);
+      n.y = topY;
+      if (n.children.length === 0) return;
+      const kidsTotal =
+        n.children.reduce((acc, c) => acc + (subWidth.get(c) ?? c.width), 0) +
+        H_GAP * (n.children.length - 1);
+      let curX = leftX + (sw - kidsTotal) / 2;
+      const nextY = topY + n.height + V_GAP;
+      for (const c of n.children) {
+        const cw = subWidth.get(c) ?? c.width;
+        assignOrg(c, curX, nextY);
+        curX += cw + H_GAP;
+      }
+    };
+    assignOrg(layoutRoot, 24, 24);
+  } else if (mode === 'balanced') {
+    const H_GAP = 58;
+    const V_GAP = 14;
+    const subHeight = new Map<MarkmapLayoutNode, number>();
+    const leafCount = (n: MarkmapLayoutNode): number =>
+      n.children.length === 0 ? 1 : n.children.reduce((s, c) => s + leafCount(c), 0);
+    const setSideDeep = (n: MarkmapLayoutNode, side: 1 | -1) => {
+      n.side = side;
+      for (const c of n.children) setSideDeep(c, side);
+    };
+    const measureH = (n: MarkmapLayoutNode): number => {
+      if (n.children.length === 0) {
+        subHeight.set(n, n.height);
+        return n.height;
+      }
+      const kidsH =
+        n.children.reduce((acc, c) => acc + measureH(c), 0) +
+        V_GAP * (n.children.length - 1);
+      const h = Math.max(n.height, kidsH);
+      subHeight.set(n, h);
+      return h;
+    };
+    const rightKids: MarkmapLayoutNode[] = [];
+    const leftKids: MarkmapLayoutNode[] = [];
+    let rw = 0;
+    let lw = 0;
+    for (const c of layoutRoot.children) {
+      const w = leafCount(c);
+      if (rw <= lw) {
+        setSideDeep(c, 1);
+        rightKids.push(c);
+        rw += w;
+      } else {
+        setSideDeep(c, -1);
+        leftKids.push(c);
+        lw += w;
+      }
+      measureH(c);
     }
-    for (const c of n.children) assignCoords(c);
-    const first = n.children[0];
-    const last = n.children[n.children.length - 1];
-    const midY = (first.y + first.height / 2 + (last.y + last.height / 2)) / 2;
-    n.y = Math.round(midY - n.height / 2);
-  }
-  assignCoords(layoutRoot);
+    const assignSide = (n: MarkmapLayoutNode, edgeX: number, centerY: number) => {
+      const side = n.side === -1 ? -1 : 1;
+      n.x = side === 1 ? edgeX : edgeX - n.width;
+      n.y = Math.round(centerY - n.height / 2);
+      if (n.children.length === 0) return;
+      const totalH =
+        n.children.reduce((acc, c) => acc + (subHeight.get(c) ?? c.height), 0) +
+        V_GAP * (n.children.length - 1);
+      let curY = centerY - totalH / 2;
+      const nextEdge = side === 1 ? n.x + n.width + H_GAP : n.x - H_GAP;
+      for (const c of n.children) {
+        const ch = subHeight.get(c) ?? c.height;
+        assignSide(c, nextEdge, curY + ch / 2);
+        curY += ch + V_GAP;
+      }
+    };
+    layoutRoot.x = 0;
+    layoutRoot.y = -Math.round(layoutRoot.height / 2);
+    const placeGroup = (kids: MarkmapLayoutNode[], side: 1 | -1) => {
+      if (kids.length === 0) return;
+      const totalH =
+        kids.reduce((acc, c) => acc + (subHeight.get(c) ?? c.height), 0) +
+        V_GAP * (kids.length - 1);
+      let curY = -totalH / 2;
+      const edgeX = side === 1 ? layoutRoot.x + layoutRoot.width + H_GAP : layoutRoot.x - H_GAP;
+      for (const c of kids) {
+        const ch = subHeight.get(c) ?? c.height;
+        assignSide(c, edgeX, curY + ch / 2);
+        curY += ch + V_GAP;
+      }
+    };
+    placeGroup(rightKids, 1);
+    placeGroup(leftKids, -1);
+  } else {
+    // Classic unidirectional right layout
+    const colX = new Map<number, number>();
+    let curX = 24;
+    const maxDepth = Math.max(0, ...Array.from(colWidths.keys()));
+    for (let d = 0; d <= maxDepth; d += 1) {
+      colX.set(d, curX);
+      curX += (colWidths.get(d) ?? 90) + 58;
+    }
 
-  // Normalize top margin and compute total bounds
+    let nextLeafY = 24;
+    const rowGap = 14;
+    const assignCoords = (n: MarkmapLayoutNode): void => {
+      n.x = colX.get(n.depth) ?? 24;
+      if (n.children.length === 0) {
+        n.y = nextLeafY;
+        nextLeafY += n.height + rowGap;
+        return;
+      }
+      for (const c of n.children) assignCoords(c);
+      const first = n.children[0];
+      const last = n.children[n.children.length - 1];
+      const midY = (first.y + first.height / 2 + (last.y + last.height / 2)) / 2;
+      n.y = Math.round(midY - n.height / 2);
+    };
+    assignCoords(layoutRoot);
+  }
+
+  // Normalize coordinates so minX >= 24 and minY >= 20
+  let minX = Infinity;
   let minY = Infinity;
-  let maxX = 0;
-  let maxY = 0;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
   function measureBounds(n: MarkmapLayoutNode): void {
+    minX = Math.min(minX, n.x);
     minY = Math.min(minY, n.y);
     maxX = Math.max(maxX, n.x + n.width);
     maxY = Math.max(maxY, n.y + n.height);
     for (const c of n.children) measureBounds(c);
   }
   measureBounds(layoutRoot);
-  if (minY < 16) {
-    const shift = 16 - minY;
+  const shiftX = minX < 24 ? 24 - minX : 0;
+  const shiftY = minY < 20 ? 20 - minY : 0;
+  if (shiftX !== 0 || shiftY !== 0) {
     const shiftAll = (n: MarkmapLayoutNode) => {
-      n.y += shift;
+      n.x += shiftX;
+      n.y += shiftY;
       for (const c of n.children) shiftAll(c);
     };
     shiftAll(layoutRoot);
-    maxY += shift;
+    maxX += shiftX;
+    maxY += shiftY;
   }
 
   const layout: MarkmapLayout = {
     root: layoutRoot,
     width: Math.max(240, maxX + 36),
     height: Math.max(80, maxY + 24),
+    mode,
   };
 
   const items: NoteMindmapLayoutItem[] = [];
@@ -574,15 +694,10 @@ export function layoutNoteMindmap(
       hiddenCount,
     });
     if (collapsed) return;
-    const x1 = ln.x + ln.width;
-    const y1 = Math.round(ln.y + ln.height / 2);
     for (let i = 0; i < node.children.length && i < ln.children.length; i += 1) {
       const childLayout = ln.children[i];
-      const x2 = childLayout.x;
-      const y2 = Math.round(childLayout.y + childLayout.height / 2);
-      const cx = Math.round((x1 + x2) / 2);
       edges.push({
-        d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+        d: buildMarkmapEdgePath(ln, childLayout, mode),
         color: childLayout.color,
       });
       walk(node.children[i], childLayout, [...path, i]);
@@ -1029,9 +1144,12 @@ export function toggleNoteMindmapTask(
 export function renderNoteMindmapSvg(
   root: NoteMindmapNode,
   collapsedIds: ReadonlySet<string> = new Set(),
-  opts: { dark?: boolean } = {},
+  opts: { dark?: boolean; layout?: MarkmapLayoutMode; theme?: MarkmapThemeId } = {},
 ): string {
-  const { layout, items, edges } = layoutNoteMindmap(root, collapsedIds);
+  const { layout, items, edges } = layoutNoteMindmap(root, collapsedIds, {
+    layout: opts.layout,
+    theme: opts.theme,
+  });
   const fg = opts.dark ? '#e5e7eb' : '#1f2937';
   const bg = opts.dark ? '#1e1e1e' : '#ffffff';
   const esc = (s: string) =>

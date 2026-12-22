@@ -982,7 +982,7 @@ function attachHeadingFolds() {
   const article = host.value;
   if (!article) return;
   const children = Array.from(article.children) as HTMLElement[];
-  if (!settings.foldingEnabled) {
+  if (!settings.foldingEnabled || !settings.showPreviewHeadingFold) {
     for (const el of children) {
       el.classList.remove('preview-heading--foldable', 'preview-heading--folded', 'preview-fold-hidden');
       el.querySelector(':scope > .preview-fold-btn')?.remove();
@@ -1055,6 +1055,10 @@ function applyFold(
     setAllCodeBlocksFolded(article, false);
     return;
   }
+  if (!settings.showPreviewHeadingFold) {
+    if (action === 'none') setAllCodeBlocksFolded(article, false);
+    return;
+  }
   const headings = Array.from(article.querySelectorAll<HTMLElement>('.preview-heading--foldable'));
   const setHeadingFolded = (h: HTMLElement, folded: boolean) => {
     h.classList.toggle('preview-heading--folded', folded);
@@ -1103,6 +1107,7 @@ function applyFold(
 watch(
   () => [
     settings.foldingEnabled,
+    settings.showPreviewHeadingFold,
     settings.codeBlockRunEnabled,
     settings.codeBlockRunTimeoutSec,
     settings.codeBlockRunMaxLines,

@@ -748,6 +748,9 @@ interface Settings {
   // document is barely navigable without it — but it adds a gutter column, so
   // it can be switched off.
   foldingEnabled: boolean;
+  // #937 — Show heading fold toggles (`⌄` / `›`) in Preview / Reading mode.
+  // Can be switched off independently of editor folding for clean typography.
+  showPreviewHeadingFold: boolean;
   // #178: soft-wrap long lines inside fenced code blocks in the preview
   // instead of a horizontal scrollbar. Default off (scroll preserves exact
   // code layout); print/PDF always wraps regardless — paper can't scroll.
@@ -1288,6 +1291,7 @@ function defaults(): Settings {
     docxReferenceDoc: '',
     printTheme: 'light',
     foldingEnabled: true,
+    showPreviewHeadingFold: true,
     codeBlockLineNumbers: false,
     codeBlockRunEnabled: false,
     codeBlockRunTimeoutSec: 10,
@@ -2924,6 +2928,10 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleFolding() {
       this.foldingEnabled = !this.foldingEnabled;
+      this.persist();
+    },
+    togglePreviewHeadingFold() {
+      this.showPreviewHeadingFold = !this.showPreviewHeadingFold;
       this.persist();
     },
 

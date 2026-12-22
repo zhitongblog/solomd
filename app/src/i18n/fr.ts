@@ -503,6 +503,8 @@ export const fr: I18n = {
     codeBlockLineNumbersHint: 'Ajoute une gouttière 1, 2, 3… à chaque bloc de code clôturé dans l\'aperçu. Hérité par les exports PDF/DOCX/image.',
     folding: 'Replier les sections de titre',
     foldingHint: 'Affiche des flèches de repliement près des titres et active les commandes de repliement (replier une section ou n’afficher que jusqu’à un niveau de titre).',
+    previewHeadingFold: 'Afficher les flèches de repliement des titres en Aperçu / Lecture',
+    previewHeadingFoldHint: 'Désactivez cette option pour un alignement épuré en mode Aperçu et Lecture tout en gardant le repliement dans l’éditeur.',
     printTheme: 'Style d’impression',
     printThemeLight: 'Toujours clair',
     printThemeDark: 'Toujours sombre',

@@ -503,6 +503,8 @@ export const ja: I18n = {
     codeBlockLineNumbersHint: 'プレビューの各フェンスコードブロックに 1, 2, 3… の行番号列を表示。PDF / DOCX / 画像エクスポートに引き継がれます。',
     folding: '見出しの折りたたみ',
     foldingHint: '見出しの横に折りたたみ矢印を表示し、折りたたみコマンド（セクションの折りたたみ、指定した見出しレベルまでの表示）を有効にします。',
+    previewHeadingFold: 'プレビュー／閲覧モードで見出しの折りたたみ記号を表示',
+    previewHeadingFoldHint: 'オフにすると編集側の折りたたみを維持したまま、プレビューと閲覧モードの見出しをすっきり揃えて表示します。',
     printTheme: '印刷スタイル',
     printThemeLight: '常にライト',
     printThemeDark: '常にダーク',

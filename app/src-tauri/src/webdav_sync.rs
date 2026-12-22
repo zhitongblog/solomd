@@ -4641,8 +4641,21 @@ fn plan_cloud_push_moves(
     let mut claimed_old: HashSet<String> = HashSet::new();
     let mut claimed_new: HashSet<String> = HashSet::new();
 
-    // Step 1: Folder-level MOVE detection (only when remote layout mirrors local directories, i.e. !cat_files).
-    if !cat_files {
+    // Step 1: Folder-level MOVE detection (#903 / #934).
+    // Even when `cat_files` (Baidu categorized mode) is enabled, `map_categorized_rel_path`
+    // only relocates root-level loose files (paths without `/`); every subfolder mirrors its
+    // exact local relative path, so renamed subdirectories can be moved in 1 server-side call
+    // as long as we avoid the 3 virtual root category directories.
+    {
+        let is_reserved_category_dir = |dir: &str| -> bool {
+            if !cat_files {
+                return false;
+            }
+            matches!(dir, "笔记文档" | "图片素材" | "文献附件")
+                || dir.starts_with("笔记文档/")
+                || dir.starts_with("图片素材/")
+                || dir.starts_with("文献附件/")
+        };
         let mut candidate_dir_pairs: HashSet<(String, String)> = HashSet::new();
         for (old_rel, old_entry) in &safe_vanished {
             for (new_rel, new_sha) in &candidate_new {
@@ -4669,7 +4682,12 @@ fn plan_cloud_push_moves(
         let mut accepted_new_dirs: Vec<String> = Vec::new();
 
         for (old_dir, new_dir) in sorted_pairs {
-            if old_dir.is_empty() || new_dir.is_empty() || old_dir == new_dir {
+            if old_dir.is_empty()
+                || new_dir.is_empty()
+                || old_dir == new_dir
+                || is_reserved_category_dir(&old_dir)
+                || is_reserved_category_dir(&new_dir)
+            {
                 continue;
             }
             let old_prefix = format!("{old_dir}/");
@@ -4723,10 +4741,11 @@ fn plan_cloud_push_moves(
             let mut layout_mismatch = false;
             for (old_rel, old_entry) in &old_under_dir {
                 // Ensure the remote object actually lives at old_rel (or old_rel.enc when encrypted).
+                let expected_old_cat = map_categorized_rel_path(old_rel, cat_files);
                 let expected_old_remote = if use_encryption {
-                    format!("{old_rel}.enc")
+                    format!("{expected_old_cat}.enc")
                 } else {
-                    old_rel.clone()
+                    expected_old_cat
                 };
                 if old_entry.remote_rel != expected_old_remote {
                     layout_mismatch = true;
@@ -20072,7 +20091,9 @@ mod tests {
         let local_base = remote.clone();
         let local_entries = vec![("new_dir/note1.md".to_string(), "sha_note1".to_string())];
 
-        // Baidu (allow_encrypted = true, cat_files = true, encrypted = true) plans server-side file move!
+        // Baidu (allow_encrypted = true, cat_files = true, encrypted = true):
+        // #934 — whole-folder rename now promotes to a single server-side dir_move
+        // (1 Baidu `opera=rename` call instead of N per-file moves).
         let plan = plan_cloud_push_moves(
             &local_entries,
             &remote,
@@ -20083,9 +20104,10 @@ mod tests {
             "ws_A",
             true,
         );
-        assert_eq!(plan.file_moves.len(), 1);
-        assert_eq!(plan.file_moves[0].old_remote_rel, format!("{old_cat}.enc"));
-        assert_eq!(plan.file_moves[0].new_remote_rel, format!("{new_cat}.enc"));
+        assert_eq!(plan.dir_moves.len(), 1);
+        assert_eq!(plan.dir_moves[0].old_dir, "old_dir");
+        assert_eq!(plan.dir_moves[0].new_dir, "new_dir");
+        assert_eq!(plan.file_moves.len(), 0);
 
         // Verify ciphertext encrypted under original AAD decrypts cleanly across
         // single rename (`old_dir -> new_dir`), chained rename (`new_dir -> final_dir`),
@@ -20132,5 +20154,81 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn issue_934_baidu_categorized_folder_rename_uses_single_dir_move_and_protects_category_roots() {
+        let mut remote = SyncFolderManifest::default();
+        let mut local_entries: Vec<(String, String)> = Vec::new();
+        for idx in 1..=10 {
+            let old_rel = format!("01 测试文件夹/04 笔记同步测试/02 同步目录2/同步测试文件_2-{idx}.md");
+            let new_rel = format!("01 测试文件夹/04 笔记同步测试/02 同步目录-2/同步测试文件_2-{idx}.md");
+            let sha = format!("sha_file_{idx}");
+            let old_cat = map_categorized_rel_path(&old_rel, true);
+            remote.files.insert(
+                old_rel.clone(),
+                SyncFileManifestEntry {
+                    local_rel: old_rel,
+                    remote_rel: format!("{old_cat}.enc"),
+                    sha256: sha.clone(),
+                    size: 120,
+                    updated_at: 100,
+                    encrypted: true,
+                    client_id: Some("ws_A".into()),
+                    rev: 1,
+                    prev_sha256: None,
+                    crypto_aad_rel: None,
+                },
+            );
+            local_entries.push((new_rel, sha));
+        }
+        let local_base = remote.clone();
+
+        let plan = plan_cloud_push_moves(
+            &local_entries,
+            &remote,
+            Some(&local_base),
+            &BTreeMap::new(),
+            true,
+            true,
+            "ws_A",
+            true,
+        );
+        assert_eq!(plan.dir_moves.len(), 1, "10-file renamed folder must emit 1 dir_move");
+        assert_eq!(plan.file_moves.len(), 0, "no redundant per-file moves when dir_move covers folder");
+        assert_eq!(plan.dir_moves[0].old_dir, "01 测试文件夹/04 笔记同步测试/02 同步目录2");
+        assert_eq!(plan.dir_moves[0].new_dir, "01 测试文件夹/04 笔记同步测试/02 同步目录-2");
+        assert_eq!(plan.dir_moves[0].unchanged_files.len(), 10);
+
+        // Guard: reserved virtual root category directories must never be dir-moved in categorized mode.
+        let mut cat_remote = SyncFolderManifest::default();
+        cat_remote.files.insert(
+            "笔记文档/a.md".into(),
+            SyncFileManifestEntry {
+                local_rel: "笔记文档/a.md".into(),
+                remote_rel: "笔记文档/a.md.enc".into(),
+                sha256: "sha_a".into(),
+                size: 50,
+                updated_at: 100,
+                encrypted: true,
+                client_id: Some("ws_A".into()),
+                rev: 1,
+                prev_sha256: None,
+                crypto_aad_rel: None,
+            },
+        );
+        let cat_base = cat_remote.clone();
+        let cat_plan = plan_cloud_push_moves(
+            &[("归档/a.md".into(), "sha_a".into())],
+            &cat_remote,
+            Some(&cat_base),
+            &BTreeMap::new(),
+            true,
+            true,
+            "ws_A",
+            true,
+        );
+        assert_eq!(cat_plan.dir_moves.len(), 0, "reserved category root must not be dir-moved");
+        assert_eq!(cat_plan.file_moves.len(), 1, "falls back cleanly to per-file move");
     }
 }

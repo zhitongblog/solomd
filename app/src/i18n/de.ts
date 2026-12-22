@@ -503,6 +503,8 @@ export const de: I18n = {
     codeBlockLineNumbersHint: 'Fügt jedem eingezäunten Code-Block in der Vorschau eine 1, 2, 3…-Spalte hinzu. Wird in PDF/DOCX/Bild-Exporte übernommen.',
     folding: 'Überschriften einklappen',
     foldingHint: 'Zeigt Pfeile neben Überschriften und aktiviert die Einklapp-Befehle (Abschnitt einklappen oder Dokument bis zu einer Überschriftenebene anzeigen).',
+    previewHeadingFold: 'Einklapp-Symbole für Überschriften in Vorschau/Lesemodus anzeigen',
+    previewHeadingFoldHint: 'Deaktivieren für ein ruhiges, bündiges Schriftbild in der Vorschau, während das Einklappen im Editor erhalten bleibt.',
     printTheme: 'Druckstil',
     printThemeLight: 'Immer hell',
     printThemeDark: 'Immer dunkel',

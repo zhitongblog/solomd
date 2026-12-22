@@ -505,6 +505,8 @@ export const zh: I18n = {
     codeBlockLineNumbersHint: '在预览中的每个围栏代码块旁显示 1, 2, 3… 行号列。PDF / DOCX / 图片导出会沿用。',
     folding: '标题折叠',
     foldingHint: '在标题旁显示折叠箭头，并启用折叠命令（折叠当前节，或只显示到指定标题层级）。',
+    previewHeadingFold: '预览 / 阅读模式显示标题折叠符号',
+    previewHeadingFoldHint: '关闭后预览与阅读模式的标题前不再显示卷展/折叠箭头，保持纯净排版对齐（不影响编辑区折叠）。',
     printTheme: '打印样式',
     printThemeLight: '始终浅色',
     printThemeDark: '始终深色',

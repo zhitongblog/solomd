@@ -503,6 +503,8 @@ export const sv: I18n = {
     codeBlockLineNumbersHint: 'Lägger till en 1, 2, 3…-ränna i varje inhägnat kodblock i förhandsvisningen. Ärvs av PDF/DOCX/bildexporter.',
     folding: 'Fäll ihop rubrikavsnitt',
     foldingHint: 'Visar ihopfällningspilar bredvid rubriker och aktiverar kommandona (fäll ihop ett avsnitt eller visa dokumentet ned till en rubriknivå).',
+    previewHeadingFold: 'Visa rubrikernas fällningsknappar i förhandsvisning / läsläge',
+    previewHeadingFoldHint: 'Stäng av för ren rubrikjustering i förhandsvisning och läsläge medan fällning i redigeraren förblir aktiv.',
     printTheme: 'Utskriftsstil',
     printThemeLight: 'Alltid ljus',
     printThemeDark: 'Alltid mörk',

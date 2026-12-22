@@ -503,6 +503,8 @@ export const es: I18n = {
     codeBlockLineNumbersHint: 'Añade una columna 1, 2, 3… a cada bloque de código vallado en la vista previa. Heredado por exportaciones PDF/DOCX/imagen.',
     folding: 'Plegar secciones de encabezado',
     foldingHint: 'Muestra flechas de plegado junto a los encabezados y activa los comandos de plegado (contraer una sección o mostrar el documento hasta un nivel de encabezado).',
+    previewHeadingFold: 'Mostrar botones de plegado de títulos en Vista previa / Lectura',
+    previewHeadingFoldHint: 'Desactívalo para mantener una alineación limpia en la vista previa y lectura sin afectar al plegado del editor.',
     printTheme: 'Estilo de impresión',
     printThemeLight: 'Siempre claro',
     printThemeDark: 'Siempre oscuro',

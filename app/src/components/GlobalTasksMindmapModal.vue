@@ -7,16 +7,21 @@
  * click-to-jump directly to the task line in its note.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
+import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import {
   layoutTaskMindmap,
   type LaidOutTaskNode,
   type TaskMindmapLayoutMode,
   type TaskMindmapNode,
 } from '../lib/tasks-mindmap';
+import { MARKMAP_THEMES, type MarkmapThemeId } from '../lib/markmap-render';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
+import { svgToPngBlob } from '../lib/mermaid-export';
 import { themeFamily } from '../lib/themes';
+import { isIOS } from '../lib/platform';
 
 const props = defineProps<{
   open: boolean;
@@ -43,36 +48,43 @@ function toggleGrid() {
   try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
 }
 const svgRef = ref<SVGSVGElement | null>(null);
-async function copyAsImage() {
+
+function buildExportSvgClone(): { clone: SVGSVGElement; bg: string } | null {
   const svg = svgRef.value;
   const l = layout.value;
-  if (!svg || !l) return;
+  if (!svg || !l) return null;
+  const isDark = themeFamily(settings.theme) === 'dark';
+  const fg = isDark ? '#e5e7eb' : '#1f2937';
+  const bg = isDark ? '#1e1e1e' : '#ffffff';
+  // Clone the SVG with explicit tight viewBox + concrete inline styles so
+  // XMLSerializer -> <img> rasterization never loses scoped CSS or CSS vars.
+  const clone = svg.cloneNode(true) as SVGSVGElement;
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('viewBox', `${l.minX} ${l.minY} ${l.width} ${l.height}`);
+  clone.setAttribute('width', String(Math.ceil(l.width)));
+  clone.setAttribute('height', String(Math.ceil(l.height)));
+  clone.style.background = bg;
+  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+  styleEl.textContent = [
+    `.tm-node__bg { fill: transparent; }`,
+    `.tm-node__label { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; fill: ${fg}; }`,
+    `.tm-node__label.is-root { font-size: 14px; font-weight: 600; fill: #ffffff; }`,
+    `.tm-node__label.is-done { text-decoration: line-through; opacity: 0.65; }`,
+    `.tm-node__check { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; }`,
+    `.tm-node__fold-count { font-family: system-ui, sans-serif; font-size: 9px; font-weight: 700; fill: #ffffff; }`,
+  ].join('\n');
+  clone.insertBefore(styleEl, clone.firstChild);
+  clone.querySelectorAll('circle[fill="var(--bg)"]').forEach((c) => c.setAttribute('fill', bg));
+  const g = clone.querySelector('g');
+  if (g) g.removeAttribute('transform');
+  return { clone, bg };
+}
+
+async function copyAsImage() {
+  const built = buildExportSvgClone();
+  if (!built) return;
   try {
-    const isDark = themeFamily(settings.theme) === 'dark';
-    const fg = isDark ? '#e5e7eb' : '#1f2937';
-    const bg = isDark ? '#1e1e1e' : '#ffffff';
-    // Clone the SVG with explicit tight viewBox + concrete inline styles so
-    // XMLSerializer -> <img> rasterization never loses scoped CSS or CSS vars.
-    const clone = svg.cloneNode(true) as SVGSVGElement;
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    clone.setAttribute('viewBox', `${l.minX} ${l.minY} ${l.width} ${l.height}`);
-    clone.setAttribute('width', String(Math.ceil(l.width)));
-    clone.setAttribute('height', String(Math.ceil(l.height)));
-    clone.style.background = bg;
-    const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-    styleEl.textContent = [
-      `.tm-node__bg { fill: transparent; }`,
-      `.tm-node__label { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; fill: ${fg}; }`,
-      `.tm-node__label.is-root { font-size: 14px; font-weight: 600; fill: #ffffff; }`,
-      `.tm-node__label.is-done { text-decoration: line-through; opacity: 0.65; }`,
-      `.tm-node__check { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; }`,
-      `.tm-node__fold-count { font-family: system-ui, sans-serif; font-size: 9px; font-weight: 700; fill: #ffffff; }`,
-    ].join('\n');
-    clone.insertBefore(styleEl, clone.firstChild);
-    clone.querySelectorAll('circle[fill="var(--bg)"]').forEach((c) => c.setAttribute('fill', bg));
-    const g = clone.querySelector('g');
-    if (g) g.removeAttribute('transform');
-    const ok = await copyDiagramSvgToClipboard(clone, isZh.value);
+    const ok = await copyDiagramSvgToClipboard(built.clone, isZh.value);
     if (ok) {
       toasts.success(isZh.value ? '已复制全局任务思维导图到剪贴板' : 'Copied tasks mindmap image to clipboard');
     } else {
@@ -83,18 +95,78 @@ async function copyAsImage() {
   }
 }
 
+async function exportSvg() {
+  const built = buildExportSvgClone();
+  if (!built) return;
+  try {
+    const svgText = new XMLSerializer().serializeToString(built.clone);
+    const defaultName = 'tasks-mindmap.svg';
+    if (isIOS()) {
+      await navigator.clipboard?.writeText(svgText);
+      toasts.success(isZh.value ? 'SVG 已复制到剪贴板' : 'SVG copied to clipboard');
+      return;
+    }
+    const target = await saveDialog({
+      defaultPath: defaultName,
+      filters: [{ name: 'SVG Image', extensions: ['svg'] }],
+    });
+    if (!target) return;
+    await invoke('write_file', { path: target, content: svgText, encoding: 'UTF-8' });
+    toasts.success(isZh.value ? '已导出任务思维导图 SVG' : 'Exported tasks mindmap SVG');
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
+
+async function exportPng() {
+  const built = buildExportSvgClone();
+  if (!built) return;
+  try {
+    const blob = await svgToPngBlob(built.clone, { scale: 2, background: built.bg });
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    const defaultName = 'tasks-mindmap.png';
+    if (isIOS()) {
+      const { documentDir, join } = await import('@tauri-apps/api/path');
+      const iosTarget = await join(await documentDir(), defaultName);
+      await invoke('write_binary_file', { path: iosTarget, data: bytes });
+      toasts.success(isZh.value ? `已保存 ${defaultName}` : `Saved ${defaultName}`);
+      return;
+    }
+    const target = await saveDialog({
+      defaultPath: defaultName,
+      filters: [{ name: 'PNG Image', extensions: ['png'] }],
+    });
+    if (!target) return;
+    await invoke('write_binary_file', { path: target, data: bytes });
+    toasts.success(isZh.value ? '已导出任务思维导图 PNG' : 'Exported tasks mindmap PNG');
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
+
 const LAYOUT_KEY = 'solomd.tasksMindmap.layout';
+const THEME_KEY = 'solomd.tasksMindmap.theme';
 function loadLayoutMode(): TaskMindmapLayoutMode {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY);
-    if (raw === 'balanced' || raw === 'right') return raw;
+    if (raw === 'balanced' || raw === 'right' || raw === 'org') return raw;
   } catch {
     /* ignore */
   }
   return 'balanced';
 }
+function loadThemeId(): MarkmapThemeId {
+  try {
+    const raw = localStorage.getItem(THEME_KEY);
+    if (raw === 'default' || raw === 'ocean' || raw === 'forest' || raw === 'sunset' || raw === 'mono') return raw;
+  } catch {
+    /* ignore */
+  }
+  return 'default';
+}
 
 const layoutMode = ref<TaskMindmapLayoutMode>(loadLayoutMode());
+const themeId = ref<MarkmapThemeId>(loadThemeId());
 const collapsed = ref<Set<string>>(new Set());
 const stageRef = ref<HTMLElement | null>(null);
 const maximized = ref(false);
@@ -113,9 +185,18 @@ function setLayoutMode(mode: TaskMindmapLayoutMode) {
   void nextTick(() => resetToDefaultZoom());
 }
 
+function setThemeId(next: MarkmapThemeId) {
+  themeId.value = next;
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch {
+    /* ignore */
+  }
+}
+
 function onHeaderDblClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null;
-  if (target?.closest('button')) return;
+  if (target?.closest('button, select')) return;
   toggleMaximized();
 }
 
@@ -126,7 +207,7 @@ function toggleMaximized() {
 
 const layout = computed(() => {
   if (!props.tree) return null;
-  return layoutTaskMindmap(props.tree, layoutMode.value, collapsed.value);
+  return layoutTaskMindmap(props.tree, layoutMode.value, collapsed.value, themeId.value);
 });
 
 /** #923 — Default 110% zoom centered cleanly on the root node so text is immediately readable. */
@@ -138,10 +219,14 @@ function resetToDefaultZoom() {
   scale.value = DEFAULT_SCALE;
   if (layoutMode.value === 'right') {
     panX.value = Math.round(Math.min(180, sw * 0.16));
+    panY.value = Math.round(sh / 2);
+  } else if (layoutMode.value === 'org') {
+    panX.value = Math.round(sw / 2);
+    panY.value = Math.round(Math.min(110, sh * 0.16));
   } else {
     panX.value = Math.round(sw / 2);
+    panY.value = Math.round(sh / 2);
   }
-  panY.value = Math.round(sh / 2);
 }
 
 function fitToView() {
@@ -352,24 +437,26 @@ onBeforeUnmount(() => {
             </span>
           </div>
           <div class="tm-modal__controls">
-            <div class="tm-modal__seg" role="radiogroup" :aria-label="isZh ? '导图布局' : 'Mindmap layout'">
-              <button
-                type="button"
-                class="tm-modal__seg-btn"
-                :class="{ 'is-active': layoutMode === 'balanced' }"
-                @click="setLayoutMode('balanced')"
-              >
-                {{ isZh ? '平衡布局' : 'Balanced' }}
-              </button>
-              <button
-                type="button"
-                class="tm-modal__seg-btn"
-                :class="{ 'is-active': layoutMode === 'right' }"
-                @click="setLayoutMode('right')"
-              >
-                {{ isZh ? '向右布局' : 'Right' }}
-              </button>
-            </div>
+            <select
+              class="tm-modal__select"
+              :value="layoutMode"
+              :title="isZh ? '导图布局' : 'Layout'"
+              @change="setLayoutMode(($event.target as HTMLSelectElement).value as TaskMindmapLayoutMode)"
+            >
+              <option value="right">{{ isZh ? '向右布局' : 'Right' }}</option>
+              <option value="balanced">{{ isZh ? '平衡布局' : 'Balanced' }}</option>
+              <option value="org">{{ isZh ? '组织结构图' : 'Org Chart' }}</option>
+            </select>
+            <select
+              class="tm-modal__select"
+              :value="themeId"
+              :title="isZh ? '主题配色' : 'Theme'"
+              @change="setThemeId(($event.target as HTMLSelectElement).value as MarkmapThemeId)"
+            >
+              <option v-for="th in MARKMAP_THEMES" :key="th.id" :value="th.id">
+                {{ isZh ? th.labelZh : th.labelEn }}
+              </option>
+            </select>
             <button type="button" class="tm-modal__btn" @click="expandAll">
               {{ isZh ? '全部展开' : 'Expand All' }}
             </button>
@@ -390,6 +477,8 @@ onBeforeUnmount(() => {
             <button type="button" class="tm-modal__btn" :title="isZh ? '复制为图片到剪贴板' : 'Copy image to clipboard'" @click="copyAsImage">
               {{ isZh ? '复制图片' : 'Copy Image' }}
             </button>
+            <button type="button" class="tm-modal__btn" :title="isZh ? '导出 SVG' : 'Export SVG'" @click="exportSvg">SVG</button>
+            <button type="button" class="tm-modal__btn" :title="isZh ? '导出 PNG' : 'Export PNG'" @click="exportPng">PNG</button>
             <button
               type="button"
               class="tm-modal__btn"
@@ -485,7 +574,7 @@ onBeforeUnmount(() => {
                   v-if="node.hasChildren && node.kind !== 'root'"
                   data-fold-btn
                   class="tm-node__fold"
-                  :transform="`translate(${node.side === 1 ? node.width : 0}, ${node.height / 2})`"
+                  :transform="node.side === 0 ? `translate(${node.width / 2}, ${node.height})` : `translate(${node.side === 1 ? node.width : 0}, ${node.height / 2})`"
                   @click.stop="toggleFold(node.id)"
                 >
                   <circle
@@ -601,6 +690,15 @@ onBeforeUnmount(() => {
   color: var(--fg, var(--text));
   font-size: 12px;
   padding: 3px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.tm-modal__select {
+  border: 1px solid var(--border);
+  background: var(--bg-soft, var(--fill-1));
+  color: var(--fg, var(--text));
+  font-size: 12px;
+  padding: 3px 6px;
   border-radius: 6px;
   cursor: pointer;
 }

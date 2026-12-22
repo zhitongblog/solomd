@@ -21,12 +21,16 @@ export const MINDMAP_OPEN_EVENT = 'solomd:mindmap-open';
  * every edit straight back into the owning tab's Markdown.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
+import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useSettingsStore } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useToastsStore } from '../stores/toasts';
 import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
+import { svgToPngBlob } from '../lib/mermaid-export';
 import { themeFamily } from '../lib/themes';
+import { isIOS } from '../lib/platform';
 import {
   MARKMAP_THEMES,
   applyMarkmapMeta,
@@ -552,25 +556,78 @@ function jumpToNodeSource(path: MindmapPath): void {
   }, 60);
 }
 
+function buildCurrentMarkmapSvg(): { svgStr: string; svgEl: SVGElement; bg: string } {
+  const body = applyMarkmapMeta(
+    serializeMarkmapTree(tree.value, labels.value.untitled),
+    { layout: layoutMode.value, theme: themeId.value },
+  );
+  const isDark = themeFamily(settings.theme) === 'dark';
+  const bg = isDark ? '#1e1e1e' : '#ffffff';
+  const fg = isDark ? '#e5e7eb' : '#1f2937';
+  const svgStr = renderMarkmapSvg(body);
+  const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
+  const svgEl = doc.documentElement as unknown as SVGElement;
+  // Resolve concrete colors so XMLSerializer -> <img> never falls back to dark-on-dark.
+  svgEl.style.color = fg;
+  svgEl.style.background = bg;
+  return { svgStr: new XMLSerializer().serializeToString(svgEl), svgEl, bg };
+}
+
 async function copyAsImage(): Promise<void> {
   try {
-    const body = applyMarkmapMeta(
-      serializeMarkmapTree(tree.value, labels.value.untitled),
-      { layout: layoutMode.value, theme: themeId.value },
-    );
-    const isDark = themeFamily(settings.theme) === 'dark';
-    const svgStr = renderMarkmapSvg(body);
-    const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
-    const svgEl = doc.documentElement as unknown as SVGElement;
-    // Resolve concrete colors so XMLSerializer -> <img> never falls back to dark-on-dark.
-    svgEl.style.color = isDark ? '#e5e7eb' : '#1f2937';
-    svgEl.style.background = isDark ? '#1e1e1e' : '#ffffff';
+    const { svgEl } = buildCurrentMarkmapSvg();
     const ok = await copyDiagramSvgToClipboard(svgEl, isZh.value);
     if (ok) {
       toasts.success(isZh.value ? '已复制思维导图图片到剪贴板' : 'Copied mindmap image to clipboard');
     } else {
       toasts.error(isZh.value ? '复制图片失败' : 'Failed to copy image');
     }
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
+
+async function exportSvg(): Promise<void> {
+  try {
+    const { svgStr } = buildCurrentMarkmapSvg();
+    const defaultName = 'mindmap.svg';
+    if (isIOS()) {
+      await navigator.clipboard?.writeText(svgStr);
+      toasts.success(isZh.value ? 'SVG 已复制到剪贴板' : 'SVG copied to clipboard');
+      return;
+    }
+    const target = await saveDialog({
+      defaultPath: defaultName,
+      filters: [{ name: 'SVG Image', extensions: ['svg'] }],
+    });
+    if (!target) return;
+    await invoke('write_file', { path: target, content: svgStr, encoding: 'UTF-8' });
+    toasts.success(isZh.value ? '已导出思维导图 SVG' : 'Exported mindmap SVG');
+  } catch (err) {
+    toasts.error(String(err));
+  }
+}
+
+async function exportPng(): Promise<void> {
+  try {
+    const { svgEl, bg } = buildCurrentMarkmapSvg();
+    const blob = await svgToPngBlob(svgEl, { scale: 2, background: bg });
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    const defaultName = 'mindmap.png';
+    if (isIOS()) {
+      const { documentDir, join } = await import('@tauri-apps/api/path');
+      const iosTarget = await join(await documentDir(), defaultName);
+      await invoke('write_binary_file', { path: iosTarget, data: bytes });
+      toasts.success(isZh.value ? `已保存 ${defaultName}` : `Saved ${defaultName}`);
+      return;
+    }
+    const target = await saveDialog({
+      defaultPath: defaultName,
+      filters: [{ name: 'PNG Image', extensions: ['png'] }],
+    });
+    if (!target) return;
+    await invoke('write_binary_file', { path: target, data: bytes });
+    toasts.success(isZh.value ? '已导出思维导图 PNG' : 'Exported mindmap PNG');
   } catch (err) {
     toasts.error(String(err));
   }
@@ -899,6 +956,8 @@ onBeforeUnmount(() => {
         <button type="button" class="mm-overlay__btn" :title="labels.zoomReset" @click="resetZoom">{{ labels.zoomReset }}</button>
         <button type="button" class="mm-overlay__btn" :class="{ 'mm-overlay__btn--active': showGrid }" :aria-pressed="showGrid" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">{{ isZh ? '网格' : 'Grid' }}</button>
         <button type="button" class="mm-overlay__btn" :title="isZh ? '复制为图片到剪贴板' : 'Copy image to clipboard'" @click="copyAsImage">{{ isZh ? '复制图片' : 'Copy Image' }}</button>
+        <button type="button" class="mm-overlay__btn" :title="isZh ? '导出 SVG' : 'Export SVG'" @click="exportSvg">SVG</button>
+        <button type="button" class="mm-overlay__btn" :title="isZh ? '导出 PNG' : 'Export PNG'" @click="exportPng">PNG</button>
       </div>
       <button type="button" class="mm-overlay__done" :title="`${labels.done} (Esc)`" @click="close">
         {{ labels.done }}

@@ -2649,6 +2649,76 @@ class NoteEmbedWidget extends WidgetType {
       }
     });
     header.appendChild(titleLink);
+
+    // #939 — Header actions: copy embedded block content directly in place,
+    // or explicitly jump into the raw `![[...]]` source line when desired.
+    const isZh = typeof document !== 'undefined' && document.documentElement.lang?.toLowerCase().startsWith('zh');
+    const copyLabel = isZh ? '复制' : 'Copy';
+    const copiedLabel = isZh ? '已复制 ✓' : 'Copied ✓';
+    const sourceLabel = isZh ? '源码' : 'Source';
+    let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const actions = document.createElement('span');
+    actions.className = 'md-note-embed-card__actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'md-note-embed-card__action';
+    copyBtn.textContent = copyLabel;
+    copyBtn.title = isZh ? '复制嵌入块内容' : 'Copy embedded content';
+    copyBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    copyBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = (body.innerText || body.textContent || '').trim();
+      if (!text) return;
+      void navigator.clipboard?.writeText(text).then(
+        () => {
+          copyBtn.textContent = copiedLabel;
+          if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(() => {
+            copyResetTimer = null;
+            if (copyBtn.isConnected) copyBtn.textContent = copyLabel;
+          }, 1400);
+        },
+        () => {
+          /* ignore clipboard errors */
+        },
+      );
+    });
+    actions.appendChild(copyBtn);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'md-note-embed-card__action';
+    editBtn.textContent = sourceLabel;
+    editBtn.title = isZh ? '编辑嵌入源码' : 'Edit embed source';
+    editBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    editBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const pos = view.posAtDOM(card);
+        if (typeof pos === 'number' && pos >= 0 && pos <= view.state.doc.length) {
+          view.dispatch({
+            selection: { anchor: pos },
+            effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+          });
+          view.focus();
+        }
+      } catch {
+        /* ignore if detached */
+      }
+    });
+    actions.appendChild(editBtn);
+
+    header.appendChild(actions);
     card.appendChild(header);
 
     const body = document.createElement('div');
@@ -2753,9 +2823,24 @@ class NoteEmbedWidget extends WidgetType {
   }
 
   ignoreEvent(event: Event): boolean {
-    if (event.type === 'contextmenu') return true;
+    // #939 — Keep clicks, drag-selections, and clipboard copy inside the
+    // rendered embed card self-contained so CodeMirror never steals focus,
+    // collapses the card back into raw `![[...]]`, or jumps the viewport.
+    if (
+      event.type === 'mousedown' ||
+      event.type === 'mouseup' ||
+      event.type === 'mousemove' ||
+      event.type === 'click' ||
+      event.type === 'dblclick' ||
+      event.type === 'pointerdown' ||
+      event.type === 'pointerup' ||
+      event.type === 'contextmenu' ||
+      event.type === 'copy'
+    ) {
+      return true;
+    }
     if (event instanceof MouseEvent && event.button === 2) return true;
-    return event.target instanceof Element && event.target.closest('a') !== null;
+    return event.target instanceof Element && event.target.closest('a, button') !== null;
   }
 }
 

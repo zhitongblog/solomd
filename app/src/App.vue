@@ -55,6 +55,8 @@ import SessionRestoreDialog from './components/SessionRestoreDialog.vue';
 import WhiteboardOverlay from './components/WhiteboardOverlay.vue';
 import ExcalidrawOverlay from './components/ExcalidrawOverlay.vue';
 import MindmapEditorOverlay from './components/MindmapEditorOverlay.vue';
+import CreateTypeDialog from './components/CreateTypeDialog.vue';
+import { createTypeRequested } from './lib/create-type-request';
 import AIRewriteOverlay from './components/AIRewriteOverlay.vue';
 const BasesView = defineAsyncComponent(() => import('./components/BasesView.vue'));
 import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT, BASES_TOGGLE_EVENT } from './composables/useBasesView';
@@ -3547,6 +3549,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <WhiteboardOverlay />
     <ExcalidrawOverlay />
     <MindmapEditorOverlay />
+    <CreateTypeDialog :open="createTypeRequested" @close="createTypeRequested = false" />
     <FileChangedDialog
       :open="fileChangedOpen"
       :file-name="fileChangedFileName"

@@ -503,6 +503,8 @@ export const tr: I18n = {
     codeBlockLineNumbersHint: 'Önizlemedeki her çitli kod bloğuna 1, 2, 3… sütunu ekler. PDF/DOCX/görüntü dışa aktarımları tarafından devralınır.',
     folding: 'Başlık bölümlerini katla',
     foldingHint: 'Başlıkların yanına katlama okları ekler ve katlama komutlarını etkinleştirir (bir bölümü daraltın veya belgeyi seçilen başlık düzeyine kadar gösterin).',
+    previewHeadingFold: 'Önizleme / Okuma modunda başlık katlama düğmelerini göster',
+    previewHeadingFoldHint: 'Düzenleyici katlamasını koruyarak Önizleme ve Okuma modunda temiz başlık hizalaması için kapatın.',
     printTheme: 'Yazdırma stili',
     printThemeLight: 'Her zaman açık',
     printThemeDark: 'Her zaman koyu',

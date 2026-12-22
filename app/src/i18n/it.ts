@@ -503,6 +503,8 @@ export const it: I18n = {
     codeBlockLineNumbersHint: 'Aggiunge una colonna 1, 2, 3… a ogni blocco di codice recintato nell\'anteprima. Ereditato dalle esportazioni PDF/DOCX/immagine.',
     folding: 'Comprimi sezioni dei titoli',
     foldingHint: 'Mostra le frecce di compressione accanto ai titoli e attiva i comandi (comprimi una sezione o mostra il documento fino a un livello di titolo).',
+    previewHeadingFold: 'Mostra pulsanti di compressione dei titoli in Anteprima / Lettura',
+    previewHeadingFoldHint: 'Disattiva per un allineamento pulito dei titoli in Anteprima e Lettura mantenendo la compressione nell’editor.',
     printTheme: 'Stile di stampa',
     printThemeLight: 'Sempre chiaro',
     printThemeDark: 'Sempre scuro',

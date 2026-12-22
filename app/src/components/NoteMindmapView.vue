@@ -33,6 +33,11 @@ import {
   toggleNoteMindmapTask,
   type NoteMindmapNode,
 } from '../lib/note-mindmap';
+import {
+  MARKMAP_THEMES,
+  type MarkmapLayoutMode,
+  type MarkmapThemeId,
+} from '../lib/markmap-render';
 import { svgToPngBlob } from '../lib/mermaid-export';
 import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
 
@@ -108,14 +113,43 @@ const zoom = ref(1);
 const panX = ref(40);
 const panY = ref(40);
 const panning = ref(false);
-// #926 — Toggleable dot-grid background shared across all mindmap views.
+// #926 / #935 — Persisted dot-grid, layout mode (right/balanced/org), and theme (5 palettes).
 const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
+const NOTE_MINDMAP_LAYOUT_KEY = 'solomd.noteMindmap.layout';
+const NOTE_MINDMAP_THEME_KEY = 'solomd.noteMindmap.theme';
 const showGrid = ref((() => {
   try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
 })());
 function toggleGrid(): void {
   showGrid.value = !showGrid.value;
   try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+}
+const layoutMode = ref<MarkmapLayoutMode>((() => {
+  try {
+    const raw = localStorage.getItem(NOTE_MINDMAP_LAYOUT_KEY);
+    if (raw === 'right' || raw === 'balanced' || raw === 'org') return raw;
+  } catch { /* ignore */ }
+  return 'right';
+})());
+const themeId = ref<MarkmapThemeId>((() => {
+  try {
+    const raw = localStorage.getItem(NOTE_MINDMAP_THEME_KEY);
+    if (raw === 'default' || raw === 'ocean' || raw === 'forest' || raw === 'sunset' || raw === 'mono') return raw;
+  } catch { /* ignore */ }
+  return 'default';
+})());
+function onLayoutChange(next: MarkmapLayoutMode): void {
+  layoutMode.value = next;
+  try { localStorage.setItem(NOTE_MINDMAP_LAYOUT_KEY, next); } catch { /* ignore */ }
+  void nextTick(() => {
+    centerAndFit(true);
+    rootEl.value?.focus({ preventScroll: true });
+  });
+}
+function onThemeChange(next: MarkmapThemeId): void {
+  themeId.value = next;
+  try { localStorage.setItem(NOTE_MINDMAP_THEME_KEY, next); } catch { /* ignore */ }
+  rootEl.value?.focus({ preventScroll: true });
 }
 const marquee = ref<{ x: number; y: number; w: number; h: number } | null>(null);
 
@@ -128,7 +162,10 @@ const parsed = computed(() =>
 );
 
 const computedLayout = computed(() =>
-  layoutNoteMindmap(parsed.value.root, collapsedIds.value),
+  layoutNoteMindmap(parsed.value.root, collapsedIds.value, {
+    layout: layoutMode.value,
+    theme: themeId.value,
+  }),
 );
 
 const layout = computed(() => computedLayout.value.layout);
@@ -590,7 +627,13 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.isComposing || e.keyCode === 229) return;
   if (editingPath.value !== null) return;
   const target = e.target as HTMLElement | null;
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
     return;
   }
   const isMod = e.ctrlKey || e.metaKey;
@@ -694,7 +737,11 @@ function onKeydown(e: KeyboardEvent): void {
 async function exportSvg(): Promise<void> {
   try {
     const isDark = themeFamily(settings.theme) === 'dark';
-    const svg = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, { dark: isDark });
+    const svg = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, {
+      dark: isDark,
+      layout: layoutMode.value,
+      theme: themeId.value,
+    });
     const stem = (props.tab.fileName || 'mindmap').replace(/\.[^.]+$/, '');
     const defaultName = `${stem}-mindmap.svg`;
     if (isIOS()) {
@@ -717,7 +764,11 @@ async function exportSvg(): Promise<void> {
 async function copyAsImage(): Promise<void> {
   try {
     const isDark = themeFamily(settings.theme) === 'dark';
-    const svgStr = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, { dark: isDark });
+    const svgStr = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, {
+      dark: isDark,
+      layout: layoutMode.value,
+      theme: themeId.value,
+    });
     const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
     const svgEl = doc.documentElement as unknown as SVGElement;
     const ok = await copyDiagramSvgToClipboard(svgEl, isZh.value);
@@ -734,7 +785,11 @@ async function copyAsImage(): Promise<void> {
 async function exportPng(): Promise<void> {
   try {
     const isDark = themeFamily(settings.theme) === 'dark';
-    const svgStr = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, { dark: isDark });
+    const svgStr = renderNoteMindmapSvg(parsed.value.root, collapsedIds.value, {
+      dark: isDark,
+      layout: layoutMode.value,
+      theme: themeId.value,
+    });
     const parser = new DOMParser();
     const doc = parser.parseFromString(svgStr, 'image/svg+xml');
     const svgEl = doc.documentElement as unknown as SVGElement;
@@ -879,6 +934,27 @@ defineExpose({ scrollToLine, centerAndFit });
         <button type="button" class="note-mm__btn note-mm__btn--accent" @click="jumpToSelectedSource">
           {{ labels.jumpSource }}
         </button>
+        <span class="note-mm__sep" />
+        <select
+          class="note-mm__select"
+          :value="layoutMode"
+          :title="isZh ? '导图布局' : 'Layout'"
+          @change="onLayoutChange(($event.target as HTMLSelectElement).value as MarkmapLayoutMode)"
+        >
+          <option value="right">{{ isZh ? '向右布局' : 'Right' }}</option>
+          <option value="balanced">{{ isZh ? '平衡布局' : 'Balanced' }}</option>
+          <option value="org">{{ isZh ? '组织结构图' : 'Org Chart' }}</option>
+        </select>
+        <select
+          class="note-mm__select"
+          :value="themeId"
+          :title="isZh ? '主题配色' : 'Theme'"
+          @change="onThemeChange(($event.target as HTMLSelectElement).value as MarkmapThemeId)"
+        >
+          <option v-for="th in MARKMAP_THEMES" :key="th.id" :value="th.id">
+            {{ isZh ? th.labelZh : th.labelEn }}
+          </option>
+        </select>
         <span class="note-mm__sep" />
         <button type="button" class="note-mm__btn" @click="zoomBy(-0.1)">−</button>
         <span class="note-mm__zoom">{{ Math.round(zoom * 100) }}%</span>
@@ -1025,6 +1101,16 @@ defineExpose({ scrollToLine, centerAndFit });
   line-height: 1;
   cursor: pointer;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+.note-mm__select {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--bd-hair, rgba(128, 128, 128, 0.25));
+  background: var(--bg, transparent);
+  color: var(--text, inherit);
+  font-size: 12px;
+  cursor: pointer;
 }
 .note-mm__btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text, #888) 8%, transparent);

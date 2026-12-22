@@ -2244,6 +2244,19 @@ function onSelectPdfFont(v: string) {
           <label>
             <input
               type="checkbox"
+              :checked="settings.showPreviewHeadingFold"
+              :disabled="!settings.foldingEnabled"
+              @change="settings.togglePreviewHeadingFold()"
+            />
+            {{ t('settings.previewHeadingFold') }}
+          </label>
+          <p class="setting-hint">{{ t('settings.previewHeadingFoldHint') }}</p>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
               :checked="settings.codeBlockWrap"
               @change="settings.toggleCodeBlockWrap()"
             />

@@ -505,6 +505,8 @@ export const pt: I18n = {
     codeBlockLineNumbersHint: 'Adiciona uma calha 1, 2, 3… a cada bloco de código cercado na pré-visualização. Herdado por exportações PDF/DOCX/imagem.',
     folding: 'Dobrar secções de título',
     foldingHint: 'Mostra setas de dobragem junto aos títulos e ativa os comandos de dobragem (recolher uma secção ou mostrar o documento até um nível de título).',
+    previewHeadingFold: 'Mostrar botões de dobragem de títulos na Pré-visualização / Leitura',
+    previewHeadingFoldHint: 'Desative para manter um alinhamento limpo na pré-visualização e leitura mantendo a dobragem no editor.',
     printTheme: 'Estilo de impressão',
     printThemeLight: 'Sempre claro',
     printThemeDark: 'Sempre escuro',

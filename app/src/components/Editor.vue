@@ -8386,10 +8386,16 @@ function gotoLine(
     const targetTabId = props.tab.id;
     const targetView = view;
     const targetPos = lineObj.from;
-    requestAnimationFrame(() => {
+    const alignToTop = () => {
       if (seq !== gotoLineSeq || props.tab.id !== targetTabId || view !== targetView || targetPos > targetView.state.doc.length) return;
       targetView.dispatch({ effects: EditorView.scrollIntoView(targetPos, { y: 'start', yMargin: 8 }) });
-    });
+    };
+    requestAnimationFrame(alignToTop);
+    // #936 — Second settle pass after newly mounted live blocks/diagrams measure their height.
+    gotoLineTimer = setTimeout(() => {
+      gotoLineTimer = null;
+      alignToTop();
+    }, 180);
   }
 }
 

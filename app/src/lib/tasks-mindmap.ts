@@ -8,7 +8,9 @@
  *               └─ Tasks (`- [ ]` / `- [x]`), with indented sub-tasks nested as children
  */
 
-export type TaskMindmapLayoutMode = 'balanced' | 'right';
+import { markmapThemeById, type MarkmapThemeId } from './markmap-render';
+
+export type TaskMindmapLayoutMode = 'balanced' | 'right' | 'org';
 
 export interface TaskMindmapNode {
   id: string;
@@ -215,19 +217,8 @@ export function buildGlobalTasksMindmapTree(
 }
 
 // ---------------------------------------------------------------------------
-// Dual-mode mindmap layout (`balanced` & `right`) — markmap.js.org visual style
+// Tri-mode mindmap layout (`balanced`, `right`, `org`) — markmap.js.org visual style
 // ---------------------------------------------------------------------------
-
-const BRANCH_PALETTE = [
-  '#3b82f6',
-  '#10b981',
-  '#f59e0b',
-  '#ec4899',
-  '#8b5cf6',
-  '#06b6d4',
-  '#ef4444',
-  '#14b8a6',
-];
 
 export interface LaidOutTaskNode {
   id: string;
@@ -237,7 +228,7 @@ export interface LaidOutTaskNode {
   path?: string;
   line?: number;
   depth: number;
-  side: 1 | -1;
+  side: 1 | -1 | 0;
   color: string;
   x: number;
   y: number;
@@ -286,21 +277,137 @@ function countVisibleLeaves(node: TaskMindmapNode, collapsed: ReadonlySet<string
 }
 
 /**
- * Lay out `root` in either `'right'` (markmap.js.org unidirectional right) or
- * `'balanced'` (left + right symmetric around the root) mode.
+ * Lay out `root` in `'right'`, `'balanced'`, or `'org'` (top-down org chart)
+ * mode using any of the 5 shared Markmap color themes (#917 / #935).
  */
 export function layoutTaskMindmap(
   root: TaskMindmapNode,
   mode: TaskMindmapLayoutMode,
   collapsed: ReadonlySet<string> = new Set(),
+  themeId: MarkmapThemeId = 'default',
 ): LaidOutTaskMindmap {
-  const H_GAP = 56;
-  const V_GAP = 14;
+  const palette = markmapThemeById(themeId);
+  const H_GAP = mode === 'org' ? 24 : 56;
+  const V_GAP = mode === 'org' ? 48 : 14;
   const nodes: LaidOutTaskNode[] = [];
   const edges: LaidOutTaskEdge[] = [];
 
   const rootW = estimateNodeWidth(root, 0);
   const rootH = 38;
+
+  if (mode === 'org') {
+    interface OrgSub {
+      node: TaskMindmapNode;
+      depth: number;
+      color: string;
+      width: number;
+      height: number;
+      subWidth: number;
+      children: OrgSub[];
+      x: number;
+      y: number;
+    }
+    const measureOrg = (node: TaskMindmapNode, depth: number, branchIdx: number): OrgSub => {
+      const w = estimateNodeWidth(node, depth);
+      const h = depth === 0 ? 38 : depth === 1 ? 30 : 26;
+      const color =
+        depth === 0 ? palette.rootColor : palette.branches[branchIdx % palette.branches.length];
+      const isCollapsed = collapsed.has(node.id);
+      const kids = isCollapsed
+        ? []
+        : node.children.map((c, idx) => measureOrg(c, depth + 1, depth === 0 ? idx : branchIdx));
+      const kidsW =
+        kids.length === 0
+          ? 0
+          : kids.reduce((acc, k) => acc + k.subWidth, 0) + H_GAP * (kids.length - 1);
+      return {
+        node,
+        depth,
+        color,
+        width: w,
+        height: h,
+        subWidth: Math.max(w, kidsW),
+        children: kids,
+        x: 0,
+        y: 0,
+      };
+    };
+    const rootSub = measureOrg(root, 0, 0);
+    const assignOrg = (st: OrgSub, centerX: number, topY: number) => {
+      st.x = Math.round(centerX - st.width / 2);
+      st.y = topY;
+      if (st.children.length === 0) return;
+      const totalW =
+        st.children.reduce((acc, c) => acc + c.subWidth, 0) + H_GAP * (st.children.length - 1);
+      let curX = centerX - totalW / 2;
+      const nextY = topY + st.height + V_GAP;
+      for (const c of st.children) {
+        assignOrg(c, curX + c.subWidth / 2, nextY);
+        curX += c.subWidth + H_GAP;
+      }
+    };
+    assignOrg(rootSub, 0, -rootH / 2);
+    const emitOrg = (st: OrgSub, parent: OrgSub | null) => {
+      if (parent) {
+        const x1 = Math.round(parent.x + parent.width / 2);
+        const y1 = parent.y + parent.height;
+        const x2 = Math.round(st.x + st.width / 2);
+        const y2 = st.y;
+        const cy = Math.round((y1 + y2) / 2);
+        edges.push({
+          id: `e:${st.node.id}`,
+          d: `M ${x1} ${y1} C ${x1} ${cy}, ${x2} ${cy}, ${x2} ${y2}`,
+          color: st.color,
+        });
+      }
+      nodes.push({
+        id: st.node.id,
+        label: st.node.label,
+        kind: st.node.kind,
+        done: st.node.done,
+        path: st.node.path,
+        line: st.node.line,
+        depth: st.depth,
+        side: 0,
+        color: st.color,
+        x: st.x,
+        y: st.y,
+        width: st.width,
+        height: st.height,
+        hasChildren: st.node.children.length > 0,
+        collapsed: collapsed.has(st.node.id),
+        childCount: st.node.children.length,
+      });
+      for (const c of st.children) emitOrg(c, st);
+    };
+    emitOrg(rootSub, null);
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const n of nodes) {
+      if (n.x < minX) minX = n.x;
+      if (n.x + n.width > maxX) maxX = n.x + n.width;
+      if (n.y < minY) minY = n.y;
+      if (n.y + n.height > maxY) maxY = n.y + n.height;
+    }
+    const pad = 48;
+    minX -= pad;
+    maxX += pad;
+    minY -= pad;
+    maxY += pad;
+    return {
+      nodes,
+      edges,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      width: Math.max(320, maxX - minX),
+      height: Math.max(240, maxY - minY),
+    };
+  }
 
   interface TempSubtree {
     node: TaskMindmapNode;
@@ -397,7 +504,7 @@ export function layoutTaskMindmap(
     kind: 'root',
     depth: 0,
     side: 1,
-    color: '#3b82f6',
+    color: palette.rootColor,
     x: rootX,
     y: rootY,
     width: rootW,
@@ -413,7 +520,7 @@ export function layoutTaskMindmap(
 
     if (mode === 'right') {
       root.children.forEach((child, idx) => {
-        const color = BRANCH_PALETTE[idx % BRANCH_PALETTE.length];
+        const color = palette.branches[idx % palette.branches.length];
         rightSubs.push(measure(child, 1, 1, color));
       });
     } else {
@@ -421,7 +528,7 @@ export function layoutTaskMindmap(
       let rightWeight = 0;
       let leftWeight = 0;
       root.children.forEach((child, idx) => {
-        const color = BRANCH_PALETTE[idx % BRANCH_PALETTE.length];
+        const color = palette.branches[idx % palette.branches.length];
         const w = countVisibleLeaves(child, collapsed);
         if (rightWeight <= leftWeight) {
           rightSubs.push(measure(child, 1, 1, color));
