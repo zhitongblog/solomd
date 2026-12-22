@@ -198,7 +198,7 @@ git2 = { version = "0.19", default-features = false, features = ["vendored-libgi
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
 objc2 = "0.5"
-objc2-foundation = { version = "0.2", features = ["NSArray", "NSString", "NSUserDefaults", "NSURL", "NSGeometry"] }
+objc2-foundation = { version = "0.2", features = ["NSArray", "NSError", "NSFileManager", "NSString", "NSUserDefaults", "NSURL", "NSGeometry", "NSPathUtilities"] }
 
 # App Store rating sheet (src/store_review.rs) on iOS; macOS uses the
 # objc2 already listed above.

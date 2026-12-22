@@ -278,7 +278,7 @@ fn is_transient_windows_lock(err: &std::io::Error) -> bool {
     matches!(err.raw_os_error(), Some(5 | 32 | 33))
 }
 
-/// Atomically write `bytes` to `path` via a sibling temporary file + `sync_all` + rename.
+/// Atomically write `bytes` to `path` via a temp file + `sync_all` + rename.
 ///
 /// Feedback 2026-12-03 #2: plain `std::fs::write` opens the destination with
 /// `TRUNCATE_EXISTING` first, so any transient sharing violation (cloud sync,
@@ -286,6 +286,12 @@ fn is_transient_windows_lock(err: &std::io::Error) -> bool {
 /// leaves the original document truncated to 0 bytes while reporting a save
 /// failure. Writing to a sibling temp file first and swapping via `fs::rename`
 /// guarantees the original file is never truncated or emptied on failure.
+///
+/// On macOS the Mac App Store build runs inside the App Sandbox, where a
+/// user-selected file grant does not allow creating sibling files. If sibling
+/// temp creation fails with a permission error there, fall back to Foundation's
+/// item-replacement directory plus `replaceItemAtURL` (or a direct write when
+/// creating a brand-new file).
 pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
 
@@ -351,6 +357,65 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
         }
     }
 
+    // macOS App Sandbox (Mac App Store build): a user-selected file grant
+    // covers the chosen file, not permission to create new sibling files in its
+    // parent folder. Creating `.solomd-save-*.tmp` next to the target therefore
+    // fails with EPERM, so fall back to a temp directory on the same volume
+    // that Foundation provides for atomic replacement, or write directly when
+    // there is no existing file to protect.
+    #[allow(unused_mut)]
+    let mut replacement_dir: Option<PathBuf> = None;
+    #[allow(unused_mut)]
+    let mut direct_write = false;
+    #[cfg(target_os = "macos")]
+    {
+        let permission_denied = create_err
+            .as_ref()
+            .map(|e| {
+                e.kind() == std::io::ErrorKind::PermissionDenied
+                    || matches!(e.raw_os_error(), Some(1 | 13))
+            })
+            .unwrap_or(false);
+        if tmp_file.is_none() && permission_denied {
+            if existing_meta.is_some() {
+                if let Some(dir) = macos_item_replacement_dir(&real_target) {
+                    let seq =
+                        ATOMIC_SAVE_COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let candidate = dir.join(format!(".solomd-save-{pid}-{seq}.tmp"));
+                    match fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&candidate)
+                    {
+                        Ok(f) => {
+                            tmp_path = Some(candidate);
+                            tmp_file = Some(f);
+                            replacement_dir = Some(dir);
+                        }
+                        Err(_) => {
+                            let _ = fs::remove_dir(&dir);
+                        }
+                    }
+                }
+            } else {
+                // No original to protect: the save panel grants this exact
+                // (not yet existing) destination path, so write it directly.
+                match fs::OpenOptions::new()
+                    .write(true)
+                    .create(true)
+                    .truncate(true)
+                    .open(&real_target)
+                {
+                    Ok(f) => {
+                        tmp_path = Some(real_target.clone());
+                        tmp_file = Some(f);
+                        direct_write = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+    }
     let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
         (Some(p), Some(f)) => (p, f),
         _ => {
@@ -360,10 +425,16 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
             return Err(format!("write failed: {reason}"));
         }
     };
+    let cleanup_failed = || {
+        let _ = fs::remove_file(&tmp_path);
+        if let Some(ref dir) = replacement_dir {
+            let _ = fs::remove_dir(dir);
+        }
+    };
 
     if let Err(e) = tmp_file.write_all(bytes).and_then(|_| tmp_file.sync_all()) {
         drop(tmp_file);
-        let _ = fs::remove_file(&tmp_path);
+        cleanup_failed();
         return Err(format!("write failed: {e}"));
     }
 
@@ -376,32 +447,104 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     // Drop handle before renaming (mandatory on Windows).
     drop(tmp_file);
 
-    // Atomically swap temp file over target, retrying briefly on transient Windows locks.
-    let retry_delays_ms: [u64; 5] = [30, 60, 120, 200, 300];
-    let mut last_err: Option<std::io::Error> = None;
-    for attempt in 0..=retry_delays_ms.len() {
-        match fs::rename(&tmp_path, &real_target) {
-            Ok(()) => {
-                last_err = None;
-                break;
-            }
-            Err(e) if attempt < retry_delays_ms.len() && is_transient_windows_lock(&e) => {
-                last_err = Some(e);
-                std::thread::sleep(std::time::Duration::from_millis(retry_delays_ms[attempt]));
-            }
-            Err(e) => {
-                last_err = Some(e);
-                break;
-            }
+    if direct_write {
+        if let Some(ref dir) = replacement_dir {
+            let _ = fs::remove_dir(dir);
         }
+        return Ok(());
     }
 
-    if let Some(e) = last_err {
+    let swap_result = if replacement_dir.is_some() {
+        #[cfg(target_os = "macos")]
+        {
+            macos_replace_item(&real_target, &tmp_path)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            fs::rename(&tmp_path, &real_target).map_err(|e| format!("write failed: {e}"))
+        }
+    } else {
+        // Atomically swap temp file over target, retrying briefly on transient Windows locks.
+        let retry_delays_ms: [u64; 5] = [30, 60, 120, 200, 300];
+        let mut last_err: Option<std::io::Error> = None;
+        for attempt in 0..=retry_delays_ms.len() {
+            match fs::rename(&tmp_path, &real_target) {
+                Ok(()) => {
+                    last_err = None;
+                    break;
+                }
+                Err(e) if attempt < retry_delays_ms.len() && is_transient_windows_lock(&e) => {
+                    last_err = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(retry_delays_ms[attempt]));
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    break;
+                }
+            }
+        }
+        match last_err {
+            Some(e) => Err(format!("write failed: {e}")),
+            None => Ok(()),
+        }
+    };
+    if let Some(ref dir) = replacement_dir {
+        let _ = fs::remove_dir(dir);
+    }
+    if let Err(e) = swap_result {
         let _ = fs::remove_file(&tmp_path);
-        return Err(format!("write failed: {e}"));
+        return Err(e);
     }
 
     Ok(())
+}
+
+/// Ask Foundation for a per-save temporary directory on the same volume as
+/// `target`. Unlike a sibling temp file, Foundation grants the app access to
+/// this directory even under the macOS App Sandbox, and `replaceItemAtURL`
+/// knows how to swap its contents over the user-selected destination.
+#[cfg(target_os = "macos")]
+fn macos_item_replacement_dir(target: &Path) -> Option<PathBuf> {
+    use objc2_foundation::{
+        NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask, NSString, NSURL,
+    };
+
+    let target_str = target.to_str()?;
+    let url = unsafe { NSURL::fileURLWithPath(&NSString::from_str(target_str)) };
+    let manager = unsafe { NSFileManager::defaultManager() };
+    let dir = unsafe {
+        manager.URLForDirectory_inDomain_appropriateForURL_create_error(
+            NSSearchPathDirectory::NSItemReplacementDirectory,
+            NSSearchPathDomainMask::NSUserDomainMask,
+            Some(&url),
+            true,
+        )
+    }
+    .ok()?;
+    let path = unsafe { dir.path()? };
+    Some(PathBuf::from(path.to_string()))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_replace_item(target: &Path, temp: &Path) -> Result<(), String> {
+    use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions, NSString, NSURL};
+
+    let (Some(target_str), Some(temp_str)) = (target.to_str(), temp.to_str()) else {
+        return Err("write failed: path is not valid UTF-8".to_string());
+    };
+    let original = unsafe { NSURL::fileURLWithPath(&NSString::from_str(target_str)) };
+    let replacement = unsafe { NSURL::fileURLWithPath(&NSString::from_str(temp_str)) };
+    let manager = unsafe { NSFileManager::defaultManager() };
+    unsafe {
+        manager.replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+            &original,
+            &replacement,
+            None,
+            NSFileManagerItemReplacementOptions::empty(),
+            None,
+        )
+    }
+    .map_err(|e| format!("write failed: {}", e.localizedDescription()))
 }
 
 fn is_internal_log_noise_path(path: &str) -> bool {
@@ -6832,6 +6975,21 @@ mod v523_regression_tests {
         );
         assert!(lnk_err.is_err(), "must refuse overwriting .lnk shortcut");
         assert_eq!(fs::read(&shortcut).unwrap(), lnk_bytes);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_item_replacement_dir_and_replace_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("note.md");
+        fs::write(&note, "old").unwrap();
+        let replacement_dir = macos_item_replacement_dir(&note).expect("item replacement dir");
+        assert!(replacement_dir.is_dir());
+        let staged = replacement_dir.join("note.md.tmp");
+        fs::write(&staged, "new").unwrap();
+        macos_replace_item(&note, &staged).unwrap();
+        assert_eq!(fs::read_to_string(&note).unwrap(), "new");
+        let _ = fs::remove_dir(&replacement_dir);
     }
 
     #[test]
