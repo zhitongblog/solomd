@@ -2365,10 +2365,11 @@ fn collect_live_children_by_dir(
     by_dir
 }
 
-/// #776 — Structurally merge two `.solomd/order.json` payloads without conflict:
-/// preserves `primary` (typically cloud/remote) ordering per directory, appends
-/// any newly created entries from `secondary` (local) not already listed, deduplicates,
-/// and optionally filters out stale entries absent from `live_children_by_dir`.
+/// #776 / #916 — Structurally merge two `.solomd/order.json` payloads without conflict:
+/// preserves `remote` ordering per directory (including bounded ghost ranks for
+/// folders deleted-and-recreated on the author device), appends any newly created
+/// entries from `local` not already listed that pass `live_children_by_dir`, and
+/// deduplicates.
 pub fn merge_tree_order_json(
     local_bytes: &[u8],
     remote_bytes: &[u8],
@@ -2398,7 +2399,10 @@ pub fn merge_tree_order_json(
         };
         if let Some(r_items) = remote_map.get(&dir_key) {
             for item in r_items {
-                if !item.is_empty() && keep_item(item) && seen.insert(item.clone()) {
+                // #916 — Always keep remote's explicit order (including ghost ranks
+                // for folders deleted-and-recreated on the author device). Only local
+                // additions below are pruned against `live_children_by_dir`.
+                if !item.is_empty() && seen.insert(item.clone()) {
                     items.push(item.clone());
                 }
             }
@@ -2442,9 +2446,46 @@ fn resolve_pull_tree_order_bytes(
     collect_local_files(workspace, workspace, &mut local_files_vec);
     let mut local_dirs_vec = Vec::new();
     collect_local_dirs(workspace, workspace, &mut local_dirs_vec);
-    let mut all_files: Vec<String> = local_files_vec.into_iter().map(|(r, _)| r).collect();
+    let remote_dir_set: HashSet<String> = remote_manifest
+        .dirs
+        .iter()
+        .map(|s| s.replace('\\', "/").trim_matches('/').to_string())
+        .collect();
+    let is_tombstoned_dir = |dir_rel: &str| -> bool {
+        let clean = dir_rel.replace('\\', "/");
+        let clean = clean.trim_matches('/');
+        if clean.is_empty() {
+            return false;
+        }
+        let mut check_dirs = std::collections::BTreeSet::new();
+        check_dirs.insert(clean.to_string());
+        push_ancestor_dirs(clean, &mut check_dirs);
+        for d in check_dirs {
+            if remote_manifest.dir_tombstones.contains_key(&d) {
+                let active_remote = remote_dir_set.contains(&d)
+                    || remote_manifest
+                        .files
+                        .keys()
+                        .any(|k| k.starts_with(&format!("{d}/")));
+                if !active_remote {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    // #916 — Exclude local paths (including nested children under tombstoned ancestor
+    // dirs) that are already tombstoned on remote and about to be deleted by this pull.
+    let mut all_files: Vec<String> = local_files_vec
+        .into_iter()
+        .map(|(r, _)| r)
+        .filter(|r| !is_tombstoned_orphan_in_manifest(remote_manifest, r))
+        .collect();
     all_files.extend(remote_manifest.files.keys().cloned());
-    let mut all_dirs = local_dirs_vec;
+    let mut all_dirs: Vec<String> = local_dirs_vec
+        .into_iter()
+        .filter(|d| !is_tombstoned_dir(d))
+        .collect();
     all_dirs.extend(remote_manifest.dirs.iter().cloned());
     let live = collect_live_children_by_dir(all_files, all_dirs);
     merge_tree_order_json(&existing_bytes, &remote_plain, Some(&live)).unwrap_or(remote_plain)
@@ -5082,8 +5123,8 @@ pub fn snapshot_workspace_tree_order_for_push(workspace: &Path) -> bool {
         let Ok(rd) = std::fs::read_dir(&abs_dir) else {
             continue;
         };
-        let mut dirs: Vec<(String, Option<i128>)> = Vec::new();
-        let mut files: Vec<(String, Option<i128>)> = Vec::new();
+        let mut dirs: Vec<(String, Option<u64>)> = Vec::new();
+        let mut files: Vec<(String, Option<u64>)> = Vec::new();
         for entry in rd.flatten() {
             let path = entry.path();
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
@@ -5096,26 +5137,58 @@ pub fn snapshot_workspace_tree_order_for_push(workspace: &Path) -> bool {
             if is_dir && (should_skip_dir(name) || name == "_assets" || name.ends_with(".assets")) {
                 continue;
             }
-            let created_ns = entry
-                .metadata()
-                .ok()
-                .and_then(|m| m.created().ok())
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_nanos() as i128);
+            // #916 — Match `commands.rs::entry_times` precision (epoch ms, falling back to
+            // modified time) so tie-breaking matches FileTree.vue `byManual` identically.
+            let created_ms = entry.metadata().ok().and_then(|m| {
+                let to_ms = |r: std::io::Result<std::time::SystemTime>| {
+                    r.ok()
+                        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                        .map(|d| d.as_millis() as u64)
+                };
+                to_ms(m.created()).or_else(|| to_ms(m.modified()))
+            });
             if is_dir {
-                dirs.push((name.to_string(), created_ns));
+                dirs.push((name.to_string(), created_ms));
             } else {
-                files.push((name.to_string(), created_ns));
+                files.push((name.to_string(), created_ms));
             }
         }
+        const MAX_GHOST_ORDER_ENTRIES_PER_DIR: usize = 64;
         if dirs.is_empty() && files.is_empty() {
+            // #916 — When an existing folder becomes temporarily empty (e.g. user deleted
+            // all its subfolders and is about to paste regenerated ones), preserve its
+            // previous order entries as bounded deduplicated ghost ranks instead of wiping
+            // the folder key.
+            if let Some(prev_list) = existing.get(&rel_key) {
+                let mut seen_kept: HashSet<String> = HashSet::new();
+                let mut kept: Vec<String> = Vec::new();
+                for n in prev_list {
+                    if !n.is_empty() && seen_kept.insert(n.clone()) {
+                        kept.push(n.clone());
+                        if kept.len() >= MAX_GHOST_ORDER_ENTRIES_PER_DIR {
+                            break;
+                        }
+                    }
+                }
+                if !kept.is_empty() {
+                    next_order.insert(rel_key, kept);
+                }
+            }
             continue;
         }
         let rank: HashMap<&str, usize> = existing
             .get(&rel_key)
             .map(|list| list.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect())
             .unwrap_or_default();
-        let sort_group = |group: &mut Vec<(String, Option<i128>)>| {
+        let sort_group = |group: &mut Vec<(String, Option<u64>)>| {
+            if rank.is_empty() || !group.iter().any(|(n, _)| rank.contains_key(n.as_str())) {
+                // #916 + #865 — Match `tree-sort.ts` `byManual`: when a folder has no
+                // explicit manual order matching any live item in this group (including
+                // ghost-only history), sort deterministically by natural name rather
+                // than OS/NTFS creation timestamps (which scramble batch copies).
+                group.sort_by(|(na, _), (nb, _)| natural_cmp_name(na, nb));
+                return;
+            }
             group.sort_by(|(na, ta), (nb, tb)| {
                 match (rank.get(na.as_str()), rank.get(nb.as_str())) {
                     (Some(ra), Some(rb)) => ra.cmp(rb),
@@ -5135,16 +5208,22 @@ pub fn snapshot_workspace_tree_order_for_push(workspace: &Path) -> bool {
         let mut combined: Vec<String> = Vec::with_capacity(dirs.len() + files.len());
         combined.extend(dirs.into_iter().map(|(n, _)| n));
         combined.extend(files.into_iter().map(|(n, _)| n));
-        // #916 — Keep "ghost" entries (names listed before but currently absent,
-        // e.g. a folder deleted and about to be recreated) at their previous
-        // relative position so a mid-way push doesn't forget their manual rank.
+        // #916 — Keep bounded "ghost" entries (names listed before but currently absent,
+        // e.g. a folder deleted and about to be recreated) at their previous relative
+        // position so a mid-way push doesn't forget their manual rank, capped to avoid
+        // unbounded growth across long-lived vaults.
         if let Some(prev_list) = existing.get(&rel_key) {
             let present: HashSet<String> = combined.iter().cloned().collect();
+            let mut seen_in_combined: HashSet<String> = present.clone();
+            let mut ghost_count = 0usize;
             let mut anchor: Option<String> = None;
             for name in prev_list {
                 if present.contains(name) {
                     anchor = Some(name.clone());
-                } else if !name.is_empty() && !combined.contains(name) {
+                } else if !name.is_empty()
+                    && ghost_count < MAX_GHOST_ORDER_ENTRIES_PER_DIR
+                    && seen_in_combined.insert(name.clone())
+                {
                     let at = anchor
                         .as_ref()
                         .and_then(|a| combined.iter().position(|n| n == a))
@@ -5152,6 +5231,7 @@ pub fn snapshot_workspace_tree_order_for_push(workspace: &Path) -> bool {
                         .unwrap_or(0);
                     combined.insert(at, name.clone());
                     anchor = Some(name.clone());
+                    ghost_count += 1;
                 }
             }
         }
@@ -17634,6 +17714,160 @@ mod tests {
             map.get("").unwrap(),
             &vec!["z".to_string(), "b".to_string(), "a".to_string()],
             "recreated dir must keep its manual position"
+        );
+    }
+
+    #[test]
+    fn issue_916_unranked_folder_sorts_by_natural_name_and_emptied_folder_keeps_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let manual_parent = ws.join("03 技术总结/02 手册写作/EverEdit_V5_API_参考手册");
+        std::fs::create_dir_all(&manual_parent).unwrap();
+        std::fs::create_dir_all(ws.join(".solomd")).unwrap();
+        std::fs::write(ws.join(".solomd/sort.json"), r#"{ "mode": "manual" }"#).unwrap();
+        // Root has manual order, but `EverEdit_V5_API_参考手册` has NO entry yet.
+        std::fs::write(ws.join(".solomd/order.json"), r#"{ "": ["03 技术总结"] }"#).unwrap();
+
+        // Create subfolders in scrambled creation-time order (like Workbuddy / Explorer copy)
+        for name in ["04_应用对象", "06_网络与界面对象", "05_文档对象", "03_全局对象", "01_入门及总览"] {
+            std::fs::create_dir_all(manual_parent.join(name)).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+
+        // Push 1: unranked folder MUST match FileTree.vue `byManual([])` -> natural name order!
+        snapshot_workspace_tree_order_for_push(ws);
+        let read_order = || -> BTreeMap<String, Vec<String>> {
+            let raw = std::fs::read_to_string(ws.join(".solomd/order.json")).unwrap();
+            serde_json::from_str(&raw).unwrap()
+        };
+        let key = "03 技术总结/02 手册写作/EverEdit_V5_API_参考手册";
+        assert_eq!(
+            read_order().get(key).unwrap(),
+            &vec![
+                "01_入门及总览".to_string(),
+                "03_全局对象".to_string(),
+                "04_应用对象".to_string(),
+                "05_文档对象".to_string(),
+                "06_网络与界面对象".to_string(),
+            ],
+            "unranked folder must snapshot in natural name order, never scrambled created_ms order"
+        );
+
+        // Push 2: user deletes ALL subfolders (folder becomes temporarily empty) and pushes mid-way!
+        for name in ["01_入门及总览", "03_全局对象", "04_应用对象", "05_文档对象", "06_网络与界面对象"] {
+            std::fs::remove_dir_all(manual_parent.join(name)).unwrap();
+        }
+        snapshot_workspace_tree_order_for_push(ws);
+        assert_eq!(
+            read_order().get(key).unwrap(),
+            &vec![
+                "01_入门及总览".to_string(),
+                "03_全局对象".to_string(),
+                "04_应用对象".to_string(),
+                "05_文档对象".to_string(),
+                "06_网络与界面对象".to_string(),
+            ],
+            "temporarily emptying a folder must preserve its ghost order key"
+        );
+
+        // Push 3: user pastes them back in scrambled order + adds 07 & 08
+        for name in ["04_应用对象", "06_网络与界面对象", "05_文档对象", "03_全局对象", "01_入门及总览", "07_数据与配置", "08_工程与杂项"] {
+            std::fs::create_dir_all(manual_parent.join(name)).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        snapshot_workspace_tree_order_for_push(ws);
+        assert_eq!(
+            read_order().get(key).unwrap(),
+            &vec![
+                "01_入门及总览".to_string(),
+                "03_全局对象".to_string(),
+                "04_应用对象".to_string(),
+                "05_文档对象".to_string(),
+                "06_网络与界面对象".to_string(),
+                "07_数据与配置".to_string(),
+                "08_工程与杂项".to_string(),
+            ],
+            "re-pasted subfolders must stay in exact original order 01..08"
+        );
+        // Push 4: ghost-only rank (all children replaced with brand-new names)
+        // must STILL sort new names by natural name, not scrambled created_ms!
+        for name in ["01_入门及总览", "03_全局对象", "04_应用对象", "05_文档对象", "06_网络与界面对象", "07_数据与配置", "08_工程与杂项"] {
+            std::fs::remove_dir_all(manual_parent.join(name)).unwrap();
+        }
+        snapshot_workspace_tree_order_for_push(ws);
+        for name in ["B_第二章", "A_第一章", "C_第三章"] {
+            std::fs::create_dir_all(manual_parent.join(name)).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(8));
+        }
+        snapshot_workspace_tree_order_for_push(ws);
+        let after_replace = read_order().remove(key).unwrap();
+        let live_names: Vec<String> = after_replace
+            .into_iter()
+            .filter(|n| n == "A_第一章" || n == "B_第二章" || n == "C_第三章")
+            .collect();
+        assert_eq!(
+            live_names,
+            vec!["A_第一章".to_string(), "B_第二章".to_string(), "C_第三章".to_string()],
+            "ghost-only rank must fall back to natural name order for brand-new subfolders"
+        );
+    }
+
+    #[test]
+    fn issue_916_pull_merge_keeps_remote_ghost_order_and_drops_tombstoned_local_entries() {
+        let tmp_b = tempfile::tempdir().unwrap();
+        let ws_b = tmp_b.path();
+        std::fs::create_dir_all(ws_b.join(".solomd")).unwrap();
+        // Nested subfolder under tombstoned parent `manual/04_old` must NOT resurrect `04_old`!
+        std::fs::create_dir_all(ws_b.join("manual/04_old/nested_sub")).unwrap();
+        std::fs::write(ws_b.join("manual/04_old/nested_sub/b.md"), b"nested").unwrap();
+        std::fs::write(ws_b.join("manual/04_old/a.md"), b"old").unwrap();
+        std::fs::create_dir_all(ws_b.join("manual/01_live")).unwrap();
+        std::fs::write(ws_b.join("manual/01_live/a.md"), b"live").unwrap();
+        std::fs::write(
+            ws_b.join(".solomd/order.json"),
+            r#"{ "manual": ["04_old", "01_live"] }"#,
+        )
+        .unwrap();
+
+        // Remote (PC A) deleted 04_old (tombstoned), deleted 02_ghost (kept as ghost rank),
+        // and has 01_live + 03_live in order ["01_live", "02_ghost", "03_live"].
+        let mut remote_manifest = SyncFolderManifest {
+            version: 1,
+            workspace_name: "ws".into(),
+            updated_at: 2000,
+            encrypted: false,
+            vault_crypto: None,
+            files: BTreeMap::new(),
+            dirs: vec!["manual".into(), "manual/01_live".into(), "manual/03_live".into()],
+            renames: BTreeMap::new(),
+            tombstones: BTreeMap::new(),
+            dir_tombstones: BTreeMap::new(),
+            writer_client_id: Some("ws_A".into()),
+        };
+        remote_manifest.tombstones.insert(
+            "manual/04_old/a.md".into(),
+            ManifestTombstone {
+                deleted_at: 2000,
+                deleted_sha256: "sha_old".into(),
+                deleted_rev: 2,
+                client_id: Some("ws_A".into()),
+            },
+        );
+        remote_manifest.dir_tombstones.insert("manual/04_old".into(), 2000);
+
+        let remote_order = br#"{ "manual": ["01_live", "02_ghost", "03_live"] }"#.to_vec();
+        let resolved = resolve_pull_tree_order_bytes(
+            ws_b,
+            ".solomd/order.json",
+            &ws_b.join(".solomd/order.json"),
+            remote_order,
+            &remote_manifest,
+        );
+        let parsed: BTreeMap<String, Vec<String>> = serde_json::from_slice(&resolved).unwrap();
+        assert_eq!(
+            parsed.get("manual").unwrap(),
+            &vec!["01_live".to_string(), "02_ghost".to_string(), "03_live".to_string()],
+            "pull must keep remote's ghost rank and must not resurrect tombstoned local 04_old"
         );
     }
 

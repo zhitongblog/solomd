@@ -64,6 +64,23 @@ test('#865: manual mode with empty folder order falls back to natural name order
   ]);
 });
 
+test('#916: manual mode with ghost-only order falls back to natural name order instead of scrambled created timestamps', () => {
+  const pastedDirs = [
+    e('04_应用对象', true, 1001),
+    e('06_网络与界面对象', true, 1002),
+    e('05_文档对象', true, 1003),
+    e('03_全局对象', true, 1004),
+    e('01_入门及总览', true, 1005),
+  ];
+  assert.deepEqual(names(sortEntries(pastedDirs, 'manual', ['deleted_old_dir_a', 'deleted_old_dir_b'])), [
+    '01_入门及总览',
+    '03_全局对象',
+    '04_应用对象',
+    '05_文档对象',
+    '06_网络与界面对象',
+  ]);
+});
+
 test('reorderedNames moves within a group and refuses cross-group or no-op moves', () => {
   const cur = sortEntries(sample, 'name-asc');
   assert.deepEqual(reorderedNames(cur, 'note 10.md', 'a.md', 'before'), [

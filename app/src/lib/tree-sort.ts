@@ -95,6 +95,20 @@ export function sortEntries<T extends SortableEntry>(
   mode: TreeSortMode,
   manualOrder: string[] = [],
 ): T[] {
+  const dirs = entries.filter((e) => e.is_dir);
+  const files = entries.filter((e) => !e.is_dir);
+  if (mode === 'manual') {
+    const rankSet = new Set(manualOrder);
+    const manualCmp = byManual(manualOrder);
+    // #916 + #865 — If a group (dirs or files) has zero overlap with `manualOrder`
+    // (e.g. unranked subfolder or ghost-only stale names after deleting & re-pasting
+    // renamed folders), sort deterministically by natural name instead of OS birthtime.
+    const sortGroup = (group: T[]) =>
+      manualOrder.length === 0 || !group.some((e) => rankSet.has(e.name))
+        ? group.sort(byName)
+        : group.sort(manualCmp);
+    return [...sortGroup(dirs), ...sortGroup(files)];
+  }
   const cmp =
     mode === 'name-desc'
       ? (a: T, b: T) => -byName(a, b)
@@ -104,12 +118,8 @@ export function sortEntries<T extends SortableEntry>(
           ? byTime('created', -1)
           : mode === 'modified-desc'
             ? byTime('modified', -1)
-            : mode === 'manual'
-              ? byManual(manualOrder)
-              : byName;
-  const dirs = entries.filter((e) => e.is_dir).sort(cmp);
-  const files = entries.filter((e) => !e.is_dir).sort(cmp);
-  return [...dirs, ...files];
+            : byName;
+  return [...dirs.sort(cmp), ...files.sort(cmp)];
 }
 
 /**

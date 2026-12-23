@@ -1014,6 +1014,8 @@ export function useCommands(): Command[] {
             triggerReason: '客户端手工执行同步上传',
           });
           clearSyncAuthIssue('webdav');
+          window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: ws.currentFolder } }));
+          window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(
             settings.language === 'zh'
               ? `WebDAV 上传完成（共上传 ${res.uploaded} 个文件）`
@@ -1128,6 +1130,7 @@ export function useCommands(): Command[] {
             triggerReason: '客户端手工执行同步上传',
           });
           clearSyncAuthIssue('cloud_api');
+          window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: ws.currentFolder } }));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
         } catch (e) {
@@ -1229,6 +1232,7 @@ export function useCommands(): Command[] {
             triggerReason: '客户端手工执行同步上传',
           });
           clearSyncAuthIssue('local_vault');
+          window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: ws.currentFolder } }));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
         } catch (e) {

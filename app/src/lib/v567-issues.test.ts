@@ -174,3 +174,18 @@ describe('v5.6.7 — #939 Minimap flicker & NoteEmbedWidget in-place selection/c
     assert.match(css, /\.md-note-embed-card__body table\s*\{[\s\S]*?width:\s*max-content;/);
   });
 });
+
+describe('v5.6.8 — #916 FileTree reloads snapshotted order.json after push without race', () => {
+  it('FileTree listens to solomd:tree-order-synced, guards orderLoadGen/dragActive, and sync dispatches it', () => {
+    const tree = readSrc('components/FileTree.vue');
+    const sync = readSrc('composables/useGithubSync.ts');
+    const commands = readSrc('composables/useCommands.ts');
+
+    assert.match(tree, /window\.addEventListener\('solomd:tree-order-synced', onTreeOrderSynced/);
+    assert.match(tree, /window\.removeEventListener\('solomd:tree-order-synced', onTreeOrderSynced/);
+    assert.match(tree, /if \(treeUnmounted \|\| gen !== orderLoadGen \|\| workspace\.currentFolder !== folder\) return;/);
+    assert.match(tree, /if \(dragActive\) return;/);
+    assert.match(sync, /window\.dispatchEvent\(new CustomEvent\('solomd:tree-order-synced'/);
+    assert.match(commands, /sync\.webdavPush[\s\S]*?solomd:tree-order-synced/);
+  });
+});

@@ -449,6 +449,16 @@ export function useGithubSync() {
       }
     }
 
+    // #916 — Notify FileTree whenever any cloud push ran (even if one backend
+    // errored, because `snapshot_workspace_tree_order_for_push` already updated
+    // `.solomd/order.json` on disk). Only notify snapshot panels when files uploaded.
+    if (ranAnyCloudBackend) {
+      window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: folder } }));
+      if (!hadPushError && totalCloudUploaded > 0) {
+        window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
+      }
+    }
+
     // #810 — Give explicit confirmation when a conflict-resolution or manual modal push finishes.
     if (notifyOnUpload && !hadPushError) {
       const isZh = settings.language?.startsWith('zh');

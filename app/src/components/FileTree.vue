@@ -285,6 +285,9 @@ const sortMode = computed<TreeSortMode>(
 const sortOpen = ref(false);
 /** Folder path relative to the vault root ('' = root) → child names in order. */
 const manualOrder = ref<Record<string, string[]>>({});
+let orderLoadGen = 0;
+let manualOrderFolder: string | null = null;
+let treeUnmounted = false;
 
 function orderKey(folder: string): string {
   return folder === workspace.currentFolder ? '' : rootRelative(folder);
@@ -300,15 +303,24 @@ function sortMetaPath(): string | null {
   return joinPath(joinPath(rootPath, '.solomd'), 'sort.json');
 }
 async function loadManualOrder() {
-  manualOrder.value = {};
+  const gen = ++orderLoadGen;
+  const folder = workspace.currentFolder;
   const path = orderPath();
-  if (!path) return;
+  if (folder !== manualOrderFolder) {
+    manualOrder.value = {};
+    manualOrderFolder = folder ?? null;
+  }
+  if (!path || !folder) {
+    manualOrder.value = {};
+    return;
+  }
   // #675 / #720 — Restore vault-synced sort mode if present in `.solomd/sort.json`.
   let hasSortMeta = false;
   const sPath = sortMetaPath();
-  if (sPath && workspace.currentFolder) {
+  if (sPath) {
     try {
       const sfr = await invoke<{ content: string }>('read_file', { path: sPath });
+      if (treeUnmounted || gen !== orderLoadGen || workspace.currentFolder !== folder) return;
       const sp = JSON.parse(sfr.content);
       if (
         sp &&
@@ -316,8 +328,8 @@ async function loadManualOrder() {
         ['name-asc', 'name-desc', 'created-asc', 'created-desc', 'modified-desc', 'manual'].includes(sp.mode)
       ) {
         hasSortMeta = true;
-        if (settings.explorerSortByFolder[workspace.currentFolder] !== sp.mode) {
-          settings.setExplorerSort(workspace.currentFolder, sp.mode as TreeSortMode);
+        if (settings.explorerSortByFolder[folder] !== sp.mode) {
+          settings.setExplorerSort(folder, sp.mode as TreeSortMode);
         }
       }
     } catch {
@@ -326,6 +338,7 @@ async function loadManualOrder() {
   }
   try {
     const fr = await invoke<{ content: string }>('read_file', { path });
+    if (treeUnmounted || gen !== orderLoadGen || workspace.currentFolder !== folder) return;
     const parsed = JSON.parse(fr.content);
     if (parsed && typeof parsed === 'object') {
       const clean: Record<string, string[]> = {};
@@ -342,18 +355,22 @@ async function loadManualOrder() {
       // the synced file-tree order takes effect immediately.
       if (
         !hasSortMeta &&
-        workspace.currentFolder &&
-        !settings.explorerSortByFolder[workspace.currentFolder] &&
+        !settings.explorerSortByFolder[folder] &&
         Object.values(clean).some((arr) => arr.length > 0)
       ) {
-        settings.setExplorerSort(workspace.currentFolder, 'manual');
+        settings.setExplorerSort(folder, 'manual');
       }
+      return;
     }
   } catch {
     /* no order file yet — every folder falls back to creation order */
   }
+  if (!treeUnmounted && gen === orderLoadGen && workspace.currentFolder === folder) {
+    manualOrder.value = {};
+  }
 }
 async function saveManualOrder() {
+  orderLoadGen += 1; // #916: invalidate in-flight loadManualOrder()
   const path = orderPath();
   if (!path) return;
   try {
@@ -893,6 +910,18 @@ function onRemotePulled() {
   });
 }
 
+function onTreeOrderSynced(e: Event) {
+  // #916 — Cloud push snapshots `.solomd/order.json` on disk from Rust; reload it
+  // into memory so this device's tree UI and subsequent edits never diverge from
+  // the exact order uploaded to the cloud. Skip while dragging to prevent row jumps.
+  if (dragActive) return;
+  const targetWs = (e as CustomEvent<{ workspace?: string }>).detail?.workspace;
+  if (targetWs && workspace.currentFolder && targetWs !== workspace.currentFolder) return;
+  void loadManualOrder().then(() => {
+    if (!treeUnmounted && !dragActive) resortLoaded();
+  });
+}
+
 let unlistenIndex: UnlistenFn | null = null;
 let unlistenCapture: UnlistenFn | null = null;
 /** Closing the window while a delete is pending: run it. The user asked for
@@ -907,8 +936,10 @@ function onRefreshTreeEvent() {
 }
 
 onMounted(async () => {
+  treeUnmounted = false;
   window.addEventListener('solomd:saved', onSaved as EventListener);
   window.addEventListener('solomd:remote-pulled', onRemotePulled as EventListener);
+  window.addEventListener('solomd:tree-order-synced', onTreeOrderSynced as EventListener);
   window.addEventListener('solomd:refresh-tree', onRefreshTreeEvent);
   window.addEventListener('beforeunload', onBeforeUnload);
   try {
@@ -921,8 +952,10 @@ onMounted(async () => {
   } catch {}
 });
 onBeforeUnmount(() => {
+  treeUnmounted = true;
   window.removeEventListener('solomd:saved', onSaved as EventListener);
   window.removeEventListener('solomd:remote-pulled', onRemotePulled as EventListener);
+  window.removeEventListener('solomd:tree-order-synced', onTreeOrderSynced as EventListener);
   window.removeEventListener('solomd:refresh-tree', onRefreshTreeEvent);
   window.removeEventListener('beforeunload', onBeforeUnload);
   // Hiding the tree unmounts it; a selection left behind would keep aiming
