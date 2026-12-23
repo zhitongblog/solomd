@@ -17872,6 +17872,121 @@ mod tests {
     }
 
     #[test]
+    fn issue_916_two_pc_encrypted_delete_recreate_sync_keeps_identical_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dev_a = tmp.path().join("pc_a");
+        let dev_b = tmp.path().join("pc_b");
+        let cloud = tmp.path().join("cloud_vault");
+        let rel_manual = "03 技术总结/02 手册写作/EverEdit_V5_API_参考手册";
+        let manual_a = dev_a.join(rel_manual);
+        let manual_b = dev_b.join(rel_manual);
+        std::fs::create_dir_all(&manual_a).unwrap();
+        std::fs::create_dir_all(&dev_b).unwrap();
+        std::fs::create_dir_all(dev_a.join(".solomd")).unwrap();
+        std::fs::write(dev_a.join(".solomd/sort.json"), "{\n  \"mode\": \"manual\"\n}\n").unwrap();
+        std::fs::write(dev_a.join(".solomd/order.json"), "{\n  \"\": [\"03 技术总结\"]\n}\n").unwrap();
+
+        let expected = vec![
+            "01_入门及总览".to_string(),
+            "03_全局对象".to_string(),
+            "04_应用对象".to_string(),
+            "05_文档对象".to_string(),
+            "06_网络与界面对象".to_string(),
+            "07_数据与配置".to_string(),
+            "08_工程与杂项".to_string(),
+        ];
+        let write_dirs = |root: &Path, names: &[&str]| {
+            for name in names {
+                let d = root.join(name);
+                std::fs::create_dir_all(&d).unwrap();
+                std::fs::write(d.join("note.md"), format!("# {name}\ncontent\n")).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(8));
+            }
+        };
+        let read_folder_order = |ws: &Path| -> Vec<String> {
+            let raw = std::fs::read_to_string(ws.join(".solomd/order.json")).unwrap();
+            let map: BTreeMap<String, Vec<String>> = serde_json::from_str(&raw).unwrap();
+            map.get(rel_manual).cloned().unwrap_or_default()
+        };
+
+        // Round 1: PC A pastes 7 subfolders in scrambled creation order -> push -> PC B pulls
+        write_dirs(
+            &manual_a,
+            &[
+                "04_应用对象",
+                "06_网络与界面对象",
+                "05_文档对象",
+                "03_全局对象",
+                "01_入门及总览",
+                "07_数据与配置",
+                "08_工程与杂项",
+            ],
+        );
+        cloud_vault_push_inner(&dev_a, &cloud, "pass-916").unwrap();
+        cloud_vault_pull_inner(&dev_b, &cloud, "pass-916").unwrap();
+        assert_eq!(read_folder_order(&dev_a), expected, "Round 1 PC A order");
+        assert_eq!(read_folder_order(&dev_b), expected, "Round 1 PC B order");
+
+        // Round 2: PC A deletes ALL 7 subfolders (empties EverEdit_V5_API_参考手册) -> push -> PC B pulls mid-way
+        for name in &expected {
+            std::fs::remove_dir_all(manual_a.join(name)).unwrap();
+        }
+        cloud_vault_push_inner(&dev_a, &cloud, "pass-916").unwrap();
+        cloud_vault_pull_inner(&dev_b, &cloud, "pass-916").unwrap();
+        assert_eq!(read_folder_order(&dev_a), expected, "Round 2 PC A ghost order");
+        assert_eq!(read_folder_order(&dev_b), expected, "Round 2 PC B ghost order");
+
+        // Round 3: PC A pastes 5 folders in scrambled order -> push -> deletes 4 -> push -> pastes 6 back in scrambled order -> push
+        write_dirs(
+            &manual_a,
+            &["04_应用对象", "06_网络与界面对象", "05_文档对象", "03_全局对象", "01_入门及总览"],
+        );
+        cloud_vault_push_inner(&dev_a, &cloud, "pass-916").unwrap();
+        for name in ["03_全局对象", "01_入门及总览", "04_应用对象", "05_文档对象"] {
+            std::fs::remove_dir_all(manual_a.join(name)).unwrap();
+        }
+        cloud_vault_push_inner(&dev_a, &cloud, "pass-916").unwrap();
+        write_dirs(
+            &manual_a,
+            &["08_工程与杂项", "04_应用对象", "05_文档对象", "03_全局对象", "07_数据与配置", "01_入门及总览"],
+        );
+        cloud_vault_push_inner(&dev_a, &cloud, "pass-916").unwrap();
+
+        // Round 4: PC B pulls -> both PCs' order.json AND live directories must be 100% identical!
+        cloud_vault_pull_inner(&dev_b, &cloud, "pass-916").unwrap();
+        assert_eq!(read_folder_order(&dev_a), expected, "Round 4 PC A order");
+        assert_eq!(read_folder_order(&dev_b), expected, "Round 4 PC B order");
+
+        // Verify live OS directory listing (`list_dir_with`) sorted by `order.json` matches on both PCs
+        let visible_dirs = |ws: &Path, manual_dir: &Path| -> Vec<String> {
+            let order = read_folder_order(ws);
+            let rank: HashMap<&str, usize> = order.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+            let mut dirs: Vec<_> = crate::commands::list_dir_with(
+                manual_dir.to_string_lossy().to_string(),
+                false,
+                true,
+            )
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.is_dir)
+            .collect();
+            dirs.sort_by(|a, b| {
+                let ra = rank.get(a.name.as_str());
+                let rb = rank.get(b.name.as_str());
+                match (ra, rb) {
+                    (Some(x), Some(y)) => x.cmp(y),
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (None, None) => a.created.cmp(&b.created).then_with(|| natural_cmp_name(&a.name, &b.name)),
+                }
+            });
+            dirs.into_iter().map(|e| e.name).collect()
+        };
+        assert_eq!(visible_dirs(&dev_a, &manual_a), expected, "PC A visible tree order");
+        assert_eq!(visible_dirs(&dev_b, &manual_b), expected, "PC B visible tree order");
+    }
+
+    #[test]
     fn issue_769_folder_rename_preserves_remote_modified_files_on_push() {
         let make = |rel: &str, sha: &str, client: Option<&str>| SyncFileManifestEntry {
             local_rel: rel.to_string(),
