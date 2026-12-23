@@ -27,8 +27,8 @@ echo "==> [3/6] Running Rust unit tests (cargo test --lib)..."
 (cd app/src-tauri && cargo test --lib)
 
 echo ""
-echo "==> [4/6] Checking Rust desktop binary (cargo check --bin SoloMD)..."
-(cd app/src-tauri && cargo check --bin SoloMD)
+echo "==> [4/6] Checking Rust desktop binary & tests (cargo check --bin SoloMD [--tests])..."
+(cd app/src-tauri && cargo check --bin SoloMD && cargo check --bin SoloMD --tests)
 
 echo ""
 echo "==> [5/6] Running full frontend test suite..."

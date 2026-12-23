@@ -354,6 +354,39 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
         (Some(p), Some(f)) => (p, f),
         _ => {
+            // #943 — Under macOS App Sandbox (Mac App Store), opening a single
+            // file via NSOpenPanel (or saving a new file via NSSavePanel) grants
+            // write access to that exact file URL, NOT to create arbitrary
+            // sibling `.solomd-save-*.tmp` files in its parent folder (which
+            // fails with EPERM / PermissionDenied). Also covers Unix directories
+            // where the folder is non-writable (0o555) but the target file itself
+            // is writable. Fall back to writing directly to `real_target` without
+            // pre-truncating on open so an unsuccessful open leaves the original
+            // file untouched.
+            if create_err
+                .as_ref()
+                .map(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+                .unwrap_or(false)
+            {
+                let direct_open = if existing_meta.is_some() {
+                    fs::OpenOptions::new().write(true).open(&real_target)
+                } else {
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&real_target)
+                };
+                match direct_open {
+                    Ok(mut f) => {
+                        return f
+                            .write_all(bytes)
+                            .and_then(|_| f.set_len(bytes.len() as u64))
+                            .and_then(|_| f.sync_all())
+                            .map_err(|e| format!("write failed: {e}"));
+                    }
+                    Err(e) => return Err(format!("write failed: {e}")),
+                }
+            }
             let reason = create_err
                 .map(|e| e.to_string())
                 .unwrap_or_else(|| "could not allocate temporary save file".to_string());
@@ -7338,5 +7371,50 @@ mod v523_regression_tests {
 
         // Missing file skipped gracefully
         assert!(results[2].skipped_missing);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn issue_943_atomic_write_falls_back_when_parent_dir_denies_temp_file_creation() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sandboxed-note.md");
+        fs::write(&file, b"original content longer than replacement").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        let before_ino = fs::metadata(&file).unwrap().ino();
+
+        // Simulate macOS App Sandbox single-file grant: parent dir forbids creating
+        // new sibling `.solomd-save-*.tmp` files, while the target file itself is writable.
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+
+        // Verify the OS actually enforces 0o555 (root/CAP_DAC_OVERRIDE bypasses it).
+        let probe = dir.path().join(".probe-ro");
+        let dir_is_enforced = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+            .is_err();
+        let _ = fs::remove_file(&probe);
+
+        let write_shorter = atomic_write_bytes(&file, b"updated shorter");
+        let mid_bytes = fs::read(&file).unwrap();
+        let mid_ino = fs::metadata(&file).unwrap().ino();
+        let write_empty = atomic_write_bytes(&file, b"");
+        let end_bytes = fs::read(&file).unwrap();
+
+        // Always restore directory permissions so tempfile cleanup succeeds.
+        let _ = fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755));
+
+        write_shorter.expect("overwrite must succeed when parent dir denies sibling temp creation");
+        assert_eq!(mid_bytes, b"updated shorter");
+        if dir_is_enforced {
+            assert_eq!(
+                before_ino, mid_ino,
+                "in-place sandbox fallback must preserve the existing file inode"
+            );
+        }
+        write_empty.expect("empty overwrite must truncate file via set_len(0)");
+        assert_eq!(end_bytes, b"");
     }
 }

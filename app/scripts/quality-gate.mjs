@@ -16,7 +16,7 @@
  *       - Asserts 0 `.katex-error`, 0 ZWSP (`\u200B`) leaks in `href`/`src` attributes, 0 throws
  *   [3] Full Frontend Unit Test Suite (`node --test` across `src/**\/*.test.ts`)
  *   [4] TypeScript Typecheck & Production Bundle (`npm run build` / `vue-tsc --noEmit`)
- *   [5] Rust Desktop Binary Check & Unit Tests (`cargo check --bin SoloMD && cargo test --lib`)
+ *   [5] Rust Desktop Binary Check & Unit Tests (`cargo check --bin SoloMD && cargo check --bin SoloMD --tests && cargo test --lib`)
  *
  * Usage:
  *   node scripts/quality-gate.mjs              # Full gate (all 5 stages)
@@ -383,6 +383,13 @@ function runRustGate() {
     rustDir,
   );
   if (!okCheck) return false;
+  const okBinTests = runStep(
+    '[5/5] Rust Desktop Binary Test Check (cargo check --bin SoloMD --tests)',
+    'cargo',
+    ['check', '--bin', 'SoloMD', '--tests'],
+    rustDir,
+  );
+  if (!okBinTests) return false;
   return runStep(
     '[5/5] Rust Library Unit Tests (cargo test --lib)',
     'cargo',

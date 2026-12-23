@@ -17961,7 +17961,7 @@ mod tests {
         let visible_dirs = |ws: &Path, manual_dir: &Path| -> Vec<String> {
             let order = read_folder_order(ws);
             let rank: HashMap<&str, usize> = order.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
-            let mut dirs: Vec<_> = crate::commands::list_dir_with(
+            let mut dirs: Vec<_> = super::super::commands::list_dir_with(
                 manual_dir.to_string_lossy().to_string(),
                 false,
                 true,
