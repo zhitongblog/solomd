@@ -1,0 +1,6 @@
+SoloMD 5.6.8 Yenilikleri:
+- Mac App Store Sandbox Kaydetme Düzeltmesi (#943): ~/Documents veya ~/Downloads içindeki tekil dosyaları kaydederken geçici dosya oluşturma reddedildiğinde izinli dosyaya güvenli doğrudan yazma eklendi.
+- Çoklu Cihaz Eşitlemede Klasör Sırası (#916): Şifreli eşitlemede klasör silip yeniden oluşturma sonrası cihazlar arasındaki sıra tutarsızlıkları giderildi.
+- Ayarlanabilir Harf Aralığı ve Klasik CJK Yazı Tipleri: Harf aralığı kaydırıcısı (varsayılan 0.02em; kod/formül 0 kalır) ve yeni CJK yazı tipi ön ayarları eklendi.
+- Metin Rengi ve Biçim Çubuğu Düzeni: Açık/koyu tema uyumlu metin rengi seçici eklendi; Geri Al/Yinele en sola, alt/üst simge sağa taşındı.
+- Dar Pencere İyileştirmeleri: Görünüm modu dar pencerelerde açılır menüye toplanarak sekmeleri korur ve 600px altında düzenleyici metni görünür kalır.

@@ -1,0 +1,6 @@
+What is new in SoloMD 5.6.8:
+- Mac App Store Sandbox Save Fix (#943): fixed saving individual files opened from ~/Documents or ~/Downloads (and Save As) in the sandboxed Mac App Store build by falling back safely to writing directly to the granted file when parent-folder temp creation is denied.
+- Multi-Device Sync Folder Order Consistency (#916): fixed folder tree order divergence across devices after deleting and recreating folders under encrypted sync, preserving manual rank snapshots and emptied-directory ordering.
+- Configurable Letter Spacing & Classic CJK Fonts: added an editor letter-spacing slider (looser 0.02em default with reset; code and math stay at 0) plus Songti, KaiTi, FangSong, SimHei, Yuanti, and STZhongsong font presets.
+- Text Foreground Color & Format Bar Reorder: added text color picker with light/dark adaptive palettes, custom color, and clear button; moved frequent Undo/Redo to the far left and Subscript/Superscript to the right.
+- Narrow-Window Tabs & Body Visibility: collapsed the wide view-mode bar into a compact dropdown on narrow windows to protect tabs, kept desktop editor body visible below 600px, and added a compact tab switcher.

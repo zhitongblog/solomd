@@ -1,0 +1,6 @@
+Nyheter i SoloMD 5.6.8:
+- Fix för sparning i Mac App Store-sandlåda (#943): Enskilda filer i ~/Documents eller ~/Downloads sparas nu tillförlitligt genom säker direktskrivning när temporära filer nekas.
+- Konsekvent mappordning vid synkronisering (#916): Åtgärdar skillnader i mappordning mellan enheter efter borttagning och återskapande vid krypterad synk.
+- Justerbart teckenavstånd & klassiska CJK-typsnitt: Nytt reglage för teckenavstånd (standard 0.02em; kod/matte förblir 0) samt nya CJK-typsnitt.
+- Textfärg & omordnad formatrad: Textfärgväljare med ljus/mörk palett; Ångra/Gör om längst till vänster och upphöjt/nedsänkt till höger.
+- Smala fönster: Kompakt visningsmeny skyddar flikar och redigeringstexten förblir synlig under 600px.
