@@ -174,6 +174,7 @@ export const it: I18n = {
     segPreview: "Anteprima",
     segMindmap: "Mappa mentale",
     viewModes: "Modalità vista",
+    switchTabs: "Cambia scheda",
     more: "Altro",
     insert: "Inserisci",
     recent: "Recenti",
@@ -493,6 +494,7 @@ export const it: I18n = {
     fontSize: 'Dimensione carattere editor',
     lineHeight: 'Interlinea',
     paragraphSpacing: 'Spaziatura paragrafi',
+    letterSpacing: 'Spaziatura lettere',
     uiFontSize: 'Dimensione carattere interfaccia',
     globalZoom: 'Zoom globale',
     globalZoomHint: 'Ridimensiona l\'intera app — editor, anteprima e interfaccia. Utile su schermi HiDPI. Tastiera: ⌘+ / ⌘− / ⌘0.',
@@ -2263,6 +2265,7 @@ export const it: I18n = {
       underline: "Sottolineato",
       strike: "Barrato",
       highlight: "Evidenzia",
+      textColor: 'Colore testo',
       superscript: "Apice",
       subscript: "Pedice",
       code: "Codice in linea",
@@ -2511,6 +2514,9 @@ export const it: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: 'Colore testo',
+    textColorClear: 'Rimuovi colore testo',
+    textColorCustom: "Colore testo personalizzato",
     label: "Formattazione",
     heading: "Titolo",
     headingTip: "Titolo — scegli il livello",

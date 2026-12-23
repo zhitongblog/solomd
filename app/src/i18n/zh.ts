@@ -175,6 +175,7 @@ export const zh: I18n = {
     segPreview: "预览",
     segMindmap: "脑图",
     viewModes: "视图模式",
+    switchTabs: "切换标签页",
     more: "更多",
     insert: "插入",
     recent: "最近",
@@ -495,6 +496,7 @@ export const zh: I18n = {
     fontSize: '编辑器字号',
     lineHeight: '行高',
     paragraphSpacing: '段间隔',
+    letterSpacing: '字间距',
     uiFontSize: '界面字号',
     globalZoom: '全局缩放',
     globalZoomHint: '缩放整个应用 — 编辑器、预览、界面。适合高分辨率屏幕。快捷键：⌘+ / ⌘− / ⌘0。',
@@ -2267,6 +2269,7 @@ export const zh: I18n = {
       underline: "下划线",
       strike: "删除线",
       highlight: "高亮",
+      textColor: '文字颜色',
       superscript: "上标",
       subscript: "下标",
       code: "行内代码",
@@ -2515,6 +2518,9 @@ export const zh: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: '文字颜色',
+    textColorClear: '清除文字颜色',
+    textColorCustom: "自定义文字颜色",
     label: "格式",
     heading: "标题",
     headingTip: "标题 — 选择级别",

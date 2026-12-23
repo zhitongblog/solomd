@@ -17,6 +17,8 @@
  *   overlay's caret and selection aligned with the visible text.
  */
 
+import { SAFE_CSS_COLOR_RE } from './html-live-render.ts';
+
 export function escapePlainHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -59,6 +61,38 @@ export function formatPlainInlineWithMarkers(raw: string, decorateUrl = false): 
   out = out.replace(
     /(^|[^*])(\*)([^*\n]+?)\2(?!\*)/g,
     '$1<span class="plain-md-marker">$2</span><em>$3</em><span class="plain-md-marker">$2</span>',
+  );
+  // Render safe colored `<span style="color: ...">` / `<font color="...">` inline wrappers
+  // in Windows plain-block live/mirror mode with hidden/dimmed tag markers.
+  out = out.replace(
+    /(&lt;(span|font)\b([^<>]*)&gt;)((?:(?!&lt;\2\b)[^\n])*?)(&lt;\/\2\s*&gt;)/gi,
+    (full, openEsc: string, tagName: string, attrs: string, inner: string, closeEsc: string) => {
+      let textColor = '';
+      let bgColor = '';
+      const styleMatch = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+      const styleVal = (styleMatch?.[1] ?? styleMatch?.[2] ?? '').trim();
+      if (styleVal) {
+        for (const decl of styleVal.split(';')) {
+          const colon = decl.indexOf(':');
+          if (colon < 0) continue;
+          const prop = decl.slice(0, colon).trim().toLowerCase();
+          const val = decl.slice(colon + 1).trim();
+          if (!SAFE_CSS_COLOR_RE.test(val)) continue;
+          if (prop === 'color') textColor = val;
+          else if (prop === 'background-color' || prop === 'background') bgColor = val;
+        }
+      }
+      if (!textColor && tagName.toLowerCase() === 'font') {
+        const cm = /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s&]+))/i.exec(attrs);
+        const val = (cm?.[1] ?? cm?.[2] ?? cm?.[3] ?? '').trim();
+        if (val && SAFE_CSS_COLOR_RE.test(val)) textColor = val;
+      }
+      if (!textColor && !bgColor) return full;
+      const parts: string[] = [];
+      if (textColor) parts.push(`color:${textColor}`);
+      if (bgColor) parts.push(`background-color:${bgColor}`);
+      return `<span class="plain-md-marker">${openEsc}</span><span style="${parts.join(';')}">${inner}</span><span class="plain-md-marker">${closeEsc}</span>`;
+    },
   );
   out = out.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx) => codeSpans[Number(idx)] ?? '');
   return out;

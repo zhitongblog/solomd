@@ -174,6 +174,7 @@ export const es: I18n = {
     segPreview: "Vista previa",
     segMindmap: "Mapa mental",
     viewModes: "Modo de vista",
+    switchTabs: "Cambiar pestañas",
     more: "Más",
     insert: "Insertar",
     recent: "Recientes",
@@ -493,6 +494,7 @@ export const es: I18n = {
     fontSize: 'Tamaño de fuente del editor',
     lineHeight: 'Altura de línea',
     paragraphSpacing: 'Espaciado entre párrafos',
+    letterSpacing: 'Espaciado entre letras',
     uiFontSize: 'Tamaño de fuente de la interfaz',
     globalZoom: 'Zoom global',
     globalZoomHint: 'Escala toda la aplicación — editor, vista previa e interfaz. Útil en pantallas de alta resolución. Teclado: ⌘+ / ⌘− / ⌘0.',
@@ -2263,6 +2265,7 @@ export const es: I18n = {
       underline: "Subrayado",
       strike: "Tachado",
       highlight: "Resaltar",
+      textColor: 'Color de texto',
       superscript: "Superíndice",
       subscript: "Subíndice",
       code: "Código en línea",
@@ -2511,6 +2514,9 @@ export const es: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: 'Color de texto',
+    textColorClear: 'Quitar color de texto',
+    textColorCustom: "Color de texto personalizado",
     label: "Formato",
     heading: "Título",
     headingTip: "Título — elegir nivel",

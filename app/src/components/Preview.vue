@@ -1906,6 +1906,7 @@ defineExpose({ scrollToLine, openSearch, stepSearch, applyFold });
      via the `--content-font-size` CSS custom property set in App.vue. */
   font-size: var(--content-font-size, 16px);
   line-height: var(--editor-line-height, 1.8);
+  letter-spacing: var(--editor-letter-spacing, 0.02em);
   /* #293 — prose must never push past the column. Text pasted out of Word, a
      web page or a chat transcript often joins its words with NO-BREAK SPACE
      (U+00A0) instead of U+0020; the reporter's file had 119 of them against 23
@@ -2403,7 +2404,13 @@ defineExpose({ scrollToLine, openSearch, stepSearch, applyFold });
   font-family: var(--content-font-family, var(--font-ui));
   font-size: var(--content-font-size, 16px);
   line-height: var(--editor-line-height, 1.8);
+  letter-spacing: var(--editor-letter-spacing, 0.02em);
   color: var(--text);
+}
+:where(.preview-content) code,
+:where(.preview-content) pre,
+:where(.preview-content) .katex {
+  letter-spacing: 0;
 }
 /* #117 — let the Fit-Width toggle widen reading mode too (full-bleed reading
    column instead of the fixed 720px). Needs higher specificity than the plain

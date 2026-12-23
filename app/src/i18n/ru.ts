@@ -174,6 +174,7 @@ export const ru: I18n = {
     segPreview: "Просмотр",
     segMindmap: "Ментальная карта",
     viewModes: "Режим просмотра",
+    switchTabs: "Переключить вкладки",
     more: "Ещё",
     insert: "Вставить",
     recent: "Недавние",
@@ -493,6 +494,7 @@ export const ru: I18n = {
     fontSize: 'Размер шрифта редактора',
     lineHeight: 'Межстрочный интервал',
     paragraphSpacing: 'Интервал между абзацами',
+    letterSpacing: 'Межбуквенный интервал',
     uiFontSize: 'Размер шрифта интерфейса',
     globalZoom: 'Общий масштаб',
     globalZoomHint: 'Масштабирует всё приложение — редактор, просмотр и панели. Удобно на экранах с высокой плотностью. Клавиши: ⌘+ / ⌘− / ⌘0.',
@@ -2254,6 +2256,7 @@ export const ru: I18n = {
       underline: "Подчёркнутый",
       strike: 'Зачёркнутый',
       highlight: "Выделение",
+      textColor: 'Цвет текста',
       superscript: "Надстрочный",
       subscript: "Подстрочный",
       code: 'Встроенный код',
@@ -2502,6 +2505,9 @@ export const ru: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: 'Цвет текста',
+    textColorClear: 'Сбросить цвет текста',
+    textColorCustom: "Свой цвет текста",
     label: "Форматирование",
     heading: "Заголовок",
     headingTip: "Заголовок — выберите уровень",

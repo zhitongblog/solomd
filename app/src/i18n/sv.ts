@@ -174,6 +174,7 @@ export const sv: I18n = {
     segPreview: "Förhandsvisning",
     segMindmap: "Tankekarta",
     viewModes: "Visningsläge",
+    switchTabs: "Byt flik",
     more: "Mer",
     insert: "Infoga",
     recent: "Senaste",
@@ -493,6 +494,7 @@ export const sv: I18n = {
     fontSize: 'Teckenstorlek i editor',
     lineHeight: 'Radhöjd',
     paragraphSpacing: 'Styckeavstånd',
+    letterSpacing: 'Teckenavstånd',
     uiFontSize: 'Teckenstorlek i gränssnitt',
     globalZoom: 'Global zoom',
     globalZoomHint: 'Skalar hela appen — editor, förhandsvisning och gränssnitt. Användbart på HiDPI-skärmar. Tangenter: ⌘+ / ⌘− / ⌘0.',
@@ -2280,6 +2282,7 @@ export const sv: I18n = {
       underline: "Understruken",
       strike: "Genomstruken",
       highlight: "Markera",
+      textColor: 'Textfärg',
       superscript: "Upphöjd",
       subscript: "Nedsänkt",
       code: "Infogad kod",
@@ -2528,6 +2531,9 @@ export const sv: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: 'Textfärg',
+    textColorClear: 'Rensa textfärg',
+    textColorCustom: "Anpassad textfärg",
     label: "Formatering",
     heading: "Rubrik",
     headingTip: "Rubrik — välj nivå",

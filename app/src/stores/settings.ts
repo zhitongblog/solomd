@@ -243,9 +243,11 @@ interface Settings {
   startupViewMode: ViewMode | null;
   fontSize: number;
   fontFamily: string;
-  // #612 — Configurable body line-height (1.2–2.6) and paragraph spacing (0–2.0em).
+  // #612 — Configurable body line-height (1.2–2.6), paragraph spacing (0–2.0em),
+  // and letter spacing (-0.02–0.15em, default 0.02em for breathable CJK prose).
   lineHeight: number;
   paragraphSpacing: number;
+  letterSpacing: number;
   wordWrap: boolean;
   showLineNumbers: boolean;
   /** #892 — document minimap beside the editor (desktop default on). */
@@ -1044,6 +1046,7 @@ function defaults(): Settings {
     fontFamily: DEFAULT_EDITOR_FONT,
     lineHeight: 1.8,
     paragraphSpacing: 0.9,
+    letterSpacing: 0.02,
     wordWrap: true,
     showLineNumbers: false,
     showEditorMinimap: !isMobile() && (typeof window === 'undefined' || window.innerWidth > 900),
@@ -1647,6 +1650,10 @@ function load(): Settings {
         typeof parsed.paragraphSpacing === 'number' && Number.isFinite(parsed.paragraphSpacing)
           ? Math.max(0, Math.min(2.0, Math.round(parsed.paragraphSpacing * 100) / 100))
           : 0.9;
+      merged.letterSpacing =
+        typeof parsed.letterSpacing === 'number' && Number.isFinite(parsed.letterSpacing)
+          ? Math.max(-0.02, Math.min(0.15, Math.round(parsed.letterSpacing * 100) / 100))
+          : 0.02;
       return merged;
     }
   } catch {}
@@ -1856,6 +1863,19 @@ export const useSettingsStore = defineStore('settings', {
     },
     resetParagraphSpacing() {
       this.setParagraphSpacing(defaults().paragraphSpacing);
+    },
+    setLetterSpacing(n: number) {
+      const clamped = Number.isFinite(n)
+        ? Math.max(-0.02, Math.min(0.15, Math.round(n * 100) / 100))
+        : 0.02;
+      this.letterSpacing = clamped;
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.setProperty('--editor-letter-spacing', `${clamped}em`);
+      }
+      this.persist();
+    },
+    resetLetterSpacing() {
+      this.setLetterSpacing(defaults().letterSpacing);
     },
     toggleWordWrap() {
       this.wordWrap = !this.wordWrap;

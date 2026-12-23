@@ -386,10 +386,14 @@ async function onOpenExternal() {
 
 const exportOpen = ref(false);
 const moreOpen = ref(false);
+const viewModeOpen = ref(false);
+const narrowTabsOpen = ref(false);
 const pomoOpen = ref(false);
 
 const exportBtnRef = ref<HTMLElement | null>(null);
 const moreBtnRef = ref<HTMLElement | null>(null);
+const viewModeBtnRef = ref<HTMLElement | null>(null);
+const narrowTabsBtnRef = ref<HTMLElement | null>(null);
 
 /**
  * The More menu holds everything the 4.x strip carried that the header no
@@ -425,6 +429,18 @@ const segModes = computed<Array<{ mode: ViewModeId; label: string }>>(() => {
   return base;
 });
 const segIndex = computed(() => segModes.value.findIndex((m) => m.mode === settings.viewMode));
+const activeViewModeLabel = computed(() => {
+  const cur = segModes.value.find((m) => m.mode === settings.viewMode);
+  return t(cur?.label ?? 'header.segLive');
+});
+function pickCompactViewMode(mode: ViewModeId) {
+  pickViewMode(mode);
+  closeAllDropdowns();
+}
+function selectNarrowTab(id: string) {
+  tabs.activate(id);
+  closeAllDropdowns();
+}
 const isNonEditorMode = computed(
   () => settings.viewMode === 'preview' || settings.viewMode === 'mindmap',
 );
@@ -604,6 +620,8 @@ function shortPath(p: string) {
 function closeAllDropdowns() {
   exportOpen.value = false;
   moreOpen.value = false;
+  viewModeOpen.value = false;
+  narrowTabsOpen.value = false;
   morePage.value = 'root';
   pomoOpen.value = false;
   menubarOpen.value = null;
@@ -850,11 +868,13 @@ onBeforeUnmount(() => {
   }
 });
 // Exclusive open: opening one dropdown closes others.
-type DropdownName = 'export' | 'more';
+type DropdownName = 'export' | 'more' | 'viewMode' | 'narrowTabs';
 // Both triggers sit at the right end of the header.
 const dropdowns: Record<DropdownName, { open: typeof exportOpen; btn: typeof exportBtnRef; align: 'left' | 'right' }> = {
   export: { open: exportOpen, btn: exportBtnRef, align: 'right' },
   more: { open: moreOpen, btn: moreBtnRef, align: 'right' },
+  viewMode: { open: viewModeOpen, btn: viewModeBtnRef, align: 'right' },
+  narrowTabs: { open: narrowTabsOpen, btn: narrowTabsBtnRef, align: 'right' },
 };
 /** The trigger of the menu that is open now, so Escape can hand focus back. */
 let lastTrigger: HTMLElement | null = null;
@@ -889,7 +909,13 @@ function openByKey(name: DropdownName) {
   void focusMenuItem('first');
 }
 const anyToolbarMenuOpen = computed(
-  () => exportOpen.value || moreOpen.value || pomoOpen.value || Boolean(menubarOpen.value),
+  () =>
+    exportOpen.value ||
+    moreOpen.value ||
+    viewModeOpen.value ||
+    narrowTabsOpen.value ||
+    pomoOpen.value ||
+    Boolean(menubarOpen.value),
 );
 let menuHistoryDepth = 0;
 let menuHistoryPopping = false;
@@ -1202,7 +1228,7 @@ onBeforeUnmount(() => {
     class="toolbar"
     :class="{
       'toolbar--mac': macTitleBar,
-      'toolbar--lead': !settings.showFileTree,
+      'toolbar--lead': !settings.showFileTree || isNarrow,
       'toolbar--minimal': settings.toolbarHidden,
       'toolbar--narrow': isNarrow,
       'toolbar--with-labels': settings.toolbarShowLabels && !isNarrow,
@@ -1216,6 +1242,60 @@ onBeforeUnmount(() => {
         <span>{{ t('phone.notes') }}</span>
       </button>
       <span class="toolbar__phone-title">{{ phoneTitle }}</span>
+      <div v-if="!isMobile() && tabs.tabs.length > 1" class="dropdown toolbar__narrow-tabs" data-no-drag>
+        <button
+          ref="narrowTabsBtnRef"
+          type="button"
+          class="seg-compact__btn"
+          :class="{ active: narrowTabsOpen }"
+          :aria-expanded="narrowTabsOpen"
+          aria-haspopup="menu"
+          :title="t('header.switchTabs')"
+          :aria-label="t('header.switchTabs')"
+          @pointerdown="onTapControlDown('dd:narrowTabs', $event)"
+          @pointerup="onTapControlUp('dd:narrowTabs', $event, () => toggleDropdown('narrowTabs'))"
+          @pointercancel="tapPress = null"
+          @click="onDropdownTriggerClick('narrowTabs', $event)"
+          @keydown.down.prevent="openByKey('narrowTabs')"
+          @keydown.enter.prevent="openByKey('narrowTabs')"
+          @keydown.space.prevent="openByKey('narrowTabs')"
+        >
+          <span>{{ tabs.tabs.length }}</span>
+          <span class="seg-compact__caret" aria-hidden="true">▾</span>
+        </button>
+        <Teleport to="body">
+          <div
+            v-if="narrowTabsOpen"
+            class="dropdown__backdrop"
+            aria-hidden="true"
+            @pointerdown.prevent="onBackdropDismiss"
+            @click="onBackdropDismiss"
+          />
+          <div
+            v-if="narrowTabsOpen"
+            class="dropdown__menu"
+            role="menu"
+            data-tb-menu
+            :style="floatStyle"
+            @keydown="onMenuKeydown"
+            @click="onDropdownMenuClick"
+          >
+            <button
+              v-for="tb in tabs.tabs"
+              :key="tb.id"
+              class="dropdown__item dropdown__item--single"
+              role="menuitemradio"
+              :aria-checked="tb.id === tabs.activeId"
+              :class="{ 'is-active': tb.id === tabs.activeId }"
+              tabindex="-1"
+              @mousedown.prevent="selectNarrowTab(tb.id)"
+            >
+              <span class="dropdown__check">{{ tb.id === tabs.activeId ? '✓' : '' }}</span>
+              <span class="dropdown__name dropdown__tab-name">{{ displayTabTitle(tb, settings.tabTitleFromFirstLine) }}</span>
+            </button>
+          </div>
+        </Teleport>
+      </div>
     </template>
     <button
       v-else-if="!settings.showFileTree"
@@ -1269,6 +1349,67 @@ onBeforeUnmount(() => {
             @pointercancel="tapPress = null"
             @click="onSegClick(m.mode)"
           >{{ t(m.label) }}</button>
+        </div>
+
+        <!-- Compact view-mode dropdown shown on medium/narrow desktop widths (<= 1060px)
+             so the multi-tab strip keeps generous horizontal room. -->
+        <div
+          v-if="canPreview && hasToolbarItem('viewMode') && !isNarrow"
+          class="dropdown seg-compact"
+          :style="toolbarOrderStyle('viewMode')"
+        >
+          <button
+            ref="viewModeBtnRef"
+            type="button"
+            class="seg-compact__btn"
+            :class="{ active: viewModeOpen }"
+            :aria-label="t('header.viewModes')"
+            :title="t('header.viewModes')"
+            :aria-expanded="viewModeOpen"
+            aria-haspopup="menu"
+            @pointerdown="onTapControlDown('dd:viewMode', $event)"
+            @pointerup="onTapControlUp('dd:viewMode', $event, () => toggleDropdown('viewMode'))"
+            @pointercancel="tapPress = null"
+            @click="onDropdownTriggerClick('viewMode', $event)"
+            @keydown.down.prevent="openByKey('viewMode')"
+            @keydown.enter.prevent="openByKey('viewMode')"
+            @keydown.space.prevent="openByKey('viewMode')"
+          >
+            <span>{{ activeViewModeLabel }}</span>
+            <span class="seg-compact__caret" aria-hidden="true">▾</span>
+          </button>
+          <Teleport to="body">
+            <div
+              v-if="viewModeOpen"
+              class="dropdown__backdrop"
+              aria-hidden="true"
+              @pointerdown.prevent="onBackdropDismiss"
+              @click="onBackdropDismiss"
+            />
+            <div
+              v-if="viewModeOpen"
+              class="dropdown__menu"
+              role="menu"
+              data-tb-menu
+              :style="floatStyle"
+              @keydown="onMenuKeydown"
+              @click="onDropdownMenuClick"
+            >
+              <button
+                v-for="m in segModes"
+                :key="m.mode"
+                class="dropdown__item dropdown__item--single"
+                role="menuitemradio"
+                :aria-checked="settings.viewMode === m.mode"
+                :class="{ 'is-active': settings.viewMode === m.mode }"
+                tabindex="-1"
+                @mousedown.prevent="pickCompactViewMode(m.mode)"
+              >
+                <span class="dropdown__check">{{ settings.viewMode === m.mode ? '✓' : '' }}</span>
+                <span class="dropdown__name">{{ t(m.label) }}</span>
+              </button>
+            </div>
+          </Teleport>
         </div>
 
         <div class="toolbar__actions">
@@ -1939,11 +2080,12 @@ onBeforeUnmount(() => {
   margin-right: 2px;
 }
 .toolbar__tabs {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 160px;
+  min-width: clamp(64px, 18vw, 120px);
   height: 100%;
   display: flex;
   align-items: center;
+  overflow: hidden;
 }
 .toolbar__doc-title {
   font-size: 13px;
@@ -2166,12 +2308,61 @@ onBeforeUnmount(() => {
   outline: none;
   box-shadow: var(--ring);
 }
-/* The switch needs ~180px; below ~640px it moves into "More". */
-.toolbar--narrow .seg {
+/* The switch needs ~240px; below 1060px collapse to a compact dropdown pill
+   so the multi-tab strip keeps generous room. Below 600px it moves into "More". */
+.seg-compact {
+  display: none;
+  margin: 0 2px;
+}
+.seg-compact__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--fill-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.seg-compact__btn:hover,
+.seg-compact__btn.active {
+  background: var(--fill-2);
+}
+.seg-compact__caret {
+  font-size: 10px;
+  opacity: 0.72;
+}
+.toolbar__narrow-tabs {
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+.dropdown__tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.toolbar--narrow .seg,
+.toolbar--narrow .seg-compact {
   display: none;
 }
-/* 601–1023 px (iPad portrait and narrow desktop windows): trim the view-mode
-   switch so the document tabs / current-document switcher keep their room. */
+@media (max-width: 1060px) {
+  .seg {
+    display: none;
+  }
+  .seg-compact {
+    display: inline-flex;
+  }
+}
+/* 601–1023 px (iPad portrait and narrow desktop windows): keep thumb math accurate
+   if `.seg` is ever rendered and ensure tabs remain prioritized. */
 @media (min-width: 601px) and (max-width: 1023px) {
   .seg {
     margin: 0 2px;
@@ -2181,7 +2372,7 @@ onBeforeUnmount(() => {
     top: 2px;
     bottom: 2px;
     left: 2px;
-    width: calc((100% - 4px) / 4);
+    width: calc((100% - 4px) / var(--seg-n, 5));
   }
   .seg__btn {
     padding: 0 8px;

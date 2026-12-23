@@ -90,7 +90,7 @@ import {
 } from '../lib/cm-line-boundary';
 import { activeParagraphLines, lineAt } from '../lib/focus-paragraph';
 import { transformCase, nextCaseInCycle, caseTargetRange, type CaseMode } from '../lib/text-case';
-import { applyFormat, applyHighlightColor, FORMAT_KINDS, listIndentEdit, type FormatKind } from '../lib/md-format';
+import { applyFormat, applyHighlightColor, applyTextColor, FORMAT_KINDS, listIndentEdit, type FormatKind } from '../lib/md-format';
 import { useFormatHints } from '../composables/useFormatHints';
 import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore, buildEditorFontStack, themeFamily } from '../stores/settings';
@@ -5851,7 +5851,14 @@ const fontSizeTheme = (
       paddingBottom: `${paraPadEm}em`,
       '--cm-line-para-pad': `${paraPadEm}em`,
     },
-    '.cm-content': { padding: '20px 32px 30vh', caretColor: 'var(--accent)' },
+    '.cm-content': {
+      padding: '20px 32px 30vh',
+      caretColor: 'var(--accent)',
+      letterSpacing: 'var(--editor-letter-spacing, 0.02em)',
+    },
+    '.cm-content .cm-md-fenced-line, .cm-content .cm-md-code, .cm-content .cm-md-math-inline, .cm-content .katex': {
+      letterSpacing: '0',
+    },
     // #780 — When line wrapping is enabled, cap `.cm-content` to the scroller
     // viewport width so wide block widgets (e.g. multi-column tables) can never
     // pin CodeMirror's inline `flex-basis` past the pane or break responsive resize.
@@ -6516,7 +6523,9 @@ function applyFormatKind(kind: FormatKind, color?: string) {
     const edit =
       kind === 'highlight' && color !== undefined
         ? applyHighlightColor(docStr, sel.from, sel.to, color)
-        : applyFormat(docStr, sel.from, sel.to, kind);
+        : kind === 'textColor' && color !== undefined
+          ? applyTextColor(docStr, sel.from, sel.to, color)
+          : applyFormat(docStr, sel.from, sel.to, kind);
     view.dispatch({
       changes: { from: edit.from, to: edit.to, insert: edit.insert },
       selection: { anchor: edit.selFrom, head: edit.selTo },
@@ -6534,7 +6543,9 @@ function applyFormatKind(kind: FormatKind, color?: string) {
   const edit =
     kind === 'highlight' && color !== undefined
       ? applyHighlightColor(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, color)
-      : applyFormat(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, kind);
+      : kind === 'textColor' && color !== undefined
+        ? applyTextColor(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, color)
+        : applyFormat(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0, kind);
   const value = el.value.slice(0, edit.from) + edit.insert + el.value.slice(edit.to);
   recordPlainHistory();
   if (plainLiveEnabled.value) {
@@ -10027,6 +10038,7 @@ const cls = computed(() => ({
   font-family: var(--plain-editor-font-family, var(--font-editor, var(--font-ui)));
   font-size: var(--plain-editor-font-size, 16px);
   line-height: var(--plain-editor-line-height, var(--editor-line-height, 1.8));
+  letter-spacing: var(--editor-letter-spacing, 0.02em);
   tab-size: 2;
   white-space: pre;
   overflow: auto;
@@ -10104,6 +10116,25 @@ const cls = computed(() => ({
   font-family: var(--plain-editor-font-family, var(--font-editor, var(--font-ui)));
   font-size: var(--plain-editor-font-size, 16px);
   line-height: var(--plain-editor-line-height, var(--editor-line-height, 1.8));
+  letter-spacing: var(--editor-letter-spacing, 0.02em);
+}
+.plain-block-editor :deep(code),
+.plain-block-editor :deep(pre),
+.plain-block-editor :deep(.katex) {
+  letter-spacing: 0;
+}
+/* Narrow desktop / side-column windows: reclaim horizontal padding only so
+   vertical gutter alignment (`.plain-gutter`) and typewriter padding stay intact. */
+@media (max-width: 640px) {
+  .cm-host :deep(.cm-editor .cm-content) {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
+  .plain-block-editor,
+  .plain-editor {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
 }
 .plain-block-editor--line-numbers {
   padding-left: 56px;
@@ -10510,6 +10541,7 @@ const cls = computed(() => ({
   font-family: var(--font-mono);
   font-size: 0.8125em;
   line-height: 1.6;
+  letter-spacing: 0;
   padding: 14px 16px;
   border-radius: var(--r-lg);
   box-sizing: border-box;
@@ -10541,6 +10573,7 @@ const cls = computed(() => ({
   font-family: var(--font-mono);
   font-size: 0.8125em;
   line-height: 1.6;
+  letter-spacing: 0;
   padding: 14px 16px 28px 16px;
   border-radius: var(--r-lg);
   box-sizing: border-box;

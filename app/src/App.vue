@@ -903,6 +903,10 @@ watchEffect(() => {
     '--paragraph-spacing',
     `${settings.paragraphSpacing ?? 0.9}em`,
   );
+  document.documentElement.style.setProperty(
+    '--editor-letter-spacing',
+    `${settings.letterSpacing ?? 0.02}em`,
+  );
   // #684 — Unified alignment CSS variables for images, diagrams, and display math
   // across Live Edit, Preview, and Reading modes.
   const ma = settings.editorMediaAlign || 'left';
@@ -2065,6 +2069,11 @@ onMounted(async () => {
     tiles.initDefault(tabs.tabs[0].id);
   }
   tiles.syncActiveTab();
+  // Desktop cold-start in a narrow window (< 600px): land straight on the active
+  // editor after session/initial tabs are ready so body text is immediately readable.
+  if (!isMobile() && isNarrow.value && tabs.activeTab) {
+    phone.show('editor');
+  }
 
   // Window close. Rust intercepts the close of every editor window and names
   // the one being closed in the payload — the event reaches every window, and
@@ -2674,6 +2683,24 @@ watch(isNarrow, (narrow, wasNarrow) => {
     if (showRightSidebar.value) {
       settings.toggleRightSidebar();
     }
+  }
+});
+// Desktop narrow-window continuity: when a desktop user drags the window narrower
+// than 600px, keep the active document body visible in the editor instead of
+// flipping to the phone home list, and temporarily hide the right sidebar without
+// permanently erasing the user's preference once they widen the window back.
+let autoHidRightSidebarInNarrow = false;
+watch(isNarrow, (narrow, wasNarrow) => {
+  if (isMobile() || wasNarrow === undefined || narrow === wasNarrow) return;
+  if (!wasNarrow && narrow) {
+    if (tabs.activeTab) phone.show('editor');
+    if (showRightSidebar.value) {
+      autoHidRightSidebarInNarrow = true;
+      settings.toggleRightSidebar();
+    }
+  } else if (wasNarrow && !narrow && autoHidRightSidebarInNarrow) {
+    autoHidRightSidebarInNarrow = false;
+    if (!showRightSidebar.value) settings.toggleRightSidebar();
   }
 });
 // Opening or switching to a note is what moves a phone to the editor — but

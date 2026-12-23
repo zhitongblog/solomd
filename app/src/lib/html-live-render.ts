@@ -128,6 +128,7 @@ export type LiveInlineHtmlKind =
   | 'underline'
   | 'strike'
   | 'mark'
+  | 'span'
   | 'sub'
   | 'sup'
   | 'code'
@@ -145,22 +146,29 @@ export interface LiveInlineHtmlSpan {
   textColor?: string;
 }
 
-const SAFE_CSS_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|rgba?\([^;{}<>]+\)|hsla?\([^;{}<>]+\)|var\(--[a-zA-Z0-9_-]+\)|[a-zA-Z]{3,20})$/;
+export const SAFE_CSS_COLOR_RE =
+  /^(?:#[0-9a-fA-F]{3,8}|rgba?\([0-9.,%\s/]+\)|hsla?\([0-9.,%\s/a-zA-Z]+\)|var\(--[a-zA-Z0-9_-]+\)|[a-zA-Z]{3,20})$/;
 
 function extractInlineMarkColors(openTag: string): { bgColor?: string; textColor?: string } {
-  const styleMatch = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(openTag);
-  const styleVal = (styleMatch?.[1] ?? styleMatch?.[2] ?? '').trim();
-  if (!styleVal) return {};
   let bgColor: string | undefined;
   let textColor: string | undefined;
-  for (const decl of styleVal.split(';')) {
-    const colon = decl.indexOf(':');
-    if (colon < 0) continue;
-    const prop = decl.slice(0, colon).trim().toLowerCase();
-    const val = decl.slice(colon + 1).trim();
-    if (!SAFE_CSS_COLOR_RE.test(val)) continue;
-    if (prop === 'background-color' || prop === 'background') bgColor = val;
-    else if (prop === 'color') textColor = val;
+  const styleMatch = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(openTag);
+  const styleVal = (styleMatch?.[1] ?? styleMatch?.[2] ?? '').trim();
+  if (styleVal) {
+    for (const decl of styleVal.split(';')) {
+      const colon = decl.indexOf(':');
+      if (colon < 0) continue;
+      const prop = decl.slice(0, colon).trim().toLowerCase();
+      const val = decl.slice(colon + 1).trim();
+      if (!SAFE_CSS_COLOR_RE.test(val)) continue;
+      if (prop === 'background-color' || prop === 'background') bgColor = val;
+      else if (prop === 'color') textColor = val;
+    }
+  }
+  if (!textColor && /^<font\b/i.test(openTag)) {
+    const colorAttr = /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(openTag);
+    const val = (colorAttr?.[1] ?? colorAttr?.[2] ?? colorAttr?.[3] ?? '').trim();
+    if (val && SAFE_CSS_COLOR_RE.test(val)) textColor = val;
   }
   return { ...(bgColor ? { bgColor } : {}), ...(textColor ? { textColor } : {}) };
 }
@@ -174,6 +182,8 @@ const INLINE_TAG_KIND: Record<string, LiveInlineHtmlKind> = {
   s: 'strike',
   del: 'strike',
   mark: 'mark',
+  span: 'span',
+  font: 'span',
   sub: 'sub',
   sup: 'sup',
   code: 'code',
@@ -181,7 +191,7 @@ const INLINE_TAG_KIND: Record<string, LiveInlineHtmlKind> = {
 };
 
 const INLINE_PAIR_RE =
-  /<(strong|b|em|i|u|s|del|mark|sub|sup|code|kbd)\b[^>]*>(.*?)<\/\1\s*>/gi;
+  /<(strong|b|em|i|u|s|del|mark|span|font|sub|sup|code|kbd)\b[^>]*>(.*?)<\/\1\s*>/gi;
 
 /** Find paired inline HTML formatting tags that begin and end on one line. */
 export function findInlineHtmlSpans(line: string): LiveInlineHtmlSpan[] {
@@ -190,13 +200,29 @@ export function findInlineHtmlSpans(line: string): LiveInlineHtmlSpan[] {
   let match: RegExpExecArray | null;
   while ((match = INLINE_PAIR_RE.exec(line)) !== null) {
     const whole = match[0];
+    const tagLower = match[1].toLowerCase();
     const openToInMatch = whole.indexOf('>') + 1;
     const closeFromInMatch = whole.toLowerCase().lastIndexOf('</');
     const openFrom = match.index;
     const openTo = openFrom + openToInMatch;
     const closeFrom = openFrom + closeFromInMatch;
-    const kind = INLINE_TAG_KIND[match[1].toLowerCase()];
-    const colors = kind === 'mark' ? extractInlineMarkColors(whole.slice(0, openToInMatch)) : {};
+    // If an outer tag (e.g. `<span class="badge">outer <span style="color:...">inner</span></span>`)
+    // contains a nested opening tag of the same name before this closing tag, jump to the inner
+    // opening tag so the inner colored span is matched instead of being swallowed.
+    const innerContent = whole.slice(openToInMatch, closeFromInMatch);
+    const nestedOpen = new RegExp(`<${tagLower}\\b`, 'i').exec(innerContent);
+    if (nestedOpen) {
+      INLINE_PAIR_RE.lastIndex = openTo + nestedOpen.index;
+      continue;
+    }
+    const kind = INLINE_TAG_KIND[tagLower];
+    const colors =
+      kind === 'mark' || kind === 'span'
+        ? extractInlineMarkColors(whole.slice(0, openToInMatch))
+        : {};
+    // Only collapse `<span>` / `<font>` in Live Edit when it actually carries a safe color style
+    // so structural or custom class spans stay untouched.
+    if (kind === 'span' && !colors.textColor && !colors.bgColor) continue;
     spans.push({
       kind,
       openFrom,

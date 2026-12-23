@@ -532,7 +532,7 @@ import {
   TLDRAW_DEFAULT_HEIGHT,
   type BoardThemeTokens,
 } from './tldraw-board';
-import { applyFormat, applyHighlightColor, type FormatKind } from './md-format';
+import { applyFormat, applyHighlightColor, applyTextColor, type FormatKind } from './md-format';
 import {
   isEmptyClipboardEvent,
   getPlainTextFromClipboardData,
@@ -1187,6 +1187,7 @@ const INLINE_TABLE_FORMATS: ReadonlySet<FormatKind> = new Set([
   'strike',
   'code',
   'highlight',
+  'textColor',
   'underline',
   'link',
 ]);
@@ -1216,7 +1217,9 @@ export function applyFormatToActiveTableCell(
   const edit =
     kind === 'highlight' && color !== undefined
       ? applyHighlightColor(offsets.text, offsets.from, offsets.to, color)
-      : applyFormat(offsets.text, offsets.from, offsets.to, kind);
+      : kind === 'textColor' && color !== undefined
+        ? applyTextColor(offsets.text, offsets.from, offsets.to, color)
+        : applyFormat(offsets.text, offsets.from, offsets.to, kind);
   const nextText = offsets.text.slice(0, edit.from) + edit.insert + offsets.text.slice(edit.to);
   setCellTextAndSelection(cell, nextText, edit.selFrom, edit.selTo);
   cell.focus();

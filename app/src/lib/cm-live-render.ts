@@ -139,6 +139,15 @@ function inlineHtmlMark(kind: LiveInlineHtmlKind, bgColor?: string, textColor?: 
       }
       return htmlMarkMark;
     }
+    case 'span': {
+      const styles: string[] = [];
+      if (textColor) styles.push(`color: ${textColor}`);
+      if (bgColor) styles.push(`background-color: ${bgColor}`);
+      return Decoration.mark({
+        class: 'cm-md-html-span',
+        attributes: { style: styles.join('; ') },
+      });
+    }
     case 'sub': return htmlSubMark;
     case 'sup': return htmlSupMark;
     case 'code': return codeMark;
@@ -1824,6 +1833,7 @@ const liveEditTheme = EditorView.theme({
 
   '.cm-md-strong': { fontWeight: '700', color: 'var(--md-strong)' },
   '.cm-md-em': { fontStyle: 'italic', color: 'var(--md-em)' },
+  '.cm-md-html-span .cm-md-strong, .cm-md-html-span .cm-md-em': { color: 'inherit' },
   '.cm-md-strike': { textDecoration: 'line-through', color: 'var(--text-muted)' },
   '.cm-md-html-u': { textDecoration: 'underline' },
   '.cm-md-html-mark': {

@@ -174,6 +174,7 @@ export const ko: I18n = {
     segPreview: "미리보기",
     segMindmap: "마인드맵",
     viewModes: "보기 모드",
+    switchTabs: "탭 전환",
     more: "더 보기",
     insert: "삽입",
     recent: "최근",
@@ -493,6 +494,7 @@ export const ko: I18n = {
     fontSize: '에디터 글꼴 크기',
     lineHeight: '줄 높이',
     paragraphSpacing: '단락 간격',
+    letterSpacing: '자간',
     uiFontSize: 'UI 글꼴 크기',
     globalZoom: '전체 확대/축소',
     globalZoomHint: '앱 전체 — 편집기, 미리보기, UI를 축척. 고해상도 화면에 유용. 단축키: ⌘+ / ⌘− / ⌘0.',
@@ -2263,6 +2265,7 @@ export const ko: I18n = {
       underline: "밑줄",
       strike: "취소선",
       highlight: "형광펜 강조",
+      textColor: '글자 색상',
       superscript: "위 첨자",
       subscript: "아래 첨자",
       code: "인라인 코드",
@@ -2511,6 +2514,9 @@ export const ko: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: '글자 색상',
+    textColorClear: '글자 색상 지우기',
+    textColorCustom: "사용자 지정 글자색",
     label: "서식",
     heading: "제목",
     headingTip: "제목 — 수준 선택",

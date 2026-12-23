@@ -128,6 +128,7 @@ export interface MarkmapNode {
 function stripInlineMarkdown(raw: string): string {
   return raw
     .trim()
+    .replace(/<\/?(?:span|font|mark|u|sub|sup|b|strong|i|em|s|del|kbd)\b[^>]*>/gi, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
     .replace(/\*([^*]+)\*/g, '$1')
     .replace(/`([^`]+)`/g, '$1')

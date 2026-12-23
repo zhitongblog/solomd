@@ -174,6 +174,7 @@ export const de: I18n = {
     segPreview: "Vorschau",
     segMindmap: "Mindmap",
     viewModes: "Ansichtsmodus",
+    switchTabs: "Tabs wechseln",
     more: "Mehr",
     insert: "Einfügen",
     recent: "Zuletzt",
@@ -493,6 +494,7 @@ export const de: I18n = {
     fontSize: 'Schriftgröße im Editor',
     lineHeight: 'Zeilenhöhe',
     paragraphSpacing: 'Absatzabstand',
+    letterSpacing: 'Zeichenabstand',
     uiFontSize: 'Schriftgröße der Oberfläche',
     globalZoom: 'Globaler Zoom',
     globalZoomHint: 'Skaliert die gesamte App — Editor, Vorschau und Oberfläche. Nützlich auf HiDPI-Bildschirmen. Tastatur: ⌘+ / ⌘− / ⌘0.',
@@ -2263,6 +2265,7 @@ export const de: I18n = {
       underline: "Unterstrichen",
       strike: "Durchgestrichen",
       highlight: "Hervorheben",
+      textColor: 'Textfarbe',
       superscript: "Hochgestellt",
       subscript: "Tiefgestellt",
       code: "Inline-Code",
@@ -2511,6 +2514,9 @@ export const de: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: 'Textfarbe',
+    textColorClear: 'Textfarbe entfernen',
+    textColorCustom: "Benutzerdefinierte Textfarbe",
     label: "Formatierung",
     heading: "Überschrift",
     headingTip: "Überschrift — Ebene wählen",

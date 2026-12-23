@@ -174,6 +174,7 @@ export const tr: I18n = {
     segPreview: "Önizleme",
     segMindmap: "Zihin Haritası",
     viewModes: "Görünüm modu",
+    switchTabs: "Sekme değiştir",
     more: "Daha fazla",
     insert: "Ekle",
     recent: "Son",
@@ -493,6 +494,7 @@ export const tr: I18n = {
     fontSize: 'Düzenleyici Yazı Boyutu',
     lineHeight: 'Satır Yüksekliği',
     paragraphSpacing: 'Paragraf Aralığı',
+    letterSpacing: 'Harf Aralığı',
     uiFontSize: 'Arayüz Yazı Boyutu',
     globalZoom: 'Genel Yakınlaştırma',
     globalZoomHint: 'Tüm uygulamayı ölçeklendirir — editör, önizleme ve arayüz. Yüksek DPI ekranlarda kullanışlı. Klavye: ⌘+ / ⌘− / ⌘0.',
@@ -2280,6 +2282,7 @@ export const tr: I18n = {
       underline: "Altı çizili",
       strike: "Üstü çizili",
       highlight: "Vurgula",
+      textColor: 'Metin Rengi',
       superscript: "Üst simge",
       subscript: "Alt simge",
       code: "Satır içi kod",
@@ -2528,6 +2531,9 @@ export const tr: I18n = {
   },
   // 5.0 — selection bubble + touch keyboard bar
   formatBar: {
+    textColor: 'Metin Rengi',
+    textColorClear: 'Metin rengini temizle',
+    textColorCustom: "Özel metin rengi",
     label: "Biçimlendirme",
     heading: "Başlık",
     headingTip: "Başlık — düzey seç",
