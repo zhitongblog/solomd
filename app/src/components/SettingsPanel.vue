@@ -18,6 +18,7 @@ import { winTitleBar } from '../lib/chrome';
 import { quickCaptureError } from '../lib/quick-capture-status';
 import { previewGithubImagePath } from '../lib/image-upload';
 import PluginsV2Section from './PluginsV2Section.vue';
+import type { MermaidRenderStyle } from '../lib/mermaid-lazy';
 
 function openToolbarCustomize() {
   // #644 — Close Settings first so ToolbarCustomizeModal (same DsModal z-index,
@@ -1529,6 +1530,17 @@ function onSelectPdfFont(v: string) {
           >
             <option v-for="th in themeOptions(t)" :key="th.value" :value="th.value">{{ th.label }}</option>
           </select>
+          <div style="margin-top:10px;">
+            <label style="display:block;margin-bottom:4px;">{{ t('settings.mermaidStyle') }}</label>
+            <select
+              :value="settings.mermaidStyle"
+              @change="settings.setMermaidStyle(($event.target as HTMLSelectElement).value as MermaidRenderStyle)"
+            >
+              <option value="soft">{{ t('settings.mermaidStyleSoft') }}</option>
+              <option value="sharp">{{ t('settings.mermaidStyleSharp') }}</option>
+              <option value="native">{{ t('settings.mermaidStyleNative') }}</option>
+            </select>
+          </div>
           <div class="settings__custom-colors" style="display:flex;align-items:center;gap:12px;margin-top:8px;flex-wrap:wrap;font-size:12px;">
             <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
               <span>{{ settings.language === 'zh' ? '背景色' : 'Background' }}</span>

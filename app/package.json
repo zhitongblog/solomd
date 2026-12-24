@@ -63,6 +63,7 @@
     "markdown-it-mark": "^4.0.0",
     "mermaid": "^11.14.0",
     "opencc-js": "^1.0.5",
+    "pele": "^1.13.0",
     "pinia": "^3.0.4",
     "pinyin-pro": "^3.28.0",
     "prettier": "^3.8.3",

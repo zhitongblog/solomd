@@ -467,6 +467,8 @@ async function processMermaid() {
         if (pre.dataset.sourceLine) {
           err.dataset.sourceLine = pre.dataset.sourceLine;
         }
+        // 保存原始源码，切换 Mermaid 渲染风格/引擎后可自动重试恢复
+        err.dataset.mermaidSource = code;
         err.textContent = `Mermaid error: ${result.error ?? 'unknown error'}`;
         pre.replaceWith(err);
       }
@@ -709,9 +711,13 @@ async function processWhiteboards() {
 // on screen were drawn for the old theme and processMermaid skips them, so put
 // their source back as a fence first and let it render them again (#354).
 // A note with no diagrams still never loads the renderer.
-watch(() => settings.theme, () => {
+watch(() => [settings.theme, settings.mermaidStyle], () => {
   if (host.value) {
-    for (const wrap of Array.from(host.value.querySelectorAll<HTMLElement>('.mermaid-block[data-mermaid-source]'))) {
+    for (const wrap of Array.from(
+      host.value.querySelectorAll<HTMLElement>(
+        '.mermaid-block[data-mermaid-source], .mermaid-error[data-mermaid-source]',
+      ),
+    )) {
       const pre = document.createElement('pre');
       const code = document.createElement('code');
       code.className = 'language-mermaid';
