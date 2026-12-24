@@ -11,6 +11,7 @@
 
 import {
   buildMarkmapEdgePath,
+  contrastTextForHex,
   markmapThemeById,
   type MarkmapLayout,
   type MarkmapLayoutMode,
@@ -1151,6 +1152,8 @@ export function renderNoteMindmapSvg(
     layout: opts.layout,
     theme: opts.theme,
   });
+  const palette = markmapThemeById(opts.theme);
+  const isSolid = Boolean(palette.solid);
   const fg = opts.dark ? '#e5e7eb' : '#1f2937';
   const bg = opts.dark ? '#1e1e1e' : '#ffffff';
   const esc = (s: string) =>
@@ -1170,13 +1173,14 @@ export function renderNoteMindmapSvg(
   const nodeMarkup = items
     .map(({ layout: n }) => {
       const rx = n.depth === 0 ? 8 : 6;
-      const fillOpacity = n.depth === 0 ? '0.18' : '0.10';
+      const fillOpacity = isSolid ? '1' : n.depth === 0 ? '0.18' : '0.10';
+      const textFill = isSolid ? contrastTextForHex(n.color) : fg;
       const fontWeight = n.depth === 0 ? '600' : '500';
       const fontSize = n.depth === 0 ? 14 : n.depth === 1 ? 13 : 12;
       const textY = Math.round(n.y + n.height / 2 + fontSize * 0.35);
       return [
         `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${rx}" fill="${n.color}" fill-opacity="${fillOpacity}" stroke="${n.color}" stroke-width="${n.depth === 0 ? 1.8 : 1.3}"/>`,
-        `<text x="${n.x + 12}" y="${textY}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${fontSize}" font-weight="${fontWeight}" fill="${fg}">${esc(n.label)}</text>`,
+        `<text x="${n.x + 12}" y="${textY}" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textFill}">${esc(n.label)}</text>`,
       ].join('');
     })
     .join('\n  ');

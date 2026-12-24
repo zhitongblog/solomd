@@ -7,7 +7,18 @@
  */
 
 export type MarkmapLayoutMode = 'right' | 'balanced' | 'org';
-export type MarkmapThemeId = 'default' | 'ocean' | 'forest' | 'sunset' | 'mono';
+export type MarkmapThemeId =
+  | 'default'
+  | 'ocean'
+  | 'forest'
+  | 'sunset'
+  | 'mono'
+  | 'moss'
+  | 'twilight'
+  | 'crimson'
+  | 'bauhaus'
+  | 'macaron'
+  | 'vivid';
 
 export interface MarkmapMeta {
   layout: MarkmapLayoutMode;
@@ -20,6 +31,8 @@ export interface MarkmapThemeDef {
   labelEn: string;
   rootColor: string;
   branches: readonly string[];
+  /** #955 — Render nodes as high-contrast solid color blocks with auto-computed text contrast. */
+  solid?: boolean;
 }
 
 export const MARKMAP_THEMES: readonly MarkmapThemeDef[] = [
@@ -58,10 +71,94 @@ export const MARKMAP_THEMES: readonly MarkmapThemeDef[] = [
     rootColor: '#334155',
     branches: ['#475569', '#64748b', '#334155', '#6b7280', '#4b5563', '#52525b'],
   },
+  {
+    id: 'moss',
+    labelZh: '苔藓森林',
+    labelEn: 'Moss Forest',
+    rootColor: '#265834',
+    branches: ['#579360', '#656d4a', '#b6ad90', '#265834', '#1f2b1d', '#87986a'],
+    solid: true,
+  },
+  {
+    id: 'twilight',
+    labelZh: '珊瑚暮蓝',
+    labelEn: 'Coral Twilight',
+    rootColor: '#191959',
+    branches: ['#ff7b31', '#4a51d9', '#8cb5ff', '#ffabaa', '#191959', '#6c63ff'],
+    solid: true,
+  },
+  {
+    id: 'crimson',
+    labelZh: '红蓝古典',
+    labelEn: 'Classic Crimson',
+    rootColor: '#363026',
+    branches: ['#4e60ef', '#eb4758', '#aa0e1d', '#d9a441', '#363026', '#7a5c58'],
+    solid: true,
+  },
+  {
+    id: 'bauhaus',
+    labelZh: '包豪斯',
+    labelEn: 'Bauhaus',
+    rootColor: '#18181b',
+    branches: ['#f22816', '#f2b807', '#233ed9', '#18181b', '#e5e7eb', '#d97706'],
+    solid: true,
+  },
+  {
+    id: 'macaron',
+    labelZh: '马卡龙',
+    labelEn: 'Pastel Macaron',
+    rootColor: '#ff6b6b',
+    branches: ['#ff6b6b', '#ff9f69', '#97d3b6', '#88e2d7', '#6fd0f9', '#e18bee'],
+    solid: true,
+  },
+  {
+    id: 'vivid',
+    labelZh: '活力彩虹',
+    labelEn: 'Vivid Rainbow',
+    rootColor: '#486aff',
+    branches: ['#f3d321', '#00bc7b', '#f6a04d', '#f9423a', '#486aff', '#4d49be'],
+    solid: true,
+  },
 ];
+
+export function isValidMarkmapThemeId(value: string | null | undefined): value is MarkmapThemeId {
+  if (!value) return false;
+  return MARKMAP_THEMES.some((t) => t.id === value);
+}
 
 export function markmapThemeById(id: string | undefined): MarkmapThemeDef {
   return MARKMAP_THEMES.find((t) => t.id === id) ?? MARKMAP_THEMES[0];
+}
+
+/**
+ * #955 — Compute WCAG 2.1 highest-contrast foreground (`#111827` or `#ffffff`)
+ * for any 3- or 6-digit hex background color.
+ */
+export function contrastTextForHex(hex: string): '#111827' | '#ffffff' {
+  const clean = String(hex || '').trim().replace(/^#/, '');
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (/^[0-9a-fA-F]{3}$/.test(clean)) {
+    r = parseInt(clean[0] + clean[0], 16);
+    g = parseInt(clean[1] + clean[1], 16);
+    b = parseInt(clean[2] + clean[2], 16);
+  } else if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    r = parseInt(clean.slice(0, 2), 16);
+    g = parseInt(clean.slice(2, 4), 16);
+    b = parseInt(clean.slice(4, 6), 16);
+  } else {
+    return '#ffffff';
+  }
+  const toLinear = (c: number): number => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  const contrastWhite = 1.05 / (lum + 0.05);
+  // #111827 relative luminance is ~0.008568
+  const contrastDark = (lum + 0.05) / (0.008568 + 0.05);
+  return contrastDark > contrastWhite ? '#111827' : '#ffffff';
 }
 
 /**
@@ -80,10 +177,7 @@ export function parseMarkmapMeta(source: string): MarkmapMeta {
       const v = kv[2].toLowerCase();
       if (k === 'layout' && (v === 'right' || v === 'balanced' || v === 'org')) {
         layout = v;
-      } else if (
-        k === 'theme' &&
-        (v === 'default' || v === 'ocean' || v === 'forest' || v === 'sunset' || v === 'mono')
-      ) {
+      } else if (k === 'theme' && isValidMarkmapThemeId(v)) {
         theme = v;
       }
     }
@@ -506,6 +600,8 @@ export function renderMarkmapSvg(
   collapsedKeys?: ReadonlySet<string>,
 ): string {
   const meta = parseMarkmapMeta(source);
+  const palette = markmapThemeById(meta.theme);
+  const isSolid = Boolean(palette.solid);
   const layout = layoutMarkmapTree(parseMarkmapTree(source), {
     ...meta,
     collapsedKeys,
@@ -529,14 +625,15 @@ export function renderMarkmapSvg(
     const fontSize = n.depth === 0 ? 14 : n.depth === 1 ? 13 : 12;
     const fontWeight = n.depth <= 1 ? '600' : '500';
     const rx = n.depth === 0 ? 8 : 6;
-    const fillOpacity = n.depth === 0 ? '0.16' : '0.10';
+    const fillOpacity = isSolid ? '1' : n.depth === 0 ? '0.16' : '0.10';
+    const textFill = isSolid ? contrastTextForHex(n.color) : 'currentColor';
     const textX = Math.round(n.x + n.width / 2);
     const textY = Math.round(n.y + n.height / 2 + fontSize * 0.35);
 
     nodes.push(
       `<g class="solomd-markmap__node" transform="translate(0,0)">` +
         `<rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="${rx}" fill="${n.color}" fill-opacity="${fillOpacity}" stroke="${n.color}" stroke-width="1.5" />` +
-        `<text x="${textX}" y="${textY}" text-anchor="middle" font-size="${fontSize}" font-weight="${fontWeight}" fill="currentColor" style="font-family: var(--content-font-family, system-ui, sans-serif);">${escapeXml(n.label)}</text>` +
+        `<text x="${textX}" y="${textY}" text-anchor="middle" font-size="${fontSize}" font-weight="${fontWeight}" fill="${textFill}" style="font-family: var(--content-font-family, system-ui, sans-serif);">${escapeXml(n.label)}</text>` +
       `</g>`,
     );
   }

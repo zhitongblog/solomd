@@ -37,6 +37,8 @@ const props = withDefaults(
     zoom: number;
     zoomResetTitle?: string;
     showGrid: boolean;
+    showEmojiPanel?: boolean;
+    canRemoveIcon?: boolean;
   }>(),
   {
     title: '',
@@ -49,6 +51,8 @@ const props = withDefaults(
     canUndo: false,
     canRedo: false,
     zoomResetTitle: '',
+    showEmojiPanel: false,
+    canRemoveIcon: false,
   },
 );
 
@@ -71,6 +75,8 @@ const emit = defineEmits<{
   (e: 'zoom-in'): void;
   (e: 'fit'): void;
   (e: 'update:showGrid', show: boolean): void;
+  (e: 'update:showEmojiPanel', show: boolean): void;
+  (e: 'remove-icon'): void;
   (e: 'copy-image'): void;
   (e: 'export-svg'): void;
   (e: 'export-png'): void;
@@ -147,6 +153,10 @@ const labels = computed(() =>
         fit: '适应窗口',
         grid: '网格',
         gridTip: '显示/隐藏画布网格',
+        emojiPanel: '图标面板',
+        emojiPanelTip: '显示/隐藏节点 Emoji 图标选择面板',
+        removeIcon: '删除图标',
+        removeIconTip: '仅删除选中节点开头的图标',
         copyImage: '复制图片',
         copyImageTip: '复制导图图片到剪贴板',
         exportSvg: '导出 SVG',
@@ -180,6 +190,10 @@ const labels = computed(() =>
         fit: 'Fit to View',
         grid: 'Grid',
         gridTip: 'Toggle canvas grid',
+        emojiPanel: 'Icon Panel',
+        emojiPanelTip: 'Toggle node Emoji icon picker panel',
+        removeIcon: 'Remove Icon',
+        removeIconTip: 'Remove leading icon from selected node',
         copyImage: 'Copy Image',
         copyImageTip: 'Copy mindmap image to clipboard',
         exportSvg: 'Export SVG',
@@ -388,6 +402,28 @@ const labels = computed(() =>
         />
         <span>{{ labels.grid }}</span>
       </label>
+
+      <!-- #947 Emoji icon panel toggle + remove leading icon -->
+      <template v-if="editable">
+        <label class="mm-tb__check" :title="labels.emojiPanelTip">
+          <input
+            type="checkbox"
+            :checked="showEmojiPanel"
+            @change="emit('update:showEmojiPanel', ($event.target as HTMLInputElement).checked)"
+          />
+          <span>{{ labels.emojiPanel }}</span>
+        </label>
+        <button
+          v-if="showEmojiPanel || canRemoveIcon"
+          type="button"
+          class="mm-tb__btn"
+          :disabled="!canRemoveIcon"
+          :title="labels.removeIconTip"
+          @click="emit('remove-icon')"
+        >
+          {{ labels.removeIcon }}
+        </button>
+      </template>
 
       <span class="mm-tb__sep" />
 

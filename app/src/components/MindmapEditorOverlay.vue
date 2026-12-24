@@ -34,7 +34,9 @@ import { isIOS } from '../lib/platform';
 import {
   applyMarkmapMeta,
   buildMarkmapEdgePath,
+  contrastTextForHex,
   layoutMarkmapTree,
+  markmapThemeById,
   parseMarkmapMeta,
   renderMarkmapSvg,
   type MarkmapLayoutMode,
@@ -49,7 +51,14 @@ import {
   writeMindmapShowGrid,
   type MindmapFoldLevel,
 } from '../lib/mindmap-toolbar';
+import {
+  hasLeadingEmoji,
+  prependLeadingEmoji,
+  stripLeadingEmoji,
+} from '../lib/mindmap-emoji';
 import MindmapToolbar from './MindmapToolbar.vue';
+import MindmapFoldPreview, { type MindmapFoldPreviewItem } from './MindmapFoldPreview.vue';
+import MindmapEmojiPanel from './MindmapEmojiPanel.vue';
 import {
   addMarkmapChild,
   addMarkmapChildren,
@@ -108,6 +117,8 @@ const open = ref(false);
 const tree = ref<MarkmapNode>({ label: 'Mindmap', children: [] });
 const layoutMode = ref<MarkmapLayoutMode>('right');
 const themeId = ref<MarkmapThemeId>('default');
+const activeTheme = computed(() => markmapThemeById(themeId.value));
+const showEmojiPanel = ref(false);
 const collapsedKeys = ref<Set<string>>(new Set());
 const activeFoldLevel = ref<MindmapFoldLevel>(null);
 const selectedPath = ref<MindmapPath>([]);
@@ -124,6 +135,120 @@ const redoStack = ref<Array<{ tree: MarkmapNode; selectedPath: MindmapPath }>>([
 const overlayRef = ref<HTMLDivElement | null>(null);
 const canvasRef = ref<HTMLDivElement | null>(null);
 let lastFocusedBeforeOpen: HTMLElement | null = null;
+
+const foldPreview = ref<{
+  open: boolean;
+  anchorX: number;
+  anchorY: number;
+  path: MindmapPath;
+  title: string;
+  totalHidden: number;
+  items: MindmapFoldPreviewItem[];
+}>({ open: false, anchorX: 0, anchorY: 0, path: [], title: '', totalHidden: 0, items: [] });
+let foldPreviewHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearFoldPreviewTimer(): void {
+  if (foldPreviewHideTimer !== null) {
+    clearTimeout(foldPreviewHideTimer);
+    foldPreviewHideTimer = null;
+  }
+}
+
+function hideFoldPreviewImmediate(): void {
+  clearFoldPreviewTimer();
+  foldPreview.value = { open: false, anchorX: 0, anchorY: 0, path: [], title: '', totalHidden: 0, items: [] };
+}
+
+function scheduleHideFoldPreview(): void {
+  clearFoldPreviewTimer();
+  foldPreviewHideTimer = setTimeout(() => {
+    foldPreviewHideTimer = null;
+    foldPreview.value = { ...foldPreview.value, open: false };
+  }, 180);
+}
+
+function countMarkmapSubtree(n: MarkmapNode): number {
+  let total = 0;
+  for (const c of n.children) total += 1 + countMarkmapSubtree(c);
+  return total;
+}
+
+function onFoldBadgeEnter(item: RenderedNode, ev: MouseEvent): void {
+  if ((item.node.hiddenCount ?? 0) <= 0) return;
+  const raw = getMarkmapNode(tree.value, item.path);
+  if (!raw || raw.children.length === 0) return;
+  clearFoldPreviewTimer();
+  const rect = (ev.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  foldPreview.value = {
+    open: true,
+    anchorX: rect ? rect.right : ev.clientX,
+    anchorY: rect ? rect.top + rect.height / 2 : ev.clientY,
+    path: [...item.path],
+    title: raw.label,
+    totalHidden: item.node.hiddenCount ?? countMarkmapSubtree(raw),
+    items: raw.children.map((c, idx) => ({
+      id: markmapPathKey([...item.path, idx]),
+      label: c.label,
+      childCount: countMarkmapSubtree(c),
+      color: item.node.color,
+    })),
+  };
+}
+
+function expandPreviewedNode(): void {
+  const path = foldPreview.value.path;
+  hideFoldPreviewImmediate();
+  if (collapsedKeys.value.has(markmapPathKey(path))) {
+    toggleCollapse(path);
+  }
+}
+
+function onSelectPreviewItem(previewItem: MindmapFoldPreviewItem): void {
+  const path = foldPreview.value.path;
+  hideFoldPreviewImmediate();
+  const parentKey = markmapPathKey(path);
+  if (collapsedKeys.value.has(parentKey)) {
+    const next = new Set(collapsedKeys.value);
+    next.delete(parentKey);
+    collapsedKeys.value = next;
+    if (next.size === 0) activeFoldLevel.value = null;
+  }
+  const childPath = previewItem.id
+    .split('.')
+    .filter((s) => s.length > 0)
+    .map((s) => Number(s));
+  if (childPath.length > 0 && childPath.every((n) => Number.isFinite(n))) {
+    setSingleSelection(childPath);
+    scrollSelectedIntoView();
+  }
+}
+
+const selectedRawNode = computed(() => getMarkmapNode(tree.value, selectedPath.value));
+const canRemoveSelectedIcon = computed(() => {
+  const node = selectedRawNode.value;
+  return Boolean(node && hasLeadingEmoji(node.label) && stripLeadingEmoji(node.label).trim().length > 0);
+});
+
+function applyEmojiToSelected(emoji: string): void {
+  if (editingPath.value !== null) commitEdit(true);
+  const node = selectedRawNode.value;
+  if (!node) return;
+  const nextLabel = prependLeadingEmoji(node.label, emoji);
+  const next = updateMarkmapLabel(tree.value, selectedPath.value, nextLabel);
+  if (next !== tree.value) commitTree(next);
+  overlayRef.value?.focus();
+}
+
+function removeLeadingEmojiFromSelected(): void {
+  if (editingPath.value !== null) commitEdit(true);
+  const node = selectedRawNode.value;
+  if (!node) return;
+  const stripped = stripLeadingEmoji(node.label).trim();
+  if (!stripped || stripped === node.label.trim()) return;
+  const next = updateMarkmapLabel(tree.value, selectedPath.value, stripped);
+  if (next !== tree.value) commitTree(next);
+  overlayRef.value?.focus();
+}
 
 let current: { tabId: string; fenceIndex?: number; lastBody: string } | null = null;
 
@@ -150,6 +275,7 @@ function ensureSelectionVisible(): void {
 
 function toggleCollapse(path: MindmapPath, ev?: Event): void {
   ev?.stopPropagation();
+  hideFoldPreviewImmediate();
   const node = getMarkmapNode(tree.value, path);
   if (!node || node.children.length === 0) return;
   const key = markmapPathKey(path);
@@ -163,6 +289,7 @@ function toggleCollapse(path: MindmapPath, ev?: Event): void {
 
 // #952 / #953 — Fold markmap to any depth (1–5 or null = All) without shrinking zoom.
 function foldToLevel(level: MindmapFoldLevel): void {
+  hideFoldPreviewImmediate();
   activeFoldLevel.value = level;
   collapsedKeys.value = collectCollapsedIdsForLevel(tree.value, level, (_n, p) => markmapPathKey(p));
   void nextTick(() => {
@@ -173,6 +300,7 @@ function foldToLevel(level: MindmapFoldLevel): void {
 }
 
 function resetZoomTo100(): void {
+  hideFoldPreviewImmediate();
   zoom.value = 1;
   centerAndFit(false);
   scrollSelectedIntoView();
@@ -233,6 +361,17 @@ function nodeFontSize(n: MarkmapLayoutNode): string {
 function nodeStyleWithPath(n: MarkmapLayoutNode, path: MindmapPath): Record<string, string> {
   const editing =
     editingPath.value !== null && markmapPathKey(editingPath.value) === markmapPathKey(path);
+  if (activeTheme.value.solid) {
+    return {
+      left: `${n.x}px`,
+      top: `${n.y}px`,
+      width: `${editing ? Math.max(n.width, 180) : n.width}px`,
+      height: `${n.height}px`,
+      borderColor: n.color,
+      background: n.color,
+      color: contrastTextForHex(n.color),
+    };
+  }
   return {
     left: `${n.x}px`,
     top: `${n.y}px`,
@@ -306,6 +445,7 @@ function commitTree(nextTree: MarkmapNode, recordUndo = true): void {
 }
 
 function onLayoutChange(next: MarkmapLayoutMode): void {
+  hideFoldPreviewImmediate();
   layoutMode.value = next;
   commitTree(tree.value, false);
   overlayRef.value?.focus();
@@ -319,6 +459,7 @@ function onThemeChange(next: MarkmapThemeId): void {
 }
 
 function undo(): void {
+  hideFoldPreviewImmediate();
   if (editingPath.value !== null) commitEdit(true);
   const prev = undoStack.value.pop();
   if (!prev) return;
@@ -333,6 +474,7 @@ function undo(): void {
 }
 
 function redo(): void {
+  hideFoldPreviewImmediate();
   if (editingPath.value !== null) commitEdit(true);
   const next = redoStack.value.pop();
   if (!next) return;
@@ -379,6 +521,7 @@ function commitEdit(save: boolean): void {
 }
 
 function onEditKeydown(ev: KeyboardEvent): void {
+  if (ev.isComposing || ev.keyCode === 229) return;
   if (ev.key === 'Enter') {
     ev.preventDefault();
     ev.stopPropagation();
@@ -545,6 +688,7 @@ function scrollSelectedIntoView(): void {
 }
 
 function zoomBy(delta: number): void {
+  hideFoldPreviewImmediate();
   const prev = zoom.value;
   const next = Math.min(2.4, Math.max(0.35, Math.round((prev + delta) * 10) / 10));
   if (next === prev) return;
@@ -558,6 +702,7 @@ function zoomBy(delta: number): void {
   zoom.value = next;
 }
 function resetZoom(): void {
+  hideFoldPreviewImmediate();
   centerAndFit(true);
 }
 
@@ -696,6 +841,7 @@ async function exportPng(): Promise<void> {
 
 function onCanvasWheel(e: WheelEvent): void {
   e.preventDefault();
+  hideFoldPreviewImmediate();
   if (e.ctrlKey || e.metaKey) {
     zoomBy(e.deltaY < 0 ? 0.1 : -0.1);
   } else if (e.shiftKey) {
@@ -729,7 +875,11 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopPropagation();
-    close();
+    if (showEmojiPanel.value) {
+      showEmojiPanel.value = false;
+    } else {
+      close();
+    }
     return;
   }
   if (
@@ -856,6 +1006,7 @@ function onPanEnd(): void {
   window.removeEventListener('blur', onPanEnd);
 }
 function onCanvasMouseDown(e: MouseEvent): void {
+  hideFoldPreviewImmediate();
   if ((e.target as HTMLElement | null)?.closest?.('.mm-node')) return;
   if (editingPath.value !== null) commitEdit(true);
   const el = canvasRef.value;
@@ -911,6 +1062,8 @@ function onOpen(e: Event): void {
     clearTimeout(jumpTimer);
     jumpTimer = null;
   }
+  hideFoldPreviewImmediate();
+  showEmojiPanel.value = false;
   showGrid.value = readMindmapShowGrid();
   const meta = parseMarkmapMeta(fresh);
   layoutMode.value = meta.layout;
@@ -939,6 +1092,8 @@ function onOpen(e: Event): void {
 
 function close(): void {
   if (editingPath.value !== null) commitEdit(true);
+  hideFoldPreviewImmediate();
+  showEmojiPanel.value = false;
   open.value = false;
   editingPath.value = null;
   current = null;
@@ -954,6 +1109,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  hideFoldPreviewImmediate();
   if (jumpTimer !== null) {
     clearTimeout(jumpTimer);
     jumpTimer = null;
@@ -983,6 +1139,8 @@ onBeforeUnmount(() => {
       :theme-id="themeId"
       :zoom="zoom"
       :show-grid="showGrid"
+      :show-emoji-panel="showEmojiPanel"
+      :can-remove-icon="canRemoveSelectedIcon"
       @add-child="addChild"
       @add-sibling="addSibling"
       @edit-node="renameSelected"
@@ -999,6 +1157,8 @@ onBeforeUnmount(() => {
       @zoom-in="zoomBy(0.1)"
       @fit="resetZoom"
       @update:show-grid="setShowGrid"
+      @update:show-emoji-panel="showEmojiPanel = $event"
+      @remove-icon="removeLeadingEmojiFromSelected"
       @copy-image="copyAsImage"
       @export-svg="exportSvg"
       @export-png="exportPng"
@@ -1078,6 +1238,8 @@ onBeforeUnmount(() => {
             :title="(item.node.hiddenCount ?? 0) > 0 ? (isZh ? '展开分支' : 'Expand branch') : (isZh ? '折叠分支' : 'Collapse branch')"
             @click.stop="toggleCollapse(item.path, $event)"
             @dblclick.stop
+            @mouseenter="onFoldBadgeEnter(item, $event)"
+            @mouseleave="scheduleHideFoldPreview"
           >
             {{ (item.node.hiddenCount ?? 0) > 0 ? item.node.hiddenCount : '−' }}
           </button>
@@ -1088,7 +1250,30 @@ onBeforeUnmount(() => {
         class="mm-overlay__marquee"
         :style="{ left: `${marquee.x}px`, top: `${marquee.y}px`, width: `${marquee.w}px`, height: `${marquee.h}px` }"
       />
+      <MindmapEmojiPanel
+        :open="showEmojiPanel"
+        :is-zh="isZh"
+        :can-remove-icon="canRemoveSelectedIcon"
+        :selected-label="selectedRawNode?.label"
+        @pick="applyEmojiToSelected"
+        @remove-icon="removeLeadingEmojiFromSelected"
+        @close="showEmojiPanel = false"
+      />
     </div>
+
+    <MindmapFoldPreview
+      :open="foldPreview.open"
+      :anchor-x="foldPreview.anchorX"
+      :anchor-y="foldPreview.anchorY"
+      :title="foldPreview.title"
+      :total-hidden="foldPreview.totalHidden"
+      :items="foldPreview.items"
+      :is-zh="isZh"
+      @mouseenter="clearFoldPreviewTimer"
+      @mouseleave="scheduleHideFoldPreview"
+      @expand="expandPreviewedNode"
+      @select-item="onSelectPreviewItem"
+    />
 
     <div class="mm-overlay__hint">{{ labels.hint }}</div>
   </div>

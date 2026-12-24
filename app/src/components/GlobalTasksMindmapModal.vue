@@ -15,7 +15,12 @@ import {
   type TaskMindmapLayoutMode,
   type TaskMindmapNode,
 } from '../lib/tasks-mindmap';
-import { type MarkmapThemeId } from '../lib/markmap-render';
+import {
+  contrastTextForHex,
+  isValidMarkmapThemeId,
+  markmapThemeById,
+  type MarkmapThemeId,
+} from '../lib/markmap-render';
 import {
   collectCollapsedIdsForLevel,
   isMindmapZh,
@@ -24,6 +29,7 @@ import {
   type MindmapFoldLevel,
 } from '../lib/mindmap-toolbar';
 import MindmapToolbar from './MindmapToolbar.vue';
+import MindmapFoldPreview, { type MindmapFoldPreviewItem } from './MindmapFoldPreview.vue';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
@@ -161,7 +167,7 @@ function loadLayoutMode(): TaskMindmapLayoutMode {
 function loadThemeId(): MarkmapThemeId {
   try {
     const raw = localStorage.getItem(THEME_KEY);
-    if (raw === 'default' || raw === 'ocean' || raw === 'forest' || raw === 'sunset' || raw === 'mono') return raw;
+    if (isValidMarkmapThemeId(raw)) return raw;
   } catch {
     /* ignore */
   }
@@ -170,6 +176,7 @@ function loadThemeId(): MarkmapThemeId {
 
 const layoutMode = ref<TaskMindmapLayoutMode>(loadLayoutMode());
 const themeId = ref<MarkmapThemeId>(loadThemeId());
+const activeTheme = computed(() => markmapThemeById(themeId.value));
 const collapsed = ref<Set<string>>(new Set());
 const activeFoldLevel = ref<MindmapFoldLevel>(null);
 const stageRef = ref<HTMLElement | null>(null);
@@ -179,7 +186,95 @@ const scale = ref(DEFAULT_SCALE);
 const panX = ref(0);
 const panY = ref(0);
 
+const taskNodeById = computed<Map<string, TaskMindmapNode>>(() => {
+  const map = new Map<string, TaskMindmapNode>();
+  const walk = (n: TaskMindmapNode | null) => {
+    if (!n) return;
+    map.set(n.id, n);
+    for (const c of n.children) walk(c);
+  };
+  walk(props.tree);
+  return map;
+});
+
+const foldPreview = ref<{
+  open: boolean;
+  anchorX: number;
+  anchorY: number;
+  nodeId: string;
+  title: string;
+  totalHidden: number;
+  items: MindmapFoldPreviewItem[];
+}>({ open: false, anchorX: 0, anchorY: 0, nodeId: '', title: '', totalHidden: 0, items: [] });
+let foldPreviewHideTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearFoldPreviewTimer() {
+  if (foldPreviewHideTimer !== null) {
+    clearTimeout(foldPreviewHideTimer);
+    foldPreviewHideTimer = null;
+  }
+}
+
+function hideFoldPreviewImmediate() {
+  clearFoldPreviewTimer();
+  foldPreview.value = { open: false, anchorX: 0, anchorY: 0, nodeId: '', title: '', totalHidden: 0, items: [] };
+}
+
+function scheduleHideFoldPreview() {
+  clearFoldPreviewTimer();
+  foldPreviewHideTimer = setTimeout(() => {
+    foldPreviewHideTimer = null;
+    foldPreview.value = { ...foldPreview.value, open: false };
+  }, 180);
+}
+
+function countTaskSubtree(n: TaskMindmapNode): number {
+  let total = 0;
+  for (const c of n.children) total += 1 + countTaskSubtree(c);
+  return total;
+}
+
+function onFoldBadgeEnter(node: LaidOutTaskNode, ev: MouseEvent) {
+  if (!node.collapsed) return;
+  const raw = taskNodeById.value.get(node.id);
+  if (!raw || raw.children.length === 0) return;
+  clearFoldPreviewTimer();
+  const rect = (ev.currentTarget as Element | null)?.getBoundingClientRect();
+  foldPreview.value = {
+    open: true,
+    anchorX: rect ? rect.right : ev.clientX,
+    anchorY: rect ? rect.top + rect.height / 2 : ev.clientY,
+    nodeId: raw.id,
+    title: raw.label,
+    totalHidden: countTaskSubtree(raw),
+    items: raw.children.map((c) => ({
+      id: c.id,
+      label: c.label,
+      childCount: countTaskSubtree(c),
+      done: c.kind === 'task' ? Boolean(c.done) : null,
+      color: node.color,
+    })),
+  };
+}
+
+function expandPreviewedTaskNode() {
+  const id = foldPreview.value.nodeId;
+  hideFoldPreviewImmediate();
+  if (id && collapsed.value.has(id)) {
+    toggleFold(id);
+  }
+}
+
+function onSelectPreviewTaskItem(item: MindmapFoldPreviewItem) {
+  hideFoldPreviewImmediate();
+  const target = taskNodeById.value.get(item.id);
+  if (target?.path) {
+    emit('jump', { path: target.path, line: target.line });
+  }
+}
+
 function setLayoutMode(mode: TaskMindmapLayoutMode) {
+  hideFoldPreviewImmediate();
   layoutMode.value = mode;
   try {
     localStorage.setItem(LAYOUT_KEY, mode);
@@ -205,6 +300,7 @@ function onHeaderDblClick(e: MouseEvent) {
 }
 
 function toggleMaximized() {
+  hideFoldPreviewImmediate();
   maximized.value = !maximized.value;
   void nextTick(() => resetToDefaultZoom());
 }
@@ -234,11 +330,13 @@ function centerAtCurrentScale() {
 
 /** #923 — Default 110% zoom centered cleanly on the root node so text is immediately readable. */
 function resetToDefaultZoom() {
+  hideFoldPreviewImmediate();
   scale.value = DEFAULT_SCALE;
   centerAtCurrentScale();
 }
 
 function fitToView() {
+  hideFoldPreviewImmediate();
   const l = layout.value;
   const stage = stageRef.value;
   if (!l || !stage) return;
@@ -253,6 +351,7 @@ function fitToView() {
 }
 
 function zoomBy(factor: number) {
+  hideFoldPreviewImmediate();
   const stage = stageRef.value;
   const prev = scale.value;
   const next = Math.min(2.5, Math.max(0.2, prev * factor));
@@ -268,6 +367,7 @@ function zoomBy(factor: number) {
 }
 
 function toggleFold(id: string) {
+  hideFoldPreviewImmediate();
   const next = new Set(collapsed.value);
   if (next.has(id)) next.delete(id);
   else next.add(id);
@@ -277,6 +377,7 @@ function toggleFold(id: string) {
 
 // #952 / #953 — Fold to any depth (1–5 or null = All) while keeping current zoom.
 function foldToLevel(level: MindmapFoldLevel) {
+  hideFoldPreviewImmediate();
   activeFoldLevel.value = level;
   collapsed.value = props.tree
     ? collectCollapsedIdsForLevel(props.tree, level, (n) => n.id)
@@ -288,6 +389,7 @@ function foldToLevel(level: MindmapFoldLevel) {
 // plain wheel pans vertically/2D, Shift+wheel pans horizontally, Ctrl/Cmd+wheel zooms.
 function onWheel(e: WheelEvent) {
   e.preventDefault();
+  hideFoldPreviewImmediate();
   if (e.ctrlKey || e.metaKey) {
     const stage = stageRef.value;
     if (!stage) return;
@@ -319,6 +421,7 @@ let panOrigX = 0;
 let panOrigY = 0;
 
 function onStagePointerDown(e: PointerEvent) {
+  hideFoldPreviewImmediate();
   if (e.button !== 0) return;
   const target = e.target as HTMLElement | null;
   if (target?.closest('[data-fold-btn]')) return;
@@ -416,6 +519,7 @@ function onKeydown(e: KeyboardEvent) {
 watch(
   [() => props.open, () => props.tree],
   ([isOpen, tree]) => {
+    hideFoldPreviewImmediate();
     if (isOpen) showGrid.value = readMindmapShowGrid();
     if (isOpen && tree) {
       collapsed.value = new Set();
@@ -430,6 +534,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  hideFoldPreviewImmediate();
   stopPan();
   document.removeEventListener('keydown', onKeydown, true);
 });
@@ -503,7 +608,7 @@ onBeforeUnmount(() => {
                 v-for="node in layout.nodes"
                 :key="node.id"
                 class="tm-node"
-                :class="[`tm-node--${node.kind}`, { 'is-done': node.done, 'is-clickable': !!node.path }]"
+                :class="[`tm-node--${node.kind}`, { 'is-done': node.done, 'is-clickable': !!node.path, 'is-solid': activeTheme.solid }]"
                 :transform="`translate(${node.x}, ${node.y})`"
                 @click="onNodeClick(node)"
               >
@@ -522,7 +627,7 @@ onBeforeUnmount(() => {
                   :rx="node.kind === 'root' ? 9 : 7"
                   :ry="node.kind === 'root' ? 9 : 7"
                   :fill="node.color"
-                  :fill-opacity="node.kind === 'root' ? 0.18 : 0.11"
+                  :fill-opacity="activeTheme.solid ? 1 : (node.kind === 'root' ? 0.18 : 0.11)"
                   :stroke="node.color"
                   :stroke-width="node.kind === 'root' ? 1.8 : 1.5"
                 />
@@ -532,7 +637,8 @@ onBeforeUnmount(() => {
                   :x="10"
                   :y="node.height / 2 + 4"
                   class="tm-node__check"
-                  :fill="node.done ? '#10b981' : node.color"
+                  :style="activeTheme.solid ? { fill: contrastTextForHex(node.color) } : undefined"
+                  :fill="activeTheme.solid ? contrastTextForHex(node.color) : (node.done ? '#10b981' : node.color)"
                 >
                   {{ node.done ? '☑' : '☐' }}
                 </text>
@@ -543,6 +649,7 @@ onBeforeUnmount(() => {
                   :text-anchor="node.kind === 'root' ? 'middle' : 'start'"
                   class="tm-node__label"
                   :class="{ 'is-root': node.kind === 'root', 'is-done': node.done }"
+                  :style="activeTheme.solid ? { fill: contrastTextForHex(node.color) } : undefined"
                 >
                   {{ truncateLabel(node) }}
                 </text>
@@ -553,6 +660,8 @@ onBeforeUnmount(() => {
                   class="tm-node__fold"
                   :transform="node.side === 0 ? `translate(${node.width / 2}, ${node.height})` : `translate(${node.side === 1 ? node.width : 0}, ${node.height / 2})`"
                   @click.stop="toggleFold(node.id)"
+                  @mouseenter="onFoldBadgeEnter(node, $event)"
+                  @mouseleave="scheduleHideFoldPreview"
                 >
                   <circle
                     r="6"
@@ -565,6 +674,7 @@ onBeforeUnmount(() => {
                     y="3"
                     text-anchor="middle"
                     class="tm-node__fold-count"
+                    :style="{ fill: contrastTextForHex(node.color) }"
                   >
                     {{ node.childCount }}
                   </text>
@@ -579,6 +689,20 @@ onBeforeUnmount(() => {
         </footer>
       </div>
     </div>
+
+    <MindmapFoldPreview
+      :open="foldPreview.open"
+      :anchor-x="foldPreview.anchorX"
+      :anchor-y="foldPreview.anchorY"
+      :title="foldPreview.title"
+      :total-hidden="foldPreview.totalHidden"
+      :items="foldPreview.items"
+      :is-zh="isZh"
+      @mouseenter="clearFoldPreviewTimer"
+      @mouseleave="scheduleHideFoldPreview"
+      @expand="expandPreviewedTaskNode"
+      @select-item="onSelectPreviewTaskItem"
+    />
   </Teleport>
 </template>
 
@@ -737,10 +861,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .tm-node__card {
-  transition: fill-opacity 0.12s ease, stroke-width 0.12s ease;
+  transition: fill-opacity 0.12s ease, stroke-width 0.12s ease, filter 0.12s ease;
 }
-.tm-node.is-clickable:hover .tm-node__card {
+.tm-node.is-clickable:not(.is-solid):hover .tm-node__card {
   fill-opacity: 0.22;
+  stroke-width: 2;
+}
+.tm-node.is-clickable.is-solid:hover .tm-node__card {
+  filter: brightness(1.08);
   stroke-width: 2;
 }
 .tm-modal__foot {

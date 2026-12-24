@@ -29,6 +29,36 @@ interface PublisherOption {
   publisher: PluginPublisherSpec;
 }
 
+interface BatchPlatformState {
+  key: string;
+  name: string;
+  transport: PluginPublisherSpec['transport'];
+  status: 'queued' | 'running' | 'success' | 'failed';
+  percent: number;
+  message: string;
+  result?: PublishResult;
+}
+
+const SELECTED_KEYS_STORAGE = 'solomd.publishSelectedKeys.v1';
+
+function readRememberedKeys(): string[] {
+  try {
+    const raw = window.localStorage.getItem(SELECTED_KEYS_STORAGE);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRememberedKeys(keys: string[]) {
+  try {
+    window.localStorage.setItem(SELECTED_KEYS_STORAGE, JSON.stringify(keys));
+  } catch {
+    /* ignore */
+  }
+}
+
 const open = defineModel<boolean>({ required: true });
 const tabs = useTabsStore();
 const workspace = useWorkspaceStore();
@@ -42,7 +72,7 @@ const publishing = ref(false);
 const launchingUnzoo = ref(false);
 const plugins = ref<InstalledPluginV2Info[]>([]);
 const unzoo = ref<UnzooStatus | null>(null);
-const selectedKey = ref('');
+const selectedKeys = ref<string[]>([]);
 const selectedProfilePath = ref('');
 
 let launchRefreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -69,6 +99,7 @@ const writeBackFrontmatter = ref(true);
 const progressPercent = ref(0);
 const progressMessage = ref('');
 const publishResult = ref<PublishResult | null>(null);
+const batchStates = ref<BatchPlatformState[]>([]);
 const errorMsg = ref('');
 
 const publisherOptions = computed<PublisherOption[]>(() => {
@@ -86,43 +117,7 @@ const publisherOptions = computed<PublisherOption[]>(() => {
   return out;
 });
 
-const activeOption = computed<PublisherOption | null>(() => {
-  if (!publisherOptions.value.length) return null;
-  return (
-    publisherOptions.value.find((o) => o.key === selectedKey.value) ??
-    publisherOptions.value[0]
-  );
-});
-
-const needsUnzoo = computed(() => {
-  const t = activeOption.value?.publisher.transport;
-  return t === 'unzoo-plugin' || t === 'unzoo-flow';
-});
-
-const activeTab = computed(() => tabs.activeTab);
-const detectedAssets = computed(() => {
-  const tab = activeTab.value;
-  if (!tab) return [];
-  const meta = extractNotePublishMeta(tab.content || '', tab.fileName);
-  return extractLocalImageRefs(
-    meta.bodyWithoutFrontmatter,
-    tab.filePath,
-    workspace.currentFolder,
-  );
-});
-
-const existingPostId = computed(() => {
-  const tab = activeTab.value;
-  const pubId = activeOption.value?.publisher.id;
-  if (!tab || !pubId) return undefined;
-  const meta = extractNotePublishMeta(tab.content || '', tab.fileName);
-  const slug = pubId.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
-  return meta.existingPostIds[slug];
-});
-
-const missingRequiredFields = computed(() => {
-  const opt = activeOption.value;
-  if (!opt) return [];
+function missingFieldsFor(opt: PublisherOption): string[] {
   const missing: string[] = [];
   for (const field of opt.plugin.manifest.config?.fields ?? []) {
     if (!field.required) continue;
@@ -138,7 +133,91 @@ const missingRequiredFields = computed(() => {
     }
   }
   return missing;
+}
+
+const selectedOptions = computed<PublisherOption[]>(() =>
+  publisherOptions.value.filter((o) => selectedKeys.value.includes(o.key)),
+);
+
+const activeOption = computed<PublisherOption | null>(() => {
+  if (selectedOptions.value.length > 0) return selectedOptions.value[0];
+  return publisherOptions.value[0] ?? null;
 });
+
+const readyOptions = computed<PublisherOption[]>(() =>
+  publisherOptions.value.filter((o) => missingFieldsFor(o).length === 0),
+);
+
+const needsUnzoo = computed(() =>
+  selectedOptions.value.some(
+    (o) => o.publisher.transport === 'unzoo-plugin' || o.publisher.transport === 'unzoo-flow',
+  ),
+);
+
+function togglePlatformKey(key: string) {
+  if (publishing.value) return;
+  const set = new Set(selectedKeys.value);
+  if (set.has(key)) set.delete(key);
+  else set.add(key);
+  selectedKeys.value = [...set];
+  saveRememberedKeys(selectedKeys.value);
+  publishResult.value = null;
+  batchStates.value = [];
+  errorMsg.value = '';
+}
+
+function selectAllReady() {
+  if (publishing.value) return;
+  const targets = readyOptions.value.length > 0 ? readyOptions.value : publisherOptions.value;
+  selectedKeys.value = targets.map((o) => o.key);
+  saveRememberedKeys(selectedKeys.value);
+  publishResult.value = null;
+  batchStates.value = [];
+  errorMsg.value = '';
+}
+
+const activeTab = computed(() => tabs.activeTab);
+const detectedAssets = computed(() => {
+  const tab = activeTab.value;
+  if (!tab) return [];
+  const meta = extractNotePublishMeta(tab.content || '', tab.fileName);
+  return extractLocalImageRefs(
+    meta.bodyWithoutFrontmatter,
+    tab.filePath,
+    workspace.currentFolder,
+  );
+});
+
+function existingPostIdFromMeta(
+  existingPostIds: Record<string, string>,
+  pubId: string,
+): string | undefined {
+  if (!pubId) return undefined;
+  const slug = pubId.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
+  return existingPostIds[slug];
+}
+
+const existingPostEntries = computed(() => {
+  const tab = activeTab.value;
+  if (!tab) return [];
+  const meta = extractNotePublishMeta(tab.content || '', tab.fileName);
+  return selectedOptions.value
+    .map((opt) => ({
+      name: opt.publisher.name,
+      postId: existingPostIdFromMeta(meta.existingPostIds, opt.publisher.id),
+    }))
+    .filter((x): x is { name: string; postId: string } => Boolean(x.postId));
+});
+
+const existingPostId = computed(() =>
+  selectedOptions.value.length === 1 ? existingPostEntries.value[0]?.postId : undefined,
+);
+
+const missingRequiredByPlatform = computed(() =>
+  selectedOptions.value
+    .map((opt) => ({ opt, fields: missingFieldsFor(opt) }))
+    .filter((x) => x.fields.length > 0),
+);
 
 function hydrateFromActiveTab() {
   window.dispatchEvent(new CustomEvent('solomd:flush-content-sync'));
@@ -150,12 +229,14 @@ function hydrateFromActiveTab() {
   tagsInput.value = meta.tags.join(', ');
   publishMode.value = 'draft';
   publishResult.value = null;
+  batchStates.value = [];
   errorMsg.value = '';
   progressPercent.value = 0;
   progressMessage.value = '';
 }
 
 async function refreshState() {
+  if (publishing.value) return;
   const seq = ++refreshSeq;
   loading.value = true;
   errorMsg.value = '';
@@ -164,11 +245,20 @@ async function refreshState() {
       listInstalledPluginsV2(),
       getUnzooStatus().catch(() => null),
     ]);
-    if (unmounted || !open.value || seq !== refreshSeq) return;
+    if (unmounted || !open.value || publishing.value || seq !== refreshSeq) return;
     plugins.value = installed;
     unzoo.value = uz;
-    if (!selectedKey.value && publisherOptions.value.length > 0) {
-      selectedKey.value = publisherOptions.value[0].key;
+    const validKeys = new Set(publisherOptions.value.map((o) => o.key));
+    const currentValid = selectedKeys.value.filter((k) => validKeys.has(k));
+    if (currentValid.length > 0) {
+      selectedKeys.value = currentValid;
+    } else {
+      const remembered = readRememberedKeys().filter((k) => validKeys.has(k));
+      if (remembered.length > 0) {
+        selectedKeys.value = remembered;
+      } else if (publisherOptions.value.length > 0) {
+        selectedKeys.value = [publisherOptions.value[0].key];
+      }
     }
     if (!selectedProfilePath.value && uz?.profiles?.length) {
       selectedProfilePath.value = uz.profiles[0].path || '';
@@ -190,7 +280,7 @@ async function handleLaunchUnzoo() {
     if (launchRefreshTimer !== null) clearTimeout(launchRefreshTimer);
     launchRefreshTimer = setTimeout(() => {
       launchRefreshTimer = null;
-      if (open.value) void refreshState();
+      if (open.value && !publishing.value) void refreshState();
     }, 3000);
   } catch (err) {
     errorMsg.value = err instanceof Error ? err.message : String(err);
@@ -233,91 +323,280 @@ function cancelPublish() {
   publishAbort?.abort();
 }
 
-async function handlePublish() {
-  const opt = activeOption.value;
+async function copyFallbackForRow(key: string) {
+  const opt = publisherOptions.value.find((o) => o.key === key);
   const tab = tabs.activeTab;
-  if (!opt || !tab || publishing.value) return;
-  if (missingRequiredFields.value.length > 0) {
+  if (!opt || !tab) return;
+  try {
+    window.dispatchEvent(new CustomEvent('solomd:flush-content-sync'));
+    const tags = tagsInput.value
+      .split(/[,，]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const payload = preparePublishPayload({
+      markdown: tab.content || '',
+      docFilePath: tab.filePath,
+      workspaceRoot: workspace.currentFolder,
+      title: title.value,
+      summary: summary.value,
+      tags,
+      publishMode: publishMode.value,
+    });
+    const textToCopy =
+      opt.publisher.contentFormat === 'html'
+        ? payload.html
+        : opt.publisher.contentFormat === 'plainText'
+          ? payload.plainText
+          : payload.markdown;
+    await navigator.clipboard.writeText(textToCopy);
+    toasts.success(
+      isZh.value
+        ? `已复制「${opt.publisher.name}」对应格式正文到剪贴板`
+        : `Copied ${opt.publisher.name} formatted content to clipboard`,
+    );
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function runForTargets(targets: PublisherOption[], opts?: { preserveBatch?: boolean }) {
+  const tab = tabs.activeTab;
+  if (targets.length === 0 || !tab || publishing.value) return;
+
+  const unconfigured = targets.filter((opt) => missingFieldsFor(opt).length > 0);
+  if (unconfigured.length > 0) {
     errorMsg.value = isZh.value
-      ? `请先在「设置 → 插件」中配置必填项：${missingRequiredFields.value.join('、')}`
-      : `Please configure required plugin fields in Settings -> Plugins: ${missingRequiredFields.value.join(', ')}`;
+      ? `请先在「设置 → 插件与发布」中配置必填项：${unconfigured.map((o) => o.publisher.name).join('、')}`
+      : `Please configure required fields in Settings -> Plugins & Publish: ${unconfigured.map((o) => o.publisher.name).join(', ')}`;
     return;
   }
 
-  // Flush any debounced editor content before reading tab.content
+  // Flush any debounced editor content and snapshot all mutable inputs/tab state before any await.
   window.dispatchEvent(new CustomEvent('solomd:flush-content-sync'));
   const liveTabId = tab.id;
+  const liveFilePath = tab.filePath;
   const liveContent = tab.content || '';
+  const liveMeta = extractNotePublishMeta(liveContent, tab.fileName);
+  const snapWorkspaceRoot = workspace.currentFolder;
+  const snapTitle = title.value;
+  const snapSummary = summary.value;
+  const snapMode = publishMode.value;
+  const snapProfilePath = selectedProfilePath.value || undefined;
+  const snapWriteBack = writeBackFrontmatter.value;
+  const snapUnzoo = unzoo.value;
   const tags = tagsInput.value
     .split(/[,，]/)
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const payload = preparePublishPayload({
-    markdown: liveContent,
-    docFilePath: tab.filePath,
-    workspaceRoot: workspace.currentFolder,
-    title: title.value,
-    summary: summary.value,
-    tags,
-    publishMode: publishMode.value,
-    existingPostId: existingPostId.value,
-    unzooProfilePath: selectedProfilePath.value || undefined,
-  });
-
   publishing.value = true;
   publishAbort = new AbortController();
+  const signal = publishAbort.signal;
   errorMsg.value = '';
-  publishResult.value = null;
+  if (!opts?.preserveBatch) {
+    publishResult.value = null;
+  }
   progressPercent.value = 5;
-  progressMessage.value = isZh.value ? '正在准备发布副本与素材…' : 'Preparing publish copy & assets…';
+  progressMessage.value = isZh.value
+    ? `正在准备发布副本与素材（共 ${targets.length} 个平台）…`
+    : `Preparing publish copy & assets (${targets.length} platform(s))…`;
+
+  if (opts?.preserveBatch && batchStates.value.length > 0) {
+    for (const opt of targets) {
+      const existing = batchStates.value.find((s) => s.key === opt.key);
+      if (existing) {
+        existing.status = 'queued';
+        existing.percent = 0;
+        existing.message = isZh.value ? '准备重试…' : 'Queued for retry…';
+      }
+    }
+  } else {
+    batchStates.value = targets.map((opt) => ({
+      key: opt.key,
+      name: opt.publisher.name,
+      transport: opt.publisher.transport,
+      status: 'queued',
+      percent: 0,
+      message: isZh.value ? '等待发布…' : 'Queued…',
+    }));
+  }
+
+  const updateOverallProgress = () => {
+    if (batchStates.value.length === 0) return;
+    const sum = batchStates.value.reduce((acc, s) => acc + s.percent, 0);
+    progressPercent.value = Math.max(5, Math.min(100, Math.round(sum / batchStates.value.length)));
+  };
+
+  const runSingle = async (opt: PublisherOption): Promise<{ opt: PublisherOption; res: PublishResult }> => {
+    const entry = batchStates.value.find((s) => s.key === opt.key);
+    if (signal.aborted) {
+      const cancelledRes: PublishResult = {
+        success: false,
+        status: 'failed',
+        channel: opt.publisher.transport === 'openapi' ? 'openapi' : 'unzoo-flow',
+        message: isZh.value ? '已取消发布' : 'Publishing cancelled',
+      };
+      if (entry) {
+        entry.status = 'failed';
+        entry.percent = 100;
+        entry.message = cancelledRes.message;
+        entry.result = cancelledRes;
+      }
+      return { opt, res: cancelledRes };
+    }
+    if (entry) {
+      entry.status = 'running';
+      entry.percent = 10;
+      entry.message = isZh.value ? '正在执行…' : 'Running…';
+    }
+    const payload = preparePublishPayload({
+      markdown: liveContent,
+      docFilePath: liveFilePath,
+      workspaceRoot: snapWorkspaceRoot,
+      title: snapTitle,
+      summary: snapSummary,
+      tags,
+      publishMode: snapMode,
+      existingPostId: existingPostIdFromMeta(liveMeta.existingPostIds, opt.publisher.id),
+      unzooProfilePath: snapProfilePath,
+    });
+    try {
+      const res = await executePublish({
+        plugin: opt.plugin,
+        publisher: opt.publisher,
+        payload,
+        unzooStatus: snapUnzoo,
+        signal,
+        onProgress: (pct, msg) => {
+          if (unmounted) return;
+          if (entry) {
+            entry.percent = Math.max(0, Math.min(99, pct));
+            entry.message = msg;
+          }
+          progressMessage.value = batchStates.value.length > 1 ? `[${opt.publisher.name}] ${msg}` : msg;
+          updateOverallProgress();
+        },
+        onToast: (msg) => {
+          if (!unmounted) toasts.info(msg);
+        },
+      });
+      if (entry) {
+        entry.status = res.success ? 'success' : 'failed';
+        entry.percent = 100;
+        entry.message = res.message;
+        entry.result = res;
+      }
+      if (!unmounted) updateOverallProgress();
+      return { opt, res };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const failRes: PublishResult = {
+        success: false,
+        status: 'failed',
+        channel: opt.publisher.transport === 'openapi' ? 'openapi' : 'unzoo-flow',
+        message: msg,
+      };
+      if (entry) {
+        entry.status = 'failed';
+        entry.percent = 100;
+        entry.message = msg;
+        entry.result = failRes;
+      }
+      if (!unmounted) updateOverallProgress();
+      return { opt, res: failRes };
+    }
+  };
 
   try {
-    const res = await executePublish({
-      plugin: opt.plugin,
-      publisher: opt.publisher,
-      payload,
-      unzooStatus: unzoo.value,
-      signal: publishAbort.signal,
-      onProgress: (pct, msg) => {
-        progressPercent.value = Math.max(0, Math.min(100, pct));
-        progressMessage.value = msg;
-      },
-      onToast: (msg) => toasts.info(msg),
-    });
-    progressPercent.value = 100;
-    progressMessage.value = res.message;
-    publishResult.value = res;
+    // OpenAPI channels execute concurrently; Unzoo browser channels run serially
+    // so tabs do not fight for focus or trigger anti-bot concurrency flags.
+    const openApiTargets = targets.filter((t) => t.publisher.transport === 'openapi');
+    const browserTargets = targets.filter((t) => t.publisher.transport !== 'openapi');
 
-    if (
-      res.success &&
-      writeBackFrontmatter.value &&
-      (res.postId || res.url) &&
-      res.channel !== 'fallback'
-    ) {
+    const [openApiResults, browserResults] = await Promise.all([
+      Promise.all(openApiTargets.map((opt) => runSingle(opt))),
+      (async () => {
+        const list: Array<{ opt: PublisherOption; res: PublishResult }> = [];
+        for (const opt of browserTargets) {
+          list.push(await runSingle(opt));
+        }
+        return list;
+      })(),
+    ]);
+
+    const allResults = [...openApiResults, ...browserResults];
+
+    // Write back all succeeded postId/url records atomically if note wasn't edited mid-flight
+    if (snapWriteBack) {
       const currentTab = tabs.tabs.find((t) => t.id === liveTabId);
       if (currentTab && currentTab.content === liveContent) {
-        const updated = recordPublishInFrontmatter(liveContent, opt.publisher.id, {
-          postId: res.postId,
-          url: res.url,
-        });
-        if (updated !== liveContent) {
-          tabs.setContent(liveTabId, updated);
+        let nextContent = liveContent;
+        for (const { opt, res } of allResults) {
+          if (res.success && (res.postId || res.url) && res.channel !== 'fallback') {
+            nextContent = recordPublishInFrontmatter(nextContent, opt.publisher.id, {
+              postId: res.postId,
+              url: res.url,
+            });
+          }
+        }
+        if (nextContent !== liveContent) {
+          tabs.setContent(liveTabId, nextContent);
         }
       }
     }
 
-    if (res.success) {
-      toasts.success(res.message);
+    if (unmounted) return;
+    progressPercent.value = 100;
+
+    if (!opts?.preserveBatch && targets.length === 1 && allResults[0]) {
+      publishResult.value = allResults[0].res;
+      progressMessage.value = allResults[0].res.message;
     } else {
-      errorMsg.value = res.message;
+      const okN = batchStates.value.filter((r) => r.status === 'success').length;
+      const failN = batchStates.value.length - okN;
+      progressMessage.value = isZh.value
+        ? `批量分发完成：成功 ${okN} 个，失败 ${failN} 个`
+        : `Batch publish finished: ${okN} succeeded, ${failN} failed`;
     }
-  } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : String(err);
+
+    const okCount = allResults.filter((r) => r.res.success).length;
+    if (okCount === allResults.length) {
+      toasts.success(
+        allResults.length === 1
+          ? allResults[0].res.message
+          : isZh.value
+            ? `已全部推送至 ${okCount} 个平台！`
+            : `Published to all ${okCount} platform(s)!`,
+      );
+    } else if (okCount > 0) {
+      toasts.info(
+        isZh.value
+          ? `批量分发完成：成功 ${okCount}/${allResults.length} 个平台`
+          : `Batch publish: ${okCount}/${allResults.length} succeeded`,
+      );
+    } else if (allResults.length === 1) {
+      errorMsg.value = allResults[0].res.message;
+    }
   } finally {
-    publishing.value = false;
-    publishAbort = null;
+    if (!unmounted) {
+      publishing.value = false;
+      publishAbort = null;
+    }
   }
+}
+
+async function handlePublish() {
+  if (selectedOptions.value.length === 0) {
+    errorMsg.value = isZh.value ? '请至少勾选一个目标平台' : 'Please select at least one platform';
+    return;
+  }
+  await runForTargets(selectedOptions.value);
+}
+
+async function retrySinglePlatform(key: string) {
+  const opt = publisherOptions.value.find((o) => o.key === key);
+  if (!opt) return;
+  await runForTargets([opt], { preserveBatch: true });
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -407,13 +686,26 @@ onBeforeUnmount(() => {
           </div>
 
           <template v-else>
-            <!-- Platform selector -->
+            <!-- Platform selector (multi-select for one-click batch publish) -->
             <div class="pub-section">
               <div class="pub-section__head">
-                <label class="pub-label">{{ isZh ? '目标平台' : 'Target Platform' }}</label>
-                <button type="button" class="pub-link-btn" @click="openPluginSettings">
-                  {{ isZh ? '管理插件 / 配置账号' : 'Manage Plugins & Accounts' }}
-                </button>
+                <label class="pub-label">
+                  {{ isZh ? `目标平台（支持多选，已选 ${selectedOptions.length}/${publisherOptions.length}）` : `Target Platforms (multi-select, ${selectedOptions.length}/${publisherOptions.length} selected)` }}
+                </label>
+                <div class="pub-head-links">
+                  <button
+                    v-if="publisherOptions.length > 1"
+                    type="button"
+                    class="pub-link-btn"
+                    :disabled="publishing"
+                    @click="selectAllReady"
+                  >
+                    {{ isZh ? '全选已就绪' : 'Select All Ready' }}
+                  </button>
+                  <button type="button" class="pub-link-btn" :disabled="publishing" @click="openPluginSettings">
+                    {{ isZh ? '管理插件 / 配置账号' : 'Manage Plugins & Accounts' }}
+                  </button>
+                </div>
               </div>
               <div class="pub-platforms">
                 <button
@@ -421,10 +713,12 @@ onBeforeUnmount(() => {
                   :key="opt.key"
                   type="button"
                   class="pub-platform-card"
-                  :class="{ 'pub-platform-card--active': activeOption?.key === opt.key }"
+                  :class="{ 'pub-platform-card--active': selectedKeys.includes(opt.key) }"
                   :disabled="publishing"
-                  @click="selectedKey = opt.key; publishResult = null; errorMsg = ''"
+                  :aria-pressed="selectedKeys.includes(opt.key)"
+                  @click="togglePlatformKey(opt.key)"
                 >
+                  <span class="pub-platform-card__check">{{ selectedKeys.includes(opt.key) ? '☑' : '☐' }}</span>
                   <span class="pub-platform-card__name">{{ opt.publisher.name }}</span>
                   <span class="pub-platform-card__tag">
                     {{ opt.publisher.transport === 'openapi' ? 'OpenAPI' : 'Unzoo' }}
@@ -472,6 +766,7 @@ onBeforeUnmount(() => {
                     v-if="unzoo?.connected && unzoo.profiles.length > 0"
                     v-model="selectedProfilePath"
                     class="pub-select"
+                    :disabled="publishing"
                     :title="isZh ? '选择 Unzoo 多账号 Profile' : 'Select Unzoo Profile'"
                   >
                     <option value="">{{ isZh ? '当前浏览器 Profile' : 'Active Browser Profile' }}</option>
@@ -517,13 +812,13 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Missing config warning -->
-            <div v-if="missingRequiredFields.length > 0" class="pub-warn-box">
+            <div v-if="missingRequiredByPlatform.length > 0" class="pub-warn-box">
               <span>
                 {{ isZh
-                  ? `该插件缺少必填配置：${missingRequiredFields.join('、')}`
-                  : `Missing required plugin configuration: ${missingRequiredFields.join(', ')}` }}
+                  ? `缺少必填配置：${missingRequiredByPlatform.map((x) => `${x.opt.publisher.name}（${x.fields.join('、')}）`).join('；')}`
+                  : `Missing required configuration: ${missingRequiredByPlatform.map((x) => `${x.opt.publisher.name} (${x.fields.join(', ')})`).join('; ')}` }}
               </span>
-              <button type="button" class="pub-link-btn" @click="openPluginSettings">
+              <button type="button" class="pub-link-btn" :disabled="publishing" @click="openPluginSettings">
                 {{ isZh ? '去配置 →' : 'Configure →' }}
               </button>
             </div>
@@ -532,17 +827,17 @@ onBeforeUnmount(() => {
             <div class="pub-grid">
               <div class="pub-field">
                 <label class="pub-label">{{ isZh ? '标题' : 'Title' }}</label>
-                <input v-model="title" type="text" class="pub-input" />
+                <input v-model="title" type="text" class="pub-input" :disabled="publishing" />
               </div>
               <div class="pub-field">
                 <label class="pub-label">{{ isZh ? '标签（逗号分隔）' : 'Tags (comma separated)' }}</label>
-                <input v-model="tagsInput" type="text" class="pub-input" placeholder="SoloMD, Markdown" />
+                <input v-model="tagsInput" type="text" class="pub-input" placeholder="SoloMD, Markdown" :disabled="publishing" />
               </div>
             </div>
 
             <div class="pub-field">
               <label class="pub-label">{{ isZh ? '摘要' : 'Summary' }}</label>
-              <textarea v-model="summary" rows="2" class="pub-input pub-textarea" />
+              <textarea v-model="summary" rows="2" class="pub-input pub-textarea" :disabled="publishing" />
             </div>
 
             <!-- Assets & publish mode -->
@@ -555,21 +850,26 @@ onBeforeUnmount(() => {
               <span v-if="existingPostId" class="pub-chip pub-chip--accent">
                 {{ isZh ? `将更新已有文章 #${existingPostId}` : `Will update post #${existingPostId}` }}
               </span>
+              <span v-else-if="existingPostEntries.length > 0" class="pub-chip pub-chip--accent">
+                {{ isZh
+                  ? `将更新已有文章：${existingPostEntries.map((x) => `${x.name} #${x.postId}`).join('、')}`
+                  : `Will update existing posts: ${existingPostEntries.map((x) => `${x.name} #${x.postId}`).join(', ')}` }}
+              </span>
             </div>
 
             <div class="pub-mode-row">
               <label class="pub-radio">
-                <input v-model="publishMode" type="radio" value="draft" />
+                <input v-model="publishMode" type="radio" value="draft" :disabled="publishing" />
                 <span>{{ isZh ? '仅存为草稿箱（推荐，可先预览防风控）' : 'Save to Drafts (Recommended)' }}</span>
               </label>
               <label class="pub-radio">
-                <input v-model="publishMode" type="radio" value="publish" />
+                <input v-model="publishMode" type="radio" value="publish" :disabled="publishing" />
                 <span>{{ isZh ? '立即正式发布' : 'Publish Immediately' }}</span>
               </label>
             </div>
 
             <label class="pub-check">
-              <input v-model="writeBackFrontmatter" type="checkbox" />
+              <input v-model="writeBackFrontmatter" type="checkbox" :disabled="publishing" />
               <span>{{ isZh ? '发布成功后将文章 ID 与链接记录到笔记 Frontmatter' : 'Record post ID & URL in note Frontmatter after publishing' }}</span>
             </label>
 
@@ -584,8 +884,60 @@ onBeforeUnmount(() => {
             <!-- Error -->
             <div v-if="errorMsg" class="pub-error">{{ errorMsg }}</div>
 
-            <!-- Result card -->
-            <div v-if="publishResult" class="pub-result" :class="publishResult.success ? 'pub-result--ok' : 'pub-result--err'">
+            <!-- Batch multi-platform result matrix -->
+            <div v-if="batchStates.length > 1" class="pub-batch-list">
+              <div
+                v-for="item in batchStates"
+                :key="item.key"
+                class="pub-batch-row"
+                :class="`pub-batch-row--${item.status}`"
+              >
+                <div class="pub-batch-row__info">
+                  <span class="pub-step-badge" :class="item.status === 'success' ? 'pub-step-badge--ok' : item.status === 'failed' ? 'pub-step-badge--failed' : 'pub-step-badge--skipped'">
+                    {{
+                      item.status === 'queued'
+                        ? (isZh ? '排队' : 'QUEUED')
+                        : item.status === 'running'
+                          ? `${item.percent}%`
+                          : item.status === 'success'
+                            ? (isZh ? '成功' : 'OK')
+                            : (isZh ? '失败' : 'FAIL')
+                    }}
+                  </span>
+                  <strong>{{ item.name }}</strong>
+                  <span class="pub-step-detail">{{ item.message }}</span>
+                </div>
+                <div class="pub-batch-row__actions">
+                  <button
+                    v-if="item.result?.channel === 'fallback'"
+                    type="button"
+                    class="pub-btn"
+                    @click="copyFallbackForRow(item.key)"
+                  >
+                    {{ isZh ? '复制正文' : 'Copy' }}
+                  </button>
+                  <button
+                    v-if="item.result?.url"
+                    type="button"
+                    class="pub-btn"
+                    @click="openExternalLink(item.result.url!)"
+                  >
+                    {{ isZh ? '打开 →' : 'Open →' }}
+                  </button>
+                  <button
+                    v-if="item.status === 'failed' && !publishing"
+                    type="button"
+                    class="pub-btn"
+                    @click="retrySinglePlatform(item.key)"
+                  >
+                    {{ isZh ? '重试' : 'Retry' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Single-platform result card -->
+            <div v-if="publishResult && batchStates.length <= 1" class="pub-result" :class="publishResult.success ? 'pub-result--ok' : 'pub-result--err'">
               <div class="pub-result__head">
                 <strong>{{ publishResult.message }}</strong>
                 <button
@@ -619,15 +971,19 @@ onBeforeUnmount(() => {
             v-if="publisherOptions.length > 0"
             type="button"
             class="pub-btn pub-btn--primary"
-            :disabled="publishing || !activeTab"
+            :disabled="loading || publishing || !activeTab || selectedOptions.length === 0"
             @click="handlePublish"
           >
             {{
               publishing
                 ? (isZh ? '发布中…' : 'Publishing…')
-                : publishMode === 'draft'
-                  ? (isZh ? `推送到 ${activeOption?.publisher.name || ''} 草稿箱` : `Send Draft to ${activeOption?.publisher.name || ''}`)
-                  : (isZh ? `立即发布到 ${activeOption?.publisher.name || ''}` : `Publish to ${activeOption?.publisher.name || ''}`)
+                : selectedOptions.length > 1
+                  ? publishMode === 'draft'
+                    ? (isZh ? `一键推送到 ${selectedOptions.length} 个平台草稿箱` : `Send Draft to ${selectedOptions.length} Platforms`)
+                    : (isZh ? `一键发布到 ${selectedOptions.length} 个平台` : `Publish to ${selectedOptions.length} Platforms`)
+                  : publishMode === 'draft'
+                    ? (isZh ? `推送到 ${activeOption?.publisher.name || ''} 草稿箱` : `Send Draft to ${activeOption?.publisher.name || ''}`)
+                    : (isZh ? `立即发布到 ${activeOption?.publisher.name || ''}` : `Publish to ${activeOption?.publisher.name || ''}`)
             }}
           </button>
         </footer>
@@ -985,6 +1341,50 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.pub-head-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pub-platform-card__check {
+  font-size: 13px;
+  line-height: 1;
+}
+.pub-batch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pub-batch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev, var(--fill-1));
+  font-size: 12px;
+}
+.pub-batch-row--success {
+  border-color: rgba(34, 197, 94, 0.45);
+}
+.pub-batch-row--failed {
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.pub-batch-row__info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.pub-batch-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 .pub-why-unzoo {
   padding: 8px 12px;

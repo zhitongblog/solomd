@@ -43,6 +43,7 @@ const registryEntries = ref<PluginRegistryEntry[]>([]);
 const registrySource = ref('');
 const registryError = ref('');
 const installingId = ref<string | null>(null);
+const batchInstallProgress = ref<{ done: number; total: number; currentName: string } | null>(null);
 const customRegistryInput = ref(getCustomRegistryUrl());
 
 const unzoo = ref<UnzooStatus | null>(null);
@@ -129,19 +130,25 @@ async function handleLaunchUnzoo() {
   }
 }
 
+let registrySeq = 0;
+
 async function loadMarketplace() {
+  if (batchInstallProgress.value !== null) return;
+  const seq = ++registrySeq;
   marketplaceOpen.value = true;
   loadingRegistry.value = true;
   registryError.value = '';
   try {
     setCustomRegistryUrl(customRegistryInput.value);
     const { index, sourceUrl } = await fetchPluginRegistry();
+    if (unmounted || seq !== registrySeq) return;
     registryEntries.value = index.plugins;
     registrySource.value = sourceUrl;
   } catch (err) {
+    if (unmounted || seq !== registrySeq) return;
     registryError.value = err instanceof Error ? err.message : String(err);
   } finally {
-    loadingRegistry.value = false;
+    if (!unmounted && seq === registrySeq) loadingRegistry.value = false;
   }
 }
 
@@ -157,9 +164,11 @@ async function openUnzooDownload() {
 }
 
 async function handleInstallFromRegistry(entry: PluginRegistryEntry) {
+  if (installingId.value !== null || batchInstallProgress.value !== null) return;
   installingId.value = entry.id;
   try {
     const info = await installPluginFromUrl(entry.downloadUrl, entry.sha256);
+    if (unmounted) return;
     if (entry.requiresUnzoo && !unzoo.value?.connected && !unzoo.value?.appStoreRestricted) {
       toasts.success(
         isZh.value
@@ -175,9 +184,71 @@ async function handleInstallFromRegistry(entry: PluginRegistryEntry) {
     }
     await refreshInstalled();
   } catch (err) {
-    toasts.error(err instanceof Error ? err.message : String(err));
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
   } finally {
-    installingId.value = null;
+    if (!unmounted) installingId.value = null;
+  }
+}
+
+const uninstalledRegistryEntries = computed(() =>
+  registryEntries.value.filter((entry) => installedVersionOf(entry.id) !== entry.version),
+);
+
+async function handleInstallAllFromRegistry() {
+  const targets = [...uninstalledRegistryEntries.value];
+  if (targets.length === 0 || installingId.value !== null || batchInstallProgress.value !== null) {
+    return;
+  }
+  let okCount = 0;
+  let failCount = 0;
+  let firstError = '';
+  let anyUnzoo = false;
+  batchInstallProgress.value = { done: 0, total: targets.length, currentName: targets[0].name };
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      if (unmounted) break;
+      const entry = targets[i];
+      batchInstallProgress.value = { done: i, total: targets.length, currentName: entry.name };
+      installingId.value = entry.id;
+      try {
+        await installPluginFromUrl(entry.downloadUrl, entry.sha256);
+        okCount += 1;
+        if (entry.requiresUnzoo) anyUnzoo = true;
+      } catch (err) {
+        failCount += 1;
+        if (!firstError) firstError = err instanceof Error ? err.message : String(err);
+        console.warn('[plugin-v2] batch install failed for', entry.id, err);
+      }
+    }
+    if (!unmounted) {
+      batchInstallProgress.value = { done: targets.length, total: targets.length, currentName: '' };
+      await refreshInstalled();
+      if (unmounted) return;
+      if (failCount === 0) {
+        toasts.success(
+          isZh.value
+            ? `已一键安装全部 ${okCount} 个官方插件！${anyUnzoo && !unzoo.value?.connected && !isAppStoreRestricted.value ? '（安装或启动 Unzoo Browser 即可解锁小红书/掘金/知乎等全自动填表）' : ''}`
+            : `Installed all ${okCount} official plugin(s)!`,
+        );
+      } else if (okCount === 0) {
+        toasts.error(
+          isZh.value
+            ? `批量安装失败（${failCount} 个）：${firstError || '请检查网络连接'}`
+            : `Batch install failed (${failCount}): ${firstError || 'Check network'}`,
+        );
+      } else {
+        toasts.info(
+          isZh.value
+            ? `批量安装完成：成功 ${okCount} 个，失败 ${failCount} 个`
+            : `Batch install complete: ${okCount} succeeded, ${failCount} failed`,
+        );
+      }
+    }
+  } finally {
+    if (!unmounted) {
+      installingId.value = null;
+      batchInstallProgress.value = null;
+    }
   }
 }
 
@@ -301,13 +372,13 @@ onBeforeUnmount(() => {
 
     <!-- Action bar -->
     <div class="pv2-actions">
-      <button type="button" class="pv2-btn pv2-btn--primary" @click="loadMarketplace">
+      <button type="button" class="pv2-btn pv2-btn--primary" :disabled="batchInstallProgress !== null" @click="loadMarketplace">
         {{ isZh ? '浏览在线插件市场' : 'Browse Plugin Marketplace' }}
       </button>
-      <button type="button" class="pv2-btn" @click="handleInstallFromArchive">
+      <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleInstallFromArchive">
         {{ isZh ? '安装本地 .solomd-plugin…' : 'Install .solomd-plugin…' }}
       </button>
-      <button type="button" class="pv2-btn" @click="handleLinkDevFolder">
+      <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleLinkDevFolder">
         {{ isZh ? '挂载本地开发目录…' : 'Link Local Dev Folder…' }}
       </button>
       <button type="button" class="pv2-btn" @click="openPublishModal">
@@ -431,7 +502,7 @@ onBeforeUnmount(() => {
             :placeholder="isZh ? '自定义 registry.json 地址（可选）' : 'Custom registry.json URL (optional)'"
             spellcheck="false"
           />
-          <button type="button" class="pv2-btn" :disabled="loadingRegistry" @click="loadMarketplace">
+          <button type="button" class="pv2-btn" :disabled="loadingRegistry || batchInstallProgress !== null" @click="loadMarketplace">
             ↻
           </button>
           <button type="button" class="pv2-btn" @click="marketplaceOpen = false">✕</button>
@@ -447,6 +518,42 @@ onBeforeUnmount(() => {
         {{ registryError }}
       </div>
       <div v-else class="pv2-list">
+        <div v-if="registryEntries.length > 1" class="pv2-batch-bar">
+          <span class="pv2-muted">
+            <template v-if="batchInstallProgress">
+              {{
+                batchInstallProgress.done >= batchInstallProgress.total
+                  ? (isZh ? `正在刷新已安装列表 (${batchInstallProgress.total}/${batchInstallProgress.total})…` : `Refreshing installed plugins (${batchInstallProgress.total}/${batchInstallProgress.total})…`)
+                  : isZh
+                    ? `正在批量安装 (${batchInstallProgress.done + 1}/${batchInstallProgress.total})：${batchInstallProgress.currentName}…`
+                    : `Installing (${batchInstallProgress.done + 1}/${batchInstallProgress.total}): ${batchInstallProgress.currentName}…`
+              }}
+            </template>
+            <template v-else-if="uninstalledRegistryEntries.length > 0">
+              {{
+                isZh
+                  ? `共 ${registryEntries.length} 个官方发布器，还有 ${uninstalledRegistryEntries.length} 个未安装/可更新`
+                  : `${registryEntries.length} official plugins (${uninstalledRegistryEntries.length} available to install/update)`
+              }}
+            </template>
+            <template v-else>
+              {{ isZh ? `全部 ${registryEntries.length} 个官方发布器均已是最新版本 ✓` : `All ${registryEntries.length} official plugins are up to date ✓` }}
+            </template>
+          </span>
+          <button
+            v-if="batchInstallProgress !== null || uninstalledRegistryEntries.length > 0"
+            type="button"
+            class="pv2-btn pv2-btn--primary"
+            :disabled="installingId !== null || batchInstallProgress !== null"
+            @click="handleInstallAllFromRegistry"
+          >
+            {{
+              batchInstallProgress
+                ? (isZh ? `安装中 (${batchInstallProgress.done}/${batchInstallProgress.total})…` : `Installing (${batchInstallProgress.done}/${batchInstallProgress.total})…`)
+                : (isZh ? `一键安装全部 (${uninstalledRegistryEntries.length})` : `Install All (${uninstalledRegistryEntries.length})`)
+            }}
+          </button>
+        </div>
         <div v-for="entry in registryEntries" :key="entry.id" class="pv2-item">
           <div class="pv2-item__info">
             <div>
@@ -508,7 +615,7 @@ onBeforeUnmount(() => {
             >
               {{ expandedPluginId === pl.manifest.id ? (isZh ? '收起配置' : 'Hide') : (isZh ? '配置' : 'Configure') }}
             </button>
-            <button type="button" class="pv2-btn" @click="handleUninstall(pl)">
+            <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleUninstall(pl)">
               {{ pl.source === 'dev-link' ? (isZh ? '取消挂载' : 'Unlink') : (isZh ? '卸载' : 'Uninstall') }}
             </button>
           </div>
@@ -717,6 +824,17 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.pv2-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
 }
 .pv2-item {
   display: flex;
