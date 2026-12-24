@@ -21,6 +21,23 @@
  * removed whether the render succeeded or not.
  */
 import type mermaidNS from 'mermaid';
+import {
+  buildNativeMermaidConfig,
+  getMermaidRenderStyle,
+  hasMermaidJsClickCallback,
+  isMermaidRenderStyle,
+  renderWithPele,
+  setMermaidRenderStyle,
+  type MermaidRenderStyle,
+  type MermaidThemeName,
+} from './mermaid-pele';
+
+export {
+  getMermaidRenderStyle,
+  isMermaidRenderStyle,
+  setMermaidRenderStyle,
+  type MermaidRenderStyle,
+};
 
 type Mermaid = typeof mermaidNS;
 type MermaidConfig = Parameters<Mermaid['initialize']>[0];
@@ -102,6 +119,33 @@ export function formatMermaidError(err: unknown, code?: string): string {
 }
 
 /**
+ * Shared Mermaid source preprocessing and retry helper:
+ * applies #600 inline bold conversion and retries once with #276 quoting when
+ * parsing fails on unquoted `@`/`()` characters inside node labels.
+ */
+async function runWithMermaidPreprocessing<T>(
+  code: string,
+  run: (preparedCode: string, isRetry: boolean) => Promise<T>,
+  onBeforeRetry?: () => void,
+): Promise<T> {
+  const prepared = formatMermaidInlineBold(code);
+  try {
+    return await run(prepared, false);
+  } catch (firstErr) {
+    const quoted = quoteUnquotedMermaidLabels(prepared);
+    if (quoted !== prepared) {
+      onBeforeRetry?.();
+      try {
+        return await run(quoted, true);
+      } catch {
+        /* preserve the initial parse error for clearest diagnostics */
+      }
+    }
+    throw firstErr;
+  }
+}
+
+/**
  * Render into a host that is in the document (mermaid measures text with
  * getBBox, which needs layout) but out of flow and invisible, then drop it.
  */
@@ -117,6 +161,7 @@ export async function safeRender(
   // with "element.firstChild is null". A page-wide suffix keeps every render
   // (and the `#id` selectors inside its SVG) distinct.
   const renderId = `${id}-r${++renderSeq}`;
+  let retryId: string | null = null;
   const host = doc.createElement('div');
   host.setAttribute('aria-hidden', 'true');
   host.setAttribute('data-mermaid-scratch', '1');
@@ -127,23 +172,20 @@ export async function safeRender(
       'visibility:hidden;pointer-events:none;overflow:hidden;',
   );
   doc.body.appendChild(host);
-  const prepared = formatMermaidInlineBold(code);
   try {
-    return await mermaid.render(renderId, prepared, host);
+    return await runWithMermaidPreprocessing(
+      code,
+      (src, isRetry) => {
+        const currentId = isRetry ? (retryId = `${id}-r${++renderSeq}`) : renderId;
+        return mermaid.render(currentId, src, host);
+      },
+      () => {
+        removeMermaidLeftovers(renderId, doc);
+        host.innerHTML = '';
+      },
+    );
   } catch (firstErr) {
-    // #276 — if the diagram failed to parse and contains unquoted `@` or `()`
-    // inside `[...]` node labels, retry once with those labels quoted.
-    const quoted = quoteUnquotedMermaidLabels(prepared);
-    if (quoted !== prepared) {
-      removeMermaidLeftovers(renderId, doc);
-      host.innerHTML = '';
-      const retryId = `${id}-r${++renderSeq}`;
-      try {
-        return await mermaid.render(retryId, quoted, host);
-      } catch {
-        removeMermaidLeftovers(retryId, doc);
-      }
-    }
+    if (retryId) removeMermaidLeftovers(retryId, doc);
     const msg = formatMermaidError(firstErr, code);
     if (firstErr instanceof Error && msg !== firstErr.message) {
       firstErr.message = msg;
@@ -152,6 +194,7 @@ export async function safeRender(
   } finally {
     host.remove();
     removeMermaidLeftovers(renderId, doc);
+    if (retryId) removeMermaidLeftovers(retryId, doc);
   }
 }
 
@@ -250,11 +293,11 @@ export interface CachedMermaidSvg {
   error: string | null;
 }
 
-type MermaidThemeName = 'dark' | 'default';
 const MERMAID_CACHE_LIMIT = 200;
 const mermaidSvgCache = new Map<string, CachedMermaidSvg>();
 const mermaidSvgInflight = new Map<string, Promise<CachedMermaidSvg>>();
-const mermaidCacheKey = (theme: string, code: string) => `${theme}\u0000${code}`;
+const mermaidCacheKey = (style: MermaidRenderStyle, theme: string, code: string) =>
+  `${style}\u0000${theme}\u0000${code}`;
 
 function storeMermaidSvg(key: string, value: CachedMermaidSvg): void {
   // Re-insert so the Map's iteration order doubles as an eviction order.
@@ -267,27 +310,40 @@ function storeMermaidSvg(key: string, value: CachedMermaidSvg): void {
   }
 }
 
+/** Clears the in-memory Mermaid SVG cache (used in tests or forced refreshes). */
+export function clearMermaidSvgCache(): void {
+  mermaidSvgCache.clear();
+}
+
 /** Synchronous read for widgets that must decide placeholder vs finished SVG. */
-export function peekMermaidSvg(theme: MermaidThemeName, code: string): CachedMermaidSvg | undefined {
-  return mermaidSvgCache.get(mermaidCacheKey(theme, code));
+export function peekMermaidSvg(
+  theme: MermaidThemeName,
+  code: string,
+  style: MermaidRenderStyle = getMermaidRenderStyle(),
+): CachedMermaidSvg | undefined {
+  return mermaidSvgCache.get(mermaidCacheKey(style, theme, code));
 }
 
 /**
  * Render `code` once, serialised through the queue, and resolve with the
  * cached entry (an `error` entry instead of an SVG on failure). Concurrent
- * callers for the same theme+source share one job, so a split view plus a
- * live-edit pane never draws the same diagram twice.
+ * callers for the same style+theme+source share one job, so a split view plus
+ * a live-edit pane never draws the same diagram twice.
  *
- * `initMermaid` is called *inside* the job on purpose: `initialize` is
- * last-call-wins on mermaid's singleton, so configuring a theme while an
- * earlier queued job is still waiting would render it in the wrong palette.
+ * Rendering routing:
+ * - For `soft` / `sharp`, all 35 Mermaid diagram families render through the
+ *   zero-dependency Pele engine (reusing #600 inline bold & #276 label retry).
+ * - Diagrams with JS `click` callbacks or unexpected Pele parse failures
+ *   automatically fall back to native Mermaid v11.
+ * - For `native` (default), SoloMD renders directly through native Mermaid v11.
  */
 export function renderMermaidCached(
   theme: MermaidThemeName,
   code: string,
-  opts: { front?: boolean } = {},
+  opts: { front?: boolean; style?: MermaidRenderStyle } = {},
 ): Promise<CachedMermaidSvg> {
-  const key = mermaidCacheKey(theme, code);
+  const style = opts.style ?? getMermaidRenderStyle();
+  const key = mermaidCacheKey(style, theme, code);
   const hit = mermaidSvgCache.get(key);
   if (hit && (hit.svg || hit.error)) return Promise.resolve(hit);
   const pending = mermaidSvgInflight.get(key);
@@ -295,12 +351,23 @@ export function renderMermaidCached(
   // Reserve the slot so a second caller doesn't start a duplicate render.
   storeMermaidSvg(key, { svg: null, error: null });
   const job = queueMermaidJob(async () => {
+    // 1. Route `soft` / `sharp` through Pele unless a JS click callback needs `bindFunctions`.
+    if (style !== 'native' && !hasMermaidJsClickCallback(code)) {
+      try {
+        const svg = await runWithMermaidPreprocessing(code, (src) =>
+          renderWithPele(theme, src, style),
+        );
+        storeMermaidSvg(key, { svg, bindFunctions: null, error: null });
+        return;
+      } catch (firstErr) {
+        console.debug('[mermaid] Pele fallback to native Mermaid:', firstErr);
+      }
+    }
+
+    // 2. Native Mermaid v11 rendering / fallback.
     try {
-      const mermaid = await initMermaid({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        theme,
-      });
+      const config = buildNativeMermaidConfig(theme, style) as MermaidConfig;
+      const mermaid = await initMermaid(config);
       const { svg, bindFunctions } = await mermaid.render(`mmd-${++renderSeq}`, code);
       storeMermaidSvg(key, { svg, bindFunctions, error: null });
     } catch (e) {

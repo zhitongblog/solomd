@@ -525,7 +525,13 @@ import {
 import { plantumlSvgUrl } from './plantuml';
 import { renderMarkmapSvg } from './markmap-render';
 import { extractExcalidrawFenceId, renderExcalidrawSvg } from './excalidraw';
-import { bindMermaidInteractions, peekMermaidSvg, renderMermaidCached } from './mermaid-lazy';
+import {
+  bindMermaidInteractions,
+  getMermaidRenderStyle,
+  peekMermaidSvg,
+  renderMermaidCached,
+  type MermaidRenderStyle,
+} from './mermaid-lazy';
 import { getKatex, onRenderDepsChange, renderDepsVersion } from './render-deps';
 import {
   parseTldrawFence,
@@ -3300,6 +3306,7 @@ class MermaidWidget extends WidgetType {
   private readonly settled: boolean;
   private readonly source: string;
   private readonly theme: MermaidTheme;
+  private readonly style: MermaidRenderStyle;
   private readonly filePath?: string;
   private readonly chartOpts?: BlockOptions;
 
@@ -3307,14 +3314,15 @@ class MermaidWidget extends WidgetType {
     super();
     this.source = source;
     this.theme = theme;
+    this.style = getMermaidRenderStyle();
     this.filePath = filePath;
     this.chartOpts = chartOpts;
-    const cached = peekMermaidSvg(theme, source);
+    const cached = peekMermaidSvg(theme, source, this.style);
     this.settled = !!(cached && (cached.svg || cached.error));
   }
 
   private get heightKey(): string {
-    return `mermaid:${this.theme}:${fastWidgetHash(this.source)}`;
+    return `mermaid:${this.style}:${this.theme}:${fastWidgetHash(this.source)}`;
   }
 
   get estimatedHeight(): number {
@@ -3323,12 +3331,11 @@ class MermaidWidget extends WidgetType {
   }
 
   eq(other: MermaidWidget): boolean {
-    // A theme change must remount the widget with the other theme's SVG. So
-    // must the render finishing: if the placeholder and the finished widget
-    // compared equal, CodeMirror would keep the "Rendering…" DOM.
+    // 主题或 Mermaid 风格切换时必须重建 widget，防止 CodeMirror 误复用旧风格 DOM
     return (
       other.source === this.source &&
       other.theme === this.theme &&
+      other.style === this.style &&
       other.filePath === this.filePath &&
       other.settled === this.settled
     );
@@ -3339,7 +3346,7 @@ class MermaidWidget extends WidgetType {
     wrap.className = 'cm-live-block cm-live-block--mermaid';
     const clickZoom = chartClickToZoomEnabled(this.chartOpts);
     if (clickZoom) wrap.classList.add('cm-live-block--chart-zoomable');
-    const cached = peekMermaidSvg(this.theme, this.source);
+    const cached = peekMermaidSvg(this.theme, this.source, this.style);
     if (cached?.svg) {
       wrap.innerHTML = cached.svg;
       bindMermaidInteractions(wrap, cached.bindFunctions);
@@ -3377,7 +3384,7 @@ class MermaidWidget extends WidgetType {
       // the viewport gate: off-screen diagrams are never queued. `front`
       // keeps a freshly scrolled-into-view diagram ahead of any background
       // work from the preview pane.
-      void renderMermaidCached(this.theme, this.source, { front: true }).then(() => {
+      void renderMermaidCached(this.theme, this.source, { front: true, style: this.style }).then(() => {
         // Ask the field to recompute now that the SVG cache is filled. We
         // can't hold an EditorView here (block decorations live in a state
         // field, built without a view), so signal via a window event that
