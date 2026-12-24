@@ -578,7 +578,8 @@ pub async fn unzoo_status(
         if let Some(items) = arr {
             for item in items {
                 let id = item
-                    .get("id")
+                    .get("profile_id")
+                    .or_else(|| item.get("id"))
                     .or_else(|| item.get("name"))
                     .and_then(|v| v.as_str())
                     .unwrap_or("default")
@@ -629,7 +630,12 @@ pub async fn unzoo_status(
                 let enabled = item
                     .get("enabled")
                     .and_then(|v| v.as_bool())
-                    .unwrap_or(true);
+                    .unwrap_or_else(|| {
+                        item.get("state")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.eq_ignore_ascii_case("enabled"))
+                            .unwrap_or(true)
+                    });
                 plugins.push(UnzooPluginInfo {
                     id: id.to_string(),
                     name,

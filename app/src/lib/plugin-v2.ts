@@ -19,6 +19,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 export const DEFAULT_PLUGIN_REGISTRY_URLS = [
   'https://plugins.solomd.app/registry.json',
+  'https://solomd-plugins.pages.dev/registry.json',
   'https://raw.githubusercontent.com/zhitongblog/solomd-plugins/main/registry.json',
 ] as const;
 
