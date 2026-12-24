@@ -1,0 +1,6 @@
+SoloMD 5.7.0 Yenilikleri:
+- Tüm 3 Görünümde Birleşik Zihin Haritaları: Not Zihin Haritası, Genel Görevler ve Markmap düzenleyici artık ortak araç çubuğu, kart düğümleri, tekerlek/Shift+tekerlek kaydırma, yakınlaştırmayı koruyan 1–5 düzey katlama menüsü ve çift yönlü anahat eşitlemesi sunar.
+- 6 Yeni Yüksek Kontrastlı Düz Tema (Toplam 11): Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron ve Vivid Rainbow temaları ile canlı görünüm ve SVG/PNG dışa aktarımlarında otomatik WCAG metin kontrastı.
+- Katlı Düğüm Önizlemesi ve Emoji Paneli: Katlı düğüm rozetinin üzerine gelindiğinde gizli alt öğeleri kaydırılabilir açılır pencerede gösterir; kategorili Emoji simge paneli ve yalnızca baştaki simgeyi silme düğmesi eklendi.
+- Modern Pele Mermaid Stilleri: Soft Modern ve Minimal Clean diyagram ön ayarları eklendi.
+- Düzeltmeler: OpenAI resmi API Agent 400 hatası, ![[...]] gömülü bloklarında seçim/kopyalama, canlı tablolarda satır içi kod stili, Unicode/Kiril yazım denetimi ve yazı tipi kurulum durumu + kod yazı tipi ön ayarları.

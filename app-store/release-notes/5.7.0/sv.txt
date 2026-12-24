@@ -1,0 +1,6 @@
+Nyheter i SoloMD 5.7.0:
+- Enhetliga tankekartor i alla 3 vyer: Anteckningskarta, Globala uppgifter och Markmap-redigeraren delar nu verktygsfält, kortnoder, hjul-/Shift+hjulpanorering, fällmeny för nivå 1–5 som behåller zoom samt tvåvägssynk med dispositionen.
+- 6 nya högkontrastteman (11 totalt): Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron och Vivid Rainbow med automatisk WCAG-textkontrast även i SVG/PNG-export.
+- Hovringsförhandsvisning & Emoji-panel: Hovra över en hopfälld nod för att förhandsvisa dolda undernoder i en rullningsbar popup; ny kategoriserad Emoji-panel och knapp för att bara ta bort inledande ikon.
+- Moderna Pele Mermaid-stilar: Nya förinställningar Soft Modern och Minimal Clean.
+- Fixar: OpenAI API Agent 400-fel åtgärdat, markering/kopiering i ![[...]]-inbäddningar, inline-kod i live-tabeller, Unicode/kyrillisk stavningskontroll samt installationsstatus för typsnitt och kodtypsnittsförinställningar.

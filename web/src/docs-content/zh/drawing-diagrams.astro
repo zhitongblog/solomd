@@ -76,7 +76,7 @@ const { lang = 'en' } = Astro.props;
 ```</code></pre>
   <ul>
     <li>围栏本身仍是普通 Markdown：你可以直接编辑文本大纲，也可以用图形编辑器修改，在其他 Markdown 工具中依然可读。</li>
-    <li><strong>多布局与多主题：</strong>内置 <strong>3 种布局</strong>（<code>right</code> 向右 / <code>balanced</code> 左右平衡 / <code>org</code> 组织架构）与 <strong>5 套配色主题</strong>（<code>default</code> / <code>ocean</code> / <code>forest</code> / <code>sunset</code> / <code>mono</code>），可在图形编辑器工具栏一键切换，或直接写在 <code>```markmap</code> 围栏的 YAML Frontmatter 中（保存时自动保留其他自定义 Frontmatter 键值）。</li>
+    <li><strong>三大脑图统一体验、11 套配色与 Pele 现代图表（v5.7）：</strong>笔记思维导图（<kbd>⌘⌥⇧V</kbd> / <kbd>Ctrl+Alt+Shift+V</kbd>）、全局任务思维导图与 Markmap 编辑器全面统一工具栏、卡片节点、滚轮 / <kbd>Shift+滚轮</kbd> 平移、1–5 级保缩放折叠菜单及大纲双向高亮联动。内置 <strong>3 种布局</strong>（<code>right</code> / <code>balanced</code> / <code>org</code>）与 <strong>11 套主题</strong>（原有 5 套 + 新增苔藓森林、珊瑚暮蓝、红蓝古典、包豪斯、马卡龙、活力彩虹 6 套高对比实色主题，自动按 WCAG 亮度计算纯黑/纯白文字）；悬停折叠节点数量角标可弹出悬浮预览卡片，勾选工具栏「图标面板」可打开分类 Emoji 图标库并支持仅删除节点开头图标。Mermaid 图表同步新增 <strong>Pele Soft Modern / Minimal Clean</strong> 现代风格预设。</li>
     <li>鼠标悬停在渲染后的导图上点击 <strong>✎ 编辑思维导图</strong>、双击导图，或从图表右键菜单选择<strong>思维导图编辑</strong>，即可打开图形编辑器。</li>
     <li>图形编辑器会把修改写回规范化的 Markdown（根节点为 <code>#</code> 标题，子节点为两个空格缩进的 <code>-</code> 列表项），支持 <strong>导出 PNG</strong> 与 <strong>复制为图片</strong>（自动适配全部 5 款暗色主题背景），并支持从节点精准跳转回对应源码行。</li>
   </ul>

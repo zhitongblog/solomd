@@ -1,0 +1,6 @@
+Novità in SoloMD 5.7.0:
+- Mappe mentali unificate su tutte e 3 le viste: Mappa nota, Attività globali ed editor Markmap condividono barra strumenti, nodi a scheda, panoramica con rotellina/Shift+rotellina, menu di chiusura livelli 1–5 mantenendo lo zoom e sincronizzazione bidirezionale con la struttura.
+- 6 nuovi temi pieni ad alto contrasto (11 totali): Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron e Vivid Rainbow con contrasto testo WCAG automatico anche nell'esportazione SVG/PNG.
+- Anteprima al passaggio del mouse e pannello Emoji: Passa sul badge di un nodo chiuso per vedere i figli nascosti in un popover scorrevole; nuovo pannello icone Emoji per categorie e rimozione della sola icona iniziale.
+- Stili Mermaid moderni (Pele): Nuovi preset Soft Modern e Minimal Clean.
+- Correzioni: Errore 400 Agent con API ufficiale OpenAI, selezione/copia negli embed ![[...]], codice inline nelle tabelle live, controllo ortografico Unicode/cirillico e stato font installati + preset font codice.

@@ -97,6 +97,16 @@ const FAQ = [
         <li><strong>Open .docx / .html files directly</strong>: opening a Word or HTML document from File → Open or the file tree imports it as clean Markdown.</li>
       </ul>
 
+      <h2>Multi-platform batch publishing &amp; Plugin Ecosystem v2 (v5.7)</h2>
+      <p>
+        Open <strong>Toolbar → Export → Publish to Social / Blog</strong> (or configure publishers in <strong>Settings → Plugins &amp; Publish</strong>) to push the active note across multiple blogs and social platforms in one click — draft-first by default, with zero mutations to your local note's image paths.
+      </p>
+      <ul>
+        <li><strong>Standalone registry &amp; one-click Install All:</strong> official publisher plugins live in <code>zhitongblog/solomd-plugins</code> with SHA-256 verification, OS Keychain secret storage, and domain allowlists. Open <em>Settings → Plugins &amp; Publish → Browse Plugin Marketplace</em> and click <strong>Install All</strong>.</li>
+        <li><strong>Multi-platform batch execution:</strong> select multiple platforms (or click <em>Select All Ready</em>) to run OpenAPI channels concurrently (WeChat MP, CNBlogs, WordPress) and browser-based channels serially (Xiaohongshu, Zhihu, Juejin, Toutiao, Fanqie) with a live per-platform status matrix, in-place single-platform retry, per-row clipboard fallback, and atomic Frontmatter post ID / URL writeback.</li>
+        <li><strong>Optional Unzoo Browser bridge:</strong> platforms without public personal posting APIs connect optionally to local <strong>Unzoo Browser</strong> to reuse your real logged-in sessions, anti-bot Human Mode input, and multi-account profiles — keeping SoloMD lightweight (~14–30 MB instead of bundling a 300 MB+ browser). Without Unzoo, every browser publisher works immediately via one-click Copy + Open Creator Page fallback.</li>
+      </ul>
+
       <h2>Dedicated Print (<kbd>Ctrl/⌘ + P</kbd>)</h2>
       <p>
         Opens the native system print dialog across all platforms, separate from “Export as PDF”. Only the clean rendered document is sent to the printer.

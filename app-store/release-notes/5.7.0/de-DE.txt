@@ -1,0 +1,6 @@
+Neu in SoloMD 5.7.0:
+- Einheitliche Mindmaps auf allen 3 Ansichten: Notiz-Mindmap, Globale Aufgaben-Mindmap und Markmap-Editor teilen nun Werkzeugleiste, Karten-Knoten, Scroll-/Shift+Scroll-Schwenken, Ebenen-Faltmenü (1–5 & Alle) mit Zoom-Erhalt sowie bidirektionale Gliederungs-Synchronisation.
+- 6 neue kontrastreiche Mindmap-Farbthemen (11 gesamt): Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron und Vivid Rainbow mit automatischem WCAG-Textkontrast auch beim SVG/PNG-Export.
+- Schwebe-Vorschau & Emoji-Symbolleiste: Beim Überfahren eingeklappter Knoten zeigt ein scrollbares Popover versteckte Unterpunkte; neues kategorisiertes Emoji-Panel und Schaltfläche zum Entfernen führender Knotensymbole.
+- Moderne Pele-Mermaid-Stile: Neue Presets „Soft Modern“ und „Minimal Clean“ für klarere Diagramme in hellen und dunklen Designs.
+- Fehlerbehebungen: OpenAI-API-Agent-400-Fehler behoben, Textauswahl & Kopieren in ![[...]]-Einbettungen, Inline-Code in Live-Tabellen, Unicode/Kyrillisch-Rechtschreibprüfung sowie Schriftart-Installationsstatus und Code-Schrift-Presets.
