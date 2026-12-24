@@ -291,3 +291,5 @@ SoloMD 由一位人类维护者主导产品方向、架构设计与发版把关�
 </p>
 
 感谢 **[AtomGit（开源摘星计划 G-Star）](https://atomgit.com/zhitongblog/solomd)** 为 SoloMD 提供国内代码托管与 Release 高速分发支持。
+
+- **同作者免费 AI 工具：** [AI 包月 vs 按量 API 成本计算器](https://doaipm.com/zh/tools/ai-cost/?utm_source=solomd_readme)（搭配 SoloMD BYOK 算清一年能省多少钱） · [「说清楚」需求简报生成器](https://doaipm.com/zh/tools/brief/?utm_source=solomd_readme) · [全部 17 款开源/本地优先产品](https://doaipm.com/zh/products/?utm_source=solomd_readme)
