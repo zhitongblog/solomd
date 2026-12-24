@@ -71,6 +71,16 @@ describe('Plugin System v2 & Publish Pipeline (#932)', () => {
     assert.equal(assets[2].mimeType, 'image/webp');
     assert.equal(assets[3].localPath, '/Users/demo/vault/shared/logo.jpg');
 
+    // Standalone note opened outside workspaceRoot still resolves images in its own folder,
+    // while parent traversal outside both workspaceRoot and noteDir remains blocked.
+    const outsideAssets = extractLocalImageRefs(
+      '![cover](./cover.png)\n![escape](../secret.png)',
+      '/tmp/standalone-demo/post.md',
+      '/Users/demo/vault',
+    );
+    assert.equal(outsideAssets.length, 1);
+    assert.equal(outsideAssets[0].localPath, '/tmp/standalone-demo/cover.png');
+
     // Non-image files & workspace traversal must be rejected
     const evilMd = '![key](../../../../.ssh/id_rsa)\n![secret](/etc/passwd)\n![doc](./notes.txt)';
     assert.equal(

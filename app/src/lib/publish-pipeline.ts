@@ -140,20 +140,30 @@ function resolveLocalPath(
     resolved = parts.join(sep);
   }
 
-  // Containment check: must remain within workspaceRoot (or note's parent dir / 1 level up).
+  // Containment check: must remain within workspaceRoot OR the note's own parent directory
+  // (so standalone .md files opened outside the current workspace still resolve `./cover.png`,
+  // while `../` escapes and arbitrary `/etc/passwd` paths stay blocked).
   const normResolved = normalizePosix(resolved);
-  const allowedBase = workspaceRoot
-    ? normalizePosix(workspaceRoot)
-    : docFilePath
-      ? normalizePosix(docFilePath.slice(0, Math.max(docFilePath.lastIndexOf('/'), docFilePath.lastIndexOf('\\'))))
-      : '';
-  if (allowedBase) {
-    const isCaseInsensitive = /^[A-Za-z]:/.test(allowedBase);
-    const rCmp = isCaseInsensitive ? normResolved.toLowerCase() : normResolved;
-    const bCmp = isCaseInsensitive ? allowedBase.toLowerCase() : allowedBase;
-    if (rCmp !== bCmp && !rCmp.startsWith(`${bCmp}/`)) {
-      return null;
+  const allowedBases: string[] = [];
+  if (workspaceRoot) {
+    const nb = normalizePosix(workspaceRoot);
+    if (nb) allowedBases.push(nb);
+  }
+  if (docFilePath) {
+    const lastSep = Math.max(docFilePath.lastIndexOf('/'), docFilePath.lastIndexOf('\\'));
+    if (lastSep >= 0) {
+      const nb = normalizePosix(docFilePath.slice(0, lastSep));
+      if (nb) allowedBases.push(nb);
     }
+  }
+  if (allowedBases.length > 0) {
+    const insideAny = allowedBases.some((base) => {
+      const isCaseInsensitive = /^[A-Za-z]:/.test(base);
+      const rCmp = isCaseInsensitive ? normResolved.toLowerCase() : normResolved;
+      const bCmp = isCaseInsensitive ? base.toLowerCase() : base;
+      return rCmp === bCmp || rCmp.startsWith(`${bCmp}/`);
+    });
+    if (!insideAny) return null;
   }
   return resolved;
 }
