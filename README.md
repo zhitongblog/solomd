@@ -25,6 +25,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/zhitongblog/solomd?style=flat-square&color=orange" alt="MIT License" /></a>
   <a href="https://github.com/zhitongblog/solomd/releases"><img src="https://img.shields.io/github/downloads/zhitongblog/solomd/total?style=flat-square" alt="Downloads" /></a>
   <a href="https://github.com/zhitongblog/solomd/stargazers"><img src="https://img.shields.io/github/stars/zhitongblog/solomd?style=flat-square&logo=github&color=yellow" alt="GitHub stars" /></a>
+  <a href="https://github.com/zhitongblog"><img src="https://img.shields.io/github/followers/zhitongblog?style=flat-square&logo=github&label=Follow%20%40zhitongblog&color=181717" alt="Follow @zhitongblog" /></a>
   <a href="https://solomd.app"><img src="https://img.shields.io/badge/Website-solomd.app-ff9f40?style=flat-square" alt="Website" /></a>
 </p>
 
@@ -224,10 +225,11 @@ Linux additionally needs `libdbus-1-dev` for the keychain backend. The MCP serve
 
 ## Contact &amp; Community
 
-⭐ **If SoloMD earns a place on your machine, [star it on GitHub](https://github.com/zhitongblog/solomd)** — it's free, MIT-licensed, and stars are how other writers and developers discover it.
+⭐ **If SoloMD earns a place on your machine, [star it on GitHub](https://github.com/zhitongblog/solomd) and [follow `@zhitongblog`](https://github.com/zhitongblog)** — it's free, MIT-licensed, and stars & follows are how new AI-native tools like **[Unterm](https://github.com/zhitongblog/unterm)** reach people.
 
 - **GitHub Discussions &amp; Issues:** [Discussions](https://github.com/zhitongblog/solomd/discussions) · [Issues](https://github.com/zhitongblog/solomd/issues) · [Help Center](https://solomd.app/docs/)
 - **Telegram (international):** [@SOLOMDAPP](https://t.me/SOLOMDAPP) — release announcements + chat
+- **More from the same architect:** [Unterm](https://github.com/zhitongblog/unterm) (Rust + `wgpu` AI terminal, 152 MCP tools, plugins & mobile control) · [SoloPDF](https://github.com/zhitongblog/solopdf) (56-tool MCP PDF toolkit) · [hire.doaipm.com](https://hire.doaipm.com/?utm_source=solomd_readme) (async USD sprints)
 - **WeChat (中文):** scan to add the maintainer — note `"SoloMD"`
 
 <a href="https://solomd.app/#contact"><img src="web/public/contact/wechat.jpg" alt="WeChat — 智通" width="170" /></a>
