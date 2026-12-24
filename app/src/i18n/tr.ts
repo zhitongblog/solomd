@@ -454,6 +454,7 @@ export const tr: I18n = {
     catSync: 'Eşitleme',
     syncUnsupportedAndroid: 'Git tabanlı eşitleme (sürüm geçmişi, GitHub eşitleme, proxy) Android sürümünde henüz kullanılamıyor — dayandığı libgit2 motoru Android ikilisine derlenmiş değil. Şimdilik bu kasayı eşitlemek için masaüstü veya iOS uygulamasını kullanın.',
     catIntegrations: 'Entegrasyonlar',
+    catPlugins: 'Eklentiler ve Yayınla',
     catExport: 'Dışa Aktarma',
     catAdvanced: 'Gelişmiş',
     catKeys: 'Kısayollar',

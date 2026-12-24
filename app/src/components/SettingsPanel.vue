@@ -225,7 +225,7 @@ function withChord(key: string, actionId: string): string {
 
 // v3.0 — left-side category nav. Settings was a 30+ item single scroll;
 // split into 6 groups so the user navigates by category, not by scroll.
-type SettingsCategory = 'basics' | 'writing' | 'sync' | 'integrations' | 'export' | 'keys' | 'advanced';
+type SettingsCategory = 'basics' | 'writing' | 'sync' | 'integrations' | 'plugins' | 'export' | 'keys' | 'advanced';
 type BasicsSubTab = 'appearance' | 'typography' | 'editor' | 'preview' | 'layout' | 'navigation';
 const activeCategory = ref<SettingsCategory>('basics');
 const activeBasicsBranch = ref<BasicsSubTab>('appearance');
@@ -516,6 +516,7 @@ const categories: { id: SettingsCategory; icon: string; labelKey: string }[] = [
   { id: 'writing', icon: 'pencil', labelKey: 'settings.catWriting' },
   { id: 'sync', icon: 'cloud', labelKey: 'settings.catSync' },
   { id: 'integrations', icon: 'plug', labelKey: 'settings.catIntegrations' },
+  { id: 'plugins', icon: 'sparkles', labelKey: 'settings.catPlugins' },
   { id: 'export', icon: 'export', labelKey: 'settings.catExport' },
   { id: 'keys', icon: 'keyboard', labelKey: 'settings.catKeys' },
   { id: 'advanced', icon: 'wrench', labelKey: 'settings.catAdvanced' },
@@ -576,7 +577,7 @@ async function setAsDefault() {
 // expiry guide, etc.) pass `initial-section` (and optionally `initial-sync-branch`)
 // to land directly on the target category and Sync sub-tab.
 const VALID_CATEGORIES = new Set<SettingsCategory>([
-  'basics', 'writing', 'sync', 'integrations', 'export', 'keys', 'advanced',
+  'basics', 'writing', 'sync', 'integrations', 'plugins', 'export', 'keys', 'advanced',
 ]);
 const VALID_SYNC_BRANCHES = new Set<SyncSubTab>([
   'git', 'vaults', 'cloud_api', 'local_vault', 'webdav', 'history',
@@ -2815,7 +2816,9 @@ function onSelectPdfFont(v: string) {
           </p>
         </section>
 
-        <section data-cat="integrations">
+        <PluginsV2Section v-if="!IS_APP_STORE_BUILD" />
+
+        <section data-cat="plugins">
           <h3 class="settings__group-title">
             {{ isZhLocale ? '轻量扩展与自定义脚本 (.solomd/plugins)' : 'User Extensions & Custom Scripts (.solomd/plugins)' }}
           </h3>
@@ -2899,8 +2902,6 @@ function onSelectPdfFont(v: string) {
             </div>
           </div>
         </section>
-
-        <PluginsV2Section v-if="!IS_APP_STORE_BUILD" />
 
         <section data-cat="export">
           <label>{{ t('settings.defaultExportDir') }}</label>
@@ -4487,6 +4488,7 @@ function onSelectPdfFont(v: string) {
 .settings__body[data-active-cat="writing"] > [data-cat="writing"],
 .settings__body[data-active-cat="sync"] > [data-cat="sync"],
 .settings__body[data-active-cat="integrations"] > [data-cat="integrations"],
+.settings__body[data-active-cat="plugins"] > [data-cat="plugins"],
 .settings__body[data-active-cat="export"] > [data-cat="export"],
 .settings__body[data-active-cat="keys"] > [data-cat="keys"],
 .settings__body[data-active-cat="advanced"] > [data-cat="advanced"] {
@@ -4496,6 +4498,7 @@ function onSelectPdfFont(v: string) {
 .settings__body[data-active-cat="writing"] > section[data-cat="writing"],
 .settings__body[data-active-cat="sync"] > section[data-cat="sync"],
 .settings__body[data-active-cat="integrations"] > section[data-cat="integrations"],
+.settings__body[data-active-cat="plugins"] > section[data-cat="plugins"],
 .settings__body[data-active-cat="export"] > section[data-cat="export"],
 .settings__body[data-active-cat="keys"] > section[data-cat="keys"],
 .settings__body[data-active-cat="advanced"] > section[data-cat="advanced"],

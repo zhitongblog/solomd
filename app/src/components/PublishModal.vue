@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { IS_APP_STORE_BUILD } from '../lib/app-build';
 import { useTabsStore } from '../stores/tabs';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useSettingsStore } from '../stores/settings';
@@ -46,6 +47,18 @@ const selectedProfilePath = ref('');
 
 let launchRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let publishAbort: AbortController | null = null;
+let refreshSeq = 0;
+let unmounted = false;
+
+const isAppStoreRestricted = computed(
+  () => IS_APP_STORE_BUILD || Boolean(unzoo.value?.appStoreRestricted),
+);
+const canLaunchUnzoo = computed(
+  () => !isAppStoreRestricted.value && Boolean(unzoo.value) && !unzoo.value!.connected && Boolean(unzoo.value!.installedPath),
+);
+const canShowUnzooDownload = computed(
+  () => !isAppStoreRestricted.value && Boolean(unzoo.value) && !unzoo.value!.connected && !unzoo.value!.installedPath,
+);
 
 const title = ref('');
 const summary = ref('');
@@ -143,6 +156,7 @@ function hydrateFromActiveTab() {
 }
 
 async function refreshState() {
+  const seq = ++refreshSeq;
   loading.value = true;
   errorMsg.value = '';
   try {
@@ -150,6 +164,7 @@ async function refreshState() {
       listInstalledPluginsV2(),
       getUnzooStatus().catch(() => null),
     ]);
+    if (unmounted || !open.value || seq !== refreshSeq) return;
     plugins.value = installed;
     unzoo.value = uz;
     if (!selectedKey.value && publisherOptions.value.length > 0) {
@@ -159,9 +174,10 @@ async function refreshState() {
       selectedProfilePath.value = uz.profiles[0].path || '';
     }
   } catch (err) {
+    if (unmounted || !open.value || seq !== refreshSeq) return;
     errorMsg.value = err instanceof Error ? err.message : String(err);
   } finally {
-    loading.value = false;
+    if (!unmounted && seq === refreshSeq) loading.value = false;
   }
 }
 
@@ -183,21 +199,33 @@ async function handleLaunchUnzoo() {
   }
 }
 
+const UNZOO_DOWNLOAD_URL = 'https://unzoo.ai/download?from=solomd';
+
 function openPluginSettings() {
   open.value = false;
-  window.dispatchEvent(new CustomEvent('solomd:open-settings', { detail: { section: 'integrations' } }));
+  window.dispatchEvent(new CustomEvent('solomd:open-settings', { detail: { section: 'plugins' } }));
 }
 
 async function openExternalLink(url: string) {
+  let parsed: URL;
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      toasts.error(isZh.value ? '已拦截非 HTTP(S) 链接' : 'Blocked non-HTTP(S) URL');
-      return;
-    }
-    await openUrl(parsed.toString());
+    parsed = new URL(url);
   } catch {
     toasts.error(isZh.value ? '链接格式无效' : 'Invalid URL');
+    return;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    toasts.error(isZh.value ? '已拦截非 HTTP(S) 链接' : 'Blocked non-HTTP(S) URL');
+    return;
+  }
+  try {
+    await openUrl(parsed.toString());
+  } catch (err) {
+    toasts.error(
+      isZh.value
+        ? `无法打开外部链接：${err instanceof Error ? err.message : String(err)}`
+        : `Failed to open external link: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
@@ -323,6 +351,7 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown);
 });
 onBeforeUnmount(() => {
+  unmounted = true;
   window.removeEventListener('keydown', onKeydown);
   publishAbort?.abort();
   if (launchRefreshTimer !== null) {
@@ -360,14 +389,21 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-else-if="publisherOptions.length === 0" class="pub-empty">
-            <p style="margin: 0 0 10px;">
+            <p v-if="IS_APP_STORE_BUILD" style="margin: 0;">
               {{ isZh
-                ? '尚未安装任何发布插件。所有社交媒体/博客发布器均托管在独立插件仓库，按需安装并支持独立热更新。'
-                : 'No publisher plugins installed yet. All social/blog publishers live in the standalone plugin registry for instant updates.' }}
+                ? 'App Store 沙盒版不支持外部发布插件，请使用「导出 → 复制为 HTML / 富文本」粘贴至目标平台。'
+                : 'External publisher plugins are unavailable in the App Store sandboxed edition. Use Export → Copy as HTML / Word instead.' }}
             </p>
-            <button type="button" class="pub-btn pub-btn--primary" @click="openPluginSettings">
-              {{ isZh ? '前往「设置 → 插件」安装发布插件' : 'Open Settings → Plugins to Install' }}
-            </button>
+            <template v-else>
+              <p style="margin: 0 0 10px;">
+                {{ isZh
+                  ? '尚未安装任何发布插件。所有社交媒体/博客发布器均托管在独立插件仓库，按需安装并支持独立热更新。'
+                  : 'No publisher plugins installed yet. All social/blog publishers live in the standalone plugin registry for instant updates.' }}
+              </p>
+              <button type="button" class="pub-btn pub-btn--primary" @click="openPluginSettings">
+                {{ isZh ? '前往「设置 → 插件与发布」安装发布插件' : 'Open Settings → Plugins & Publish' }}
+              </button>
+            </template>
           </div>
 
           <template v-else>
@@ -398,59 +434,86 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Unzoo connection banner when needed -->
-            <div v-if="needsUnzoo" class="pub-unzoo-bar">
-              <div class="pub-unzoo-bar__status">
-                <span
-                  class="pub-dot"
-                  :class="unzoo?.connected ? 'pub-dot--ok' : 'pub-dot--warn'"
-                />
-                <span v-if="unzoo?.connected">
-                  {{ isZh
-                    ? `Unzoo Browser 已连接 (${unzoo.version || 'v2'})`
-                    : `Unzoo Browser connected (${unzoo.version || 'v2'})` }}
-                </span>
-                <span v-else-if="unzoo?.appStoreRestricted">
-                  {{ isZh
-                    ? 'App Store 沙盒版不支持本地浏览器桥接，将使用复制 + 打开网页降级模式'
-                    : 'App Store sandboxed build uses clipboard + open-page fallback mode' }}
-                </span>
-                <span v-else>
-                  {{ isZh
-                    ? 'Unzoo Browser 未运行：可一键启动解锁全自动填表/传图，或直接降级为复制 + 打开网页'
-                    : 'Unzoo Browser not running: launch it for full auto-fill & image upload, or fall back to copy + open page' }}
-                </span>
+            <div v-if="needsUnzoo" class="pub-unzoo-wrap">
+              <div class="pub-unzoo-bar">
+                <div class="pub-unzoo-bar__status">
+                  <span
+                    class="pub-dot"
+                    :class="unzoo?.connected ? 'pub-dot--ok' : 'pub-dot--warn'"
+                  />
+                  <span v-if="unzoo?.connected">
+                    {{ isZh
+                      ? `Unzoo Browser 已连接 (${unzoo.version || 'v2'})`
+                      : `Unzoo Browser connected (${unzoo.version || 'v2'})` }}
+                  </span>
+                  <span v-else-if="isAppStoreRestricted">
+                    {{ isZh
+                      ? 'App Store 沙盒版不支持本地浏览器桥接，将使用复制 + 打开网页降级模式'
+                      : 'App Store sandboxed build uses clipboard + open-page fallback mode' }}
+                  </span>
+                  <span v-else-if="unzoo?.installedPath">
+                    {{ isZh
+                      ? 'Unzoo Browser 已安装但未运行：一键启动解锁自动填表/传图，或直接降级为复制 + 打开网页'
+                      : 'Unzoo Browser installed but not running: launch it for auto-fill & uploads, or use copy + open page' }}
+                  </span>
+                  <span v-else-if="unzoo">
+                    {{ isZh
+                      ? '未检测到 Unzoo Browser：免费安装即可解锁全自动填表与传图，不装也可先「复制并打开网页」'
+                      : 'Unzoo Browser not installed: download free for auto-fill & image upload, or use copy + open page now' }}
+                  </span>
+                  <span v-else>
+                    {{ isZh
+                      ? '无法检测 Unzoo 状态：点击 ↻ 重试，或直接降级为「复制并打开网页」'
+                      : 'Could not detect Unzoo status: click ↻ to retry, or use copy + open page' }}
+                  </span>
+                </div>
+                <div class="pub-unzoo-bar__actions">
+                  <select
+                    v-if="unzoo?.connected && unzoo.profiles.length > 0"
+                    v-model="selectedProfilePath"
+                    class="pub-select"
+                    :title="isZh ? '选择 Unzoo 多账号 Profile' : 'Select Unzoo Profile'"
+                  >
+                    <option value="">{{ isZh ? '当前浏览器 Profile' : 'Active Browser Profile' }}</option>
+                    <option v-for="pf in unzoo.profiles" :key="pf.id" :value="pf.path || pf.id">
+                      {{ pf.name }}
+                    </option>
+                  </select>
+                  <button
+                    v-if="canLaunchUnzoo"
+                    type="button"
+                    class="pub-btn pub-btn--primary"
+                    :disabled="launchingUnzoo"
+                    @click="handleLaunchUnzoo"
+                  >
+                    {{ launchingUnzoo ? (isZh ? '启动中…' : 'Launching…') : (isZh ? '启动 Unzoo' : 'Launch Unzoo') }}
+                  </button>
+                  <button
+                    v-if="canShowUnzooDownload"
+                    type="button"
+                    class="pub-btn pub-btn--primary"
+                    @click="openExternalLink(UNZOO_DOWNLOAD_URL)"
+                  >
+                    {{ isZh ? '免费下载 Unzoo →' : 'Download Unzoo →' }}
+                  </button>
+                  <button type="button" class="pub-btn" :disabled="publishing" @click="refreshState">↻</button>
+                </div>
               </div>
-              <div class="pub-unzoo-bar__actions">
-                <select
-                  v-if="unzoo?.connected && unzoo.profiles.length > 0"
-                  v-model="selectedProfilePath"
-                  class="pub-select"
-                  :title="isZh ? '选择 Unzoo 多账号 Profile' : 'Select Unzoo Profile'"
-                >
-                  <option value="">{{ isZh ? '当前浏览器 Profile' : 'Active Browser Profile' }}</option>
-                  <option v-for="pf in unzoo.profiles" :key="pf.id" :value="pf.path || pf.id">
-                    {{ pf.name }}
-                  </option>
-                </select>
-                <button
-                  v-if="!unzoo?.connected && unzoo?.installedPath && !unzoo?.appStoreRestricted"
-                  type="button"
-                  class="pub-btn"
-                  :disabled="launchingUnzoo"
-                  @click="handleLaunchUnzoo"
-                >
-                  {{ launchingUnzoo ? (isZh ? '启动中…' : 'Launching…') : (isZh ? '启动 Unzoo' : 'Launch Unzoo') }}
-                </button>
-                <button
-                  v-if="!unzoo?.connected && !unzoo?.installedPath && !unzoo?.appStoreRestricted"
-                  type="button"
-                  class="pub-btn"
-                  @click="openExternalLink('https://unzoo.ai')"
-                >
-                  {{ isZh ? '了解 Unzoo' : 'Get Unzoo' }}
-                </button>
-                <button type="button" class="pub-btn" :disabled="publishing" @click="refreshState">↻</button>
-              </div>
+              <details
+                v-if="!isAppStoreRestricted && Boolean(unzoo) && !unzoo!.connected"
+                class="pub-why-unzoo"
+                :open="canShowUnzooDownload"
+              >
+                <summary class="pub-why-unzoo__summary">
+                  {{ isZh ? '为什么需要 Unzoo Browser？（而不是内置浏览器 / Playwright）' : 'Why Unzoo Browser? (instead of bundled browser / Playwright)' }}
+                </summary>
+                <ul class="pub-why-unzoo__list">
+                  <li>{{ isZh ? '小红书 / 知乎 / 头条 / 掘金 / 番茄不向个人开放发帖 API，必须经由浏览器填表与传图；' : 'Xiaohongshu, Zhihu, Toutiao, Juejin, and Fanqie have no public posting APIs and require a browser session;' }}</li>
+                  <li>{{ isZh ? '把浏览器交给独立 Unzoo，SoloMD 始终保持 ~8MB 轻量纯净，不捆绑 300MB+ 内核；' : 'Keeping browser automation in Unzoo keeps SoloMD ~8MB light instead of bundling a 300MB+ Chromium runtime;' }}</li>
+                  <li>{{ isZh ? 'Unzoo 复用真实扫码登录态 + 反检测真人轨迹 + 多账号 Profile 隔离，比 Playwright 自动化更稳、不易触发滑块风控，且 SoloMD 绝不接触你的平台密码；' : 'Unzoo reuses real logged-in profiles with anti-bot Human Mode input (far safer than Playwright/headless scripts) and SoloMD never sees your passwords;' }}</li>
+                  <li>{{ isZh ? '不想安装也完全没问题：点击下方按钮可直接「复制正文 + 打开创作页」手动粘贴。' : 'Installing Unzoo is optional — clicking below still works right away via Copy + Open Creator Page.' }}</li>
+                </ul>
+              </details>
             </div>
 
             <!-- Missing config warning -->
@@ -913,10 +976,37 @@ onBeforeUnmount(() => {
 .pub-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
 }
 .pub-btn--primary:hover:not(:disabled) {
   filter: brightness(1.06);
+}
+.pub-unzoo-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pub-why-unzoo {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--border);
+  background: var(--bg-elev, var(--fill-1));
+  font-size: 12px;
+  color: var(--text-2);
+}
+.pub-why-unzoo__summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  user-select: none;
+}
+.pub-why-unzoo__list {
+  margin: 6px 0 2px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  line-height: 1.5;
 }
 @media (max-width: 600px) {
   .pub-grid {

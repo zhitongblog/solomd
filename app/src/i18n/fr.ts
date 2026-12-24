@@ -454,6 +454,7 @@ export const fr: I18n = {
     catSync: 'Synchronisation',
     syncUnsupportedAndroid: 'La synchronisation basée sur Git (historique des versions, synchronisation GitHub, proxy) n\'est pas encore disponible sur Android — le moteur libgit2 dont elle dépend n\'est pas compilé dans le binaire Android. Utilisez pour l\'instant les applications de bureau ou iOS pour synchroniser ce coffre.',
     catIntegrations: 'Intégrations',
+    catPlugins: 'Plugins et publication',
     catExport: 'Export',
     catAdvanced: 'Avancé',
     catKeys: 'Raccourcis',

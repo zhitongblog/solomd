@@ -95,6 +95,9 @@ const workspace = useWorkspaceStore();
 const tiles = useTilesStore();
 const files = useFiles();
 const exporter = useExport();
+function openPublishModal() {
+  window.dispatchEvent(new CustomEvent('solomd:open-publish-modal'));
+}
 const toasts = useToastsStore();
 const gitQuick = useGitQuickActions();
 
@@ -1606,6 +1609,13 @@ onBeforeUnmount(() => {
             @click.stop.prevent="onBackdropDismiss"
           ></div>
           <div v-if="exportOpen" class="dropdown__menu" role="menu" data-tb-menu :style="floatStyle" @keydown="onMenuKeydown" @click="onDropdownMenuClick">
+            <template v-if="!isMobile() && !IS_APP_STORE_BUILD">
+              <button class="dropdown__item" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => openPublishModal())">
+                <span class="dropdown__name">{{ t('publish.menuLabel') }}</span>
+                <span class="dropdown__path">{{ settings.language === 'zh' ? '小红书 · 掘金 · 知乎 · 博客园 · 公众号…' : 'Xiaohongshu · Juejin · Zhihu · CNBlogs · WP…' }}</span>
+              </button>
+              <div class="dropdown__sep"></div>
+            </template>
             <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => exporter.exportHtml())">
               <span class="dropdown__name">{{ t('toolbar.exportHtml') }}</span>
             </button>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { IS_APP_STORE_BUILD } from '../lib/app-build';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import {
@@ -49,7 +51,18 @@ const checkingUnzoo = ref(false);
 
 let unmounted = false;
 let refreshSeq = 0;
+let unzooSeq = 0;
 let launchTimer: ReturnType<typeof setTimeout> | null = null;
+
+const isAppStoreRestricted = computed(
+  () => IS_APP_STORE_BUILD || Boolean(unzoo.value?.appStoreRestricted),
+);
+const canLaunchUnzoo = computed(
+  () => !isAppStoreRestricted.value && Boolean(unzoo.value) && !unzoo.value!.connected && Boolean(unzoo.value!.installedPath),
+);
+const canShowUnzooDownload = computed(
+  () => !isAppStoreRestricted.value && Boolean(unzoo.value) && !unzoo.value!.connected && !unzoo.value!.installedPath,
+);
 
 async function refreshInstalled() {
   const seq = ++refreshSeq;
@@ -86,15 +99,19 @@ async function refreshInstalled() {
 }
 
 async function refreshUnzoo() {
+  const seq = ++unzooSeq;
   checkingUnzoo.value = true;
   try {
     setUnzooEndpoint(unzooEndpointInput.value);
-    unzoo.value = await getUnzooStatus(unzooEndpointInput.value);
+    const status = await getUnzooStatus(unzooEndpointInput.value);
+    if (unmounted || seq !== unzooSeq) return;
+    unzoo.value = status;
   } catch (err) {
+    if (unmounted || seq !== unzooSeq) return;
     unzoo.value = null;
     toasts.error(err instanceof Error ? err.message : String(err));
   } finally {
-    checkingUnzoo.value = false;
+    if (!unmounted && seq === unzooSeq) checkingUnzoo.value = false;
   }
 }
 
@@ -128,15 +145,34 @@ async function loadMarketplace() {
   }
 }
 
+const UNZOO_DOWNLOAD_URL = 'https://unzoo.ai/download?from=solomd';
+
+async function openUnzooDownload() {
+  if (isAppStoreRestricted.value) return;
+  try {
+    await openUrl(UNZOO_DOWNLOAD_URL);
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
 async function handleInstallFromRegistry(entry: PluginRegistryEntry) {
   installingId.value = entry.id;
   try {
     const info = await installPluginFromUrl(entry.downloadUrl, entry.sha256);
-    toasts.success(
-      isZh.value
-        ? `已安装插件：${info.manifest.name} v${info.manifest.version}`
-        : `Installed ${info.manifest.name} v${info.manifest.version}`,
-    );
+    if (entry.requiresUnzoo && !unzoo.value?.connected && !unzoo.value?.appStoreRestricted) {
+      toasts.success(
+        isZh.value
+          ? `已安装 ${info.manifest.name}。安装或启动 Unzoo Browser 即可解锁自动填表与传图（不装也可走复制降级模式）。`
+          : `Installed ${info.manifest.name}. Install or launch Unzoo Browser to unlock auto-fill & image uploads (or use clipboard fallback).`,
+      );
+    } else {
+      toasts.success(
+        isZh.value
+          ? `已安装插件：${info.manifest.name} v${info.manifest.version}`
+          : `Installed ${info.manifest.name} v${info.manifest.version}`,
+      );
+    }
     await refreshInstalled();
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : String(err));
@@ -253,7 +289,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section data-cat="integrations" class="pv2-section">
+  <section data-cat="plugins" class="pv2-section">
     <h3 class="settings__group-title">
       {{ isZh ? '插件生态 v2 与社交媒体发布（独立插件仓 + Unzoo 整合）' : 'Plugin Ecosystem v2 & Social Publishers (Standalone Registry + Unzoo)' }}
     </h3>
@@ -283,35 +319,93 @@ onBeforeUnmount(() => {
     <div class="pv2-card pv2-unzoo">
       <div class="pv2-card__row">
         <div class="pv2-status">
-          <span class="pv2-dot" :class="unzoo?.connected ? 'pv2-dot--ok' : 'pv2-dot--idle'" />
+          <span
+            class="pv2-dot"
+            :class="unzoo?.connected ? 'pv2-dot--ok' : unzoo?.installedPath ? 'pv2-dot--warn' : 'pv2-dot--idle'"
+          />
           <strong>Unzoo Browser</strong>
           <span class="pv2-muted">
             <template v-if="unzoo?.connected">
               {{ isZh ? `已连接 (${unzoo.version || 'v2'}) · ${unzoo.profiles.length} 个账号配置 · ${unzoo.plugins.length} 个原生插件` : `Connected (${unzoo.version || 'v2'}) · ${unzoo.profiles.length} profile(s) · ${unzoo.plugins.length} plugin(s)` }}
             </template>
-            <template v-else-if="unzoo?.appStoreRestricted">
-              {{ isZh ? 'App Store 沙盒版仅支持 OpenAPI 类发布插件' : 'App Store edition supports OpenAPI publishers only' }}
+            <template v-else-if="isAppStoreRestricted">
+              {{ isZh ? 'App Store 沙盒版仅支持 OpenAPI 类发布插件与剪贴板降级模式' : 'App Store edition supports OpenAPI publishers and clipboard fallback' }}
+            </template>
+            <template v-else-if="checkingUnzoo && !unzoo">
+              {{ isZh ? '正在检测本机 Unzoo Browser…' : 'Checking local Unzoo Browser…' }}
+            </template>
+            <template v-else-if="unzoo?.installedPath">
+              {{ isZh ? '已安装但未启动（启动后可解锁小红书 / 今日头条 / 知乎 / 掘金 / 番茄自动填表与传图）' : 'Installed but not running (launch to unlock Xiaohongshu / Toutiao / Zhihu / Juejin auto-fill)' }}
+            </template>
+            <template v-else-if="unzoo">
+              {{ isZh ? '未安装（小红书 / 今日头条 / 知乎 / 掘金 / 番茄全自动填表与传图推荐，可选）' : 'Not installed (optional companion browser for Xiaohongshu / Toutiao / Zhihu / Juejin auto-publish)' }}
             </template>
             <template v-else>
-              {{ isZh ? '未运行（小红书 / 今日头条 / 知乎 / 掘金自动填表与传图可选安装）' : 'Not running (optional for Xiaohongshu / Toutiao / Zhihu browser automation)' }}
+              {{ isZh ? '无法连接本机 Unzoo 网关（点击「重新检测」重试）' : 'Unable to reach local Unzoo gateway (click Check to retry)' }}
             </template>
           </span>
         </div>
         <div class="pv2-inline-btns">
           <button
-            v-if="!unzoo?.connected && unzoo?.installedPath && !unzoo?.appStoreRestricted"
+            v-if="canLaunchUnzoo"
             type="button"
-            class="pv2-btn"
+            class="pv2-btn pv2-btn--primary"
             @click="handleLaunchUnzoo"
           >
             {{ isZh ? '启动 Unzoo' : 'Launch Unzoo' }}
+          </button>
+          <button
+            v-if="canShowUnzooDownload"
+            type="button"
+            class="pv2-btn pv2-btn--primary"
+            @click="openUnzooDownload"
+          >
+            {{ isZh ? '免费下载 Unzoo Browser →' : 'Download Unzoo Browser →' }}
           </button>
           <button type="button" class="pv2-btn" :disabled="checkingUnzoo" @click="refreshUnzoo">
             {{ checkingUnzoo ? '…' : (isZh ? '重新检测' : 'Check') }}
           </button>
         </div>
       </div>
-      <div v-if="!unzoo?.appStoreRestricted" class="pv2-endpoint-row">
+
+      <!-- Why Unzoo explanation card (auto-expanded when Unzoo isn't installed; hidden on App Store) -->
+      <details
+        v-if="!isAppStoreRestricted && Boolean(unzoo)"
+        class="pv2-why-unzoo"
+        :open="canShowUnzooDownload"
+      >
+        <summary class="pv2-why-unzoo__summary">
+          {{ isZh ? '为什么需要 Unzoo Browser？（而不是内置浏览器或 Playwright）' : 'Why use Unzoo Browser? (instead of bundled Chromium or Playwright)' }}
+        </summary>
+        <ul class="pv2-why-unzoo__list">
+          <li>
+            <strong>{{ isZh ? '主流平台不开放 API' : 'No public posting APIs' }}：</strong>
+            {{ isZh
+              ? '小红书、知乎、今日头条、稀土掘金、番茄小说均未对个人开放官方发帖/传图 API，只能经由浏览器填表与传图。'
+              : 'Platforms like Xiaohongshu, Zhihu, Toutiao, Juejin, and Fanqie do not offer public personal publishing APIs and require real browser sessions.' }}
+          </li>
+          <li>
+            <strong>{{ isZh ? '保持 SoloMD 轻量纯净 (~8MB)' : 'Keeps SoloMD lightweight (~8MB)' }}：</strong>
+            {{ isZh
+              ? '不把 300MB+ 的 Chromium / Playwright 内核硬塞进 SoloMD，不发帖的用户零体积、零内存负担。'
+              : 'Avoids bundling a 300MB+ Chromium/Playwright runtime inside SoloMD so non-publishing writers pay zero bloat.' }}
+          </li>
+          <li>
+            <strong>{{ isZh ? '真实登录态 + 抗风控 + 多账号隔离' : 'Real sessions, anti-bot safety & multi-profiles' }}：</strong>
+            {{ isZh
+              ? 'Unzoo 是反检测 Chromium 浏览器，直接复用你正常的扫码登录态与 Human Mode 真人轨迹（SoloMD 不碰你的平台密码），比 Playwright 自动化脚本更稳、不易触发滑块或限流，还支持多账号 Profile 隔离。'
+              : 'Unzoo reuses your real logged-in browser profiles with Human Mode input (SoloMD never touches your platform passwords), avoiding headless automation bot flags and supporting isolated multi-account profiles.' }}
+          </li>
+          <li>
+            <strong>{{ isZh ? '完全可选，绝不强绑' : 'Completely optional' }}：</strong>
+            {{ isZh
+              ? '博客园 / 微信公众号 / WordPress 走官方 OpenAPI，无需 Unzoo；其他平台不装 Unzoo 也能一键「复制排版 + 打开网页」手动粘贴。'
+              : 'CNBlogs, WeChat MP, and WordPress work via official OpenAPI without Unzoo; other platforms still offer one-click copy + open-page fallback.' }}
+          </li>
+        </ul>
+      </details>
+
+      <div v-if="!isAppStoreRestricted" class="pv2-endpoint-row">
         <span class="pv2-muted">{{ isZh ? '网关地址' : 'Gateway' }}</span>
         <input
           v-model="unzooEndpointInput"
@@ -528,7 +622,7 @@ onBeforeUnmount(() => {
 .pv2-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
 }
 .pv2-card {
   padding: 10px 12px;
@@ -558,8 +652,37 @@ onBeforeUnmount(() => {
 .pv2-dot--ok {
   background: #22c55e;
 }
+.pv2-dot--warn {
+  background: #f59e0b;
+}
 .pv2-dot--idle {
   background: #94a3b8;
+}
+.pv2-why-unzoo {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.pv2-why-unzoo__summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  user-select: none;
+}
+.pv2-why-unzoo__list {
+  margin: 8px 0 2px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.5;
+}
+.pv2-why-unzoo__list strong {
+  color: var(--text);
 }
 .pv2-endpoint-row {
   display: flex;

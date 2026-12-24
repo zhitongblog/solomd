@@ -155,4 +155,34 @@ describe('Plugin System v2 & Publish Pipeline (#932)', () => {
     assert.match(modal, /publishMode = ref<'draft' \| 'publish'>\('draft'\)/);
     assert.ok(!modal.includes("settings.theme === 'dark'"));
   });
+
+  it('exposes prominent Publish & Plugins entries and App-Store-safe Unzoo download guidance', () => {
+    const toolbar = readSrc('components/Toolbar.vue');
+    const settingsPanel = readSrc('components/SettingsPanel.vue');
+    const pluginsSection = readSrc('components/PluginsV2Section.vue');
+    const modal = readSrc('components/PublishModal.vue');
+
+    // Top-right Export dropdown exposes Publish entry (desktop non-App-Store only)
+    assert.ok(toolbar.includes("t('publish.menuLabel')"));
+    assert.ok(toolbar.includes("solomd:open-publish-modal"));
+    assert.ok(toolbar.includes('!isMobile() && !IS_APP_STORE_BUILD'));
+
+    // Settings sidebar exposes dedicated "plugins" category with CSS visibility rules
+    assert.ok(settingsPanel.includes("labelKey: 'settings.catPlugins'"));
+    assert.ok(settingsPanel.includes('data-active-cat="plugins"'));
+    assert.ok(modal.includes("detail: { section: 'plugins' }"));
+
+    // Unzoo download guidance & "why Unzoo" explanation exist, fail-closed on App Store builds,
+    // and use theme-safe primary button foreground tokens across all 5 dark themes
+    assert.ok(pluginsSection.includes('https://unzoo.ai/download?from=solomd'));
+    assert.ok(pluginsSection.includes('IS_APP_STORE_BUILD'));
+    assert.ok(pluginsSection.includes('canShowUnzooDownload'));
+    assert.ok(pluginsSection.includes('pv2-why-unzoo'));
+    assert.ok(pluginsSection.includes('var(--accent-fg, #fff)'));
+    assert.ok(modal.includes('https://unzoo.ai/download?from=solomd'));
+    assert.ok(modal.includes('IS_APP_STORE_BUILD'));
+    assert.ok(modal.includes('canShowUnzooDownload'));
+    assert.ok(modal.includes('pub-why-unzoo'));
+    assert.ok(modal.includes('var(--accent-fg, #fff)'));
+  });
 });
