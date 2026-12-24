@@ -32,7 +32,6 @@ import { svgToPngBlob } from '../lib/mermaid-export';
 import { themeFamily } from '../lib/themes';
 import { isIOS } from '../lib/platform';
 import {
-  MARKMAP_THEMES,
   applyMarkmapMeta,
   buildMarkmapEdgePath,
   layoutMarkmapTree,
@@ -43,6 +42,14 @@ import {
   type MarkmapNode,
   type MarkmapThemeId,
 } from '../lib/markmap-render';
+import {
+  collectCollapsedIdsForLevel,
+  isMindmapZh,
+  readMindmapShowGrid,
+  writeMindmapShowGrid,
+  type MindmapFoldLevel,
+} from '../lib/mindmap-toolbar';
+import MindmapToolbar from './MindmapToolbar.vue';
 import {
   addMarkmapChild,
   addMarkmapChildren,
@@ -69,55 +76,31 @@ const tabs = useTabsStore();
 const tiles = useTilesStore();
 const toasts = useToastsStore();
 
-const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
-function readShowGrid(): boolean {
-  try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
-}
-const showGrid = ref(readShowGrid());
-function toggleGrid(): void {
-  showGrid.value = !showGrid.value;
-  try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+const showGrid = ref(readMindmapShowGrid());
+function setShowGrid(next: boolean): void {
+  showGrid.value = next;
+  writeMindmapShowGrid(next);
 }
 let jumpTimer: ReturnType<typeof setTimeout> | null = null;
 
-const isZh = computed(() => (settings.language || '').toLowerCase().startsWith('zh'));
+const isZh = computed(() => isMindmapZh(settings.language));
 const labels = computed(() =>
   isZh.value
     ? {
         title: '思维导图编辑器',
-        addChild: '添加子主题',
-        addSibling: '添加同级主题',
-        rename: '重命名',
-        remove: '删除主题',
-        moveUp: '上移 (Alt+↑)',
-        moveDown: '下移 (Alt+↓)',
-        zoomIn: '放大',
-        zoomOut: '缩小',
-        zoomReset: '居中适配',
-        undo: '撤销 (Ctrl+Z)',
-        redo: '重做 (Ctrl+Y)',
+        rename: '编辑节点',
         done: '完成',
-        newTopic: '新主题',
-        untitled: '未命名主题',
-        hint: 'Tab 添加子主题 · Enter 同级 · Ctrl+V 按行粘贴子节点 · 框选/Ctrl+点击多选 · Delete/Backspace 批量删 · Ctrl+Z 撤销 · 右键拖拽平移 · Esc 关闭',
+        newTopic: '新节点',
+        untitled: '未命名节点',
+        hint: 'Tab 添加子节点 · Enter 添加同级节点 · 双击/F2 编辑节点 · Space 折叠/展开 · Ctrl+V 按行粘贴子节点 · 框选/Ctrl+点击多选 · Delete 批量删 · Ctrl+Z 撤销 · 右键拖拽平移 · Esc 关闭',
       }
     : {
         title: 'Mindmap Editor',
-        addChild: 'Add child',
-        addSibling: 'Add sibling',
-        rename: 'Rename',
-        remove: 'Delete',
-        moveUp: 'Move up (Alt+↑)',
-        moveDown: 'Move down (Alt+↓)',
-        zoomIn: 'Zoom in',
-        zoomOut: 'Zoom out',
-        zoomReset: 'Center & Fit',
-        undo: 'Undo (Ctrl+Z)',
-        redo: 'Redo (Ctrl+Y)',
+        rename: 'Edit Node',
         done: 'Done',
-        newTopic: 'New topic',
+        newTopic: 'New node',
         untitled: 'Untitled',
-        hint: 'Tab add child · Enter sibling · Ctrl+V paste lines as children · Drag box / Ctrl+Click multi-select · Delete/Backspace remove · Ctrl+Z undo · Right-drag pan · Esc close',
+        hint: 'Tab add child · Enter add sibling · Dbl-click/F2 edit node · Space fold/unfold · Ctrl+V paste lines as children · Drag box / Ctrl+Click multi-select · Delete remove · Ctrl+Z undo · Right-drag pan · Esc close',
       },
 );
 
@@ -125,6 +108,8 @@ const open = ref(false);
 const tree = ref<MarkmapNode>({ label: 'Mindmap', children: [] });
 const layoutMode = ref<MarkmapLayoutMode>('right');
 const themeId = ref<MarkmapThemeId>('default');
+const collapsedKeys = ref<Set<string>>(new Set());
+const activeFoldLevel = ref<MindmapFoldLevel>(null);
 const selectedPath = ref<MindmapPath>([]);
 const selectedPaths = ref<MindmapPath[]>([[]]);
 const editingPath = ref<MindmapPath | null>(null);
@@ -143,8 +128,55 @@ let lastFocusedBeforeOpen: HTMLElement | null = null;
 let current: { tabId: string; fenceIndex?: number; lastBody: string } | null = null;
 
 const layout = computed(() =>
-  layoutMarkmapTree(tree.value, { layout: layoutMode.value, theme: themeId.value }),
+  layoutMarkmapTree(tree.value, {
+    layout: layoutMode.value,
+    theme: themeId.value,
+    collapsedKeys: collapsedKeys.value,
+  }),
 );
+
+function ensureSelectionVisible(): void {
+  if (editingPath.value !== null && !flatNodes.value.some((it) => it.key === markmapPathKey(editingPath.value!))) {
+    editingPath.value = null;
+  }
+  const cur = [...selectedPath.value];
+  while (cur.length > 0 && !flatNodes.value.some((it) => it.key === markmapPathKey(cur))) {
+    cur.pop();
+  }
+  if (markmapPathKey(cur) !== markmapPathKey(selectedPath.value)) {
+    setSingleSelection(cur);
+  }
+}
+
+function toggleCollapse(path: MindmapPath, ev?: Event): void {
+  ev?.stopPropagation();
+  const node = getMarkmapNode(tree.value, path);
+  if (!node || node.children.length === 0) return;
+  const key = markmapPathKey(path);
+  const next = new Set(collapsedKeys.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  collapsedKeys.value = next;
+  activeFoldLevel.value = next.size === 0 ? null : activeFoldLevel.value;
+  void nextTick(ensureSelectionVisible);
+}
+
+// #952 / #953 — Fold markmap to any depth (1–5 or null = All) without shrinking zoom.
+function foldToLevel(level: MindmapFoldLevel): void {
+  activeFoldLevel.value = level;
+  collapsedKeys.value = collectCollapsedIdsForLevel(tree.value, level, (_n, p) => markmapPathKey(p));
+  void nextTick(() => {
+    ensureSelectionVisible();
+    centerAndFit(false);
+    scrollSelectedIntoView();
+  });
+}
+
+function resetZoomTo100(): void {
+  zoom.value = 1;
+  centerAndFit(false);
+  scrollSelectedIntoView();
+}
 
 interface RenderedNode {
   path: MindmapPath;
@@ -294,6 +326,8 @@ function undo(): void {
     tree: cloneMarkmapTree(tree.value),
     selectedPath: [...selectedPath.value],
   });
+  collapsedKeys.value = new Set();
+  activeFoldLevel.value = null;
   commitTree(prev.tree, false);
   setSingleSelection(prev.selectedPath);
 }
@@ -306,6 +340,8 @@ function redo(): void {
     tree: cloneMarkmapTree(tree.value),
     selectedPath: [...selectedPath.value],
   });
+  collapsedKeys.value = new Set();
+  activeFoldLevel.value = null;
   commitTree(next.tree, false);
   setSingleSelection(next.selectedPath);
 }
@@ -322,6 +358,7 @@ function focusEditInput(): void {
 
 function startEdit(path: MindmapPath): void {
   if (editingPath.value !== null) commitEdit(true);
+  if (!flatNodes.value.some((it) => it.key === markmapPathKey(path))) return;
   const node = getMarkmapNode(tree.value, path);
   if (!node) return;
   setSingleSelection(path);
@@ -381,6 +418,13 @@ function selectNode(path: MindmapPath, ev?: MouseEvent): void {
 }
 
 function addChild(): void {
+  const parentKey = markmapPathKey(selectedPath.value);
+  if (collapsedKeys.value.has(parentKey)) {
+    const nextCollapsed = new Set(collapsedKeys.value);
+    nextCollapsed.delete(parentKey);
+    collapsedKeys.value = nextCollapsed;
+    if (nextCollapsed.size === 0) activeFoldLevel.value = null;
+  }
   const { tree: next, path } = addMarkmapChild(
     tree.value,
     selectedPath.value,
@@ -398,6 +442,10 @@ function addSibling(): void {
   }
   const res = addMarkmapSibling(tree.value, selectedPath.value, labels.value.newTopic);
   if (!res) return;
+  if (collapsedKeys.value.size > 0) {
+    collapsedKeys.value = new Set();
+    activeFoldLevel.value = null;
+  }
   commitTree(res.tree);
   setSingleSelection(res.path);
   startEdit(res.path);
@@ -407,6 +455,8 @@ function deleteSelected(): void {
   if (selectedPaths.value.length > 1) {
     const res = removeMarkmapNodes(tree.value, selectedPaths.value);
     if (!res) return;
+    collapsedKeys.value = new Set();
+    activeFoldLevel.value = null;
     commitTree(res.tree);
     setSingleSelection(res.nextPath);
     scrollSelectedIntoView();
@@ -414,6 +464,8 @@ function deleteSelected(): void {
   }
   const res = removeMarkmapNode(tree.value, selectedPath.value);
   if (!res) return;
+  collapsedKeys.value = new Set();
+  activeFoldLevel.value = null;
   commitTree(res.tree);
   setSingleSelection(res.nextPath);
   scrollSelectedIntoView();
@@ -422,6 +474,13 @@ function deleteSelected(): void {
 function pasteLinesAsChildren(raw: string): boolean {
   const lines = parsePastedMindmapLines(raw);
   if (!lines.length) return false;
+  const parentKey = markmapPathKey(selectedPath.value);
+  if (collapsedKeys.value.has(parentKey)) {
+    const nextCollapsed = new Set(collapsedKeys.value);
+    nextCollapsed.delete(parentKey);
+    collapsedKeys.value = nextCollapsed;
+    if (nextCollapsed.size === 0) activeFoldLevel.value = null;
+  }
   const res = addMarkmapChildren(tree.value, selectedPath.value, lines);
   if (!res) return false;
   commitTree(res.tree);
@@ -443,6 +502,8 @@ function onPaste(e: ClipboardEvent): void {
 function moveSelected(delta: number): void {
   const res = moveMarkmapSibling(tree.value, selectedPath.value, delta);
   if (!res) return;
+  collapsedKeys.value = new Set();
+  activeFoldLevel.value = null;
   commitTree(res.tree);
   setSingleSelection(res.path);
   scrollSelectedIntoView();
@@ -564,7 +625,7 @@ function buildCurrentMarkmapSvg(): { svgStr: string; svgEl: SVGElement; bg: stri
   const isDark = themeFamily(settings.theme) === 'dark';
   const bg = isDark ? '#1e1e1e' : '#ffffff';
   const fg = isDark ? '#e5e7eb' : '#1f2937';
-  const svgStr = renderMarkmapSvg(body);
+  const svgStr = renderMarkmapSvg(body, collapsedKeys.value);
   const doc = new DOMParser().parseFromString(svgStr, 'image/svg+xml');
   const svgEl = doc.documentElement as unknown as SVGElement;
   // Resolve concrete colors so XMLSerializer -> <img> never falls back to dark-on-dark.
@@ -647,7 +708,8 @@ function onCanvasWheel(e: WheelEvent): void {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (!open.value) return;
+  if (!open.value || e.defaultPrevented) return;
+  if (e.isComposing || e.keyCode === 229) return;
   if (editingPath.value !== null) return; // the label input handles its own keys
   const target = e.target as HTMLElement | null;
   const targetInsideOverlay = !!(target && overlayRef.value?.contains(target));
@@ -709,15 +771,18 @@ function onKeydown(e: KeyboardEvent): void {
     case 'F2':
       handled(renameSelected);
       return;
+    case ' ':
+      handled(() => toggleCollapse(selectedPath.value));
+      return;
     case 'ArrowLeft':
       handled(() => {
-        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'left'));
+        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'left', collapsedKeys.value));
         scrollSelectedIntoView();
       });
       return;
     case 'ArrowRight':
       handled(() => {
-        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'right'));
+        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'right', collapsedKeys.value));
         scrollSelectedIntoView();
       });
       return;
@@ -727,7 +792,7 @@ function onKeydown(e: KeyboardEvent): void {
           moveSelected(-1);
           return;
         }
-        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'up'));
+        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'up', collapsedKeys.value));
         scrollSelectedIntoView();
       });
       return;
@@ -737,7 +802,7 @@ function onKeydown(e: KeyboardEvent): void {
           moveSelected(1);
           return;
         }
-        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'down'));
+        setSingleSelection(navigateMarkmapSelection(tree.value, selectedPath.value, 'down', collapsedKeys.value));
         scrollSelectedIntoView();
       });
       return;
@@ -846,11 +911,13 @@ function onOpen(e: Event): void {
     clearTimeout(jumpTimer);
     jumpTimer = null;
   }
-  showGrid.value = readShowGrid();
+  showGrid.value = readMindmapShowGrid();
   const meta = parseMarkmapMeta(fresh);
   layoutMode.value = meta.layout;
   themeId.value = meta.theme;
   tree.value = parseMarkmapTree(fresh);
+  collapsedKeys.value = new Set();
+  activeFoldLevel.value = null;
   setSingleSelection([]);
   editingPath.value = null;
   editLabel.value = '';
@@ -882,7 +949,7 @@ function close(): void {
 
 onMounted(() => {
   window.addEventListener(MINDMAP_OPEN_EVENT, onOpen);
-  window.addEventListener('keydown', onKeydown, true);
+  document.addEventListener('keydown', onKeydown, true);
   window.addEventListener('paste', onPaste, true);
 });
 
@@ -892,7 +959,7 @@ onBeforeUnmount(() => {
     jumpTimer = null;
   }
   window.removeEventListener(MINDMAP_OPEN_EVENT, onOpen);
-  window.removeEventListener('keydown', onKeydown, true);
+  document.removeEventListener('keydown', onKeydown, true);
   window.removeEventListener('paste', onPaste, true);
   onPanEnd();
 });
@@ -900,69 +967,48 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="open" ref="overlayRef" tabindex="-1" class="mm-overlay" data-mindmap-overlay>
-    <div class="mm-overlay__bar" data-tauri-drag-region>
-      <span class="mm-overlay__title" data-tauri-drag-region>{{ labels.title }}</span>
-      <div class="mm-overlay__tools">
-        <button type="button" class="mm-overlay__btn" data-mm-action="add-child" :title="labels.addChild" @click="addChild">
-          ＋ {{ labels.addChild }}
+    <MindmapToolbar
+      :is-zh="isZh"
+      :title="labels.title"
+      drag-region
+      editable
+      :show-relevel="false"
+      :can-move="selectedPath.length > 0"
+      :can-delete="hasDeletableSelection"
+      :selected-count="selectedPaths.length"
+      :can-undo="undoStack.length > 0"
+      :can-redo="redoStack.length > 0"
+      :fold-level="activeFoldLevel"
+      :layout-mode="layoutMode"
+      :theme-id="themeId"
+      :zoom="zoom"
+      :show-grid="showGrid"
+      @add-child="addChild"
+      @add-sibling="addSibling"
+      @edit-node="renameSelected"
+      @move-up="moveSelected(-1)"
+      @move-down="moveSelected(1)"
+      @delete="deleteSelected"
+      @undo="undo"
+      @redo="redo"
+      @fold-level="foldToLevel"
+      @update:layout-mode="onLayoutChange"
+      @update:theme-id="onThemeChange"
+      @zoom-out="zoomBy(-0.1)"
+      @zoom-reset="resetZoomTo100"
+      @zoom-in="zoomBy(0.1)"
+      @fit="resetZoom"
+      @update:show-grid="setShowGrid"
+      @copy-image="copyAsImage"
+      @export-svg="exportSvg"
+      @export-png="exportPng"
+    >
+      <template #window-actions>
+        <button type="button" class="mm-overlay__done" :title="`${labels.done} (Esc)`" @click="close">
+          {{ labels.done }}
         </button>
-        <button type="button" class="mm-overlay__btn" data-mm-action="add-sibling" :title="labels.addSibling" @click="addSibling">
-          ＋ {{ labels.addSibling }}
-        </button>
-        <button type="button" class="mm-overlay__btn" data-mm-action="rename" :title="labels.rename" @click="renameSelected">
-          {{ labels.rename }}
-        </button>
-        <button
-          type="button"
-          class="mm-overlay__btn"
-          data-mm-action="delete"
-          :title="labels.remove"
-          :disabled="!hasDeletableSelection"
-          @click="deleteSelected"
-        >
-          {{ labels.remove }}{{ selectedPaths.length > 1 ? ` (${selectedPaths.length})` : '' }}
-        </button>
-        <span class="mm-overlay__sep" />
-        <button type="button" class="mm-overlay__btn" :title="labels.undo" :disabled="undoStack.length === 0" @click="undo">↶</button>
-        <button type="button" class="mm-overlay__btn" :title="labels.redo" :disabled="redoStack.length === 0" @click="redo">↷</button>
-        <span class="mm-overlay__sep" />
-        <button type="button" class="mm-overlay__btn" :title="labels.moveUp" :disabled="selectedPath.length === 0" @click="moveSelected(-1)">↑</button>
-        <button type="button" class="mm-overlay__btn" :title="labels.moveDown" :disabled="selectedPath.length === 0" @click="moveSelected(1)">↓</button>
-        <span class="mm-overlay__sep" />
-        <select
-          class="mm-overlay__select"
-          :value="layoutMode"
-          :title="isZh ? '导图布局' : 'Layout'"
-          @change="onLayoutChange(($event.target as HTMLSelectElement).value as MarkmapLayoutMode)"
-        >
-          <option value="right">{{ isZh ? '向右布局' : 'Right' }}</option>
-          <option value="balanced">{{ isZh ? '平衡布局' : 'Balanced' }}</option>
-          <option value="org">{{ isZh ? '组织结构图' : 'Org Chart' }}</option>
-        </select>
-        <select
-          class="mm-overlay__select"
-          :value="themeId"
-          :title="isZh ? '主题配色' : 'Theme'"
-          @change="onThemeChange(($event.target as HTMLSelectElement).value as MarkmapThemeId)"
-        >
-          <option v-for="th in MARKMAP_THEMES" :key="th.id" :value="th.id">
-            {{ isZh ? th.labelZh : th.labelEn }}
-          </option>
-        </select>
-        <span class="mm-overlay__sep" />
-        <button type="button" class="mm-overlay__btn" :title="labels.zoomOut" @click="zoomBy(-0.1)">−</button>
-        <span class="mm-overlay__zoom">{{ Math.round(zoom * 100) }}%</span>
-        <button type="button" class="mm-overlay__btn" :title="labels.zoomIn" @click="zoomBy(0.1)">＋</button>
-        <button type="button" class="mm-overlay__btn" :title="labels.zoomReset" @click="resetZoom">{{ labels.zoomReset }}</button>
-        <button type="button" class="mm-overlay__btn" :class="{ 'mm-overlay__btn--active': showGrid }" :aria-pressed="showGrid" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">{{ isZh ? '网格' : 'Grid' }}</button>
-        <button type="button" class="mm-overlay__btn" :title="isZh ? '复制为图片到剪贴板' : 'Copy image to clipboard'" @click="copyAsImage">{{ isZh ? '复制图片' : 'Copy Image' }}</button>
-        <button type="button" class="mm-overlay__btn" :title="isZh ? '导出 SVG' : 'Export SVG'" @click="exportSvg">SVG</button>
-        <button type="button" class="mm-overlay__btn" :title="isZh ? '导出 PNG' : 'Export PNG'" @click="exportPng">PNG</button>
-      </div>
-      <button type="button" class="mm-overlay__done" :title="`${labels.done} (Esc)`" @click="close">
-        {{ labels.done }}
-      </button>
-    </div>
+      </template>
+    </MindmapToolbar>
 
     <div
       ref="canvasRef"
@@ -1020,6 +1066,21 @@ onBeforeUnmount(() => {
           <span v-else class="mm-node__label" :style="{ fontSize: nodeFontSize(item.node) }">
             {{ item.node.label }}
           </span>
+          <button
+            v-if="item.node.hasChildren && item.path.length > 0"
+            type="button"
+            class="mm-node__fold"
+            :class="{
+              'is-collapsed': (item.node.hiddenCount ?? 0) > 0,
+              'mm-node__fold--left': item.node.side === -1,
+              'mm-node__fold--bottom': item.node.side === 0,
+            }"
+            :title="(item.node.hiddenCount ?? 0) > 0 ? (isZh ? '展开分支' : 'Expand branch') : (isZh ? '折叠分支' : 'Collapse branch')"
+            @click.stop="toggleCollapse(item.path, $event)"
+            @dblclick.stop
+          >
+            {{ (item.node.hiddenCount ?? 0) > 0 ? item.node.hiddenCount : '−' }}
+          </button>
         </div>
       </div>
       <div
@@ -1094,11 +1155,11 @@ onBeforeUnmount(() => {
 .mm-overlay__done {
   background: var(--accent, #2563eb);
   border-color: var(--accent, #2563eb);
-  color: #fff;
+  color: var(--accent-fg, #fff);
   font-weight: 600;
 }
 .mm-overlay__done:hover {
-  color: #fff;
+  color: var(--accent-fg, #fff);
   opacity: 0.92;
 }
 .mm-overlay__sep {
@@ -1200,6 +1261,42 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   pointer-events: none;
   font-weight: inherit;
+}
+.mm-node__fold {
+  position: absolute;
+  right: -11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.mm-node__fold--left {
+  right: auto;
+  left: -11px;
+}
+.mm-node__fold--bottom {
+  right: auto;
+  left: 50%;
+  top: auto;
+  bottom: -11px;
+  transform: translateX(-50%);
+}
+.mm-node__fold.is-collapsed {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: var(--accent-fg, #fff);
+  font-weight: 700;
 }
 .mm-node__input {
   width: 100%;

@@ -27,6 +27,13 @@ const DRAG_THRESHOLD_PX = 4;
 
 export function stableClickSelection() {
   return EditorView.mouseSelectionStyle.of((view, event) => {
+    if (
+      typeof Element !== 'undefined' &&
+      event.target instanceof Element &&
+      event.target.closest('.cm-live-block--note-embed')
+    ) {
+      return null;
+    }
     if (event.button !== 0 || event.detail > 1) return null;
     if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return null;
     const startX = event.clientX;

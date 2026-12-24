@@ -22,7 +22,6 @@
 //!   dictionary so the next `check` call already accepts it.
 
 use once_cell::sync::Lazy;
-use regex_lite::Regex;
 use serde::Serialize;
 use spellbook::Dictionary;
 use std::fs::{self, OpenOptions};
@@ -62,10 +61,62 @@ static STATE: Lazy<RwLock<State>> = Lazy::new(|| {
     })
 });
 
-/// Latin word regex shared by `check` and the CM6 plugin (kept in sync with
-/// the spec — `[A-Za-z][A-Za-z'-]*`).
-static WORD_RE: Lazy<Regex> =
-    Lazy::new(|| Regex::new(r"[A-Za-z][A-Za-z'\-]*").expect("word regex"));
+/// Whether a character belongs to a script whose text is unspaced / non-Hunspell
+/// (CJK ideographs, Hiragana, Katakana, Hangul, Thai, Lao, Khmer, Myanmar).
+/// Keeping these skipped preserves fast CJK documents while enabling Latin,
+/// Cyrillic (`ru_RU`, `uk_UA`), Greek, Arabic, Hebrew, etc. (#958).
+fn is_non_hunspell_script(c: char) -> bool {
+    let cp = c as u32;
+    matches!(
+        cp,
+        0x1100..=0x11FF   // Hangul Jamo
+        | 0x2E80..=0x2FFF // CJK Radicals / Kangxi
+        | 0x3040..=0x30FF // Hiragana & Katakana
+        | 0x3130..=0x318F // Hangul Compatibility Jamo
+        | 0x31F0..=0x31FF // Katakana Phonetic Extensions
+        | 0x3400..=0x4DBF // CJK Unified Ideographs Ext A
+        | 0x4E00..=0x9FFF // CJK Unified Ideographs
+        | 0xA960..=0xA97F // Hangul Jamo Extended-A
+        | 0xAC00..=0xD7AF // Hangul Syllables
+        | 0xD7B0..=0xD7FF // Hangul Jamo Extended-B
+        | 0xF900..=0xFAFF // CJK Compatibility Ideographs
+        | 0xFF65..=0xFFDC // Halfwidth Katakana & Hangul
+        | 0x0E00..=0x0EFF // Thai & Lao
+        | 0x1000..=0x109F // Myanmar
+        | 0x1780..=0x17FF // Khmer
+        | 0x20000..=0x2FA1F // CJK Unified Ideographs Ext B–F & Compat
+    )
+}
+
+fn is_spell_letter(c: char) -> bool {
+    c.is_alphabetic() && !is_non_hunspell_script(c)
+}
+
+fn is_spell_inner(c: char) -> bool {
+    is_spell_letter(c) || c == '\'' || c == '\u{2019}' || c == '-'
+}
+
+/// Extract Unicode spell-checkable word spans as `(raw_word, byte_start, byte_end)`.
+pub fn extract_spell_words(text: &str) -> Vec<(&str, usize, usize)> {
+    let mut out = Vec::new();
+    let mut iter = text.char_indices().peekable();
+    while let Some((start, ch)) = iter.next() {
+        if !is_spell_letter(ch) {
+            continue;
+        }
+        let mut end = start + ch.len_utf8();
+        while let Some(&(idx, next_ch)) = iter.peek() {
+            if is_spell_inner(next_ch) {
+                end = idx + next_ch.len_utf8();
+                iter.next();
+            } else {
+                break;
+            }
+        }
+        out.push((&text[start..end], start, end));
+    }
+    out
+}
 
 // ---------------------------------------------------------------------------
 // Tauri commands
@@ -130,19 +181,21 @@ pub fn spellcheck_check(text: String) -> Result<Vec<Misspelling>, String> {
     };
 
     let mut out: Vec<Misspelling> = Vec::new();
-    for m in WORD_RE.find_iter(&text) {
-        let word = m.as_str();
-        // Strip leading / trailing punctuation that the regex allows in the
-        // middle (`'-`) but which Hunspell shouldn't see at the edges.
-        let trimmed = word.trim_matches(|c: char| c == '\'' || c == '-');
+    for (word, start, end) in extract_spell_words(&text) {
+        // Strip leading / trailing punctuation that we allow in the middle
+        // (`'-`) but which Hunspell shouldn't see at the edges.
+        let trimmed = word.trim_matches(|c: char| c == '\'' || c == '\u{2019}' || c == '-');
         if trimmed.is_empty() {
             continue;
         }
-        // Skip ALL_CAPS acronyms (e.g. "API", "HTTP") and single letters.
-        if trimmed.len() <= 1 {
+        // Skip single-character tokens and ALL_CAPS acronyms (e.g. "API", "HTTP", "СССР").
+        let char_count = trimmed.chars().count();
+        if char_count <= 1 {
             continue;
         }
-        if trimmed.chars().all(|c| c.is_ascii_uppercase()) {
+        if trimmed.chars().all(|c| !c.is_alphabetic() || c.is_uppercase())
+            && trimmed.chars().any(|c| c.is_uppercase())
+        {
             continue;
         }
         if !dict.check(trimmed) {
@@ -150,8 +203,8 @@ pub fn spellcheck_check(text: String) -> Result<Vec<Misspelling>, String> {
             // decoration highlights the whole token the user sees.
             out.push(Misspelling {
                 word: word.to_string(),
-                start: m.start(),
-                end: m.end(),
+                start,
+                end,
             });
         }
     }
@@ -378,5 +431,26 @@ mod user_dict_tests {
             !dict.check("qwertyuiop"),
             "nonsense must still be rejected, or the check is vacuous"
         );
+    }
+
+    #[test]
+    fn issue_958_extracts_cyrillic_and_unicode_words_with_exact_byte_offsets_skipping_cjk() {
+        let aff = "SET UTF-8\nTRY еиаонтсрвлкмдпуяыьгзбчйхжшюцщэфъё\n";
+        let dic = "3\nкорова\nпривет\nмир\n";
+        let dict = Dictionary::new(aff, dic).expect("ru_RU pair must parse");
+
+        let line = "中文 Привет карова СССР test-word";
+        let words = super::extract_spell_words(line);
+        let extracted: Vec<&str> = words.iter().map(|(w, _, _)| *w).collect();
+        assert_eq!(extracted, vec!["Привет", "карова", "СССР", "test-word"]);
+
+        // Byte offsets must slice back to exact UTF-8 substrings
+        for (w, s, e) in &words {
+            assert_eq!(&line[*s..*e], *w);
+        }
+
+        // Dictionary accepts "привет" and rejects misspelled "карова"
+        assert!(dict.check("привет"));
+        assert!(!dict.check("карова"));
     }
 }

@@ -227,6 +227,10 @@ export interface MarkmapLayoutNode {
   color: string;
   /** Direction relative to parent: `1` right, `-1` left (balanced), `0` top-down (org). */
   side?: 1 | -1 | 0;
+  /** True when the underlying source node has child items (even if currently collapsed). */
+  hasChildren?: boolean;
+  /** Number of hidden descendants when collapsed (#953). */
+  hiddenCount?: number;
   children: MarkmapLayoutNode[];
 }
 
@@ -263,22 +267,32 @@ export function buildMarkmapEdgePath(
   return `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
 }
 
+function countMarkmapDescendants(node: MarkmapNode): number {
+  let total = 0;
+  for (const child of node.children) {
+    total += 1 + countMarkmapDescendants(child);
+  }
+  return total;
+}
+
 /**
  * Compute the tree layout (node boxes + canvas size) shared by the SVG
- * renderer and the graphical mindmap editor (#887 / #922).
+ * renderer and the graphical mindmap editor (#887 / #922 / #953).
  */
 export function layoutMarkmapTree(
   root: MarkmapNode,
-  options?: Partial<MarkmapMeta>,
+  options?: Partial<MarkmapMeta> & { collapsedKeys?: ReadonlySet<string> },
 ): MarkmapLayout {
   const mode: MarkmapLayoutMode = options?.layout ?? 'right';
   const palette = markmapThemeById(options?.theme);
+  const collapsedKeys = options?.collapsedKeys;
 
   function buildLayout(
     node: MarkmapNode,
     depth: number,
     branchIdx: number,
     side: 1 | -1 | 0,
+    path: number[],
   ): MarkmapLayoutNode {
     const fontSize = depth === 0 ? 15 : depth === 1 ? 13.5 : 12.5;
     const width = estimateTextWidth(node.label, fontSize);
@@ -287,9 +301,14 @@ export function layoutMarkmapTree(
       depth === 0
         ? palette.rootColor
         : palette.branches[branchIdx % palette.branches.length];
-    const children = node.children.map((child, idx) =>
-      buildLayout(child, depth + 1, depth === 0 ? idx : branchIdx, side),
-    );
+    const key = path.join('.');
+    const hasChildren = node.children.length > 0;
+    const isCollapsed = hasChildren && Boolean(collapsedKeys?.has(key));
+    const children = isCollapsed
+      ? []
+      : node.children.map((child, idx) =>
+          buildLayout(child, depth + 1, depth === 0 ? idx : branchIdx, side, [...path, idx]),
+        );
     return {
       label: node.label,
       depth,
@@ -299,11 +318,13 @@ export function layoutMarkmapTree(
       height,
       color,
       side,
+      hasChildren,
+      hiddenCount: isCollapsed ? countMarkmapDescendants(node) : 0,
       children,
     };
   }
 
-  const tree = buildLayout(root, 0, 0, mode === 'org' ? 0 : 1);
+  const tree = buildLayout(root, 0, 0, mode === 'org' ? 0 : 1, []);
 
   if (mode === 'org') {
     const H_GAP = 24;
@@ -480,9 +501,15 @@ export function layoutMarkmapTree(
 /**
  * Render a Markdown mindmap source string into a standalone SVG string.
  */
-export function renderMarkmapSvg(source: string): string {
+export function renderMarkmapSvg(
+  source: string,
+  collapsedKeys?: ReadonlySet<string>,
+): string {
   const meta = parseMarkmapMeta(source);
-  const layout = layoutMarkmapTree(parseMarkmapTree(source), meta);
+  const layout = layoutMarkmapTree(parseMarkmapTree(source), {
+    ...meta,
+    collapsedKeys,
+  });
   const tree = layout.root;
   const totalWidth = layout.width;
   const totalHeight = layout.height;

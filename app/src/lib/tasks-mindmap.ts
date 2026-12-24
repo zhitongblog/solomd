@@ -310,7 +310,7 @@ export function layoutTaskMindmap(
     }
     const measureOrg = (node: TaskMindmapNode, depth: number, branchIdx: number): OrgSub => {
       const w = estimateNodeWidth(node, depth);
-      const h = depth === 0 ? 38 : depth === 1 ? 30 : 26;
+      const h = depth === 0 ? 36 : 28;
       const color =
         depth === 0 ? palette.rootColor : palette.branches[branchIdx % palette.branches.length];
       const isCollapsed = collapsed.has(node.id);
@@ -425,7 +425,7 @@ export function layoutTaskMindmap(
 
   function measure(node: TaskMindmapNode, depth: number, side: 1 | -1, color: string): TempSubtree {
     const w = estimateNodeWidth(node, depth);
-    const h = depth === 0 ? 38 : depth === 1 ? 30 : 26;
+    const h = depth === 0 ? 36 : 28;
     const isCollapsed = collapsed.has(node.id);
     const kids = isCollapsed
       ? []

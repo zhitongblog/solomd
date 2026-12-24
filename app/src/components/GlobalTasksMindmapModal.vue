@@ -15,7 +15,15 @@ import {
   type TaskMindmapLayoutMode,
   type TaskMindmapNode,
 } from '../lib/tasks-mindmap';
-import { MARKMAP_THEMES, type MarkmapThemeId } from '../lib/markmap-render';
+import { type MarkmapThemeId } from '../lib/markmap-render';
+import {
+  collectCollapsedIdsForLevel,
+  isMindmapZh,
+  readMindmapShowGrid,
+  writeMindmapShowGrid,
+  type MindmapFoldLevel,
+} from '../lib/mindmap-toolbar';
+import MindmapToolbar from './MindmapToolbar.vue';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
@@ -36,16 +44,12 @@ const emit = defineEmits<{
 
 const settings = useSettingsStore();
 const toasts = useToastsStore();
-const isZh = computed(() => settings.language?.startsWith('zh') ?? true);
+const isZh = computed(() => isMindmapZh(settings.language));
 
-const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
-function readShowGrid(): boolean {
-  try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
-}
-const showGrid = ref(readShowGrid());
-function toggleGrid() {
-  showGrid.value = !showGrid.value;
-  try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+const showGrid = ref(readMindmapShowGrid());
+function setShowGrid(next: boolean) {
+  showGrid.value = next;
+  writeMindmapShowGrid(next);
 }
 const svgRef = ref<SVGSVGElement | null>(null);
 
@@ -66,15 +70,14 @@ function buildExportSvgClone(): { clone: SVGSVGElement; bg: string } | null {
   clone.style.background = bg;
   const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
   styleEl.textContent = [
-    `.tm-node__bg { fill: transparent; }`,
     `.tm-node__label { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 12.5px; fill: ${fg}; }`,
-    `.tm-node__label.is-root { font-size: 14px; font-weight: 600; fill: #ffffff; }`,
+    `.tm-node__label.is-root { font-size: 14px; font-weight: 600; fill: ${fg}; }`,
     `.tm-node__label.is-done { text-decoration: line-through; opacity: 0.65; }`,
     `.tm-node__check { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 13px; }`,
     `.tm-node__fold-count { font-family: system-ui, sans-serif; font-size: 9px; font-weight: 700; fill: #ffffff; }`,
   ].join('\n');
   clone.insertBefore(styleEl, clone.firstChild);
-  clone.querySelectorAll('circle[fill="var(--bg)"]').forEach((c) => c.setAttribute('fill', bg));
+  clone.querySelectorAll('rect[fill="var(--bg)"], circle[fill="var(--bg)"]').forEach((el) => el.setAttribute('fill', bg));
   const g = clone.querySelector('g');
   if (g) g.removeAttribute('transform');
   return { clone, bg };
@@ -168,6 +171,7 @@ function loadThemeId(): MarkmapThemeId {
 const layoutMode = ref<TaskMindmapLayoutMode>(loadLayoutMode());
 const themeId = ref<MarkmapThemeId>(loadThemeId());
 const collapsed = ref<Set<string>>(new Set());
+const activeFoldLevel = ref<MindmapFoldLevel>(null);
 const stageRef = ref<HTMLElement | null>(null);
 const maximized = ref(false);
 const DEFAULT_SCALE = 1.1;
@@ -196,7 +200,7 @@ function setThemeId(next: MarkmapThemeId) {
 
 function onHeaderDblClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null;
-  if (target?.closest('button, select')) return;
+  if (target?.closest('button, select, input, label')) return;
   toggleMaximized();
 }
 
@@ -210,13 +214,12 @@ const layout = computed(() => {
   return layoutTaskMindmap(props.tree, layoutMode.value, collapsed.value, themeId.value);
 });
 
-/** #923 — Default 110% zoom centered cleanly on the root node so text is immediately readable. */
-function resetToDefaultZoom() {
+/** Center the root node while preserving the user's current zoom scale (#952). */
+function centerAtCurrentScale() {
   const stage = stageRef.value;
   if (!stage) return;
   const sw = stage.clientWidth || 960;
   const sh = stage.clientHeight || 600;
-  scale.value = DEFAULT_SCALE;
   if (layoutMode.value === 'right') {
     panX.value = Math.round(Math.min(180, sw * 0.16));
     panY.value = Math.round(sh / 2);
@@ -227,6 +230,12 @@ function resetToDefaultZoom() {
     panX.value = Math.round(sw / 2);
     panY.value = Math.round(sh / 2);
   }
+}
+
+/** #923 — Default 110% zoom centered cleanly on the root node so text is immediately readable. */
+function resetToDefaultZoom() {
+  scale.value = DEFAULT_SCALE;
+  centerAtCurrentScale();
 }
 
 function fitToView() {
@@ -263,42 +272,42 @@ function toggleFold(id: string) {
   if (next.has(id)) next.delete(id);
   else next.add(id);
   collapsed.value = next;
+  activeFoldLevel.value = next.size === 0 ? null : activeFoldLevel.value;
 }
 
-function expandAll() {
-  collapsed.value = new Set();
-  void nextTick(() => fitToView());
+// #952 / #953 — Fold to any depth (1–5 or null = All) while keeping current zoom.
+function foldToLevel(level: MindmapFoldLevel) {
+  activeFoldLevel.value = level;
+  collapsed.value = props.tree
+    ? collectCollapsedIdsForLevel(props.tree, level, (n) => n.id)
+    : new Set();
+  void nextTick(() => centerAtCurrentScale());
 }
 
-function collapseToFiles() {
-  const next = new Set<string>();
-  if (props.tree) {
-    for (const fileNode of props.tree.children) {
-      if (fileNode.children.length > 0) next.add(fileNode.id);
-    }
-  }
-  collapsed.value = next;
-  void nextTick(() => fitToView());
-}
-
+// #950 — Align wheel interaction with NoteMindmapView & MindmapEditorOverlay:
+// plain wheel pans vertically/2D, Shift+wheel pans horizontally, Ctrl/Cmd+wheel zooms.
 function onWheel(e: WheelEvent) {
   e.preventDefault();
-  if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
-    // #926 — Shift + wheel pans horizontally.
+  if (e.ctrlKey || e.metaKey) {
+    const stage = stageRef.value;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const prev = scale.value;
+    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    const next = Math.min(2.5, Math.max(0.2, prev * factor));
+    panX.value = mx - ((mx - panX.value) * next) / prev;
+    panY.value = my - ((my - panY.value) * next) / prev;
+    scale.value = next;
+    return;
+  }
+  if (e.shiftKey) {
     panX.value -= Math.round(e.deltaX || e.deltaY);
     return;
   }
-  const stage = stageRef.value;
-  if (!stage) return;
-  const rect = stage.getBoundingClientRect();
-  const mx = e.clientX - rect.left;
-  const my = e.clientY - rect.top;
-  const prev = scale.value;
-  const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-  const next = Math.min(2.5, Math.max(0.2, prev * factor));
-  panX.value = mx - ((mx - panX.value) * next) / prev;
-  panY.value = my - ((my - panY.value) * next) / prev;
-  scale.value = next;
+  panX.value -= Math.round(e.deltaX);
+  panY.value -= Math.round(e.deltaY);
 }
 
 let panning = false;
@@ -396,7 +405,7 @@ function truncateLabel(node: LaidOutTaskNode): string {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (!props.open) return;
+  if (!props.open || e.defaultPrevented) return;
   if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault();
     e.stopPropagation();
@@ -407,21 +416,22 @@ function onKeydown(e: KeyboardEvent) {
 watch(
   [() => props.open, () => props.tree],
   ([isOpen, tree]) => {
-    if (isOpen) showGrid.value = readShowGrid();
+    if (isOpen) showGrid.value = readMindmapShowGrid();
     if (isOpen && tree) {
       collapsed.value = new Set();
+      activeFoldLevel.value = null;
       void nextTick(() => resetToDefaultZoom());
     }
   },
 );
 
 onMounted(() => {
-  window.addEventListener('keydown', onKeydown, true);
+  document.addEventListener('keydown', onKeydown, true);
 });
 
 onBeforeUnmount(() => {
   stopPan();
-  window.removeEventListener('keydown', onKeydown, true);
+  document.removeEventListener('keydown', onKeydown, true);
 });
 </script>
 
@@ -429,56 +439,30 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div v-if="open" class="tm-modal__mask" :class="{ 'is-maximized': maximized }">
       <div class="tm-modal" :class="{ 'is-maximized': maximized }" role="dialog" :aria-label="isZh ? '全局任务思维导图' : 'Global Tasks Mindmap'">
-        <header class="tm-modal__head" @dblclick="onHeaderDblClick">
-          <div class="tm-modal__title-wrap">
-            <h3 class="tm-modal__title">{{ isZh ? '全局任务思维导图' : 'Global Tasks Mindmap' }}</h3>
-            <span class="tm-modal__hint">
-              {{ isZh ? '点击任务节点可跳转至笔记对应行 · 滚轮缩放 · 拖拽平移' : 'Click a node to jump to its note · Scroll to zoom · Drag to pan' }}
-            </span>
-          </div>
-          <div class="tm-modal__controls">
-            <select
-              class="tm-modal__select"
-              :value="layoutMode"
-              :title="isZh ? '导图布局' : 'Layout'"
-              @change="setLayoutMode(($event.target as HTMLSelectElement).value as TaskMindmapLayoutMode)"
-            >
-              <option value="right">{{ isZh ? '向右布局' : 'Right' }}</option>
-              <option value="balanced">{{ isZh ? '平衡布局' : 'Balanced' }}</option>
-              <option value="org">{{ isZh ? '组织结构图' : 'Org Chart' }}</option>
-            </select>
-            <select
-              class="tm-modal__select"
-              :value="themeId"
-              :title="isZh ? '主题配色' : 'Theme'"
-              @change="setThemeId(($event.target as HTMLSelectElement).value as MarkmapThemeId)"
-            >
-              <option v-for="th in MARKMAP_THEMES" :key="th.id" :value="th.id">
-                {{ isZh ? th.labelZh : th.labelEn }}
-              </option>
-            </select>
-            <button type="button" class="tm-modal__btn" @click="expandAll">
-              {{ isZh ? '全部展开' : 'Expand All' }}
-            </button>
-            <button type="button" class="tm-modal__btn" @click="collapseToFiles">
-              {{ isZh ? '折叠到文件' : 'Collapse' }}
-            </button>
-            <button type="button" class="tm-modal__btn" @click="zoomBy(1 / 1.2)" :title="isZh ? '缩小' : 'Zoom out'">−</button>
-            <button type="button" class="tm-modal__btn" @click="resetToDefaultZoom" :title="isZh ? '重置为 110%' : 'Reset to 110%'">
-              {{ Math.round(scale * 100) }}%
-            </button>
-            <button type="button" class="tm-modal__btn" @click="zoomBy(1.2)" :title="isZh ? '放大' : 'Zoom in'">+</button>
-            <button type="button" class="tm-modal__btn" @click="fitToView" :title="isZh ? '适应窗口' : 'Fit to view'">
-              {{ isZh ? '适应' : 'Fit' }}
-            </button>
-            <button type="button" class="tm-modal__btn" :class="{ 'is-active': showGrid }" :aria-pressed="showGrid" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">
-              {{ isZh ? '网格' : 'Grid' }}
-            </button>
-            <button type="button" class="tm-modal__btn" :title="isZh ? '复制为图片到剪贴板' : 'Copy image to clipboard'" @click="copyAsImage">
-              {{ isZh ? '复制图片' : 'Copy Image' }}
-            </button>
-            <button type="button" class="tm-modal__btn" :title="isZh ? '导出 SVG' : 'Export SVG'" @click="exportSvg">SVG</button>
-            <button type="button" class="tm-modal__btn" :title="isZh ? '导出 PNG' : 'Export PNG'" @click="exportPng">PNG</button>
+        <MindmapToolbar
+          :is-zh="isZh"
+          :title="isZh ? '全局任务思维导图' : 'Global Tasks Mindmap'"
+          :editable="false"
+          :fold-level="activeFoldLevel"
+          :layout-mode="layoutMode"
+          :theme-id="themeId"
+          :zoom="scale"
+          :zoom-reset-title="isZh ? '重置为 110%' : 'Reset to 110%'"
+          :show-grid="showGrid"
+          @fold-level="foldToLevel"
+          @update:layout-mode="setLayoutMode"
+          @update:theme-id="setThemeId"
+          @zoom-out="zoomBy(1 / 1.2)"
+          @zoom-reset="resetToDefaultZoom"
+          @zoom-in="zoomBy(1.2)"
+          @fit="fitToView"
+          @update:show-grid="setShowGrid"
+          @copy-image="copyAsImage"
+          @export-svg="exportSvg"
+          @export-png="exportPng"
+          @header-dblclick="onHeaderDblClick"
+        >
+          <template #window-actions>
             <button
               type="button"
               class="tm-modal__btn"
@@ -488,8 +472,8 @@ onBeforeUnmount(() => {
               {{ maximized ? '❐' : '⛶' }}
             </button>
             <button type="button" class="tm-modal__close" :aria-label="isZh ? '关闭' : 'Close'" @click="emit('close')">×</button>
-          </div>
-        </header>
+          </template>
+        </MindmapToolbar>
 
         <div
           ref="stageRef"
@@ -523,32 +507,25 @@ onBeforeUnmount(() => {
                 :transform="`translate(${node.x}, ${node.y})`"
                 @click="onNodeClick(node)"
               >
+                <!-- #950 — Card-styled nodes matching NoteMindmapView & MindmapEditorOverlay -->
                 <rect
-                  v-if="node.kind === 'root'"
                   :width="node.width"
                   :height="node.height"
-                  rx="10"
-                  ry="10"
-                  :fill="node.color"
+                  :rx="node.kind === 'root' ? 9 : 7"
+                  :ry="node.kind === 'root' ? 9 : 7"
+                  fill="var(--bg)"
                 />
-                <template v-else>
-                  <rect
-                    :width="node.width"
-                    :height="node.height"
-                    rx="6"
-                    ry="6"
-                    class="tm-node__bg"
-                  />
-                  <line
-                    :x1="0"
-                    :x2="node.width"
-                    :y1="node.height"
-                    :y2="node.height"
-                    :stroke="node.color"
-                    stroke-width="2"
-                    stroke-opacity="0.9"
-                  />
-                </template>
+                <rect
+                  class="tm-node__card"
+                  :width="node.width"
+                  :height="node.height"
+                  :rx="node.kind === 'root' ? 9 : 7"
+                  :ry="node.kind === 'root' ? 9 : 7"
+                  :fill="node.color"
+                  :fill-opacity="node.kind === 'root' ? 0.18 : 0.11"
+                  :stroke="node.color"
+                  :stroke-width="node.kind === 'root' ? 1.8 : 1.5"
+                />
 
                 <text
                   v-if="node.kind === 'task'"
@@ -596,6 +573,10 @@ onBeforeUnmount(() => {
             </g>
           </svg>
         </div>
+
+        <footer class="tm-modal__foot">
+          {{ isZh ? '点击任务节点可跳转至笔记对应行 · 滚轮平移 · Shift+滚轮横向平移 · Ctrl+滚轮缩放 · 拖拽平移' : 'Click a node to jump to its note · Scroll to pan · Shift+Scroll horizontal · Ctrl+Scroll zoom · Drag to pan' }}
+        </footer>
       </div>
     </div>
   </Teleport>
@@ -755,12 +736,20 @@ onBeforeUnmount(() => {
 .tm-node.is-clickable {
   cursor: pointer;
 }
-.tm-node__bg {
-  fill: transparent;
-  transition: fill 0.12s ease;
+.tm-node__card {
+  transition: fill-opacity 0.12s ease, stroke-width 0.12s ease;
 }
-.tm-node.is-clickable:hover .tm-node__bg {
-  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+.tm-node.is-clickable:hover .tm-node__card {
+  fill-opacity: 0.22;
+  stroke-width: 2;
+}
+.tm-modal__foot {
+  flex: 0 0 auto;
+  padding: 5px 14px;
+  font-size: 11px;
+  color: var(--text-muted, var(--text-faint));
+  border-top: 1px solid var(--border);
+  background: var(--bg-elev);
 }
 .tm-node__check {
   font-size: 13px;
@@ -772,7 +761,7 @@ onBeforeUnmount(() => {
 .tm-node__label.is-root {
   font-size: 14px;
   font-weight: 600;
-  fill: #fff;
+  fill: var(--fg, var(--text));
 }
 .tm-node__label.is-done {
   text-decoration: line-through;

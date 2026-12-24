@@ -167,3 +167,102 @@ fn minimax_regions_and_custom_paths_are_preserved() {
         assert_eq!(openai_base(Some(base)), base);
     }
 }
+
+#[tokio::test]
+async fn issue_959_openai_tools_reasoning_effort_conflict_retries_with_none() {
+    use std::sync::{Arc, Mutex};
+    let seen_bodies: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = seen_bodies.clone();
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let n = sock.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let headers = std::str::from_utf8(&buf[..pos]).unwrap();
+                    let len = headers
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse::<usize>().ok())
+                                .flatten()
+                        })
+                        .unwrap_or(0);
+                    if buf.len() >= pos + 4 + len {
+                        let body: Value =
+                            serde_json::from_slice(&buf[pos + 4..pos + 4 + len]).unwrap();
+                        let effort = body
+                            .get("reasoning_effort")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.to_string());
+                        seen_clone.lock().unwrap().push(body);
+                        if effort.as_deref() == Some("none") {
+                            let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+                            let resp = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                sse.len(),
+                                sse
+                            );
+                            sock.write_all(resp.as_bytes()).await.unwrap();
+                        } else {
+                            let err = r#"{"error":{"message":"On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions. For reasoning across tool turns, check whether /v1/responses supports your model and settings.","type":"invalid_request_error","param":"reasoning_effort","code":null}}"#;
+                            let resp = format!(
+                                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                err.len(),
+                                err
+                            );
+                            sock.write_all(resp.as_bytes()).await.unwrap();
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let req: ChatRequest = serde_json::from_value(serde_json::json!({
+        "provider": "openai",
+        "api_format": "openai",
+        "model": "gpt-6.3-astra",
+        "messages": [{"role": "user", "content": "你好"}],
+        "base_url": format!("http://{addr}/v1"),
+        "thinking_effort": "high"
+    }))
+    .unwrap();
+    let tools = serde_json::json!([{
+        "type": "function",
+        "function": {
+            "name": "list_notes",
+            "parameters": {"type": "object", "properties": {}}
+        }
+    }]);
+    let history = vec![serde_json::json!({"role": "user", "content": "你好"})];
+    let outcome = openai_one_turn(
+        None,
+        "req-959",
+        &req,
+        "sk-test",
+        &history,
+        &tools,
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .expect("should auto-retry with reasoning_effort=none and succeed");
+    server.await.unwrap();
+
+    assert_eq!(outcome.text, "你好");
+    let bodies = seen_bodies.lock().unwrap();
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["reasoning_effort"], "high");
+    assert_eq!(bodies[1]["reasoning_effort"], "none");
+}

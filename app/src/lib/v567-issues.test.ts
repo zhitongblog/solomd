@@ -102,15 +102,18 @@ describe('v5.6.7 — #935 Unified mindmap layouts (3), themes (5), and SVG/PNG/C
     );
   });
 
-  it('all three mindmap views expose 3 layouts, 5 themes, Copy Image, SVG, and PNG export', () => {
+  it('all three mindmap views share unified MindmapToolbar with 3 layouts, 5 themes, Copy Image, SVG, and PNG export', () => {
+    const toolbarSrc = readSrc('components/MindmapToolbar.vue');
+    assert.ok(toolbarSrc.includes('MARKMAP_THEMES'), 'MindmapToolbar.vue must wire MARKMAP_THEMES');
+    assert.ok(toolbarSrc.includes('value="org"'), 'MindmapToolbar.vue must expose org layout option');
+
     for (const file of [
       'components/NoteMindmapView.vue',
       'components/GlobalTasksMindmapModal.vue',
       'components/MindmapEditorOverlay.vue',
     ]) {
       const src = readSrc(file);
-      assert.ok(src.includes('MARKMAP_THEMES'), `${file} must wire MARKMAP_THEMES`);
-      assert.ok(src.includes('value="org"'), `${file} must expose org layout option`);
+      assert.ok(src.includes('<MindmapToolbar'), `${file} must mount unified MindmapToolbar`);
       assert.ok(src.includes('copyAsImage'), `${file} must expose copyAsImage`);
       assert.ok(src.includes('exportSvg'), `${file} must expose exportSvg`);
       assert.ok(src.includes('exportPng'), `${file} must expose exportPng`);

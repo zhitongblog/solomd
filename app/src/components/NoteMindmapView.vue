@@ -34,10 +34,17 @@ import {
   type NoteMindmapNode,
 } from '../lib/note-mindmap';
 import {
-  MARKMAP_THEMES,
   type MarkmapLayoutMode,
   type MarkmapThemeId,
 } from '../lib/markmap-render';
+import {
+  collectCollapsedIdsForLevel,
+  isMindmapZh,
+  readMindmapShowGrid,
+  writeMindmapShowGrid,
+  type MindmapFoldLevel,
+} from '../lib/mindmap-toolbar';
+import MindmapToolbar from './MindmapToolbar.vue';
 import { svgToPngBlob } from '../lib/mermaid-export';
 import { copyDiagramSvgToClipboard } from '../lib/diagram-actions';
 
@@ -47,13 +54,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'jump-to-line', line: number): void;
+  (e: 'select-line', line: number): void;
 }>();
 
 const tabs = useTabsStore();
 const settings = useSettingsStore();
 const toasts = useToastsStore();
 
-const isZh = computed(() => settings.language === 'zh');
+const isZh = computed(() => isMindmapZh(settings.language));
 const labels = computed(() =>
   isZh.value
     ? {
@@ -108,21 +116,19 @@ const selectedPaths = ref<number[][]>([[]]);
 const editingPath = ref<number[] | null>(null);
 const editText = ref('');
 const collapsedIds = ref<Set<string>>(new Set());
+const activeFoldLevel = ref<MindmapFoldLevel>(null);
 
 const zoom = ref(1);
 const panX = ref(40);
 const panY = ref(40);
 const panning = ref(false);
-// #926 / #935 — Persisted dot-grid, layout mode (right/balanced/org), and theme (5 palettes).
-const MINDMAP_GRID_KEY = 'solomd.mindmap.showGrid';
+// #926 / #935 / #945 — Persisted dot-grid, layout mode (right/balanced/org), and theme (5 palettes).
 const NOTE_MINDMAP_LAYOUT_KEY = 'solomd.noteMindmap.layout';
 const NOTE_MINDMAP_THEME_KEY = 'solomd.noteMindmap.theme';
-const showGrid = ref((() => {
-  try { return localStorage.getItem(MINDMAP_GRID_KEY) !== '0'; } catch { return true; }
-})());
-function toggleGrid(): void {
-  showGrid.value = !showGrid.value;
-  try { localStorage.setItem(MINDMAP_GRID_KEY, showGrid.value ? '1' : '0'); } catch { /* ignore */ }
+const showGrid = ref(readMindmapShowGrid());
+function setShowGrid(next: boolean): void {
+  showGrid.value = next;
+  writeMindmapShowGrid(next);
 }
 const layoutMode = ref<MarkmapLayoutMode>((() => {
   try {
@@ -286,6 +292,7 @@ function applyMarkdownMutation(
   // Clear line-keyed collapse IDs when line counts shift so collapsed state never attaches to wrong lines.
   if (prev.split('\n').length !== nextMarkdown.split('\n').length && collapsedIds.value.size > 0) {
     collapsedIds.value = new Set();
+    activeFoldLevel.value = null;
   }
   lastSelfWrittenContent = nextMarkdown;
   tabs.setContent(props.tab.id, nextMarkdown);
@@ -426,29 +433,26 @@ function toggleCollapse(node: NoteMindmapNode, ev?: Event): void {
   if (next.has(node.id)) next.delete(node.id);
   else next.add(node.id);
   collapsedIds.value = next;
+  activeFoldLevel.value = next.size === 0 ? null : activeFoldLevel.value;
   void nextTick(ensureSelectionVisible);
 }
 
-function expandAll(): void {
-  collapsedIds.value = new Set();
-  void nextTick(() => centerAndFit(true));
-}
-
-function collapseLevel2(): void {
-  const next = new Set<string>();
-  const walk = (n: NoteMindmapNode, depth: number) => {
-    if (depth >= 2 && n.children.length > 0) {
-      next.add(n.id);
-      return;
-    }
-    for (const c of n.children) walk(c, depth + 1);
-  };
-  walk(parsed.value.root, 0);
-  collapsedIds.value = next;
+// #952 / #953 — Fold to any depth (1–5 or null = All) while preserving the
+// user's current zoom level (default 100%) instead of shrinking to fit-to-window.
+function foldToLevel(level: MindmapFoldLevel): void {
+  activeFoldLevel.value = level;
+  collapsedIds.value = collectCollapsedIdsForLevel(parsed.value.root, level, (n) => n.id);
   void nextTick(() => {
     ensureSelectionVisible();
-    centerAndFit(true);
+    centerAndFit(false);
+    scrollSelectedIntoView();
   });
+}
+
+function resetZoom(): void {
+  zoom.value = 1;
+  centerAndFit(false);
+  scrollSelectedIntoView();
 }
 
 function addChild(): void {
@@ -459,6 +463,7 @@ function addChild(): void {
     const next = new Set(collapsedIds.value);
     next.delete(parent.id);
     collapsedIds.value = next;
+    if (next.size === 0) activeFoldLevel.value = null;
   }
   const res = addChildNoteMindmapNode(
     props.tab.content || '',
@@ -842,11 +847,25 @@ function scrollToLine(line: number): void {
       cur = cur.children[idx] ?? null;
     }
     if (cur && next.delete(cur.id)) changed = true;
-    if (changed) collapsedIds.value = next;
+    if (changed) {
+      collapsedIds.value = next;
+      if (next.size === 0) activeFoldLevel.value = null;
+    }
   }
   setSingleSelection(bestPath);
+  emit('select-line', bestLine > 0 ? bestLine : line);
   scrollSelectedIntoView();
 }
+
+// #951 — Sync selected mindmap node back to Outline panel highlight.
+watch(
+  selectedNode,
+  (node) => {
+    if (!node) return;
+    emit('select-line', node.line > 0 ? node.line : 0);
+  },
+  { immediate: true },
+);
 
 watch(
   () => props.tab.id,
@@ -855,6 +874,7 @@ watch(
     redoStack.value = [];
     lastSelfWrittenContent = null;
     collapsedIds.value = new Set();
+    activeFoldLevel.value = null;
     editingPath.value = null;
     setSingleSelection([]);
     void nextTick(() => {
@@ -906,67 +926,48 @@ defineExpose({ scrollToLine, centerAndFit });
     tabindex="0"
     @keydown="onKeydown"
   >
-    <header class="note-mm__bar">
-      <div class="note-mm__group">
-        <button type="button" class="note-mm__btn" :title="labels.addChild" @click="addChild">+ {{ isZh ? '子节点' : 'Child' }}</button>
-        <button type="button" class="note-mm__btn" :title="labels.addSibling" @click="addSibling">+ {{ isZh ? '同级' : 'Sibling' }}</button>
-        <button type="button" class="note-mm__btn" :title="labels.rename" @click="startEdit(selectedPath)">{{ isZh ? '编辑' : 'Rename' }}</button>
-        <button type="button" class="note-mm__btn" :title="labels.moveUp" :disabled="selectedPath.length === 0" @click="moveSelected(-1)">↑</button>
-        <button type="button" class="note-mm__btn" :title="labels.moveDown" :disabled="selectedPath.length === 0" @click="moveSelected(1)">↓</button>
-        <button type="button" class="note-mm__btn" :title="labels.promote" :disabled="selectedPath.length === 0" @click="relevelSelected(-1)">←</button>
-        <button type="button" class="note-mm__btn" :title="labels.demote" :disabled="selectedPath.length === 0" @click="relevelSelected(1)">→</button>
-        <button
-          type="button"
-          class="note-mm__btn note-mm__btn--danger"
-          :title="labels.del"
-          :disabled="!hasDeletableSelection"
-          @click="deleteSelected"
-        >{{ isZh ? '删除' : 'Del' }}</button>
-        <span class="note-mm__sep" />
-        <button type="button" class="note-mm__btn" :title="labels.undo" :disabled="undoStack.length === 0" @click="undo">↶</button>
-        <button type="button" class="note-mm__btn" :title="labels.redo" :disabled="redoStack.length === 0" @click="redo">↷</button>
-        <span class="note-mm__sep" />
-        <button type="button" class="note-mm__btn" @click="collapseLevel2">{{ labels.collapseL2 }}</button>
-        <button type="button" class="note-mm__btn" @click="expandAll">{{ labels.expandAll }}</button>
-      </div>
-
-      <div class="note-mm__group">
-        <button type="button" class="note-mm__btn note-mm__btn--accent" @click="jumpToSelectedSource">
+    <MindmapToolbar
+      :is-zh="isZh"
+      editable
+      show-relevel
+      :can-move="selectedPath.length > 0"
+      :can-delete="hasDeletableSelection"
+      :selected-count="selectedPaths.length"
+      :can-undo="undoStack.length > 0"
+      :can-redo="redoStack.length > 0"
+      :fold-level="activeFoldLevel"
+      :layout-mode="layoutMode"
+      :theme-id="themeId"
+      :zoom="zoom"
+      :show-grid="showGrid"
+      @add-child="addChild"
+      @add-sibling="addSibling"
+      @edit-node="startEdit(selectedPath)"
+      @move-up="moveSelected(-1)"
+      @move-down="moveSelected(1)"
+      @promote="relevelSelected(-1)"
+      @demote="relevelSelected(1)"
+      @delete="deleteSelected"
+      @undo="undo"
+      @redo="redo"
+      @fold-level="foldToLevel"
+      @update:layout-mode="onLayoutChange"
+      @update:theme-id="onThemeChange"
+      @zoom-out="zoomBy(-0.1)"
+      @zoom-reset="resetZoom"
+      @zoom-in="zoomBy(0.1)"
+      @fit="centerAndFit(true)"
+      @update:show-grid="setShowGrid"
+      @copy-image="copyAsImage"
+      @export-svg="exportSvg"
+      @export-png="exportPng"
+    >
+      <template #extra-actions>
+        <button type="button" class="note-mm__source-btn" @click="jumpToSelectedSource">
           {{ labels.jumpSource }}
         </button>
-        <span class="note-mm__sep" />
-        <select
-          class="note-mm__select"
-          :value="layoutMode"
-          :title="isZh ? '导图布局' : 'Layout'"
-          @change="onLayoutChange(($event.target as HTMLSelectElement).value as MarkmapLayoutMode)"
-        >
-          <option value="right">{{ isZh ? '向右布局' : 'Right' }}</option>
-          <option value="balanced">{{ isZh ? '平衡布局' : 'Balanced' }}</option>
-          <option value="org">{{ isZh ? '组织结构图' : 'Org Chart' }}</option>
-        </select>
-        <select
-          class="note-mm__select"
-          :value="themeId"
-          :title="isZh ? '主题配色' : 'Theme'"
-          @change="onThemeChange(($event.target as HTMLSelectElement).value as MarkmapThemeId)"
-        >
-          <option v-for="th in MARKMAP_THEMES" :key="th.id" :value="th.id">
-            {{ isZh ? th.labelZh : th.labelEn }}
-          </option>
-        </select>
-        <span class="note-mm__sep" />
-        <button type="button" class="note-mm__btn" @click="zoomBy(-0.1)">−</button>
-        <span class="note-mm__zoom">{{ Math.round(zoom * 100) }}%</span>
-        <button type="button" class="note-mm__btn" @click="zoomBy(0.1)">+</button>
-        <button type="button" class="note-mm__btn" :title="labels.fit" @click="centerAndFit(true)">{{ isZh ? '适应' : 'Fit' }}</button>
-        <button type="button" class="note-mm__btn" :class="{ 'note-mm__btn--accent': showGrid }" :title="isZh ? '显示/隐藏画布网格' : 'Toggle grid'" @click="toggleGrid">{{ isZh ? '网格' : 'Grid' }}</button>
-        <span class="note-mm__sep" />
-        <button type="button" class="note-mm__btn" @click="copyAsImage">{{ isZh ? '复制图片' : 'Copy Image' }}</button>
-        <button type="button" class="note-mm__btn" @click="exportSvg">SVG</button>
-        <button type="button" class="note-mm__btn" @click="exportPng">PNG</button>
-      </div>
-    </header>
+      </template>
+    </MindmapToolbar>
 
     <div
       ref="canvasRef"
@@ -1133,6 +1134,21 @@ defineExpose({ scrollToLine, centerAndFit });
   font-size: 11.5px;
   color: var(--text-3, #6b7280);
   font-variant-numeric: tabular-nums;
+}
+.note-mm__source-btn {
+  appearance: none;
+  border: 1px solid var(--accent, #2563eb);
+  background: var(--bg);
+  color: var(--accent, #2563eb);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.note-mm__source-btn:hover {
+  background: color-mix(in srgb, var(--accent, #2563eb) 10%, var(--bg));
 }
 .note-mm__canvas {
   position: relative;

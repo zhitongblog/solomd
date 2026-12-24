@@ -221,6 +221,7 @@ export function navigateMarkmapSelection(
   root: MarkmapNode,
   path: MindmapPath,
   dir: 'up' | 'down' | 'left' | 'right',
+  collapsedKeys?: ReadonlySet<string>,
 ): MindmapPath {
   const node = getMarkmapNode(root, path);
   if (!node) return [];
@@ -228,6 +229,7 @@ export function navigateMarkmapSelection(
     return path.length === 0 ? path : path.slice(0, -1);
   }
   if (dir === 'right') {
+    if (collapsedKeys?.has(markmapPathKey(path))) return path;
     return node.children.length > 0 ? [...path, 0] : path;
   }
   if (path.length === 0) {

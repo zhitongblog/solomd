@@ -3042,13 +3042,23 @@ async fn openai_one_turn(
     let base = openai_base(req.base_url.as_deref());
     let url = format!("{base}/chat/completions");
 
-    // Bug O: build the body, omitting `stream_options` if a previous
-    // request to this (provider, base_url) returned 400 because the
-    // server didn't recognise the field. See STREAM_OPTIONS_UNSUPPORTED.
+    // Bug O + #959: build the body, omitting `stream_options` if a previous
+    // request to this (provider, base_url) returned 400 because the server
+    // didn't recognise the field, and auto-recovering when newer OpenAI models
+    // reject Chat Completions `tools` under their default or requested
+    // `reasoning_effort` (requiring `"reasoning_effort": "none"`).
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum EffortMode {
+        Requested,
+        ExplicitNone,
+        Omitted,
+    }
+
     let cache_key = stream_options_cache_key(&req.provider, &base);
     let include_stream_options = !stream_options_unsupported(&cache_key);
     let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
-    let build_body = |with_options: bool, with_effort: bool| -> Value {
+    let has_tools = tools.as_array().map(|a| !a.is_empty()).unwrap_or(false);
+    let build_body = |with_options: bool, effort_mode: EffortMode| -> Value {
         let mut b = serde_json::json!({
             "model": req.model,
             "stream": true,
@@ -3062,13 +3072,19 @@ async fn openai_one_turn(
             // tiers) reject it with a 400 — handled below.
             b["stream_options"] = serde_json::json!({"include_usage": true});
         }
-        if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+        if has_tools {
             b["tools"] = tools.clone();
         }
-        if with_effort {
-            if let Some(eff) = effort {
-                b["reasoning_effort"] = Value::String(eff.to_string());
+        match effort_mode {
+            EffortMode::Requested => {
+                if let Some(eff) = effort {
+                    b["reasoning_effort"] = Value::String(eff.to_string());
+                }
             }
+            EffortMode::ExplicitNone => {
+                b["reasoning_effort"] = Value::String("none".to_string());
+            }
+            EffortMode::Omitted => {}
         }
         b
     };
@@ -3100,18 +3116,46 @@ async fn openai_one_turn(
     };
 
     let mut cur_with_options = include_stream_options;
-    let mut cur_with_effort = effort.is_some();
+    let mut cur_effort_mode = if effort.is_some() {
+        EffortMode::Requested
+    } else {
+        EffortMode::Omitted
+    };
+    let mut tried_explicit_none = false;
+    let mut tried_omitted = cur_effort_mode == EffortMode::Omitted;
     let resp = loop {
-        let candidate = send_once(build_body(cur_with_options, cur_with_effort)).await?;
+        let candidate = send_once(build_body(cur_with_options, cur_effort_mode)).await?;
         if candidate.status().is_success() {
             break candidate;
         }
         let status = candidate.status();
         let txt = candidate.text().await.unwrap_or_default();
         let lower = txt.to_lowercase();
-        if (status == reqwest::StatusCode::BAD_REQUEST
-            || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY)
-            && cur_with_effort
+        let is_bad_req = status == reqwest::StatusCode::BAD_REQUEST
+            || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
+
+        // #959 — Newer OpenAI reasoning models (e.g. gpt-5.* / gpt-6.*) default
+        // to reasoning enabled even when `reasoning_effort` is omitted, and reject
+        // Chat Completions `tools` with:
+        // "On this model, function tools conflict with the default 'reasoning_effort'..."
+        // Explicitly setting `"reasoning_effort": "none"` resolves this.
+        if is_bad_req
+            && has_tools
+            && !tried_explicit_none
+            && lower.contains("reasoning_effort")
+            && (lower.contains("conflict")
+                || lower.contains("function tools")
+                || lower.contains("default 'reasoning_effort'")
+                || lower.contains("/v1/responses"))
+        {
+            tried_explicit_none = true;
+            cur_effort_mode = EffortMode::ExplicitNone;
+            continue;
+        }
+
+        if is_bad_req
+            && cur_effort_mode != EffortMode::Omitted
+            && !tried_omitted
             && (lower.contains("reasoning_effort")
                 || lower.contains("reasoning")
                 || lower.contains("unknown")
@@ -3119,7 +3163,8 @@ async fn openai_one_turn(
                 || lower.contains("unrecognized")
                 || lower.contains("extra_forbidden"))
         {
-            cur_with_effort = false;
+            tried_omitted = true;
+            cur_effort_mode = EffortMode::Omitted;
             continue;
         }
         if status == reqwest::StatusCode::BAD_REQUEST

@@ -28,7 +28,11 @@ import {
   ViewUpdate,
 } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
-import { SPELL_DICT_CHANGED_EVENT, SPELL_RECHECK_EVENT } from './spell-suggest';
+import {
+  SPELL_DICT_CHANGED_EVENT,
+  SPELL_RECHECK_EVENT,
+  hasSpellableLetters,
+} from './spell-suggest';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -168,8 +172,8 @@ export function spellcheckExtension(opts: SpellcheckOptions): Extension {
           const text = line.text;
           if (text.length === 0) continue;
 
-          // Cheap pre-filter: skip lines with no Latin letters at all.
-          if (!/[A-Za-z]/.test(text)) {
+          // Cheap pre-filter: skip pure-CJK / punctuation lines while supporting Latin, Cyrillic, Greek, etc. (#958).
+          if (!hasSpellableLetters(text)) {
             this.cache.set(text, []);
             continue;
           }

@@ -118,6 +118,39 @@ export function computeWindowsPunctCaretOffset(data: string): number {
   return data.length;
 }
 
+/**
+ * #961 — Some Windows Chinese IMEs (清风, 搜狗五笔, 冰凌) implement auto-paired
+ * quotes/brackets by committing the 2-char pair (`“”` / `""`) AND immediately
+ * emitting a synthetic `ArrowLeft` key to place the caret between them.
+ * Because SoloMD already places the caret at `from + 1` (`“|”`), that trailing
+ * synthetic `ArrowLeft` pushes the caret to the LEFT of the opening quote (`|“”`).
+ * Swallow an unmodified `ArrowLeft` arriving within 120ms while the caret is
+ * still sitting right inside the just-inserted pair.
+ */
+export const SYNTHETIC_PAIRED_ARROW_LEFT_WINDOW_MS = 120;
+
+export function shouldSwallowSyntheticPairedArrowLeft(
+  key: string,
+  hasModifiers: boolean,
+  caretEmpty: boolean,
+  caretHead: number,
+  lastPairedSnap: { pos: number; at: number } | null,
+  nowMs: number,
+): boolean {
+  if (key !== 'ArrowLeft' || hasModifiers || !caretEmpty || !lastPairedSnap) {
+    return false;
+  }
+  if (caretHead !== lastPairedSnap.pos) return false;
+  return nowMs - lastPairedSnap.at <= SYNTHETIC_PAIRED_ARROW_LEFT_WINDOW_MS;
+}
+
+// Shared per-editor-instance bridge between `beforeinput` paired-quote dispatch
+// and the transactionFilter / keydown handler inside `imeCompositionGuard`.
+interface WindowsPunctGuardState {
+  lastPunctInsert: { pos: number; at: number } | null;
+  lastPairedSnap: { pos: number; at: number } | null;
+}
+
 export function shouldInterceptWindowsCjkPunctuation(
   isWindows: boolean,
   isComposing: boolean,
@@ -154,30 +187,57 @@ export function shouldInterceptWindowsCjkPunctuation(
  */
 export function createWindowsPunctuationCaretGuard(
   isWindows: boolean = isWindowsImeHost,
+  sharedState?: WindowsPunctGuardState,
 ): Extension {
   if (!isWindows) return [];
-  let lastPunctInsert: { pos: number; at: number } | null = null;
+  const state: WindowsPunctGuardState = sharedState ?? {
+    lastPunctInsert: null,
+    lastPairedSnap: null,
+  };
   // Exceeds holdImeFreeze's 180ms post-composition flush timer so a DOM
   // decoration rebuild echo at 180ms is still caught.
   const STRAY_SELECT_WINDOW_MS = 260;
 
   return [
     EditorView.domEventHandlers({
-      keydown(event: KeyboardEvent) {
-        // Ignore synthetic Windows IME `Process` / keyCode 229 events so a
+      keydown(event: KeyboardEvent, view: EditorView) {
+        // Ignore synthetic Windows IME `Process` / keyCode 229 / composing events so a
         // trailing TSF key event never disarms the stray-select guard.
-        if (event.key === 'Process' || event.keyCode === 229) return false;
+        if (event.isComposing || event.key === 'Process' || event.keyCode === 229) return false;
+        // #961 — Swallow trailing synthetic `ArrowLeft` emitted by Windows IMEs
+        // (清风 / 搜狗五笔 / 冰凌) right after committing an auto-paired quote/bracket
+        // when we already placed the caret inside the pair. Keep `lastPunctInsert`
+        // armed so Layer 2's 260ms stray-selection guard still covers the post-IME flush.
+        const main = view.state.selection.main;
+        const hasMod = event.shiftKey || event.ctrlKey || event.altKey || event.metaKey;
+        if (
+          shouldSwallowSyntheticPairedArrowLeft(
+            event.key,
+            hasMod,
+            main.empty,
+            main.head,
+            state.lastPairedSnap,
+            Date.now(),
+          )
+        ) {
+          event.preventDefault();
+          state.lastPairedSnap = null;
+          return true;
+        }
         // Explicit keyboard navigation (e.g. ArrowRight immediately after punctuation)
         // must never be mistaken for a stray TSF selection echo.
-        lastPunctInsert = null;
+        state.lastPunctInsert = null;
+        state.lastPairedSnap = null;
         return false;
       },
       mousedown() {
-        lastPunctInsert = null;
+        state.lastPunctInsert = null;
+        state.lastPairedSnap = null;
         return false;
       },
       pointerdown() {
-        lastPunctInsert = null;
+        state.lastPunctInsert = null;
+        state.lastPairedSnap = null;
         return false;
       },
     }),
@@ -185,9 +245,9 @@ export function createWindowsPunctuationCaretGuard(
       // Layer 2: Drop stray non-pointer/non-keyboard +1/+2 caret echo immediately
       // following a Windows punctuation insertion (Chromium/TSF selectionchange
       // fired 1 tick after beforeinput/compositionend or after imeSafeFlushEffect).
-      if (!tr.docChanged && tr.selection && lastPunctInsert) {
+      if (!tr.docChanged && tr.selection && state.lastPunctInsert) {
         const now = Date.now();
-        const recent = now - lastPunctInsert.at <= STRAY_SELECT_WINDOW_MS;
+        const recent = now - state.lastPunctInsert.at <= STRAY_SELECT_WINDOW_MS;
         const startMain = tr.startState.selection.main;
         const nextMain = tr.newSelection.main;
         const isExplicitUserMove =
@@ -199,14 +259,14 @@ export function createWindowsPunctuationCaretGuard(
           tr.newSelection.ranges.length === 1 &&
           startMain.empty &&
           nextMain.empty &&
-          startMain.head === lastPunctInsert.pos &&
-          nextMain.head > lastPunctInsert.pos &&
-          nextMain.head <= lastPunctInsert.pos + 2
+          startMain.head === state.lastPunctInsert.pos &&
+          nextMain.head > state.lastPunctInsert.pos &&
+          nextMain.head <= state.lastPunctInsert.pos + 2
         ) {
-          lastPunctInsert = null;
+          state.lastPunctInsert = null;
           return [];
         }
-        if (!recent) lastPunctInsert = null;
+        if (!recent) state.lastPunctInsert = null;
         return tr;
       }
 
@@ -228,7 +288,8 @@ export function createWindowsPunctuationCaretGuard(
       });
 
       if (changeCount !== 1 || insText.length === 0 || insText.includes('\n')) {
-        lastPunctInsert = null;
+        state.lastPunctInsert = null;
+        state.lastPairedSnap = null;
         return tr;
       }
 
@@ -250,7 +311,8 @@ export function createWindowsPunctuationCaretGuard(
           swallowedTrailing = true;
         }
       } else if (insFrom < startSel.from || insTo > startSel.to) {
-        lastPunctInsert = null;
+        state.lastPunctInsert = null;
+        state.lastPairedSnap = null;
         return tr;
       }
 
@@ -259,13 +321,20 @@ export function createWindowsPunctuationCaretGuard(
         effectivePunct.length > 4 ||
         !WINDOWS_PUNCT_RE.test(effectivePunct)
       ) {
-        lastPunctInsert = null;
+        state.lastPunctInsert = null;
+        state.lastPairedSnap = null;
         return tr;
       }
 
       const expectedPos = insFrom + computeWindowsPunctCaretOffset(effectivePunct);
       const nextMain = tr.newSelection.main;
-      lastPunctInsert = { pos: expectedPos, at: Date.now() };
+      const now = Date.now();
+      state.lastPunctInsert = { pos: expectedPos, at: now };
+      if (WINDOWS_PAIRED_PUNCT.has(effectivePunct)) {
+        state.lastPairedSnap = { pos: expectedPos, at: now };
+      } else {
+        state.lastPairedSnap = null;
+      }
 
       // Layer 1A / 1B: If TSF/DOMObserver/EditContext overshot the caret past
       // `expectedPos` (into pre-existing text after the inserted punctuation, or
@@ -303,8 +372,12 @@ export interface ImeCompositionGuardOptions {
 }
 
 export function imeCompositionGuard(opts?: ImeCompositionGuardOptions): Extension {
+  const sharedState: WindowsPunctGuardState = {
+    lastPunctInsert: null,
+    lastPairedSnap: null,
+  };
   return [
-    createWindowsPunctuationCaretGuard(isWindowsImeHost),
+    createWindowsPunctuationCaretGuard(isWindowsImeHost, sharedState),
     EditorView.domEventHandlers({
       compositionstart(_event, view) {
         holdImeFreeze(view, true);
@@ -335,6 +408,14 @@ export function imeCompositionGuard(opts?: ImeCompositionGuardOptions): Extensio
             changes: { from: range.from, to: range.to, insert: data },
             range: EditorSelection.cursor(range.from + offset),
           }));
+          if (WINDOWS_PAIRED_PUNCT.has(data) && spec.selection.ranges.length === 1) {
+            sharedState.lastPairedSnap = {
+              pos: spec.selection.main.head,
+              at: Date.now(),
+            };
+          } else {
+            sharedState.lastPairedSnap = null;
+          }
           view.dispatch({
             changes: spec.changes,
             selection: spec.selection,

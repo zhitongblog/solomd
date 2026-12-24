@@ -936,6 +936,14 @@ function onPreviewTopline(line: number) {
   }));
 }
 
+// #951 — Bidirectional Outline <-> NoteMindmap selection sync.
+function onMindmapSelectLine(line: number) {
+  if (!showMindmap.value || !isFocused.value) return;
+  window.dispatchEvent(new CustomEvent('solomd:mindmap-select-line', {
+    detail: { line, paneId: props.paneId },
+  }));
+}
+
 function onOutlineGotoEvent(e: Event) {
   const { line, paneId, query, regex, caseSensitive } = (e as CustomEvent).detail;
   if (paneId !== props.paneId) return;
@@ -1248,6 +1256,7 @@ function onPreviewSearchEvent(e: Event) {
         ref="mindmapRef"
         :tab="tab"
         @jump-to-line="onMindmapJumpToLine"
+        @select-line="onMindmapSelectLine"
       />
     </div>
     <div

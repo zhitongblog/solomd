@@ -200,16 +200,29 @@ const cursorCol = ref(1);
 // block at the top of the focused pane's preview) instead of the editor
 // cursor, which doesn't move while reading. Null until the preview reports.
 const previewTopLine = ref<number | null>(null);
+const mindmapSelectLine = ref<number | null>(null);
 window.addEventListener('solomd:preview-topline', (e: Event) => {
   const { line, paneId } = (e as CustomEvent).detail || {};
   if (paneId && paneId !== tiles.focusedPaneId) return;
   if (typeof line === 'number' && line > 0) previewTopLine.value = line;
 });
-const outlineLine = computed(() =>
-  settings.viewMode === 'preview' && previewTopLine.value != null
-    ? previewTopLine.value
-    : cursorLine.value,
-);
+window.addEventListener('solomd:mindmap-select-line', (e: Event) => {
+  const { line, paneId } = (e as CustomEvent).detail || {};
+  if (paneId && paneId !== tiles.focusedPaneId) return;
+  if (typeof line === 'number' && line >= 0) mindmapSelectLine.value = line;
+});
+watch([() => tabs.activeId, () => tiles.focusedPaneId], () => {
+  mindmapSelectLine.value = null;
+});
+const outlineLine = computed(() => {
+  if (settings.viewMode === 'preview' && previewTopLine.value != null) {
+    return previewTopLine.value;
+  }
+  if (settings.viewMode === 'mindmap' && mindmapSelectLine.value != null) {
+    return mindmapSelectLine.value;
+  }
+  return cursorLine.value;
+});
 // v4.3.0 issue #70: selection text from the editor, surfaced in StatusBar
 // as "selected: N words / M chars". Empty string when nothing is selected.
 const selectionText = ref('');
@@ -655,6 +668,10 @@ function onSelection(text: string) {
 }
 
 function onOutlineGoto(line: number) {
+  // #951 — Immediately update outline highlight when jumping inside Mindmap view.
+  if (settings.viewMode === 'mindmap') {
+    mindmapSelectLine.value = line;
+  }
   // Dispatch a custom event that PaneContent listens for
   window.dispatchEvent(new CustomEvent('solomd:outline-goto', {
     detail: { line, paneId: tiles.focusedPaneId },

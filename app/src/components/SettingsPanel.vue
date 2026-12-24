@@ -17,6 +17,12 @@ import { useI18n } from '../i18n';
 import { winTitleBar } from '../lib/chrome';
 import { quickCaptureError } from '../lib/quick-capture-status';
 import { previewGithubImagePath } from '../lib/image-upload';
+import {
+  CODE_FONT_PRESETS,
+  clearFontAvailabilityCache,
+  formatFontOptionLabel,
+  isFontStackInstalled,
+} from '../lib/font-availability';
 import PluginsV2Section from './PluginsV2Section.vue';
 import type { MermaidRenderStyle } from '../lib/mermaid-lazy';
 
@@ -1160,6 +1166,7 @@ function openThemeMarketplace() {
   themeMarketplaceOpen.value = true;
 }
 
+const fontCheckTick = ref(0);
 const baseFontFamilies = [
   // Common Chinese writing faces (cross-platform stacks so KaiTi/SongTi/FangSong/HeiTi work on Windows, macOS & Linux)
   { label: '宋体 (SimSun / Songti)', value: '"Songti SC", "SimSun", "STSong", "Noto Serif CJK SC", serif' },
@@ -1181,7 +1188,7 @@ const baseFontFamilies = [
   { label: 'LXGW Bright 霞鹜新晨宋', value: 'LXGW Bright' },
   { label: 'TsangerJinKai 仓耳今楷', value: 'TsangerJinKai03 W04' },
   // Proportional — for prose / long-form writing
-  { label: 'System Sans (系统默认无衬线)', value: '-apple-system, "Segoe UI", system-ui, sans-serif' },
+  { label: 'System Sans (系统默认无衬线)', value: '-apple-system, "Segoe UI", system-ui, sans-serif', alwaysAvailable: true },
   { label: 'Georgia (Serif)', value: 'Georgia' },
   { label: 'Times New Roman (Serif)', value: 'Times New Roman' },
   { label: 'Roboto', value: 'Roboto' },
@@ -1192,13 +1199,81 @@ const baseFontFamilies = [
   { label: 'Consolas', value: 'Consolas' },
   { label: 'Fira Code', value: 'Fira Code' },
 ];
-const localDiscoveredFonts = ref<Array<{ label: string; value: string }>>([]);
+const localDiscoveredFonts = ref<Array<{ label: string; value: string; alwaysAvailable?: boolean }>>([]);
 const fontFamilies = computed(() => {
+  void fontCheckTick.value;
+  const zh = isZhLocale.value;
+  const localSet = new Set(localDiscoveredFonts.value.map((f) => f.value.toLowerCase()));
   const existing = new Set(baseFontFamilies.map((f) => f.value.toLowerCase()));
-  const extras = localDiscoveredFonts.value.filter((f) => !existing.has(f.value.toLowerCase()));
-  return [...baseFontFamilies, ...extras];
+  const extras = localDiscoveredFonts.value
+    .filter((f) => !existing.has(f.value.toLowerCase()))
+    .map((f) => ({ ...f, alwaysAvailable: true }));
+  return [...baseFontFamilies, ...extras].map((f) => {
+    const installed =
+      Boolean(f.alwaysAvailable) ||
+      localSet.has(f.value.toLowerCase()) ||
+      isFontStackInstalled(f.value, false);
+    return {
+      ...f,
+      installed,
+      displayLabel: formatFontOptionLabel(f.label, installed, zh),
+    };
+  });
 });
 const fontFamilyPresetValues = computed(() => new Set(fontFamilies.value.map((f) => f.value)));
+
+// #956 — Code font preset dropdown with installed-status badge + custom fallback.
+const codeFontFamilies = computed(() => {
+  void fontCheckTick.value;
+  const zh = isZhLocale.value;
+  return CODE_FONT_PRESETS.map((f) => {
+    const installed = isFontStackInstalled(f.value, Boolean(f.alwaysAvailable));
+    const baseLabel =
+      f.value === ''
+        ? (zh ? '系统默认等宽 (System Mono)' : 'System Default Monospace')
+        : f.label;
+    return {
+      ...f,
+      installed,
+      displayLabel: formatFontOptionLabel(baseLabel, installed, zh),
+    };
+  });
+});
+const codeFontPresetValues = computed(() => new Set(codeFontFamilies.value.map((f) => f.value)));
+const inCustomCodeFontMode = ref(!codeFontPresetValues.value.has(settings.codeFontFamily));
+const customCodeFontFamily = ref(
+  inCustomCodeFontMode.value ? settings.codeFontFamily : '',
+);
+const codeFontSelectValue = computed(() =>
+  inCustomCodeFontMode.value ? '__custom__' : settings.codeFontFamily,
+);
+function onSelectCodeFontFamily(v: string) {
+  if (v === '__custom__') {
+    inCustomCodeFontMode.value = true;
+    return;
+  }
+  inCustomCodeFontMode.value = false;
+  customCodeFontFamily.value = '';
+  settings.setCodeFontFamily(v);
+}
+function onCustomCodeFontInput(v: string) {
+  customCodeFontFamily.value = v;
+  settings.setCodeFontFamily(v.trim());
+}
+watch(
+  () => settings.codeFontFamily,
+  (val) => {
+    if (codeFontPresetValues.value.has(val)) {
+      if (val !== '' || !inCustomCodeFontMode.value) {
+        inCustomCodeFontMode.value = false;
+        customCodeFontFamily.value = '';
+      }
+    } else {
+      inCustomCodeFontMode.value = true;
+      customCodeFontFamily.value = val;
+    }
+  },
+);
 // Track custom-mode independently of settings.fontFamily so selecting
 // "自定义…" reveals the input even before user types anything.
 const inCustomMode = ref(!fontFamilyPresetValues.value.has(settings.fontFamily));
@@ -1225,7 +1300,18 @@ void refreshLocalFonts(false);
 watch(
   () => props.open,
   (open) => {
-    if (open) void refreshLocalFonts(true);
+    if (open) {
+      clearFontAvailabilityCache();
+      fontCheckTick.value += 1;
+      if (codeFontPresetValues.value.has(settings.codeFontFamily)) {
+        inCustomCodeFontMode.value = false;
+        customCodeFontFamily.value = '';
+      } else {
+        inCustomCodeFontMode.value = true;
+        customCodeFontFamily.value = settings.codeFontFamily;
+      }
+      void refreshLocalFonts(true);
+    }
   },
 );
 function onSelectFontFamily(v: string) {
@@ -1253,6 +1339,8 @@ async function onFontFilePicked(e: Event) {
     const { persistPickedFontFile } = await import('../lib/custom-font');
     const buf = await file.arrayBuffer();
     const cleanFamily = await persistPickedFontFile(file.name, buf);
+    clearFontAvailabilityCache();
+    fontCheckTick.value += 1;
     await refreshLocalFonts(true);
     inCustomMode.value = !fontFamilyPresetValues.value.has(cleanFamily);
     customFontFamily.value = inCustomMode.value ? cleanFamily : '';
@@ -1699,7 +1787,14 @@ function onSelectPdfFont(v: string) {
               style="flex:1;min-width:180px;"
               @change="onSelectFontFamily(($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="f in fontFamilies" :key="f.label" :value="f.value">{{ f.label }}</option>
+              <option
+                v-for="f in fontFamilies"
+                :key="f.label"
+                :value="f.value"
+                :style="f.installed ? undefined : 'color: var(--text-muted);'"
+              >
+                {{ f.displayLabel }}
+              </option>
               <option value="__custom__">{{ t('settings.customFont') }}</option>
             </select>
             <button type="button" class="hint-btn" @click="triggerFontFilePick">
@@ -1726,12 +1821,28 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="typography">
           <label>{{ t('settings.codeFontFamily') }}</label>
+          <select
+            :value="codeFontSelectValue"
+            class="settings__field"
+            @change="onSelectCodeFontFamily(($event.target as HTMLSelectElement).value)"
+          >
+            <option
+              v-for="f in codeFontFamilies"
+              :key="f.label"
+              :value="f.value"
+              :style="f.installed ? undefined : 'color: var(--text-muted);'"
+            >
+              {{ f.displayLabel }}
+            </option>
+            <option value="__custom__">{{ t('settings.customFont') }}</option>
+          </select>
           <input
+            v-if="codeFontSelectValue === '__custom__'"
             type="text"
             :placeholder="t('settings.codeFontFamilyPlaceholder')"
-            :value="settings.codeFontFamily"
-            @input="settings.setCodeFontFamily(($event.target as HTMLInputElement).value)"
-            class="settings__field"
+            :value="customCodeFontFamily"
+            @input="onCustomCodeFontInput(($event.target as HTMLInputElement).value)"
+            class="settings__field settings__field--sub"
           />
           <p class="setting-hint">{{ t('settings.codeFontFamilyHint') }}</p>
         </section>
