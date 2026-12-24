@@ -2696,6 +2696,9 @@ export const en = {
     running: 'Running…',
     clear: 'Clear',
   },
+  publish: {
+    menuLabel: "Publish to Social / Blog…",
+  },
   unusedAssets: {
     title: 'Clean Up Unused Images & Attachments',
     subtitle: 'Scan _assets, *.assets, custom & common attachment folders (assets, attachments, images…) for unreferenced files with thumbnail preview',

@@ -17,6 +17,7 @@ import { useI18n } from '../i18n';
 import { winTitleBar } from '../lib/chrome';
 import { quickCaptureError } from '../lib/quick-capture-status';
 import { previewGithubImagePath } from '../lib/image-upload';
+import PluginsV2Section from './PluginsV2Section.vue';
 
 function openToolbarCustomize() {
   // #644 — Close Settings first so ToolbarCustomizeModal (same DsModal z-index,
@@ -2898,6 +2899,8 @@ function onSelectPdfFont(v: string) {
             </div>
           </div>
         </section>
+
+        <PluginsV2Section v-if="!IS_APP_STORE_BUILD" />
 
         <section data-cat="export">
           <label>{{ t('settings.defaultExportDir') }}</label>

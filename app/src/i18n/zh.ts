@@ -2671,6 +2671,9 @@ export const zh: I18n = {
     running: '运行中…',
     clear: '清空',
   },
+  publish: {
+    menuLabel: "发布到社交平台 / 博客…",
+  },
   unusedAssets: {
     title: '清理未引用的图片与附件',
     subtitle: '自动扫描 _assets / *.assets / 自定义及常见附件目录（assets、attachments、images 等）中不再被引用的孤立图片与附件，支持缩略图预览后移入回收站',

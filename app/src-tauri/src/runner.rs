@@ -8,6 +8,13 @@ mod mdzip;
 #[path = "html_preview.rs"]
 mod html_preview;
 
+// Plugin System v2 host & Unzoo Browser local gateway bridge.
+#[path = "plugin_host.rs"]
+mod plugin_host;
+
+#[path = "unzoo_bridge.rs"]
+mod unzoo_bridge;
+
 #[path = "image_upload.rs"]
 mod image_upload;
 
@@ -987,6 +994,22 @@ pub fn run_with(initial_file: Option<String>) {
             commands::append_script_log,
             html_preview::html_preview_register,
             html_preview::html_preview_release,
+            plugin_host::plugin_list_installed,
+            plugin_host::plugin_install_from_url,
+            plugin_host::plugin_install_from_file,
+            plugin_host::plugin_link_dev_dir,
+            plugin_host::plugin_unlink_dev_dir,
+            plugin_host::plugin_uninstall,
+            plugin_host::plugin_read_entry,
+            plugin_host::plugin_save_config,
+            plugin_host::plugin_set_secret,
+            plugin_host::plugin_delete_secret,
+            plugin_host::plugin_read_asset_base64,
+            plugin_host::plugin_http_request,
+            unzoo_bridge::unzoo_status,
+            unzoo_bridge::unzoo_launch,
+            unzoo_bridge::unzoo_run_plugin,
+            unzoo_bridge::unzoo_run_flow,
             spellcheck::spellcheck_init,
             spellcheck::spellcheck_check,
             spellcheck::spellcheck_suggest,

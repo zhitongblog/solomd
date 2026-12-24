@@ -48,6 +48,7 @@ const SyncConflictModal = defineAsyncComponent(() => import('./components/SyncCo
 import SyncConflictGuardModal from './components/SyncConflictGuardModal.vue';
 import { isAbsoluteLocalPath, parseWikilinkTarget } from './lib/obsidian-wikilinks';
 const UnusedAssetsModal = defineAsyncComponent(() => import('./components/UnusedAssetsModal.vue'));
+const PublishModal = defineAsyncComponent(() => import('./components/PublishModal.vue'));
 import { useAutoCommit } from './composables/useAutoCommit';
 import { useGithubSync } from './composables/useGithubSync';
 import { useSessionRestore } from './composables/useSessionRestore';
@@ -2467,6 +2468,7 @@ window.addEventListener('solomd:leave-center-overlay', onLeaveCenterOverlay);
 window.addEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
 window.addEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
 window.addEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
+window.addEventListener('solomd:open-publish-modal', onOpenPublishModalEvent);
 window.addEventListener('solomd:switch-rs-pane', onSwitchRsPane);
 
 function onPageHide() {
@@ -2512,6 +2514,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
   window.removeEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
   window.removeEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
+  window.removeEventListener('solomd:open-publish-modal', onOpenPublishModalEvent);
   window.removeEventListener('solomd:switch-rs-pane', onSwitchRsPane);
   window.removeEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.removeEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
@@ -2906,6 +2909,13 @@ const unusedAssetsOpen = ref(false);
 function onOpenUnusedAssetsEvent() {
   settingsOpen.value = false;
   unusedAssetsOpen.value = true;
+}
+
+// #932 — Plugin-powered Social Media / Blog Publish modal state.
+const publishModalOpen = ref(false);
+function onOpenPublishModalEvent() {
+  settingsOpen.value = false;
+  publishModalOpen.value = true;
 }
 
 // #647 — Right sidebar vertical multi-tab layout support.
@@ -3532,6 +3542,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <SyncConflictModal v-if="syncConflictOpen" v-model="syncConflictOpen" />
     <SyncConflictGuardModal />
     <UnusedAssetsModal v-if="unusedAssetsOpen" v-model="unusedAssetsOpen" />
+    <PublishModal v-if="publishModalOpen" v-model="publishModalOpen" />
     <UnsavedDialog
       :open="unsavedOpen"
       :mode="unsavedMode"

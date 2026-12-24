@@ -868,6 +868,12 @@ export function useCommands(): Command[] {
       hint: 'Scan attachment folders (_assets, *.assets, assets, attachments, images, custom) & loose images for unreferenced files — 清理未引用的图片与附件',
       run: () => window.dispatchEvent(new CustomEvent('solomd:open-unused-assets')),
     },
+    {
+      id: 'publish.open',
+      title: 'Publish to Social / Blog…',
+      hint: 'Publish current note via installed plugins (CNBlogs, WeChat MP, Xiaohongshu, Toutiao, WordPress / Unzoo) — 一键发布到博客与社交平台',
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-publish-modal')),
+    },
 
     {
       id: 'daily.openToday',

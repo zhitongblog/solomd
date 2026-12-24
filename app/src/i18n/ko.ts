@@ -2667,6 +2667,9 @@ export const ko: I18n = {
     running: 'Running…',
     clear: 'Clear',
   },
+  publish: {
+    menuLabel: "소셜 / 블로그에 게시…",
+  },
   unusedAssets: {
     title: 'Clean Up Unused Images & Attachments',
     subtitle: 'Scan _assets/ folders for files no longer referenced by any note (manual trigger avoids breaking undo)',

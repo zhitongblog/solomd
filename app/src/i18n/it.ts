@@ -2667,6 +2667,9 @@ export const it: I18n = {
     running: 'Running…',
     clear: 'Clear',
   },
+  publish: {
+    menuLabel: "Pubblica su social / blog…",
+  },
   unusedAssets: {
     title: 'Clean Up Unused Images & Attachments',
     subtitle: 'Scan _assets/ folders for files no longer referenced by any note (manual trigger avoids breaking undo)',
