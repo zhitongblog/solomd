@@ -1,0 +1,6 @@
+SoloMD v5.7.1, zihin haritaları için özel simge yönetimi, düzenleme sırasında liste devralma, OpenAI /v1/responses otomatik geçişi ve macOS slayt gösterisi kapatma düzeltmesi sunar:
+
+• OpenAI /v1/responses Otomatik Geçişi: /v1/chat/completions üzerinde araçları reddeden yeni akıl yürütme modelleri (gpt-6.2-sol, gpt-6.3-astra vb.) otomatik olarak akış ve çok turlu araç çağrısı destekli /v1/responses API'sine geçer.
+• Özel Simge Yöneticisi: Zihin haritası simge paneline kategori ekleme/silme, simge ekleme/kaldırma/sıralama ve varsayılanlara sıfırlama sağlayan "Manage Icons" penceresi eklendi.
+• Zihin Haritası Düzenleme ve Görünüm: Tab ve Enter artık görev (- [ ]) ve numaralı (1. / N+1.) liste özelliklerini devralır; organizasyon şeması görünümü okunaklı yakınlaştırmayı korur; simge panelindeki yatay kaydırma çubuğu giderildi.
+• macOS Slayt Gösterisi Düzeltmesi: Birleşik kapatma akışı tam ekran animasyonunun bitmesini bekler, pencereyi temizce kapatıp ana pencereye odaklanır; çıkış düğmesi ve Cmd/Ctrl+W eklendi.

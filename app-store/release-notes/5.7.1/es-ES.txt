@@ -1,0 +1,6 @@
+SoloMD v5.7.1 incluye gestión personalizada de iconos en mapas mentales, herencia de listas al editar, compatibilidad automática con OpenAI /v1/responses y una corrección al salir de presentaciones en macOS:
+
+• Respaldo automático a OpenAI /v1/responses: Los modelos de razonamiento recientes (como gpt-6.2-sol o gpt-6.3-astra) que rechazan herramientas en /v1/chat/completions cambian automáticamente a /v1/responses con streaming y llamadas a herramientas multiturno.
+• Gestor personalizado de iconos: Nuevo botón «Manage Icons» en el panel de iconos del mapa mental para crear/eliminar categorías, añadir, reordenar o borrar iconos y restaurar los valores predeterminados.
+• Mejoras en mapas mentales: Tab y Enter heredan listas de tareas (- [ ]) y listas numeradas (1. / N+1.); el diseño de organigrama mantiene un zoom legible con la raíz centrada arriba; se eliminó el desplazamiento horizontal del panel de iconos.
+• Corrección de presentaciones en macOS: El cierre unificado espera a que termine la transición de pantalla completa nativa antes de cerrar la ventana y devolver el foco a la ventana principal, además de añadir botón de salida y atajo Cmd/Ctrl+W.

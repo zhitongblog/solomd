@@ -1,0 +1,6 @@
+SoloMD v5.7.1 ger anpassad ikonhantering för tankekartor, arv av listtyper vid redigering, automatisk OpenAI /v1/responses-fallback och en lösning för stängning av bildspel på macOS:
+
+• OpenAI /v1/responses-fallback: Nyare resonerande modeller (som gpt-6.2-sol och gpt-6.3-astra) som avvisar verktyg i /v1/chat/completions växlar automatiskt till /v1/responses med streaming och verktygsanrop i flera steg.
+• Anpassad ikonhanterare: Ny dialogruta ”Manage Icons” för att lägga till/ta bort kategorier, lägga till, ändra ordning på eller ta bort ikoner samt återställa standardvärden.
+• Förbättringar av tankekartor: Tab och Enter ärver uppgiftslistor (- [ ]) och numrerade listor (1. / N+1.); organisationsschema behåller läsbar zoom med rot centrerad upptill; horisontell rullningslist i ikonpanelen är borttagen.
+• Fix för macOS-bildspel: Enhetlig stängning väntar in macOS helskärmsövergång innan fönstret stängs och huvudfönstret fokuseras igen, med Avsluta-knapp och Cmd/Ctrl+W.

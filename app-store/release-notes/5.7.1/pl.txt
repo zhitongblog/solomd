@@ -1,0 +1,6 @@
+SoloMD v5.7.1 wprowadza zarządzanie własnymi ikonami map myśli, dziedziczenie list, automatyczne przełączanie na OpenAI /v1/responses oraz poprawkę zamykania pokazu slajdów w macOS:
+
+• Automatyczny fallback OpenAI /v1/responses: Nowsze modele rozumujące (np. gpt-6.2-sol, gpt-6.3-astra), które odrzucają narzędzia w /v1/chat/completions, automatycznie przełączają się na /v1/responses ze strumieniowaniem i wieloturowymi wywołaniami narzędzi.
+• Menedżer ikon map myśli: Nowe okno „Manage Icons” pozwala dodawać/usuwać kategorie, dodawać/usuwać/zmieniać kolejność ikon oraz przywracać ustawienia domyślne.
+• Ulepszenia edycji i układu map myśli: Tab i Enter dziedziczą listy zadań (- [ ]) i listy numerowane (1. / N+1.); schemat organizacyjny zachowuje czytelne powiększenie z wyśrodkowanym korzeniem u góry; usunięto poziomy pasek przewijania w panelu ikon.
+• Poprawka pokazu slajdów macOS: Ujednolicone zamykanie czeka na zakończenie animacji pełnego ekranu przed zamknięciem okna i przywraca fokus głównego okna, dodano przycisk wyjścia i skrót Cmd/Ctrl+W.

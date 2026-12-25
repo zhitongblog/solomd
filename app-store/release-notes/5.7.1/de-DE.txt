@@ -1,0 +1,6 @@
+SoloMD v5.7.1 bringt benutzerdefinierte Mindmap-Icon-Verwaltung, Listen-Vererbung beim Bearbeiten, automatische OpenAI /v1/responses-Unterstützung und einen Fix für den macOS-Diashow-Ausstieg:
+
+• OpenAI /v1/responses-Fallback: Neuere Reasoning-Modelle (z. B. gpt-6.2-sol, gpt-6.3-astra), die Funktionstools unter /v1/chat/completions ablehnen, wechseln automatisch zur OpenAI /v1/responses-API inklusive Streaming und mehrstufigen Tool-Aufrufen.
+• Mindmap-Icon-Manager: Über „Manage Icons“ lassen sich eigene Kategorien erstellen/löschen sowie Icons hinzufügen, entfernen, neu anordnen und auf Standardwerte zurücksetzen.
+• Mindmap-Bearbeitung & Layout: Tab und Enter übernehmen automatisch Aufgabenlisten (- [ ]) und nummerierte Listen (1. / N+1.); der Wechsel ins Organigramm behält eine lesbare Zoomstufe mit oben zentriertem Wurzelknoten; horizontales Scrollen im Icon-Panel wurde beseitigt.
+• macOS-Diashow-Fix: Einheitliche Beendigung wartet auf den Abschluss der macOS-Vollbildanimation, schließt das Fenster sauber und fokussiert das Hauptfenster neu, inkl. Beenden-Schaltfläche und Cmd/Ctrl+W.

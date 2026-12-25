@@ -1,0 +1,6 @@
+SoloMD v5.7.1 brengt aangepast pictogrambeheer voor mindmaps, overerving van lijsteigenschappen, automatische OpenAI /v1/responses-ondersteuning en een oplossing voor het sluiten van diavoorstellingen op macOS:
+
+• OpenAI /v1/responses-fallback: Nieuwste redeneermodellen (zoals gpt-6.2-sol en gpt-6.3-astra) die functietools op /v1/chat/completions weigeren, schakelen automatisch over op /v1/responses met streaming en multi-turn tool-aanroepen.
+• Aangepast pictogrampaneel: Nieuw venster 'Manage Icons' om categorieën toe te voegen of te verwijderen, pictogrammen te beheren en opnieuw te rangschikken, en standaardinstellingen te herstellen.
+• Mindmap-bewerking en lay-out: Tab en Enter nemen taaklijsten (- [ ]) en genummerde lijsten (1. / N+1.) over; organigramweergave behoudt een leesbare zoom met gecentreerde hoofdknoop; horizontale schuifbalk in het pictogrampaneel verwijderd.
+• macOS-diavoorstelling fix: Geünificeerd afsluiten wacht tot de macOS-volledig-scherm-overgang klaar is, sluit het venster netjes en geeft het hoofdvenster weer focus, met afsluitknop en Cmd/Ctrl+W.

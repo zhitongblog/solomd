@@ -1,0 +1,6 @@
+SoloMD v5.7.1 apporte un gestionnaire d'icônes personnalisé pour les cartes mentales, l'héritage des listes, le basculement automatique vers OpenAI /v1/responses et un correctif de fermeture du diaporama sur macOS :
+
+• Basculement automatique vers OpenAI /v1/responses : Les modèles récents (gpt-6.2-sol, gpt-6.3-astra, etc.) qui refusent les outils sur /v1/chat/completions basculent automatiquement sur /v1/responses avec streaming et appels d'outils multi-tours.
+• Gestionnaire d'icônes personnalisé : Nouveau bouton « Manage Icons » dans le panneau d'icônes pour ajouter/supprimer des catégories, ajouter/réorganiser/supprimer des icônes et réinitialiser les valeurs par défaut.
+• Améliorations des cartes mentales : Tab et Entrée héritent désormais des listes de tâches (- [ ]) et numérotées (1. / N+1.) ; la vue Organigramme conserve un zoom lisible avec la racine centrée en haut ; suppression du défilement horizontal dans le panneau d'icônes.
+• Correctif du diaporama macOS : Fermeture unifiée attendant la fin de l'animation plein écran native avant de fermer la fenêtre et de redonner le focus à la fenêtre principale, avec bouton Quitter et raccourci Cmd/Ctrl+W.
