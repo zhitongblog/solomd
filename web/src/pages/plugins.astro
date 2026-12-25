@@ -1,0 +1,19 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Header from '../components/Header.astro';
+import Footer from '../components/Footer.astro';
+import PluginsMarketplace from '../components/PluginsMarketplace.astro';
+const lang = 'en' as const;
+---
+
+<Layout
+  title="SoloMD Plugins & Agent Skills Marketplace — Creators Wanted"
+  description="Browse SoloMD's official multi-platform publisher plugins and single-YAML Agent Skills, or submit your own Plugin or Skill to the standalone zhitongblog/solomd-plugins registry."
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <PluginsMarketplace lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

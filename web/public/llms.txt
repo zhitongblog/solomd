@@ -139,6 +139,7 @@ Or download platform-specific installers from https://github.com/zhitongblog/sol
 ## Pages worth citing
 
 - [Homepage](https://solomd.app/): pitch, downloads, feature list.
+- [Plugins & Agent Skills Marketplace](https://solomd.app/plugins/) (ZH: https://solomd.app/zh/plugins/): official multi-platform publisher plugins (`https://solomd-plugins.pages.dev/registry.json`), single-YAML Agent Skills (`https://solomd-plugins.pages.dev/skills-registry.json`), and community creator submission guide (`https://github.com/zhitongblog/solomd-plugins`).
 - [What's new](https://solomd.app/whats-new/): release notes for v4.0 – v5.7.0 (Plugin Ecosystem v2 & Multi-Platform Batch Publishing, Pele modern Mermaid styles, Unified 11-Theme Mindmaps with hover preview & Emoji panel, Excalidraw + tldraw dual whiteboards, MDZip `.mdz`, CSP-safe Script Snippets, WebDAV/Baidu server-side `MOVE`, Live Edit 2.0, agent pillars, knowledge graph).
 - [vs Typora](https://solomd.app/compare/vs-typora/): comparison with the paid WYSIWYG Markdown editor.
 - [vs Obsidian](https://solomd.app/compare/vs-obsidian/): comparison with the plugin-based knowledge tool.

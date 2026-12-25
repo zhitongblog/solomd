@@ -1,0 +1,542 @@
+---
+/**
+ * /plugins/ and /zh/plugins/ — SoloMD Plugins & Agent Skills Marketplace
+ * + Community Creator Recruitment page.
+ */
+interface Props { lang: 'en' | 'zh' }
+const { lang } = Astro.props;
+const zh = lang === 'zh';
+
+const REGISTRY_BASE = 'https://solomd-plugins.pages.dev';
+const REPO_URL = 'https://github.com/zhitongblog/solomd-plugins';
+const SUBMIT_PLUGIN_URL = `${REPO_URL}/issues/new?template=submit-plugin.yml`;
+const SUBMIT_SKILL_URL = `${REPO_URL}/issues/new?template=submit-skill.yml`;
+const CONTRIBUTING_URL = `${REPO_URL}/blob/main/CONTRIBUTING.md`;
+const SKILLS_BUNDLE_URL = `${REGISTRY_BASE}/skills/solomd-skills-all.zip`;
+
+interface PluginItem {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  description: string;
+  requiresUnzoo: boolean;
+  allowedDomains: string[];
+  downloadUrl: string;
+}
+
+interface SkillItem {
+  id: string;
+  file: string;
+  name: string;
+  trigger: string;
+  author: string;
+  description: string;
+  downloadUrl: string;
+  githubUrl: string;
+}
+
+const FALLBACK_PLUGINS: PluginItem[] = [
+  { id: 'solomd.publisher.wechat-mp', name: '微信公众号草稿箱', version: '1.0.0', author: 'SoloMD Official', description: '通过微信官方 OpenAPI 上传封面与正文图片并一键推送至公众号草稿箱。', requiresUnzoo: false, allowedDomains: ['api.weixin.qq.com'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.wechat-mp-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.cnblogs', name: '博客园 (CNBlogs)', version: '1.0.0', author: 'SoloMD Official', description: '通过 MetaWeblog XML-RPC 自动上传本地图片、发布或更新已有博客园随笔与草稿。', requiresUnzoo: false, allowedDomains: ['rpc.cnblogs.com'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.cnblogs-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.wordpress', name: 'WordPress', version: '1.0.0', author: 'SoloMD Official', description: '支持 Application Password 与 WP REST API v2，自动上传媒体并推送草稿或正式文章。', requiresUnzoo: false, allowedDomains: ['*'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.wordpress-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.xiaohongshu', name: '小红书 (Xiaohongshu)', version: '1.0.0', author: 'SoloMD Official', description: '对接 Unzoo Browser 真实登录态与本地传图，自动填表并停在草稿/预览页（未装 Unzoo 可复制降级）。', requiresUnzoo: true, allowedDomains: ['creator.xiaohongshu.com'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.xiaohongshu-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.zhihu', name: '知乎专栏 (Zhihu)', version: '1.0.0', author: 'SoloMD Official', description: '通过 Unzoo 声明式流程复用登录态自动填充知乎专栏草稿。', requiresUnzoo: true, allowedDomains: ['zhuanlan.zhihu.com'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.zhihu-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.juejin', name: '稀土掘金 (Juejin)', version: '1.0.0', author: 'SoloMD Official', description: '自动填充稀土掘金 Markdown 编辑器草稿，保留代码块与排版。', requiresUnzoo: true, allowedDomains: ['juejin.cn'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.juejin-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.toutiao', name: '今日头条 (Toutiao)', version: '1.0.0', author: 'SoloMD Official', description: '自动检测登录态、填写标题正文并上传本地配图至头条号草稿箱。', requiresUnzoo: true, allowedDomains: ['mp.toutiao.com'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.toutiao-1.0.0.solomd-plugin` },
+  { id: 'solomd.publisher.fanqie', name: '番茄小说 (Fanqie)', version: '1.0.0', author: 'SoloMD Official', description: '面向长篇连载作者的番茄作家助手章节草稿自动填表插件。', requiresUnzoo: true, allowedDomains: ['fanqienovel.com'], downloadUrl: `${REGISTRY_BASE}/packages/solomd.publisher.fanqie-1.0.0.solomd-plugin` },
+];
+
+const FALLBACK_SKILLS: SkillItem[] = [
+  { id: 'solomd.skill.weekly-review', file: '01-weekly-review.yml', name: 'Weekly review', trigger: 'schedule', author: 'SoloMD Official', description: 'Summarise last 7 days of daily/ notes into weekly/YYYY-WW.md (themes, decisions, open threads).', downloadUrl: `${REGISTRY_BASE}/skills/01-weekly-review.yml`, githubUrl: `${REPO_URL}/blob/main/skills/01-weekly-review.yml` },
+  { id: 'solomd.skill.todo-extract', file: '02-todo-extract.yml', name: 'Todo extract', trigger: 'on-save', author: 'SoloMD Official', description: 'Pull unchecked - [ ] tasks from saved notes into a consolidated todos.md inbox.', downloadUrl: `${REGISTRY_BASE}/skills/02-todo-extract.yml`, githubUrl: `${REPO_URL}/blob/main/skills/02-todo-extract.yml` },
+  { id: 'solomd.skill.translate-zh-to-en', file: '03-translate-zh-to-en.yml', name: 'Translate ZH → EN', trigger: 'on-tag-add', author: 'SoloMD Official', description: 'Automatically translate Chinese notes tagged #translate into English alongside the original.', downloadUrl: `${REGISTRY_BASE}/skills/03-translate-zh-to-en.yml`, githubUrl: `${REPO_URL}/blob/main/skills/03-translate-zh-to-en.yml` },
+  { id: 'solomd.skill.cjk-proofread', file: '04-cjk-proofread.yml', name: 'CJK proofread', trigger: 'on-save', author: 'SoloMD Official', description: 'Run a local-Ollama Chinese punctuation, typo, and grammar review pass on save.', downloadUrl: `${REGISTRY_BASE}/skills/04-cjk-proofread.yml`, githubUrl: `${REPO_URL}/blob/main/skills/04-cjk-proofread.yml` },
+  { id: 'solomd.skill.citation-cleanup', file: '05-citation-cleanup.yml', name: 'Citation cleanup', trigger: 'on-tag-add', author: 'SoloMD Official', description: 'Normalize bibliographic references and footnotes when #cite is added.', downloadUrl: `${REGISTRY_BASE}/skills/05-citation-cleanup.yml`, githubUrl: `${REPO_URL}/blob/main/skills/05-citation-cleanup.yml` },
+  { id: 'solomd.skill.meeting-notes-summary', file: '06-meeting-notes-summary.yml', name: 'Meeting notes summary', trigger: 'on-save', author: 'SoloMD Official', description: 'Generate structured Decisions and Action Items sections after saving meeting notes.', downloadUrl: `${REGISTRY_BASE}/skills/06-meeting-notes-summary.yml`, githubUrl: `${REPO_URL}/blob/main/skills/06-meeting-notes-summary.yml` },
+  { id: 'solomd.skill.link-suggester', file: '07-link-suggester.yml', name: 'Link suggester', trigger: 'on-save', author: 'SoloMD Official', description: 'Propose relevant [[wikilinks]] using local semantic search across your vault.', downloadUrl: `${REGISTRY_BASE}/skills/07-link-suggester.yml`, githubUrl: `${REPO_URL}/blob/main/skills/07-link-suggester.yml` },
+  { id: 'solomd.skill.daily-summary', file: '08-daily-summary.yml', name: 'Daily summary', trigger: 'schedule', author: 'SoloMD Official', description: 'Roll up today’s note edits into a concise daily log entry every evening.', downloadUrl: `${REGISTRY_BASE}/skills/08-daily-summary.yml`, githubUrl: `${REPO_URL}/blob/main/skills/08-daily-summary.yml` },
+  { id: 'solomd.skill.orphan-notes', file: '09-orphan-notes.yml', name: 'Orphan notes finder', trigger: 'schedule', author: 'SoloMD Official', description: 'Weekly scan for notes with zero incoming wikilinks so knowledge never gets buried.', downloadUrl: `${REGISTRY_BASE}/skills/09-orphan-notes.yml`, githubUrl: `${REPO_URL}/blob/main/skills/09-orphan-notes.yml` },
+  { id: 'solomd.skill.on-commit-changelog', file: '10-on-commit-changelog.yml', name: 'On-commit changelog', trigger: 'on-commit', author: 'SoloMD Official', description: 'Maintain CHANGELOG.md automatically from AutoGit commit messages.', downloadUrl: `${REGISTRY_BASE}/skills/10-on-commit-changelog.yml`, githubUrl: `${REPO_URL}/blob/main/skills/10-on-commit-changelog.yml` },
+  { id: 'solomd.skill.tag-classifier', file: '11-tag-classifier.yml', name: 'Tag classifier', trigger: 'on-save', author: 'SoloMD Official', description: 'Suggest frontmatter tags automatically based on note content and existing vault taxonomy.', downloadUrl: `${REGISTRY_BASE}/skills/11-tag-classifier.yml`, githubUrl: `${REPO_URL}/blob/main/skills/11-tag-classifier.yml` },
+];
+
+let plugins: PluginItem[] = FALLBACK_PLUGINS;
+let skills: SkillItem[] = FALLBACK_SKILLS;
+try {
+  const [pRes, sRes] = await Promise.all([
+    fetch(`${REGISTRY_BASE}/registry.json`, { signal: AbortSignal.timeout(5000) }),
+    fetch(`${REGISTRY_BASE}/skills-registry.json`, { signal: AbortSignal.timeout(5000) }),
+  ]);
+  if (pRes.ok) {
+    const pJson = (await pRes.json()) as { plugins?: PluginItem[] };
+    if (Array.isArray(pJson.plugins) && pJson.plugins.length > 0) plugins = pJson.plugins;
+  }
+  if (sRes.ok) {
+    const sJson = (await sRes.json()) as { skills?: SkillItem[] };
+    if (Array.isArray(sJson.skills) && sJson.skills.length > 0) skills = sJson.skills;
+  }
+} catch {
+  /* fall back to bundled defaults */
+}
+
+const SKILL_TEMPLATE = zh
+  ? `name: 公众号排版与摘要润色
+description: 生成 3 个备选标题、120 字导语摘要并优化段落节奏
+author: "@你的GitHubID"
+category: writing
+trigger: manual
+match: "**/*.md"
+allow-write: false
+write-cap: 5
+prompt: |
+  阅读当前 Markdown 笔记，输出：
+  1. 3 个克制、有信息量的备选标题；
+  2. 120 字以内导语摘要；
+  3. 段落精简与小标题优化建议（保留所有代码块与公式）。`
+  : `name: Blog Headline & Summary Polish
+description: Generate 3 crisp headlines, a 120-word summary, and pacing feedback
+author: "@your-github-handle"
+category: writing
+trigger: manual
+match: "**/*.md"
+allow-write: false
+write-cap: 5
+prompt: |
+  Read the active Markdown note and output:
+  1. Three clear, non-clickbait title candidates;
+  2. A concise 120-word summary;
+  3. Structure & clarity suggestions (never alter code blocks or equations).`;
+---
+
+<section class="mp">
+  <div class="container">
+    <!-- Hero -->
+    <div class="mp__hero">
+      <p class="mp__eyebrow">
+        {zh ? 'SOLOMD 插件与 SKILL 生态 · 创作者招募中' : 'SOLOMD PLUGINS & SKILLS · CALL FOR CREATORS'}
+      </p>
+      <h1>
+        {zh ? '官方插件市场与 Agent Skill 中心' : 'Plugins & Agent Skills Marketplace'}
+      </h1>
+      <p class="mp__lead">
+        {zh
+          ? '独立托管于 zhitongblog/solomd-plugins（SHA-256 校验 · 系统钥匙串密钥隔离 · 分钟级热更新）。无需修改 SoloMD 主程序即可安装全平台发布插件与可复用 Agent Skills——现同步面向社区招募插件与 Skill 创作者！'
+          : 'Hosted independently at zhitongblog/solomd-plugins with SHA-256 verification, OS Keychain secrets, and instant hot updates. Install multi-platform publishers and reusable Agent Skills without rebuilding SoloMD — and submit your own!'}
+      </p>
+
+      <div class="mp__hero-actions">
+        <a href={SUBMIT_SKILL_URL} target="_blank" rel="noopener" class="mp__btn mp__btn--primary">
+          ✨ {zh ? '投稿 Agent Skill（1 个 YAML 即可）' : 'Submit an Agent Skill (1 YAML file)'}
+        </a>
+        <a href={SUBMIT_PLUGIN_URL} target="_blank" rel="noopener" class="mp__btn mp__btn--primary-soft">
+          🔌 {zh ? '投稿插件（发布器 / 效率工具）' : 'Submit a Plugin'}
+        </a>
+        <a href={SKILLS_BUNDLE_URL} class="mp__btn">
+          ⬇ {zh ? `下载官方 ${skills.length} 合 1 Skill 包 (.zip)` : `Download ${skills.length}-in-1 Skill Pack (.zip)`}
+        </a>
+        <a href={REPO_URL} target="_blank" rel="noopener" class="mp__btn">
+          GitHub 仓库 →
+        </a>
+      </div>
+
+      <div class="mp__endpoints">
+        <span><strong>Plugins Registry:</strong> <a href={`${REGISTRY_BASE}/registry.json`} target="_blank" rel="noopener"><code>{REGISTRY_BASE}/registry.json</code></a></span>
+        <span><strong>Skills Registry:</strong> <a href={`${REGISTRY_BASE}/skills-registry.json`} target="_blank" rel="noopener"><code>{REGISTRY_BASE}/skills-registry.json</code></a></span>
+      </div>
+    </div>
+
+    <!-- Call for Creators (Plugins + Skills Recruitment) -->
+    <div class="mp__recruit" id="recruit">
+      <div class="mp__recruit-head">
+        <h2>🚀 {zh ? '招募插件 & Skill 创作者' : 'Call for Plugin & Skill Creators'}</h2>
+        <p>
+          {zh
+            ? 'SoloMD 是 MIT 开源项目，希望和社区一起把写作前后的“最后一公里”打通。会写 JavaScript 可以做插件，不会写代码只要会写好 Prompt，写一个 YAML 文件就能贡献高质量 Agent Skill！'
+            : 'SoloMD is MIT open source. Know JavaScript? Build a publisher or workflow plugin. Great at crafting prompts? A single YAML file is all it takes to ship a reusable Agent Skill for thousands of writers.'}
+        </p>
+      </div>
+
+      <div class="mp__recruit-grid">
+        <div class="mp__recruit-box">
+          <h3>🔌 {zh ? '正在招募的插件方向' : 'Plugins We’d Love to See'}</h3>
+          <ul>
+            <li><strong>{zh ? '社交与博客发布器：' : 'Social & Blog Publishers:'}</strong> {zh ? 'CSDN、简书、微博、Medium、Dev.to、Ghost、Substack、Hashnode、Hugo / Hexo / Astro 站点同步、飞书文档、语雀。' : 'Medium, Dev.to, Ghost, Substack, Hashnode, CSDN, Jianshu, Weibo, Notion, Feishu, Hugo/Hexo/Astro deploys.'}</li>
+            <li><strong>{zh ? '写作与工作流扩展：' : 'Writing & Workflow Tools:'}</strong> {zh ? '文献 BibTeX / Zotero 引用联动、自定义图床通道、播客/视频转文字导入、多格式排版增强。' : 'Zotero / BibTeX citation helpers, custom image hosts, transcript importers, domain-specific formatters.'}</li>
+            <li><strong>{zh ? '开发极简：' : 'Zero Friction:'}</strong> {zh ? '设置 → 插件与发布 →「挂载本地开发目录」实时热调试，无需重新编译 SoloMD。' : 'Hot-reload locally via Settings → Plugins & Publish → Link Local Dev Folder — no Rust rebuild needed.'}</li>
+          </ul>
+        </div>
+
+        <div class="mp__recruit-box">
+          <h3>✨ {zh ? '正在招募的 Agent Skill（单 YAML 文件）' : 'Agent Skills We’d Love to See (Single YAML)'}</h3>
+          <ul>
+            <li><strong>{zh ? '自媒体与内容创作：' : 'Content Creation:'}</strong> {zh ? '公众号/小红书/知乎风格改写、爆款标题与金句提炼、长文转 X/Twitter Thread、多语技术博客翻译。' : 'Platform-tailored rewrites (X/Twitter threads, newsletters, Zhihu/Xiaohongshu), headline brainstorms, bilingual tech translation.'}</li>
+            <li><strong>{zh ? '科研、读书与知识管理：' : 'Research & PKM:'}</strong> {zh ? '论文润色与审稿意见拆解、读书笔记原子卡片（Zettelkasten）、MOC 索引自动生成、术语表抽取。' : 'Academic proofreading, Zettelkasten atomic note extraction, MOC index builders, glossary generators.'}</li>
+            <li><strong>{zh ? '办公复盘与研发：' : 'Work & Engineering:'}</strong> {zh ? 'OKR / 周报月报自动汇总、会议纪要行动项追踪、PRD 评审清单、代码变更与架构决策记录（ADR）。' : 'OKR & weekly/monthly reviews, meeting action trackers, PRD checklists, ADR & changelog generators.'}</li>
+          </ul>
+        </div>
+
+        <div class="mp__recruit-box mp__recruit-box--perks">
+          <h3>🏅 {zh ? '创作者署名与生态权益' : 'Creator Credit & Visibility'}</h3>
+          <ul>
+            <li>{zh ? '作者署名与个人博客 / GitHub 主页链接永久展示在本市场卡片中' : 'Permanent author attribution & personal/GitHub backlink on every marketplace card'}</li>
+            <li>{zh ? '列入官网' : 'Featured on'} <a href={zh ? '/zh/thanks' : '/thanks'}>{zh ? '鸣谢墙' : 'solomd.app/thanks'}</a>{zh ? '、应用内「关于」窗口与主仓 All Contributors 榜单' : ', the in-app About dialog, and the main README All Contributors wall'}</li>
+            <li>{zh ? '在 SoloMD 发版日志（Release Notes）中点名致谢并同步推广' : 'Named shoutout in SoloMD Release Notes when your plugin or skill ships'}</li>
+            <li>{zh ? '由独立仓自动构建 SHA-256 校验包，一键推送给全球 5 端用户' : 'Automated SHA-256 packaging & instant hot-update delivery to all SoloMD users'}</li>
+          </ul>
+          <div class="mp__recruit-cta">
+            <a href={CONTRIBUTING_URL} target="_blank" rel="noopener" class="mp__btn">
+              📖 {zh ? '阅读贡献指南 (CONTRIBUTING.md)' : 'Read CONTRIBUTING.md'}
+            </a>
+          </div>
+        </div>
+      </div>
+
+      <details class="mp__template">
+        <summary>
+          {zh ? '👇 展开查看：10 行写完你的第一个 Agent Skill（复制即可投稿）' : '👇 Expand: Write your first Agent Skill in 10 lines of YAML'}
+        </summary>
+        <pre><code>{SKILL_TEMPLATE}</code></pre>
+      </details>
+    </div>
+
+    <!-- Plugins Grid -->
+    <div class="mp__section" id="plugins">
+      <div class="mp__section-head">
+        <div>
+          <h2>🔌 {zh ? `官方发布插件（${plugins.length}）` : `Official Publisher Plugins (${plugins.length})`}</h2>
+          <p class="mp__muted">
+            {zh
+              ? '在 SoloMD v5.7+ 中打开「设置 → 插件与发布 → 浏览在线插件市场」，可点击「一键安装全部」，并通过顶栏「导出 → 发布到社交平台 / 博客」多选批量分发。'
+              : 'In SoloMD v5.7+, open Settings → Plugins & Publish → Browse Plugin Marketplace and click “Install All”, then batch-publish from Toolbar → Export → Publish to Social / Blog.'}
+          </p>
+        </div>
+      </div>
+      <div class="mp__grid">
+        {plugins.map((p) => (
+          <article class="mp__card">
+            <div class="mp__card-top">
+              <h3>{p.name}</h3>
+              <span class={`mp__badge ${p.requiresUnzoo ? 'mp__badge--unzoo' : 'mp__badge--api'}`}>
+                {p.requiresUnzoo ? 'Unzoo / Fallback' : 'OpenAPI'} · v{p.version}
+              </span>
+            </div>
+            <p class="mp__desc">{p.description}</p>
+            <div class="mp__tags">
+              <code>{p.id}</code>
+              {p.allowedDomains.map((d) => <code>🌐 {d}</code>)}
+            </div>
+            <div class="mp__card-foot">
+              <span class="mp__author">{p.author}</span>
+              <a href={p.downloadUrl} class="mp__link">⬇ .solomd-plugin</a>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+
+    <!-- Agent Skills Grid -->
+    <div class="mp__section" id="skills">
+      <div class="mp__section-head">
+        <div>
+          <h2>✨ {zh ? `官方 Agent Skills / Recipes（${skills.length}）` : `Official Agent Skills / Recipes (${skills.length})`}</h2>
+          <p class="mp__muted">
+            {zh
+              ? '下载任意 .yml 文件或整包 zip，放入工作区根目录的 .solomd/agents/ 即可在「设置 → Recipes」与 Agent 面板中启用（每次写入均走 AutoGit 分支沙箱，审核后才合并）。'
+              : 'Drop any .yml file (or unzip the bundle) into <workspace>/.solomd/agents/ to activate in Settings → Recipes (every autonomous write runs on an AutoGit sandbox branch for your review).'}
+          </p>
+        </div>
+        <a href={SKILLS_BUNDLE_URL} class="mp__btn mp__btn--primary-soft">
+          ⬇ {zh ? '打包下载全部 Skills (.zip)' : 'Download All Skills (.zip)'}
+        </a>
+      </div>
+      <div class="mp__grid">
+        {skills.map((s) => (
+          <article class="mp__card">
+            <div class="mp__card-top">
+              <h3>{s.name}</h3>
+              <span class="mp__badge mp__badge--skill">{s.trigger}</span>
+            </div>
+            <p class="mp__desc">{s.description}</p>
+            <div class="mp__tags">
+              <code>{s.file}</code>
+            </div>
+            <div class="mp__card-foot">
+              <span class="mp__author">{s.author}</span>
+              <div class="mp__foot-links">
+                <a href={s.downloadUrl} class="mp__link">⬇ YAML</a>
+                <a href={s.githubUrl} target="_blank" rel="noopener" class="mp__link">GitHub →</a>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .mp {
+    padding: 56px 0 88px;
+  }
+  .mp__hero {
+    max-width: 880px;
+    margin-bottom: 44px;
+  }
+  .mp__eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    margin: 0 0 10px;
+  }
+  .mp__hero h1 {
+    font-size: clamp(2rem, 4vw, 2.85rem);
+    line-height: 1.15;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+  }
+  .mp__lead {
+    font-size: 16px;
+    line-height: 1.7;
+    color: var(--text-muted);
+    margin: 0 0 24px;
+  }
+  .mp__hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .mp__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    text-decoration: none;
+    font-size: 14px;
+    font-weight: 600;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .mp__btn:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+  .mp__btn--primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #111827;
+  }
+  .mp__btn--primary-soft {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg-elev));
+    color: var(--text);
+  }
+  .mp__endpoints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px 24px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+  }
+  .mp__endpoints a {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .mp__recruit {
+    background: var(--bg-elev);
+    border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+    border-radius: 16px;
+    padding: 28px;
+    margin-bottom: 56px;
+    box-shadow: 0 12px 32px -18px rgba(255, 159, 64, 0.25);
+  }
+  .mp__recruit-head h2 {
+    margin: 0 0 8px;
+    font-size: 1.5rem;
+  }
+  .mp__recruit-head p {
+    margin: 0 0 22px;
+    color: var(--text-muted);
+    max-width: 780px;
+    line-height: 1.65;
+  }
+  .mp__recruit-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 16px;
+  }
+  .mp__recruit-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .mp__recruit-box h3 {
+    margin: 0 0 10px;
+    font-size: 15px;
+  }
+  .mp__recruit-box ul {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--text-muted);
+  }
+  .mp__recruit-box li {
+    margin-bottom: 6px;
+  }
+  .mp__recruit-box a {
+    color: var(--accent);
+  }
+  .mp__recruit-cta {
+    margin-top: 14px;
+  }
+  .mp__template {
+    margin-top: 18px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    background: var(--bg);
+  }
+  .mp__template summary {
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .mp__template pre {
+    margin: 12px 0 0;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--bg-elev);
+    overflow-x: auto;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .mp__section {
+    margin-top: 52px;
+  }
+  .mp__section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+  .mp__section-head h2 {
+    margin: 0 0 6px;
+    font-size: 1.5rem;
+  }
+  .mp__muted {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+    max-width: 760px;
+    line-height: 1.6;
+  }
+  .mp__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .mp__card {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .mp__card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .mp__card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .mp__card-top h3 {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 1.35;
+  }
+  .mp__badge {
+    flex: 0 0 auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .mp__badge--api {
+    color: #10b981;
+    border-color: rgba(16, 185, 129, 0.35);
+    background: rgba(16, 185, 129, 0.08);
+  }
+  .mp__badge--unzoo {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .mp__badge--skill {
+    color: #60a5fa;
+    border-color: rgba(96, 165, 250, 0.38);
+    background: rgba(96, 165, 250, 0.08);
+  }
+  .mp__desc {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--text-muted);
+    line-height: 1.6;
+    flex: 1 1 auto;
+  }
+  .mp__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .mp__tags code {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+  .mp__card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .mp__author {
+    color: var(--text-muted);
+  }
+  .mp__foot-links {
+    display: flex;
+    gap: 12px;
+  }
+  .mp__link {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .mp__link:hover {
+    text-decoration: underline;
+  }
+</style>

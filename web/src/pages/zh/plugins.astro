@@ -1,0 +1,19 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import PluginsMarketplace from '../../components/PluginsMarketplace.astro';
+const lang = 'zh' as const;
+---
+
+<Layout
+  title="SoloMD 插件与 Skill 市场 — 生态创作者招募中"
+  description="浏览 SoloMD 官方多平台发布插件与可复用 Agent Skills（单 YAML 文件），并欢迎社区创作者投稿新的发布插件、效率扩展与写作/科研/复盘 Skill。"
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <PluginsMarketplace lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>
