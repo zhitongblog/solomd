@@ -246,7 +246,10 @@ function onLayoutChange(next: MarkmapLayoutMode): void {
   layoutMode.value = next;
   try { localStorage.setItem(NOTE_MINDMAP_LAYOUT_KEY, next); } catch { /* ignore */ }
   void nextTick(() => {
-    centerAndFit(true);
+    // #962 — Preserve a readable zoom (default 100%) instead of shrinking wide org charts to ~35%.
+    if (zoom.value < 0.85) zoom.value = 1;
+    centerAndFit(false);
+    scrollSelectedIntoView();
     rootEl.value?.focus({ preventScroll: true });
   });
 }
@@ -380,7 +383,18 @@ function centerAndFit(fitToCanvas = true): void {
     const fitScale = Math.min(1, (cw - pad) / lw, (ch - pad) / lh);
     zoom.value = Math.max(0.35, Math.min(1.4, Math.round(fitScale * 20) / 20));
   }
-  panX.value = Math.round((cw - lw * zoom.value) / 2);
+  if (!fitToCanvas && layoutMode.value === 'org') {
+    const root = layout.value.root;
+    panX.value = Math.round(cw / 2 - (root.x + root.width / 2) * zoom.value);
+    panY.value = Math.round(Math.min(72, ch * 0.14) - root.y * zoom.value);
+    return;
+  }
+  const centeredX = Math.round((cw - lw * zoom.value) / 2);
+  if (!fitToCanvas && layoutMode.value === 'right' && lw * zoom.value > cw) {
+    panX.value = Math.round(36 - layout.value.root.x * zoom.value);
+  } else {
+    panX.value = centeredX;
+  }
   panY.value = Math.round((ch - lh * zoom.value) / 2);
 }
 
@@ -779,6 +793,9 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.isComposing || e.keyCode === 229) return;
   if (editingPath.value !== null) return;
   const target = e.target as HTMLElement | null;
+  if (target?.closest?.('[data-mindmap-modal]') || document.querySelector('[data-mindmap-modal]')) {
+    return;
+  }
   if (
     target &&
     (target.tagName === 'INPUT' ||
@@ -1055,7 +1072,11 @@ watch(
     lastSelfWrittenContent = null;
     void nextTick(() => {
       ensureSelectionVisible();
-      centerAndFit(true);
+      if (layoutMode.value === 'org' && zoom.value >= 0.85) {
+        centerAndFit(false);
+      } else {
+        centerAndFit(true);
+      }
     });
   },
 );

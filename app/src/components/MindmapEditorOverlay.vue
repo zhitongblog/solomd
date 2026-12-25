@@ -403,7 +403,18 @@ function centerAndFit(fitToCanvas = true): void {
     const fitScale = Math.min(1, (cw - pad) / lw, (ch - pad) / lh);
     zoom.value = Math.max(0.4, Math.min(1.5, Math.round(fitScale * 20) / 20));
   }
-  panX.value = Math.round((cw - lw * zoom.value) / 2);
+  if (!fitToCanvas && layoutMode.value === 'org') {
+    const root = layout.value.root;
+    panX.value = Math.round(cw / 2 - (root.x + root.width / 2) * zoom.value);
+    panY.value = Math.round(Math.min(72, ch * 0.14) - root.y * zoom.value);
+    return;
+  }
+  const centeredX = Math.round((cw - lw * zoom.value) / 2);
+  if (!fitToCanvas && layoutMode.value === 'right' && lw * zoom.value > cw) {
+    panX.value = Math.round(36 - layout.value.root.x * zoom.value);
+  } else {
+    panX.value = centeredX;
+  }
   panY.value = Math.round((ch - lh * zoom.value) / 2);
 }
 
@@ -449,7 +460,12 @@ function onLayoutChange(next: MarkmapLayoutMode): void {
   layoutMode.value = next;
   commitTree(tree.value, false);
   overlayRef.value?.focus();
-  void nextTick(() => centerAndFit(true));
+  void nextTick(() => {
+    // #962 — Keep a readable zoom (default 100%) instead of shrinking wide org charts until unreadable.
+    if (zoom.value < 0.85) zoom.value = 1;
+    centerAndFit(false);
+    scrollSelectedIntoView();
+  });
 }
 
 function onThemeChange(next: MarkmapThemeId): void {
@@ -634,6 +650,18 @@ function pasteLinesAsChildren(raw: string): boolean {
 
 function onPaste(e: ClipboardEvent): void {
   if (!open.value || editingPath.value !== null) return;
+  const target = e.target as HTMLElement | null;
+  if (
+    document.querySelector('[data-mindmap-modal]') ||
+    target?.closest?.('[data-mindmap-modal]') ||
+    (target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable))
+  ) {
+    return;
+  }
   const text = e.clipboardData?.getData('text/plain') || '';
   if (!text) return;
   if (pasteLinesAsChildren(text)) {
@@ -858,6 +886,10 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.isComposing || e.keyCode === 229) return;
   if (editingPath.value !== null) return; // the label input handles its own keys
   const target = e.target as HTMLElement | null;
+  // #965 — Yield completely while a teleported mindmap sub-dialog (e.g. Icon Manager) is open.
+  if (target?.closest?.('[data-mindmap-modal]') || document.querySelector('[data-mindmap-modal]')) {
+    return;
+  }
   const targetInsideOverlay = !!(target && overlayRef.value?.contains(target));
   // #905 — Only yield to INPUT/TEXTAREA/contentEditable INSIDE the overlay.
   // When focus remained on CodeMirror / plain textarea behind the modal,

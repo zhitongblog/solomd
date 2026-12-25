@@ -801,9 +801,29 @@ export function renameNoteMindmapNode(
   return { markdown: joinDoc(nextLines, eol), targetLine: node.line };
 }
 
+function buildInheritedListLine(
+  template: NoteMindmapNode,
+  indent: number,
+  cleanLabel: string,
+  orderedMode: 'next' | 'reset',
+): string {
+  const pad = ' '.repeat(Math.max(0, indent));
+  const isTask = template.checked !== null && template.checked !== undefined;
+  const ordMatch = template.listMarker ? /^(\d+)([.)])$/.exec(template.listMarker) : null;
+  if (ordMatch) {
+    const nextNum = orderedMode === 'next' ? Number(ordMatch[1]) + 1 : 1;
+    const delim = ordMatch[2];
+    return `${pad}${nextNum}${delim}${isTask ? ' [ ]' : ''} ${cleanLabel}`;
+  }
+  const bullet = template.listMarker && /^[-*+]$/.test(template.listMarker) ? template.listMarker : '-';
+  return `${pad}${bullet}${isTask ? ' [ ]' : ''} ${cleanLabel}`;
+}
+
 /**
  * Add a child node under `parentNode` while preserving all existing paragraphs,
  * code blocks, tables, and sibling sections.
+ * #963 — Inherits task list (`- [ ]`) and ordered list (`1.`) syntax from the
+ * parent node (or existing list children).
  */
 export function addChildNoteMindmapNode(
   markdown: string,
@@ -819,6 +839,7 @@ export function addChildNoteMindmapNode(
   // Decide child line syntax.
   let childLine = '';
   let wantBlankBefore = false;
+  let attachAfterLine: number | null = null;
 
   if (parentNode.kind === 'root') {
     const headingChildren = parentNode.children.filter((c) => c.kind === 'heading');
@@ -832,9 +853,9 @@ export function addChildNoteMindmapNode(
     const onlyListChildren =
       parentNode.children.length > 0 && parentNode.children.every((c) => c.kind === 'list');
     if (onlyListChildren) {
-      const sample = parentNode.children[0];
-      const marker = sample.listMarker && /^[-*+]$/.test(sample.listMarker) ? sample.listMarker : '-';
-      childLine = `${' '.repeat(Math.max(0, sample.listIndent))}${marker} ${clean}`;
+      const lastChild = parentNode.children[parentNode.children.length - 1];
+      childLine = buildInheritedListLine(lastChild, lastChild.listIndent, clean, 'next');
+      attachAfterLine = lastChild.contentEndLine;
       wantBlankBefore = false;
     } else if (parentNode.headingLevel < 6) {
       const firstHeadingChild = parentNode.children.find((c) => c.kind === 'heading');
@@ -848,9 +869,23 @@ export function addChildNoteMindmapNode(
       wantBlankBefore = false;
     }
   } else {
-    // Child under a list item: nested list item (+2 spaces).
-    const marker = parentNode.listMarker && /^[-*+]$/.test(parentNode.listMarker) ? parentNode.listMarker : '-';
-    childLine = `${' '.repeat(Math.max(0, parentNode.listIndent) + 2)}${marker} ${clean}`;
+    // Child under a list item: nested list item (CommonMark §5.2 indent >= marker.length + 1),
+    // inheriting task/ordered traits (#963).
+    const existingListChildren = parentNode.children.filter((c) => c.kind === 'list');
+    if (existingListChildren.length > 0) {
+      const lastChild = existingListChildren[existingListChildren.length - 1];
+      childLine = buildInheritedListLine(lastChild, lastChild.listIndent, clean, 'next');
+    } else {
+      const indentStep = parentNode.listMarker
+        ? Math.max(2, parentNode.listMarker.length + 1)
+        : 2;
+      childLine = buildInheritedListLine(
+        parentNode,
+        Math.max(0, parentNode.listIndent) + indentStep,
+        clean,
+        'reset',
+      );
+    }
     wantBlankBefore = false;
   }
 
@@ -863,6 +898,8 @@ export function addChildNoteMindmapNode(
       lastNonBlank -= 1;
     }
     insertIdx = lastNonBlank < minIdx ? minIdx : lastNonBlank + 1;
+  } else if (attachAfterLine !== null) {
+    insertIdx = Math.min(nextLines.length, Math.max(0, attachAfterLine));
   } else {
     insertIdx = Math.min(nextLines.length, Math.max(0, parentNode.contentEndLine));
   }
@@ -883,6 +920,7 @@ export function addChildNoteMindmapNode(
 
 /**
  * Add a sibling node immediately after `node`'s full section/subtree.
+ * #963 — Inherits task list (`- [ ]`) and ordered list (`N+1.`) traits.
  */
 export function addSiblingNoteMindmapNode(
   markdown: string,
@@ -904,8 +942,7 @@ export function addSiblingNoteMindmapNode(
     siblingLine = `${'#'.repeat(Math.max(1, Math.min(6, node.headingLevel)))} ${clean}`;
     wantBlankBefore = true;
   } else {
-    const marker = node.listMarker && /^[-*+]$/.test(node.listMarker) ? node.listMarker : '-';
-    siblingLine = `${' '.repeat(Math.max(0, node.listIndent))}${marker} ${clean}`;
+    siblingLine = buildInheritedListLine(node, node.listIndent, clean, 'next');
     wantBlankBefore = false;
   }
 
