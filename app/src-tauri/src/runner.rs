@@ -296,6 +296,28 @@ static LAST_CLOSE_REQUEST: std::sync::OnceLock<
     Mutex<std::collections::HashMap<String, std::time::Instant>>,
 > = std::sync::OnceLock::new();
 
+/// #966 — Single Rust-side coordinator for slideshow window teardown across
+/// Esc, HUD Exit, Cmd+W, and native close button. Prevents duplicate
+/// `set_fullscreen(false)` toggles and macOS 13 mid-transition zombie windows.
+static SLIDESHOW_EXITING: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn mark_slideshow_exiting(label: &str) -> bool {
+    let set = SLIDESHOW_EXITING.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    if let Ok(mut guard) = set.lock() {
+        return guard.insert(label.to_string());
+    }
+    false
+}
+
+fn clear_slideshow_exiting(label: &str) {
+    if let Some(set) = SLIDESHOW_EXITING.get() {
+        if let Ok(mut guard) = set.lock() {
+            guard.remove(label);
+        }
+    }
+}
+
 fn last_close_request_map(
 ) -> &'static Mutex<std::collections::HashMap<String, std::time::Instant>> {
     LAST_CLOSE_REQUEST.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
@@ -1358,6 +1380,73 @@ pub fn run_with(initial_file: Option<String>) {
                 label,
                 ..
             } => {
+                // #966 — Unified slideshow window teardown coordinator.
+                // On macOS (especially Ventura 13.x), closing a fullscreen
+                // slideshow NSWindow mid-transition can leave a stuck/unfocusable
+                // zombie window. Funnel Esc, Cmd+W, HUD Exit, and red-button close
+                // through ONE coordinator: exit native fullscreen first, poll until
+                // AppKit's Space transition completes (with one mid-window retry if
+                // Esc was pressed mid-enter animation), settle, then destroy & refocus main.
+                if window_labels::is_slideshow_window(label) {
+                    api.prevent_close();
+                    if mark_slideshow_exiting(label) {
+                        let app_for_close = app_handle.clone();
+                        let label_owned = label.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let mut still_fs = app_for_close
+                                .get_webview_window(&label_owned)
+                                .and_then(|w| w.is_fullscreen().ok())
+                                .unwrap_or(false);
+                            if still_fs {
+                                if let Some(w) = app_for_close.get_webview_window(&label_owned) {
+                                    let _ = w.set_fullscreen(false);
+                                }
+                                let start = std::time::Instant::now();
+                                let deadline = start + std::time::Duration::from_millis(2000);
+                                let mut retried_exit = false;
+                                while std::time::Instant::now() < deadline {
+                                    still_fs = app_for_close
+                                        .get_webview_window(&label_owned)
+                                        .and_then(|w| w.is_fullscreen().ok())
+                                        .unwrap_or(false);
+                                    if !still_fs {
+                                        break;
+                                    }
+                                    if !retried_exit
+                                        && start.elapsed() >= std::time::Duration::from_millis(900)
+                                    {
+                                        retried_exit = true;
+                                        if let Some(w) =
+                                            app_for_close.get_webview_window(&label_owned)
+                                        {
+                                            let _ = w.set_fullscreen(false);
+                                        }
+                                    }
+                                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                                }
+                                if !still_fs {
+                                    tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                                }
+                            }
+                            if let Some(w) = app_for_close.get_webview_window(&label_owned) {
+                                // Avoid calling `hide()` (`orderOut:`) while still inside a
+                                // macOS fullscreen Space; go straight to `destroy()` on timeout.
+                                if !still_fs {
+                                    let _ = w.hide();
+                                }
+                                let _ = w.destroy();
+                            }
+                            clear_slideshow_exiting(&label_owned);
+                            if let Some(main) =
+                                app_for_close.get_webview_window(window_labels::MAIN_LABEL)
+                            {
+                                let _ = main.unminimize();
+                                let _ = main.set_focus();
+                            }
+                        });
+                    }
+                    return;
+                }
                 if !window_labels::is_editor_window(label) {
                     return;
                 }
@@ -1436,6 +1525,13 @@ pub fn run_with(initial_file: Option<String>) {
                 ..
             } => {
                 clear_last_close_request(label);
+                clear_slideshow_exiting(label);
+                if window_labels::is_slideshow_window(label) {
+                    if let Some(main) = app_handle.get_webview_window(window_labels::MAIN_LABEL) {
+                        let _ = main.unminimize();
+                        let _ = main.set_focus();
+                    }
+                }
                 if label != "main" {
                     let _ = app_handle.emit("solomd://window-destroyed", label.clone());
                 }

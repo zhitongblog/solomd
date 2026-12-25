@@ -14,6 +14,12 @@ const QUICK_CAPTURE_LABEL: &str = "solomd-quick-capture";
 /// Slideshow windows: `solomd-slideshow-<ts>` (useCommands.ts).
 const SLIDESHOW_PREFIX: &str = "solomd-slideshow-";
 
+/// True when `label` names a fullscreen slideshow presentation window.
+#[allow(dead_code)]
+pub fn is_slideshow_window(label: &str) -> bool {
+    label.starts_with(SLIDESHOW_PREFIX)
+}
+
 /// Windows that hold documents the user can edit: the main window, "New
 /// Window" (`solomd-<ts>`, lib/new-window.ts) and "open in new window"
 /// (`solomd-window-<N>`, stores/windows.ts). Each runs the full editor, so
@@ -90,6 +96,9 @@ mod tests {
         assert!(!is_editor_window(QUICK_CAPTURE_LABEL));
         assert!(!is_editor_window("solomd-slideshow-1791460394123"));
         assert!(!is_editor_window("something-else"));
+        assert!(is_slideshow_window("solomd-slideshow-1791460394123"));
+        assert!(!is_slideshow_window(MAIN_LABEL));
+        assert!(!is_slideshow_window(QUICK_CAPTURE_LABEL));
     }
 
     #[test]

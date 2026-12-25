@@ -416,6 +416,43 @@ fn mark_stream_options_unsupported(key: &str) {
     }
 }
 
+/// #959 — Models (such as OpenAI `gpt-6.2-sol`, `gpt-6.3-astra`) that reject
+/// function tools on `/v1/chat/completions` even with `"reasoning_effort": "none"`
+/// and require the `/v1/responses` endpoint. Cached per `(provider, base_url, model)`
+/// so multi-turn Agent loops skip the failing `/chat/completions` probe on later turns.
+static RESPONSES_API_PREFERRED: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn responses_api_cache_key(provider: &str, base_url: &str, model: &str) -> String {
+    format!("{provider}|{base_url}|{model}")
+}
+
+fn uses_responses_api(key: &str) -> bool {
+    RESPONSES_API_PREFERRED
+        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+        .lock()
+        .map(|s| s.contains(key))
+        .unwrap_or(false)
+}
+
+fn mark_uses_responses_api(key: &str) {
+    if let Ok(mut s) = RESPONSES_API_PREFERRED
+        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+        .lock()
+    {
+        s.insert(key.to_string());
+    }
+}
+
+fn clear_uses_responses_api(key: &str) {
+    if let Ok(mut s) = RESPONSES_API_PREFERRED
+        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+        .lock()
+    {
+        s.remove(key);
+    }
+}
+
 /// Monotonic suffix so two requests created in the same millisecond don't
 /// collide on `request_id`.
 static REQ_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -3055,9 +3092,34 @@ async fn openai_one_turn(
     }
 
     let cache_key = stream_options_cache_key(&req.provider, &base);
+    let resp_cache_key = responses_api_cache_key(&req.provider, &base, &req.model);
     let include_stream_options = !stream_options_unsupported(&cache_key);
     let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
     let has_tools = tools.as_array().map(|a| !a.is_empty()).unwrap_or(false);
+
+    // #959 — If a previous turn proved this model requires `/v1/responses` for
+    // function tools, go straight to `/v1/responses` without wasting a 400 turn.
+    if has_tools && uses_responses_api(&resp_cache_key) {
+        match openai_one_turn_responses(
+            app,
+            request_id,
+            req,
+            api_key,
+            history,
+            tools,
+            cancel.clone(),
+        )
+        .await
+        {
+            Ok(outcome) => return Ok(outcome),
+            Err(e) if e.endpoint_missing => {
+                // Local proxy or gateway swapped underneath the same base_url —
+                // evict stale cache entry and fall through to /chat/completions.
+                clear_uses_responses_api(&resp_cache_key);
+            }
+            Err(e) => return Err(e.message),
+        }
+    }
     let build_body = |with_options: bool, effort_mode: EffortMode| -> Value {
         let mut b = serde_json::json!({
             "model": req.model,
@@ -3123,6 +3185,8 @@ async fn openai_one_turn(
     };
     let mut tried_explicit_none = false;
     let mut tried_omitted = cur_effort_mode == EffortMode::Omitted;
+    let mut saw_responses_conflict = false;
+    let mut first_conflict_err: Option<String> = None;
     let resp = loop {
         let candidate = send_once(build_body(cur_with_options, cur_effort_mode)).await?;
         if candidate.status().is_success() {
@@ -3134,23 +3198,88 @@ async fn openai_one_turn(
         let is_bad_req = status == reqwest::StatusCode::BAD_REQUEST
             || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
 
-        // #959 — Newer OpenAI reasoning models (e.g. gpt-5.* / gpt-6.*) default
-        // to reasoning enabled even when `reasoning_effort` is omitted, and reject
-        // Chat Completions `tools` with:
+        // #959 — Some OpenAI models (e.g. o3-pro / gpt-5-pro / codex variants)
+        // are Responses-only and reject `/v1/chat/completions` outright without
+        // mentioning `reasoning_effort`. Jump straight to `/v1/responses`.
+        let is_responses_only_model = is_bad_req
+            && (lower.contains("only supported in v1/responses")
+                || lower.contains("only supported in /v1/responses")
+                || (lower.contains("v1/responses") && lower.contains("not supported")));
+        if is_responses_only_model {
+            match openai_one_turn_responses(
+                app,
+                request_id,
+                req,
+                api_key,
+                history,
+                tools,
+                cancel.clone(),
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    mark_uses_responses_api(&resp_cache_key);
+                    return Ok(outcome);
+                }
+                Err(resp_err) if resp_err.endpoint_missing => {
+                    return Err(format!("openai {status}: {txt}"));
+                }
+                Err(resp_err) => {
+                    return Err(resp_err.message);
+                }
+            }
+        }
+
+        // #959 — Newer OpenAI reasoning models (e.g. gpt-5.6 / gpt-6.2-sol /
+        // gpt-6.3-astra) default to reasoning enabled even when `reasoning_effort`
+        // is omitted, and reject Chat Completions `tools` with:
         // "On this model, function tools conflict with the default 'reasoning_effort'..."
-        // Explicitly setting `"reasoning_effort": "none"` resolves this.
-        if is_bad_req
+        // First try `"reasoning_effort": "none"` (fixes gpt-5.6); if the model
+        // also rejects `"none"` or still conflicts (e.g. gpt-6.2-sol / gpt-6.3-astra),
+        // automatically fall back to OpenAI's `/v1/responses` API.
+        let is_tools_reasoning_conflict = is_bad_req
             && has_tools
-            && !tried_explicit_none
             && lower.contains("reasoning_effort")
             && (lower.contains("conflict")
                 || lower.contains("function tools")
                 || lower.contains("default 'reasoning_effort'")
-                || lower.contains("/v1/responses"))
-        {
-            tried_explicit_none = true;
-            cur_effort_mode = EffortMode::ExplicitNone;
-            continue;
+                || lower.contains("/v1/responses"));
+
+        if is_tools_reasoning_conflict {
+            saw_responses_conflict = true;
+            if first_conflict_err.is_none() {
+                first_conflict_err = Some(format!("openai {status}: {txt}"));
+            }
+            if !tried_explicit_none {
+                tried_explicit_none = true;
+                cur_effort_mode = EffortMode::ExplicitNone;
+                continue;
+            }
+        }
+
+        if is_bad_req && saw_responses_conflict && tried_explicit_none {
+            match openai_one_turn_responses(
+                app,
+                request_id,
+                req,
+                api_key,
+                history,
+                tools,
+                cancel.clone(),
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    mark_uses_responses_api(&resp_cache_key);
+                    return Ok(outcome);
+                }
+                Err(resp_err) if resp_err.endpoint_missing => {
+                    return Err(first_conflict_err.unwrap_or_else(|| format!("openai {status}: {txt}")));
+                }
+                Err(resp_err) => {
+                    return Err(resp_err.message);
+                }
+            }
         }
 
         if is_bad_req
@@ -3366,6 +3495,554 @@ async fn openai_one_turn(
         }
         outcome.tool_uses.push((t.id, t.name, args));
     }
+    Ok(outcome)
+}
+
+struct ResponsesFallbackError {
+    message: String,
+    endpoint_missing: bool,
+}
+
+fn convert_chat_content_to_responses_user_content(content: &Value) -> Value {
+    let Some(arr) = content.as_array() else {
+        return content.clone();
+    };
+    let parts: Vec<Value> = arr
+        .iter()
+        .map(|part| match part.get("type").and_then(|v| v.as_str()) {
+            Some("text") => serde_json::json!({
+                "type": "input_text",
+                "text": part.get("text").and_then(|v| v.as_str()).unwrap_or(""),
+            }),
+            Some("image_url") => {
+                let url = part
+                    .get("image_url")
+                    .and_then(|u| u.get("url").or(Some(u)))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                serde_json::json!({
+                    "type": "input_image",
+                    "image_url": url,
+                })
+            }
+            _ => part.clone(),
+        })
+        .collect();
+    Value::Array(parts)
+}
+
+fn convert_chat_history_to_responses_input(history: &[Value]) -> Vec<Value> {
+    let mut input: Vec<Value> = Vec::new();
+    for msg in history {
+        let role = msg.get("role").and_then(|v| v.as_str()).unwrap_or("");
+        match role {
+            "system" | "developer" => {
+                if let Some(content) = msg.get("content") {
+                    if !content.is_null() {
+                        input.push(serde_json::json!({
+                            "role": "developer",
+                            "content": content.clone(),
+                        }));
+                    }
+                }
+            }
+            "user" => {
+                let content = msg
+                    .get("content")
+                    .map(convert_chat_content_to_responses_user_content)
+                    .unwrap_or_else(|| Value::String(String::new()));
+                input.push(serde_json::json!({
+                    "role": "user",
+                    "content": content,
+                }));
+            }
+            "assistant" => {
+                if let Some(content) = msg.get("content") {
+                    let non_empty = content
+                        .as_str()
+                        .map(|s| !s.is_empty())
+                        .unwrap_or(!content.is_null());
+                    if non_empty {
+                        input.push(serde_json::json!({
+                            "role": "assistant",
+                            "content": content.clone(),
+                        }));
+                    }
+                }
+                if let Some(tcs) = msg.get("tool_calls").and_then(|v| v.as_array()) {
+                    for tc in tcs {
+                        let call_id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                        let func = tc.get("function");
+                        let name = func
+                            .and_then(|f| f.get("name"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let args_str = match func.and_then(|f| f.get("arguments")) {
+                            Some(Value::String(s)) => s.clone(),
+                            Some(v) => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
+                            None => "{}".to_string(),
+                        };
+                        if !call_id.is_empty() && !name.is_empty() {
+                            input.push(serde_json::json!({
+                                "type": "function_call",
+                                "call_id": call_id,
+                                "name": name,
+                                "arguments": args_str,
+                            }));
+                        }
+                    }
+                }
+            }
+            "tool" => {
+                let call_id = msg
+                    .get("tool_call_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let output = match msg.get("content") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(v) => serde_json::to_string(v).unwrap_or_default(),
+                    None => String::new(),
+                };
+                if !call_id.is_empty() {
+                    input.push(serde_json::json!({
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": output,
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
+    input
+}
+
+fn convert_chat_tools_to_responses_tools(tools: &Value) -> Vec<Value> {
+    let Some(arr) = tools.as_array() else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|tool| {
+            let ty = tool.get("type").and_then(|v| v.as_str()).unwrap_or("function");
+            if ty == "function" {
+                if let Some(func) = tool.get("function").and_then(|v| v.as_object()) {
+                    let mut flat = serde_json::Map::new();
+                    flat.insert("type".to_string(), Value::String("function".to_string()));
+                    for key in ["name", "description", "parameters", "strict"] {
+                        if let Some(val) = func.get(key) {
+                            flat.insert(key.to_string(), val.clone());
+                        }
+                    }
+                    // Unlike `/v1/chat/completions`, OpenAI `/v1/responses` defaults
+                    // `strict` to `true` when omitted, rejecting schemas without
+                    // `additionalProperties: false` or with optional properties.
+                    flat.entry("strict".to_string()).or_insert(Value::Bool(false));
+                    return Some(Value::Object(flat));
+                }
+            }
+            Some(tool.clone())
+        })
+        .collect()
+}
+
+/// #959 — OpenAI Responses API (`/v1/responses`) single-turn streaming runner.
+/// Used automatically when newer OpenAI reasoning models (e.g. `gpt-6.2-sol`,
+/// `gpt-6.3-astra`) reject function tools on `/v1/chat/completions`.
+async fn openai_one_turn_responses(
+    app: Option<&AppHandle>,
+    request_id: &str,
+    req: &ChatRequest,
+    api_key: &str,
+    history: &[Value],
+    tools: &Value,
+    cancel: Arc<AtomicBool>,
+) -> Result<TurnOutcome, ResponsesFallbackError> {
+    let base = openai_base(req.base_url.as_deref());
+    let url = format!("{base}/responses");
+    let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
+    let input = convert_chat_history_to_responses_input(history);
+    let flat_tools = convert_chat_tools_to_responses_tools(tools);
+
+    let build_body = |with_reasoning: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "stream": true,
+            "store": false,
+            "input": input,
+        });
+        if !flat_tools.is_empty() {
+            b["tools"] = Value::Array(flat_tools.clone());
+        }
+        if with_reasoning {
+            if let Some(eff) = effort {
+                b["reasoning"] = serde_json::json!({ "effort": eff });
+            }
+        }
+        b
+    };
+
+    let client = http_client().map_err(|message| ResponsesFallbackError {
+        message,
+        endpoint_missing: false,
+    })?;
+    let send_once = |body: Value| {
+        let url = url.clone();
+        let api_key = api_key.to_string();
+        let client = client.clone();
+        let provider_name = req.provider.clone();
+        let base_for_req = base.clone();
+        let req_id_for_req = request_id.to_string();
+        async move {
+            with_provider_headers(
+                with_optional_bearer(client.post(&url), &api_key),
+                &provider_name,
+                &base_for_req,
+                &req_id_for_req,
+            )
+            .header("content-type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| ResponsesFallbackError {
+                message: format!("openai responses request failed: {e}"),
+                endpoint_missing: false,
+            })
+        }
+    };
+
+    let mut with_reasoning = effort.is_some();
+    let resp = loop {
+        let candidate = send_once(build_body(with_reasoning)).await?;
+        if candidate.status().is_success() {
+            break candidate;
+        }
+        let status = candidate.status();
+        let txt = candidate.text().await.unwrap_or_default();
+        let lower = txt.to_lowercase();
+        let is_bad_req = status == reqwest::StatusCode::BAD_REQUEST
+            || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
+        if is_bad_req
+            && with_reasoning
+            && (lower.contains("reasoning") || lower.contains("effort") || lower.contains("unsupported"))
+        {
+            with_reasoning = false;
+            continue;
+        }
+        let endpoint_missing = status == reqwest::StatusCode::NOT_FOUND
+            || status == reqwest::StatusCode::METHOD_NOT_ALLOWED
+            || status == reqwest::StatusCode::NOT_IMPLEMENTED;
+        return Err(ResponsesFallbackError {
+            message: format!("openai {status}: {txt}"),
+            endpoint_missing,
+        });
+    };
+
+    use std::collections::{BTreeMap, HashMap};
+    #[derive(Default)]
+    struct RespToolAccum {
+        call_id: String,
+        name: String,
+        arguments: String,
+    }
+
+    let mut text = String::new();
+    let mut reasoning_content = String::new();
+    let mut tools_acc: BTreeMap<u64, RespToolAccum> = BTreeMap::new();
+    let mut item_id_to_index: HashMap<String, u64> = HashMap::new();
+    let mut next_fallback_idx: u64 = 10_000;
+    let mut finish_reason = String::new();
+    let mut tokens_in: u64 = 0;
+    let mut tokens_out: u64 = 0;
+
+    let process_event = |event: &str,
+                         text: &mut String,
+                         reasoning_content: &mut String,
+                         tools_acc: &mut BTreeMap<u64, RespToolAccum>,
+                         item_id_to_index: &mut HashMap<String, u64>,
+                         next_fallback_idx: &mut u64,
+                         finish_reason: &mut String,
+                         tokens_in: &mut u64,
+                         tokens_out: &mut u64|
+     -> Result<bool, ResponsesFallbackError> {
+        let mut data_lines: Vec<&str> = Vec::new();
+        for line in event.lines() {
+            let line = line.trim_start();
+            if let Some(p) = line.strip_prefix("data:") {
+                data_lines.push(p.trim());
+            }
+        }
+        if data_lines.is_empty() {
+            return Ok(false);
+        }
+        let payload = data_lines.join("\n");
+        if payload == "[DONE]" {
+            return Ok(true);
+        }
+        let json: Value = match serde_json::from_str(&payload) {
+            Ok(v) => v,
+            Err(_) => return Ok(false),
+        };
+        let ev_type = json.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        match ev_type {
+            "response.output_text.delta" => {
+                if let Some(delta) = json.get("delta").and_then(|v| v.as_str()) {
+                    if !delta.is_empty() {
+                        text.push_str(delta);
+                        if let Some(app) = app {
+                            emit_chunk(app, request_id, delta);
+                        }
+                    }
+                }
+            }
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                if let Some(delta) = json.get("delta").and_then(|v| v.as_str()) {
+                    reasoning_content.push_str(delta);
+                }
+            }
+            "response.output_item.added" | "response.output_item.done" => {
+                let Some(item) = json.get("item") else {
+                    return Ok(false);
+                };
+                let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if item_type == "function_call" {
+                    let item_id = item
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    let out_idx = json
+                        .get("output_index")
+                        .and_then(|v| v.as_u64())
+                        .or_else(|| item_id.and_then(|id| item_id_to_index.get(id).copied()))
+                        .unwrap_or_else(|| {
+                            let i = *next_fallback_idx;
+                            *next_fallback_idx += 1;
+                            i
+                        });
+                    if let Some(id) = item_id {
+                        item_id_to_index.insert(id.to_string(), out_idx);
+                    }
+                    let entry = tools_acc.entry(out_idx).or_default();
+                    if let Some(cid) = item
+                        .get("call_id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| item.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+                    {
+                        entry.call_id = cid.to_string();
+                    }
+                    if let Some(name) = item.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                        entry.name = name.to_string();
+                    }
+                    if let Some(args) = item.get("arguments").and_then(|v| v.as_str()) {
+                        if ev_type == "response.output_item.done" && !args.is_empty() {
+                            entry.arguments = args.to_string();
+                        } else if entry.arguments.is_empty() && !args.is_empty() {
+                            entry.arguments = args.to_string();
+                        }
+                    }
+                }
+            }
+            "response.function_call_arguments.delta" => {
+                let idx = json
+                    .get("output_index")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| {
+                        json.get("item_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|id| item_id_to_index.get(id).copied())
+                    })
+                    .unwrap_or(0);
+                if let Some(delta) = json.get("delta").and_then(|v| v.as_str()) {
+                    tools_acc.entry(idx).or_default().arguments.push_str(delta);
+                }
+            }
+            "response.function_call_arguments.done" => {
+                let idx = json
+                    .get("output_index")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| {
+                        json.get("item_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|id| item_id_to_index.get(id).copied())
+                    })
+                    .unwrap_or(0);
+                let entry = tools_acc.entry(idx).or_default();
+                if let Some(name) = json.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                    entry.name = name.to_string();
+                }
+                if let Some(args) = json.get("arguments").and_then(|v| v.as_str()) {
+                    if !args.is_empty() {
+                        entry.arguments = args.to_string();
+                    }
+                }
+            }
+            "response.completed" | "response.incomplete" => {
+                if let Some(resp_obj) = json.get("response") {
+                    if let Some(usage) = resp_obj.get("usage") {
+                        if let Some(n) = usage.get("input_tokens").and_then(|v| v.as_u64()) {
+                            if n > *tokens_in {
+                                *tokens_in = n;
+                            }
+                        }
+                        if let Some(n) = usage.get("output_tokens").and_then(|v| v.as_u64()) {
+                            if n > *tokens_out {
+                                *tokens_out = n;
+                            }
+                        }
+                    }
+                    if let Some(status) = resp_obj.get("status").and_then(|v| v.as_str()) {
+                        *finish_reason = if status == "completed" {
+                            "stop".to_string()
+                        } else {
+                            status.to_string()
+                        };
+                    }
+                    // Fallback: capture output items if the server skipped incremental deltas.
+                    // Snapshot emptiness flags before iterating so 2+ parallel tool calls or
+                    // multiple message blocks are all preserved.
+                    if let Some(output) = resp_obj.get("output").and_then(|v| v.as_array()) {
+                        let need_tools_fallback = tools_acc.is_empty();
+                        let need_text_fallback = text.is_empty();
+                        for (i, item) in output.iter().enumerate() {
+                            let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            if item_type == "function_call" && need_tools_fallback {
+                                let cid = item
+                                    .get("call_id")
+                                    .and_then(|v| v.as_str())
+                                    .or_else(|| item.get("id").and_then(|v| v.as_str()))
+                                    .unwrap_or("");
+                                let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                let args = item.get("arguments").and_then(|v| v.as_str()).unwrap_or("");
+                                if !cid.is_empty() && !name.is_empty() {
+                                    tools_acc.insert(
+                                        i as u64,
+                                        RespToolAccum {
+                                            call_id: cid.to_string(),
+                                            name: name.to_string(),
+                                            arguments: args.to_string(),
+                                        },
+                                    );
+                                }
+                            } else if item_type == "message" && need_text_fallback {
+                                if let Some(contents) = item.get("content").and_then(|v| v.as_array()) {
+                                    for c in contents {
+                                        if let Some(t) = c.get("text").and_then(|v| v.as_str()) {
+                                            if !t.is_empty() {
+                                                text.push_str(t);
+                                                if let Some(app) = app {
+                                                    emit_chunk(app, request_id, t);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return Ok(true);
+            }
+            "response.failed" | "error" => {
+                let err_msg = json
+                    .pointer("/response/error/message")
+                    .or_else(|| json.pointer("/error/message"))
+                    .or_else(|| json.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("openai responses stream error");
+                return Err(ResponsesFallbackError {
+                    message: format!("openai responses error: {err_msg}"),
+                    endpoint_missing: false,
+                });
+            }
+            _ => {}
+        }
+        Ok(false)
+    };
+
+    let mut buf = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut finished = false;
+    while let Some(chunk) = stream.next().await {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ResponsesFallbackError {
+                message: cancelled(),
+                endpoint_missing: false,
+            });
+        }
+        let bytes = chunk.map_err(|e| ResponsesFallbackError {
+            message: format!("openai responses stream error: {e}"),
+            endpoint_missing: false,
+        })?;
+        buf.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(idx) = find_event_boundary(&buf) {
+            let event = buf[..idx].to_string();
+            let after = if buf[idx..].starts_with("\r\n\r\n") {
+                idx + 4
+            } else {
+                idx + 2
+            };
+            buf = buf[after..].to_string();
+            if process_event(
+                &event,
+                &mut text,
+                &mut reasoning_content,
+                &mut tools_acc,
+                &mut item_id_to_index,
+                &mut next_fallback_idx,
+                &mut finish_reason,
+                &mut tokens_in,
+                &mut tokens_out,
+            )? {
+                finished = true;
+                break;
+            }
+        }
+        if finished {
+            break;
+        }
+    }
+    if !finished && !buf.trim().is_empty() {
+        let _ = process_event(
+            &buf,
+            &mut text,
+            &mut reasoning_content,
+            &mut tools_acc,
+            &mut item_id_to_index,
+            &mut next_fallback_idx,
+            &mut finish_reason,
+            &mut tokens_in,
+            &mut tokens_out,
+        )?;
+    }
+
+    let mut outcome = TurnOutcome::default();
+    outcome.text = text;
+    outcome.reasoning_content = reasoning_content;
+    outcome.tokens_in = tokens_in;
+    outcome.tokens_out = tokens_out;
+    for (idx, t) in tools_acc {
+        if t.name.is_empty() {
+            continue;
+        }
+        let call_id = if t.call_id.is_empty() {
+            format!("call_resp_{idx}")
+        } else {
+            t.call_id
+        };
+        let args: Value = if t.arguments.trim().is_empty() {
+            Value::Object(Default::default())
+        } else {
+            serde_json::from_str(&t.arguments).unwrap_or(Value::String(t.arguments.clone()))
+        };
+        outcome.tool_uses.push((call_id, t.name, args));
+    }
+    outcome.finish_reason = if !outcome.tool_uses.is_empty() {
+        "tool_calls".to_string()
+    } else if !finish_reason.is_empty() {
+        finish_reason
+    } else {
+        "stop".to_string()
+    };
     Ok(outcome)
 }
 
