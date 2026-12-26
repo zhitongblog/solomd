@@ -579,6 +579,9 @@ function buildAsyncSandboxIframe(nonce: string): string {
         worker.onerror = function (we) {
           finish({ ok: false, error: String((we && we.message) || "Plugin worker error") });
         };
+        worker.onmessageerror = function () {
+          finish({ ok: false, error: "Plugin worker message serialization error" });
+        };
       } catch (err) {
         finish({ ok: false, error: String(err && err.message ? err.message : err) });
       }
@@ -592,6 +595,37 @@ function buildAsyncSandboxIframe(nonce: string): string {
 }
 
 const MAX_PLUGIN_RPC_CALLS = 64;
+
+export function makeSafeHttpPhaseLabel(method: unknown, rawUrl: unknown): string {
+  const m = String(method || 'GET').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'GET';
+  try {
+    const u = new URL(String(rawUrl || ''));
+    if (u.host) return `rpc:http.request (${m} ${u.host})`;
+  } catch {
+    /* ignore invalid URLs so raw strings are never leaked */
+  }
+  return `rpc:http.request (${m})`;
+}
+
+export function createPhaseTracker(initialPhase = 'waiting-iframe-ready') {
+  let basePhase = initialPhase;
+  const activeRpcs = new Map<unknown, string>();
+  return {
+    setBase(next: string) {
+      basePhase = next;
+    },
+    startRpc(id: unknown, label: string) {
+      activeRpcs.set(id, label);
+    },
+    endRpc(id: unknown) {
+      activeRpcs.delete(id);
+    },
+    current(): string {
+      if (activeRpcs.size === 0) return basePhase;
+      return Array.from(activeRpcs.values()).join(', ');
+    },
+  };
+}
 
 /**
  * Execute an async v2 plugin script inside an opaque-origin iframe + Worker
@@ -639,6 +673,7 @@ export async function runSandboxedAsyncPlugin(
 
     let settled = false;
     let rpcCalls = 0;
+    const phaseTracker = createPhaseTracker('waiting-iframe-ready');
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
@@ -662,6 +697,13 @@ export async function runSandboxedAsyncPlugin(
       reject(new Error('Publish cancelled'));
     };
 
+    iframe.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('Plugin sandbox iframe failed to load'));
+    };
+
     const onMessage = async (event: MessageEvent) => {
       if (settled) return;
       if (event.source !== iframe.contentWindow) return;
@@ -670,6 +712,7 @@ export async function runSandboxedAsyncPlugin(
       if (!data || typeof data !== 'object' || data.nonce !== nonce) return;
 
       if (data.type === 'v2-ready') {
+        phaseTracker.setBase('worker-running');
         iframe.contentWindow?.postMessage(
           { type: 'v2-start', nonce, workerNonce, workerBootstrapPrefix, userScript: scriptSource },
           '*',
@@ -719,6 +762,7 @@ export async function runSandboxedAsyncPlugin(
                 }
               }
             }
+            phaseTracker.startRpc(callId, makeSafeHttpPhaseLabel(reqArgs.method, reqArgs.url));
             result = await options.rpc.httpRequest(reqArgs);
           } else if (data.method === 'assets.readBase64') {
             if (!capSet.has('assets:read')) {
@@ -728,6 +772,7 @@ export async function runSandboxedAsyncPlugin(
             if (!options.allowedAssetPaths.has(localPath)) {
               throw new Error('Asset access denied: path is not referenced by the active document');
             }
+            phaseTracker.startRpc(callId, 'rpc:assets.readBase64');
             result = await options.rpc.readAssetBase64(localPath);
           } else {
             throw new Error(`Unsupported plugin RPC method: ${String(data.method)}`);
@@ -751,6 +796,8 @@ export async function runSandboxedAsyncPlugin(
               '*',
             );
           }
+        } finally {
+          phaseTracker.endRpc(callId);
         }
         return;
       }
@@ -769,7 +816,7 @@ export async function runSandboxedAsyncPlugin(
       if (settled) return;
       settled = true;
       cleanup();
-      reject(new Error(`Plugin script timed out after ${Math.round(timeoutMs / 1000)}s`));
+      reject(new Error(`Plugin script timed out after ${Math.round(timeoutMs / 1000)}s (phase: ${phaseTracker.current()})`));
     }, timeoutMs);
 
     iframe.srcdoc = buildAsyncSandboxIframe(nonce);

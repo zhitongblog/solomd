@@ -556,7 +556,7 @@ async function handleTestPluginConnection(pl: InstalledPluginV2Info) {
         publishMode: 'draft',
       },
       allowedAssetPaths: new Set<string>(),
-      timeoutMs: 15_000,
+      timeoutMs: 20_000,
       signal: controller.signal,
       rpc: {
         httpRequest: async (req) => {
@@ -565,7 +565,12 @@ async function handleTestPluginConnection(pl: InstalledPluginV2Info) {
           const t0 = Date.now();
           log.info('http:req', `${method} ${safeUrl}`);
           try {
-            const resp = await pluginHttpRequest({ ...req, pluginId: id });
+            const resp = await pluginHttpRequest({
+              ...req,
+              pluginId: id,
+              // Clamp below the 20s outer test timeout so Rust returns a clear HTTP/DNS error first.
+              timeoutMs: Math.min(Math.max(Number(req.timeoutMs) || 15_000, 1_000), 15_000),
+            });
             const elapsed = Date.now() - t0;
             if (!resp.ok) {
               const snippet = extractRedactedErrorSnippet(resp.body, extraSecrets);

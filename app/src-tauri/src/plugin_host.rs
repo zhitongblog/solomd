@@ -499,9 +499,23 @@ pub fn validate_http_target(
     Ok(parsed)
 }
 
-/// Resolve host via system DNS, reject if ANY returned IP is private/loopback/metadata,
-/// and return the validated SocketAddrs so reqwest can pin them (preventing DNS rebinding).
-async fn resolve_and_validate_host(url: &reqwest::Url) -> Result<(String, Vec<SocketAddr>), String> {
+fn remaining_deadline_timeout(
+    deadline: tokio::time::Instant,
+    now: tokio::time::Instant,
+) -> Result<Duration, String> {
+    if now >= deadline {
+        return Err("HTTP request timed out during DNS resolution".into());
+    }
+    Ok(deadline.duration_since(now))
+}
+
+/// Resolve host via system DNS (bounded by `dns_timeout`), reject if ANY returned
+/// IP is private/loopback/metadata, and return the validated SocketAddrs so reqwest
+/// can pin them (preventing DNS rebinding).
+async fn resolve_and_validate_host(
+    url: &reqwest::Url,
+    dns_timeout: Duration,
+) -> Result<(String, Vec<SocketAddr>), String> {
     let host = url
         .host_str()
         .ok_or_else(|| "URL has no host".to_string())?
@@ -509,8 +523,18 @@ async fn resolve_and_validate_host(url: &reqwest::Url) -> Result<(String, Vec<So
     let port = url
         .port_or_known_default()
         .ok_or_else(|| "URL has no known port".to_string())?;
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
-        .await
+    let lookup_result = tokio::time::timeout(
+        dns_timeout,
+        tokio::net::lookup_host((host.as_str(), port)),
+    )
+    .await
+    .map_err(|_| {
+        format!(
+            "DNS resolution timed out after {}s for '{host}'",
+            dns_timeout.as_secs().max(1)
+        )
+    })?;
+    let addrs: Vec<SocketAddr> = lookup_result
         .map_err(|e| format!("DNS resolution failed for '{host}': {e}"))?
         .collect();
     if addrs.is_empty() {
@@ -870,10 +894,14 @@ pub async fn plugin_install_from_url(
             return Err("cannot install remote plugin from private IP".into());
         }
     }
-    let (resolved_host, addrs) = resolve_and_validate_host(&parsed).await?;
+    let download_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    let (resolved_host, addrs) =
+        resolve_and_validate_host(&parsed, Duration::from_secs(10)).await?;
+    let remaining_timeout =
+        remaining_deadline_timeout(download_deadline, tokio::time::Instant::now())?;
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
+        .timeout(remaining_timeout)
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(&resolved_host, &addrs)
         .build()
@@ -1198,12 +1226,17 @@ pub async fn plugin_http_request(
         return Err(format!("disallowed HTTP method '{}'", req.method));
     }
 
-    // DNS resolution + IP pinning prevents DNS rebinding to localhost/private ranges.
-    let (resolved_host, addrs) = resolve_and_validate_host(&parsed_url).await?;
-
+    // Share one deadline across DNS resolution + HTTP request so slow DNS on
+    // Windows cannot stall silently past reqwest's timeout.
     let timeout_ms = req.timeout_ms.unwrap_or(30_000).clamp(1_000, 60_000);
+    let total_timeout = Duration::from_millis(timeout_ms);
+    let deadline = tokio::time::Instant::now() + total_timeout;
+    let dns_timeout = total_timeout.min(Duration::from_secs(10));
+    let (resolved_host, addrs) = resolve_and_validate_host(&parsed_url, dns_timeout).await?;
+    let remaining_timeout = remaining_deadline_timeout(deadline, tokio::time::Instant::now())?;
+
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(timeout_ms))
+        .timeout(remaining_timeout)
         .redirect(reqwest::redirect::Policy::none())
         .resolve_to_addrs(&resolved_host, &addrs)
         .build()
@@ -1347,6 +1380,15 @@ mod tests {
 
         assert!(inject_secret_placeholders("bad ${secret.unclosed", |_| Ok("x".into())).is_err());
         assert!(inject_secret_placeholders("bad ${secret.../etc}", |_| Ok("x".into())).is_err());
+    }
+
+    #[test]
+    fn remaining_deadline_timeout_rejects_expired_dns_budget() {
+        let now = tokio::time::Instant::now();
+        let future = now + Duration::from_secs(5);
+        assert_eq!(remaining_deadline_timeout(future, now).unwrap(), Duration::from_secs(5));
+        assert!(remaining_deadline_timeout(now, now).is_err());
+        assert!(remaining_deadline_timeout(now, future).is_err());
     }
 
     #[test]
