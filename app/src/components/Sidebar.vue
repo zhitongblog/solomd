@@ -454,14 +454,14 @@ onBeforeUnmount(() => {
     :style="{ '--sb-w': settings.fileTreeWidth + 'px' }"
     data-testid="sidebar"
   >
-    <!-- macOS: the traffic lights sit in this strip; on Windows/Linux it provides
-         the same 52 px strip and collapse button aligned with the toolbar. -->
+    <!-- macOS: the traffic lights sit in this strip. On Windows/Linux (#973) we
+         fold the collapse button into the search row so it doesn't waste an
+         entire blank row below the menu bar. -->
     <h1 v-if="phone" class="sb__title">{{ t('phone.notes') }}</h1>
     <div
-      v-else
+      v-else-if="props.macInset"
       class="sb__inset"
-      :class="{ 'sb__inset--win': !props.macInset }"
-      :data-tauri-drag-region="props.macInset ? '' : undefined"
+      data-tauri-drag-region=""
     >
       <button
         class="sb__icon-btn"
@@ -474,7 +474,11 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div ref="inlineSearchWrap" class="sb__search-wrap">
+    <div
+      ref="inlineSearchWrap"
+      class="sb__search-wrap"
+      :class="{ 'sb__search-wrap--win': !phone && !props.macInset }"
+    >
       <button v-if="phone" class="sb__search" type="button" @click="openInlineSearch()">
         <Icon name="search" :size="14" class="sb__search-icon" />
         <span class="sb__search-ph">{{ t('sidebar.search') }}</span>
@@ -500,6 +504,16 @@ onBeforeUnmount(() => {
         />
         <kbd v-if="switcherChord && !inlineQuery" class="sb__chord">{{ switcherChord }}</kbd>
       </div>
+      <button
+        v-if="!phone && !props.macInset"
+        class="sb__icon-btn sb__collapse-inline"
+        type="button"
+        :title="t('sidebar.collapse')"
+        :aria-label="t('sidebar.collapse')"
+        @click="emit('toggle')"
+      >
+        <Icon name="sidebar" :size="16" />
+      </button>
       <div
         v-if="inlineSearchOpen && !phone"
         class="sb__search-drop"
@@ -609,19 +623,19 @@ onBeforeUnmount(() => {
       </section>
       <section class="sb__virtual" data-testid="virtual-workspace">
         <div class="sb__virtual-head">
-          <span class="sb__label">{{ settings.language === 'zh' ? '虚拟工作空间' : 'Virtual Workspace' }}</span>
+          <span class="sb__section-label">{{ settings.language?.startsWith('zh') ? '虚拟工作空间' : 'Virtual Workspace' }}</span>
           <div class="sb__virtual-actions">
             <button
               v-if="canPinActiveTabToVirtual"
               class="sb__row-tool"
               type="button"
-              :title="settings.language === 'zh' ? '将当前文档加入虚拟工作空间' : 'Pin active note to Virtual Workspace'"
+              :title="settings.language?.startsWith('zh') ? '将当前文档加入虚拟工作空间' : 'Pin active note to Virtual Workspace'"
               @click="pinActiveTabToVirtual"
             >📌</button>
             <button
               class="sb__row-tool"
               type="button"
-              :title="settings.language === 'zh' ? '添加分散目录中的 Markdown 文件…' : 'Add scattered Markdown files…'"
+              :title="settings.language?.startsWith('zh') ? '添加分散目录中的 Markdown 文件…' : 'Add scattered Markdown files…'"
               @click="addScatteredFilesToVirtual"
             >
               <Icon name="plus" :size="14" />
@@ -639,23 +653,23 @@ onBeforeUnmount(() => {
                 <input
                   v-model="editingVirtualAlias"
                   class="sb__virtual-input"
-                  :placeholder="settings.language === 'zh' ? '别名（如：前端 AGENTS.md）' : 'Alias (e.g. Frontend AGENTS.md)'"
+                  :placeholder="settings.language?.startsWith('zh') ? '别名（如：前端 AGENTS.md）' : 'Alias (e.g. Frontend AGENTS.md)'"
                   @keydown.enter.prevent="saveEditVirtualItem(item.path)"
                   @keydown.escape.prevent="cancelEditVirtualItem"
                 />
                 <input
                   v-model="editingVirtualNote"
                   class="sb__virtual-input"
-                  :placeholder="settings.language === 'zh' ? '备注说明（可选）' : 'Note / comment (optional)'"
+                  :placeholder="settings.language?.startsWith('zh') ? '备注说明（可选）' : 'Note / comment (optional)'"
                   @keydown.enter.prevent="saveEditVirtualItem(item.path)"
                   @keydown.escape.prevent="cancelEditVirtualItem"
                 />
                 <div class="sb__virtual-edit-btns">
                   <button type="button" class="sb__chip" @click="saveEditVirtualItem(item.path)">
-                    {{ settings.language === 'zh' ? '保存' : 'Save' }}
+                    {{ settings.language?.startsWith('zh') ? '保存' : 'Save' }}
                   </button>
                   <button type="button" class="sb__chip" @click="cancelEditVirtualItem">
-                    {{ settings.language === 'zh' ? '取消' : 'Cancel' }}
+                    {{ settings.language?.startsWith('zh') ? '取消' : 'Cancel' }}
                   </button>
                 </div>
               </div>
@@ -680,13 +694,13 @@ onBeforeUnmount(() => {
                 <button
                   class="sb__row-tool"
                   type="button"
-                  :title="settings.language === 'zh' ? '设置别名与备注' : 'Edit alias & note'"
+                  :title="settings.language?.startsWith('zh') ? '设置别名与备注' : 'Edit alias & note'"
                   @click.stop="startEditVirtualItem(item)"
                 >✎</button>
                 <button
                   class="sb__row-tool"
                   type="button"
-                  :title="settings.language === 'zh' ? '从虚拟工作空间移除' : 'Remove from Virtual Workspace'"
+                  :title="settings.language?.startsWith('zh') ? '从虚拟工作空间移除' : 'Remove from Virtual Workspace'"
                   @click.stop="workspace.removeVirtualItem(item.path)"
                 >×</button>
               </div>
@@ -880,9 +894,6 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   padding: 0 var(--sp-2) 0 80px;
 }
-.sb__inset--win {
-  padding: 0 var(--sp-2);
-}
 .sb__pad {
   flex: none;
   height: var(--sp-3);
@@ -891,6 +902,20 @@ onBeforeUnmount(() => {
   position: relative;
   flex: none;
   padding: 0 var(--sp-2) var(--sp-2);
+}
+/* #973 — On Windows/Linux, keep search and collapse toggle on one compact row. */
+.sb__search-wrap--win {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: var(--sp-2);
+}
+.sb__search-wrap--win .sb__search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sb__collapse-inline {
+  flex: none;
 }
 .sb__search {
   display: flex;
@@ -1160,7 +1185,8 @@ onBeforeUnmount(() => {
   color: var(--accent-text);
 }
 @media (hover: none) {
-  .sb__row-tool {
+  .sb__row-tool,
+  .sb__virtual-actions .sb__row-tool {
     opacity: 1;
   }
 }
@@ -1467,6 +1493,13 @@ onBeforeUnmount(() => {
 .sb--phone .sb__virtual-item .sb__row {
   min-height: 44px;
 }
+.sb--phone .sb__virtual-head {
+  height: auto;
+  min-height: 44px;
+}
+.sb--phone .sb__section-label {
+  font-size: calc(var(--ui-font-size, 13px) + 1px);
+}
 .sb--phone .sb__row-tool {
   width: 44px;
   height: 44px;
@@ -1544,19 +1577,47 @@ onBeforeUnmount(() => {
 .sb__fab:active {
   transform: scale(0.94);
 }
+/* #973 — Align section headings (Virtual Workspace / Folders) with nav rows:
+   16px left offset (8px container padding + 8px inner padding), uniform UI font size,
+   vertically centered with action buttons, and compact consistent spacing. */
 .sb__virtual {
-  padding: 2px 8px 4px;
+  flex: none;
+  position: sticky;
+  left: 0;
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-2);
 }
 .sb__virtual-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-right: 4px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 2px 0 8px;
+}
+.sb__section-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-font-size, 13px);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-2);
 }
 .sb__virtual-actions {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
+}
+.sb__virtual-actions .sb__row-tool {
+  opacity: 0.72;
+}
+.sb__virtual-head:hover .sb__row-tool,
+.sb__virtual-actions .sb__row-tool:focus-visible {
+  opacity: 1;
 }
 .sb__virtual-list {
   display: flex;

@@ -266,6 +266,36 @@ export function moveIconInCategory(
   });
 }
 
+/**
+ * #970 / #971 — Keep the icon manager's selected index valid after deletions,
+ * category switches, or external refreshes (returns null when empty).
+ */
+export function clampIconSelection(length: number, index: number | null): number | null {
+  if (length <= 0 || index === null || index < 0) return null;
+  return Math.min(index, length - 1);
+}
+
+/**
+ * #970 — Move an icon left/right while returning the updated selection index so
+ * consecutive moves keep following the same icon.
+ */
+export function moveIconWithSelection(
+  categories: readonly MindmapEmojiCategory[],
+  catId: string,
+  index: number,
+  delta: -1 | 1,
+): { categories: MindmapEmojiCategory[]; nextIndex: number } {
+  const cat = categories.find((c) => c.id === catId);
+  const target = index + delta;
+  if (!cat || index < 0 || index >= cat.items.length || target < 0 || target >= cat.items.length) {
+    return { categories: categories.map((c) => ({ ...c, items: [...c.items] })), nextIndex: index };
+  }
+  return {
+    categories: moveIconInCategory(categories, catId, index, delta),
+    nextIndex: target,
+  };
+}
+
 export function addEmojiCategory(
   categories: readonly MindmapEmojiCategory[],
   rawLabel: string,

@@ -4136,12 +4136,14 @@ export const FileTreeNode = defineComponent({
 :deep(.ftree__item--insert-after)::after { bottom: -1px; }
 
 /* ── Section row: 文件夹 · <workspace> ▾ ……… [+][sort][filter][refresh] ── */
+/* #973 — Match Virtual Workspace heading alignment (8px margin + 8px padding = 16px),
+   uniform UI font size, vertical centering, and compact gap. */
 .ftree__section {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
   height: 28px;
-  margin: var(--sp-3) var(--sp-2) 2px;
+  margin: var(--sp-1) var(--sp-2) 2px;
   padding: 0 2px 0 0;
   border-radius: var(--r-sm);
 }
@@ -4155,12 +4157,12 @@ export const FileTreeNode = defineComponent({
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font: inherit;
   text-align: left;
   cursor: default;
@@ -4176,18 +4178,19 @@ export const FileTreeNode = defineComponent({
 }
 .ftree__section-label {
   flex: none;
-  font-size: 11px;
+  font-size: var(--ui-font-size, 13px);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  line-height: 1.2;
+  color: var(--text-2);
 }
 .ftree__ws-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size, 13px) - 1px);
   font-weight: 500;
+  line-height: 1.2;
   color: var(--text-3);
 }
 .ftree__ws-name::before {

@@ -52,6 +52,8 @@ export interface PluginPublisherSpec {
   supportsDraft?: boolean;
   supportsUpdate?: boolean;
   supportsPlatformImageUpload?: boolean;
+  /** True when the plugin supports read-only `payload.mode === 'test'` connection checks. */
+  supportsConnectionTest?: boolean;
   contentFormat?: 'markdown' | 'html' | 'plainText';
   /** Relative path to JS entrypoint for `openapi` transport (e.g. `main.js`). */
   entry?: string;

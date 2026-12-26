@@ -16,12 +16,16 @@ import {
   launchUnzooBrowser,
   linkDevPluginDir,
   listInstalledPluginsV2,
+  pluginHttpRequest,
+  readPluginEntry,
+  runSandboxedAsyncPlugin,
   savePluginConfig,
   setCustomRegistryUrl,
   setPluginSecret,
   setUnzooEndpoint,
   uninstallPluginV2,
   type InstalledPluginV2Info,
+  type PluginPublisherSpec,
   type PluginRegistryEntry,
   type UnzooStatus,
 } from '../lib/plugin-v2';
@@ -36,6 +40,10 @@ const expandedPluginId = ref<string | null>(null);
 const draftConfigs = ref<Record<string, Record<string, unknown>>>({});
 const draftSecrets = ref<Record<string, Record<string, string>>>({});
 const savingConfigId = ref<string | null>(null);
+const testingPluginId = ref<string | null>(null);
+const testResults = ref<Record<string, { ok: boolean; message: string }>>({});
+const testSeqById: Record<string, number> = {};
+let activeTestController: AbortController | null = null;
 
 const marketplaceOpen = ref(false);
 const loadingRegistry = ref(false);
@@ -297,9 +305,20 @@ async function handleUninstall(pl: InstalledPluginV2Info) {
     return;
   }
   const pluginId = pl.manifest.id;
+  testSeqById[pluginId] = (testSeqById[pluginId] ?? 0) + 1;
+  if (testingPluginId.value === pluginId) {
+    activeTestController?.abort();
+    activeTestController = null;
+    testingPluginId.value = null;
+  }
   try {
     await uninstallPluginV2(pluginId);
     if (expandedPluginId.value === pluginId) expandedPluginId.value = null;
+    if (pluginId in testResults.value) {
+      const next = { ...testResults.value };
+      delete next[pluginId];
+      testResults.value = next;
+    }
     toasts.info(isZh.value ? '已卸载插件并清理密钥' : 'Plugin uninstalled and secrets cleared');
     await refreshInstalled();
   } catch (err) {
@@ -307,34 +326,120 @@ async function handleUninstall(pl: InstalledPluginV2Info) {
   }
 }
 
+function getTestableOpenApiPublisher(pl: InstalledPluginV2Info): PluginPublisherSpec | null {
+  return (
+    pl.manifest.publishers?.find(
+      (p) => p.transport === 'openapi' && p.supportsConnectionTest === true,
+    ) ?? null
+  );
+}
+
+async function persistPluginForm(pl: InstalledPluginV2Info): Promise<Record<string, unknown>> {
+  const id = pl.manifest.id;
+  const configSnapshot = { ...(draftConfigs.value[id] ?? {}) };
+  await savePluginConfig(id, configSnapshot);
+  const secretInputs = draftSecrets.value[id] ?? {};
+  for (const [key, val] of Object.entries(secretInputs)) {
+    if (val && val.trim()) {
+      await setPluginSecret(id, key, val.trim());
+      secretInputs[key] = '';
+    }
+  }
+  return configSnapshot;
+}
+
 async function handleSavePluginForm(pl: InstalledPluginV2Info) {
   const id = pl.manifest.id;
+  if (savingConfigId.value === id || testingPluginId.value === id) return;
   savingConfigId.value = id;
   try {
-    await savePluginConfig(id, draftConfigs.value[id] ?? {});
-    const secretInputs = draftSecrets.value[id] ?? {};
-    for (const [key, val] of Object.entries(secretInputs)) {
-      if (val && val.trim()) {
-        await setPluginSecret(id, key, val.trim());
-        secretInputs[key] = '';
-      }
-    }
+    await persistPluginForm(pl);
+    if (unmounted) return;
     toasts.success(isZh.value ? '插件配置已保存（密钥已加密存入系统钥匙串）' : 'Plugin configuration saved');
     await refreshInstalled();
   } catch (err) {
-    toasts.error(err instanceof Error ? err.message : String(err));
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
   } finally {
-    savingConfigId.value = null;
+    if (!unmounted) savingConfigId.value = null;
+  }
+}
+
+async function handleTestPluginConnection(pl: InstalledPluginV2Info) {
+  const pub = getTestableOpenApiPublisher(pl);
+  if (!pub) return;
+  const id = pl.manifest.id;
+  if (testingPluginId.value !== null || savingConfigId.value === id) return;
+  const seq = (testSeqById[id] ?? 0) + 1;
+  testSeqById[id] = seq;
+  const controller = new AbortController();
+  activeTestController = controller;
+  testingPluginId.value = id;
+  try {
+    const configSnapshot = await persistPluginForm(pl);
+    if (unmounted || seq !== testSeqById[id]) return;
+    await refreshInstalled();
+    if (unmounted || seq !== testSeqById[id]) return;
+    const script = await readPluginEntry(id, pub.entry || 'main.js');
+    if (unmounted || seq !== testSeqById[id]) return;
+    const raw = (await runSandboxedAsyncPlugin(script, {
+      pluginId: id,
+      capabilities: pl.manifest.capabilities ?? [],
+      config: configSnapshot,
+      payload: {
+        mode: 'test',
+        title: '',
+        markdown: '',
+        html: '',
+        plainText: '',
+        tags: [],
+        assets: [],
+        publishMode: 'draft',
+      },
+      allowedAssetPaths: new Set<string>(),
+      timeoutMs: 15_000,
+      signal: controller.signal,
+      rpc: {
+        httpRequest: (req) => pluginHttpRequest({ ...req, pluginId: id }),
+        readAssetBase64: async () => {
+          throw new Error('Asset reads are disabled during connection tests');
+        },
+      },
+    })) as { success?: boolean; message?: string } | null;
+    if (unmounted || seq !== testSeqById[id]) return;
+    const ok = Boolean(raw && raw.success);
+    const message = String(
+      raw?.message ||
+        (ok
+          ? (isZh.value ? '连接测试成功' : 'Connection test succeeded')
+          : (isZh.value ? '连接测试失败' : 'Connection test failed')),
+    );
+    testResults.value = { ...testResults.value, [id]: { ok, message } };
+    if (ok) toasts.success(message);
+    else toasts.error(message);
+  } catch (err) {
+    if (unmounted || seq !== testSeqById[id] || controller.signal.aborted) return;
+    const message = err instanceof Error ? err.message : String(err);
+    testResults.value = { ...testResults.value, [id]: { ok: false, message } };
+    toasts.error(message);
+  } finally {
+    if (activeTestController === controller) {
+      activeTestController = null;
+    }
+    if (!unmounted && testingPluginId.value === id && seq === testSeqById[id]) {
+      testingPluginId.value = null;
+    }
   }
 }
 
 async function handleClearSecret(pluginId: string, key: string) {
+  if (testingPluginId.value === pluginId || savingConfigId.value === pluginId) return;
   try {
     await deletePluginSecret(pluginId, key);
+    if (unmounted) return;
     toasts.info(isZh.value ? '已清除密钥' : 'Secret cleared');
     await refreshInstalled();
   } catch (err) {
-    toasts.error(err instanceof Error ? err.message : String(err));
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
   }
 }
 
@@ -352,6 +457,10 @@ onMounted(() => {
 });
 onBeforeUnmount(() => {
   unmounted = true;
+  if (activeTestController) {
+    activeTestController.abort();
+    activeTestController = null;
+  }
   if (launchTimer !== null) {
     clearTimeout(launchTimer);
     launchTimer = null;
@@ -649,6 +758,7 @@ onBeforeUnmount(() => {
                 v-if="pl.configuredSecrets.includes(field.key)"
                 type="button"
                 class="pv2-btn"
+                :disabled="testingPluginId === pl.manifest.id || savingConfigId === pl.manifest.id"
                 @click="handleClearSecret(pl.manifest.id, field.key)"
               >
                 {{ isZh ? '清除' : 'Clear' }}
@@ -689,15 +799,34 @@ onBeforeUnmount(() => {
             />
           </div>
 
-          <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
+          <div class="pv2-form__actions">
+            <button
+              v-if="getTestableOpenApiPublisher(pl)"
+              type="button"
+              class="pv2-btn"
+              data-testid="plugin-test-btn"
+              :disabled="testingPluginId !== null || savingConfigId === pl.manifest.id"
+              @click="handleTestPluginConnection(pl)"
+            >
+              {{ testingPluginId === pl.manifest.id ? (isZh ? '测试中…' : 'Testing…') : (isZh ? '测试连接' : 'Test Connection') }}
+            </button>
             <button
               type="button"
               class="pv2-btn pv2-btn--primary"
-              :disabled="savingConfigId === pl.manifest.id"
+              :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
               @click="handleSavePluginForm(pl)"
             >
               {{ savingConfigId === pl.manifest.id ? (isZh ? '保存中…' : 'Saving…') : (isZh ? '保存配置' : 'Save Config') }}
             </button>
+          </div>
+          <div
+            v-if="testResults[pl.manifest.id]"
+            class="pv2-test-result"
+            :class="testResults[pl.manifest.id].ok ? 'pv2-test-result--ok' : 'pv2-test-result--err'"
+            role="status"
+          >
+            <strong>{{ testResults[pl.manifest.id].ok ? (isZh ? '✓ 测试通过：' : '✓ Connected: ') : (isZh ? '✕ 测试失败：' : '✕ Failed: ') }}</strong>
+            <span>{{ testResults[pl.manifest.id].message }}</span>
           </div>
         </div>
       </div>
@@ -897,5 +1026,29 @@ onBeforeUnmount(() => {
 .pv2-form__label {
   font-size: 12px;
   font-weight: 600;
+}
+.pv2-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pv2-test-result {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.pv2-test-result--ok {
+  border: 1px solid color-mix(in srgb, #22c55e 45%, var(--border));
+  background: color-mix(in srgb, #22c55e 12%, var(--bg));
+  color: var(--text);
+}
+.pv2-test-result--err {
+  border: 1px solid color-mix(in srgb, #ef4444 45%, var(--border));
+  background: color-mix(in srgb, #ef4444 12%, var(--bg));
+  color: var(--text);
 }
 </style>

@@ -9,8 +9,9 @@ import {
   MINDMAP_EMOJI_UPDATED_EVENT,
   addEmojiCategory,
   addIconsToCategory,
+  clampIconSelection,
   loadMindmapEmojiCategories,
-  moveIconInCategory,
+  moveIconWithSelection,
   removeEmojiCategory,
   removeIconFromCategory,
   resetMindmapEmojiCategories,
@@ -36,20 +37,45 @@ const activeCatId = ref(categories.value[0]?.id ?? 'status');
 
 const managerOpen = ref(false);
 const managerDialogRef = ref<HTMLElement | null>(null);
+const deleteIconBtnRef = ref<HTMLButtonElement | null>(null);
+const confirmDialogRef = ref<HTMLElement | null>(null);
+const cancelConfirmBtnRef = ref<HTMLButtonElement | null>(null);
+const confirmDeleteBtnRef = ref<HTMLButtonElement | null>(null);
 let prevFocusedBeforeManager: HTMLElement | null = null;
 const newIconInput = ref('');
 const newCatName = ref('');
 const newCatIcon = ref('');
+const selectedIconIdx = ref<number | null>(null);
+const confirmDeleteOpen = ref(false);
 
 const activeCategory = computed(
   () => categories.value.find((c) => c.id === activeCatId.value) ?? categories.value[0],
 );
 
+const selectedIconValue = computed(() => {
+  const items = activeCategory.value?.items ?? [];
+  const idx = selectedIconIdx.value;
+  if (idx === null || idx < 0 || idx >= items.length) return null;
+  return items[idx];
+});
+
+function syncSelectionToActiveCategory(): void {
+  const len = activeCategory.value?.items.length ?? 0;
+  selectedIconIdx.value = clampIconSelection(len, selectedIconIdx.value);
+  if (selectedIconIdx.value === null) confirmDeleteOpen.value = false;
+}
+
 function syncFromStorage(): void {
+  const prevIcon = selectedIconValue.value;
   const loaded = loadMindmapEmojiCategories();
   categories.value = loaded;
   if (!loaded.some((c) => c.id === activeCatId.value)) {
     activeCatId.value = loaded[0]?.id ?? 'status';
+  }
+  syncSelectionToActiveCategory();
+  // #971 — Never keep an open delete confirmation aimed at a shifted/replaced icon.
+  if (confirmDeleteOpen.value && selectedIconValue.value !== prevIcon) {
+    confirmDeleteOpen.value = false;
   }
 }
 
@@ -59,6 +85,7 @@ function commitCategories(next: MindmapEmojiCategory[]): void {
     activeCatId.value = next[0]?.id ?? 'status';
   }
   saveMindmapEmojiCategories(next);
+  syncSelectionToActiveCategory();
 }
 
 function handleAddIcons(): void {
@@ -69,14 +96,48 @@ function handleAddIcons(): void {
   newIconInput.value = '';
 }
 
-function handleRemoveIconAt(idx: number): void {
-  if (!activeCategory.value) return;
-  commitCategories(removeIconFromCategory(categories.value, activeCategory.value.id, idx));
+function handleMoveSelectedIcon(delta: -1 | 1): void {
+  const cat = activeCategory.value;
+  const idx = selectedIconIdx.value;
+  if (!cat || idx === null) return;
+  const res = moveIconWithSelection(categories.value, cat.id, idx, delta);
+  selectedIconIdx.value = res.nextIndex;
+  commitCategories(res.categories);
 }
 
-function handleMoveIconAt(idx: number, delta: -1 | 1): void {
-  if (!activeCategory.value) return;
-  commitCategories(moveIconInCategory(categories.value, activeCategory.value.id, idx, delta));
+function requestDeleteSelectedIcon(): void {
+  if (!activeCategory.value || selectedIconValue.value === null) return;
+  confirmDeleteOpen.value = true;
+  void nextTick(() => {
+    confirmDeleteBtnRef.value?.focus({ preventScroll: true });
+  });
+}
+
+function cancelDeleteSelectedIcon(): void {
+  confirmDeleteOpen.value = false;
+  void nextTick(() => {
+    if (deleteIconBtnRef.value && !deleteIconBtnRef.value.disabled) {
+      deleteIconBtnRef.value.focus({ preventScroll: true });
+    } else {
+      managerDialogRef.value?.focus({ preventScroll: true });
+    }
+  });
+}
+
+function confirmDeleteSelectedIcon(): void {
+  const cat = activeCategory.value;
+  const idx = selectedIconIdx.value;
+  confirmDeleteOpen.value = false;
+  if (!cat || idx === null || idx < 0 || idx >= cat.items.length) return;
+  const next = removeIconFromCategory(categories.value, cat.id, idx);
+  commitCategories(next);
+  void nextTick(() => {
+    if (deleteIconBtnRef.value && !deleteIconBtnRef.value.disabled) {
+      deleteIconBtnRef.value.focus({ preventScroll: true });
+    } else {
+      managerDialogRef.value?.focus({ preventScroll: true });
+    }
+  });
 }
 
 function handleAddCategory(): void {
@@ -93,10 +154,14 @@ function handleAddCategory(): void {
 
 function handleDeleteActiveCategory(): void {
   if (!activeCategory.value || categories.value.length <= 1) return;
+  confirmDeleteOpen.value = false;
+  selectedIconIdx.value = null;
   commitCategories(removeEmojiCategory(categories.value, activeCategory.value.id));
 }
 
 function handleResetDefaults(): void {
+  confirmDeleteOpen.value = false;
+  selectedIconIdx.value = null;
   const defaults = resetMindmapEmojiCategories();
   categories.value = defaults;
   activeCatId.value = defaults[0]?.id ?? 'status';
@@ -116,7 +181,60 @@ function onNewIconEnter(e: KeyboardEvent): void {
 
 function onManagerKeydown(e: KeyboardEvent): void {
   if (!managerOpen.value) return;
-  if (e.isComposing || e.keyCode === 229) return;
+  if (e.isComposing || e.keyCode === 229 || e.repeat) return;
+  if (confirmDeleteOpen.value) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      cancelDeleteSelectedIcon();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const cancelEl = cancelConfirmBtnRef.value;
+      const okEl = confirmDeleteBtnRef.value;
+      if (cancelEl && okEl) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (document.activeElement === cancelEl) okEl.focus({ preventScroll: true });
+        else cancelEl.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (
+        target &&
+        target !== document.body &&
+        target !== managerDialogRef.value &&
+        confirmDialogRef.value &&
+        !confirmDialogRef.value.contains(target)
+      ) {
+        return;
+      }
+      // Respect explicit focus on the Cancel button when pressing Enter/Space
+      if (target && target.dataset.emgrConfirm === 'cancel') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        cancelDeleteSelectedIcon();
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      confirmDeleteSelectedIcon();
+      return;
+    }
+    return;
+  }
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -124,16 +242,26 @@ function onManagerKeydown(e: KeyboardEvent): void {
   }
 }
 
+watch(activeCatId, () => {
+  confirmDeleteOpen.value = false;
+  selectedIconIdx.value = (activeCategory.value?.items.length ?? 0) > 0 ? 0 : null;
+});
+
 watch(managerOpen, (isOpen) => {
   if (isOpen) {
+    confirmDeleteOpen.value = false;
+    selectedIconIdx.value = (activeCategory.value?.items.length ?? 0) > 0 ? 0 : null;
     prevFocusedBeforeManager = document.activeElement as HTMLElement | null;
     void nextTick(() => {
       managerDialogRef.value?.focus({ preventScroll: true });
     });
-  } else if (prevFocusedBeforeManager) {
-    const el = prevFocusedBeforeManager;
-    prevFocusedBeforeManager = null;
-    if (el.isConnected) el.focus({ preventScroll: true });
+  } else {
+    confirmDeleteOpen.value = false;
+    if (prevFocusedBeforeManager) {
+      const el = prevFocusedBeforeManager;
+      prevFocusedBeforeManager = null;
+      if (el.isConnected) el.focus({ preventScroll: true });
+    }
   }
 });
 
@@ -322,11 +450,13 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Active category icons: Add + Reorder + Delete -->
+            <!-- Active category icons: Add + Shared Reorder/Delete Toolbar -->
             <div v-if="activeCategory" class="mm-emgr__sec mm-emgr__sec--grow">
-              <span class="mm-emgr__label">
-                {{ isZh ? `「${activeCategory.labelZh}」中的图标（点击 ← / → 调整顺序，× 删除）` : `Icons in "${activeCategory.labelEn}" (reorder with ← / →, remove with ×)` }}
-              </span>
+              <div class="mm-emgr__sec-head">
+                <span class="mm-emgr__label">
+                  {{ isZh ? `「${activeCategory.labelZh}」中的图标（先选中图标，再使用操作按钮）` : `Icons in "${activeCategory.labelEn}" (select an icon to reorder or delete)` }}
+                </span>
+              </div>
               <div class="mm-emgr__row">
                 <input
                   v-model="newIconInput"
@@ -345,42 +475,66 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <div class="mm-emgr__icons">
-                <div
+              <div class="mm-emgr__ops-bar" role="toolbar" :aria-label="isZh ? '选中图标操作' : 'Selected icon actions'">
+                <span class="mm-emgr__ops-status">
+                  <template v-if="selectedIconValue !== null && selectedIconIdx !== null">
+                    {{ isZh ? '已选：' : 'Selected: ' }}
+                    <span class="mm-emgr__ops-ico">{{ selectedIconValue }}</span>
+                    <span class="mm-emgr__cnt">#{{ selectedIconIdx + 1 }} / {{ activeCategory.items.length }}</span>
+                  </template>
+                  <template v-else>
+                    {{ isZh ? '点击下方任意图标以选中' : 'Click an icon below to select' }}
+                  </template>
+                </span>
+                <div class="mm-emgr__ops-btns">
+                  <button
+                    type="button"
+                    class="mm-emgr__btn"
+                    data-emgr-action="move-left"
+                    :disabled="selectedIconIdx === null || selectedIconIdx <= 0"
+                    :title="isZh ? '前移选中图标' : 'Move selected icon left'"
+                    @click="handleMoveSelectedIcon(-1)"
+                  >
+                    {{ isZh ? '← 前移' : '← Move Left' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="mm-emgr__btn"
+                    data-emgr-action="move-right"
+                    :disabled="selectedIconIdx === null || selectedIconIdx >= activeCategory.items.length - 1"
+                    :title="isZh ? '后移选中图标' : 'Move selected icon right'"
+                    @click="handleMoveSelectedIcon(1)"
+                  >
+                    {{ isZh ? '后移 →' : 'Move Right →' }}
+                  </button>
+                  <button
+                    ref="deleteIconBtnRef"
+                    type="button"
+                    class="mm-emgr__btn mm-emgr__btn--danger"
+                    data-emgr-action="delete"
+                    :disabled="selectedIconIdx === null"
+                    :title="isZh ? '删除选中图标' : 'Delete selected icon'"
+                    @click="requestDeleteSelectedIcon"
+                  >
+                    {{ isZh ? '删除' : 'Delete' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="mm-emgr__icons" role="listbox" :aria-label="isZh ? '图标列表' : 'Icon list'">
+                <button
                   v-for="(ico, idx) in activeCategory.items"
                   :key="`${activeCategory.id}-m-${idx}-${ico}`"
+                  type="button"
+                  role="option"
                   class="mm-emgr__chip"
+                  :class="{ 'is-selected': idx === selectedIconIdx }"
+                  :aria-selected="idx === selectedIconIdx"
+                  :title="`${ico} (#${idx + 1})`"
+                  @click="selectedIconIdx = idx"
                 >
                   <span class="mm-emgr__chip-ico">{{ ico }}</span>
-                  <div class="mm-emgr__chip-ops">
-                    <button
-                      type="button"
-                      class="mm-emgr__mini"
-                      :disabled="idx === 0"
-                      :title="isZh ? '前移' : 'Move left'"
-                      @click="handleMoveIconAt(idx, -1)"
-                    >
-                      ←
-                    </button>
-                    <button
-                      type="button"
-                      class="mm-emgr__mini"
-                      :disabled="idx === activeCategory.items.length - 1"
-                      :title="isZh ? '后移' : 'Move right'"
-                      @click="handleMoveIconAt(idx, 1)"
-                    >
-                      →
-                    </button>
-                    <button
-                      type="button"
-                      class="mm-emgr__mini mm-emgr__mini--del"
-                      :title="isZh ? '删除' : 'Delete'"
-                      @click="handleRemoveIconAt(idx)"
-                    >
-                      ×
-                    </button>
-                  </div>
-                </div>
+                </button>
                 <div v-if="activeCategory.items.length === 0" class="mm-emoji__empty">
                   {{ isZh ? '该分类目前没有图标，请在上方输入框粘贴或输入 Emoji 后点击「添加图标」。' : 'No icons in this category yet. Enter or paste emojis above to add.' }}
                 </div>
@@ -393,6 +547,48 @@ onBeforeUnmount(() => {
               {{ isZh ? '完成' : 'Done' }}
             </button>
           </footer>
+
+          <!-- #971 Secondary delete confirmation modal (Enter/Space confirms, Escape cancels) -->
+          <div
+            v-if="confirmDeleteOpen && selectedIconValue !== null"
+            class="mm-emgr__confirm-mask"
+            role="alertdialog"
+            aria-modal="true"
+            :aria-label="isZh ? '确认删除图标' : 'Confirm icon deletion'"
+            @mousedown.stop
+          >
+            <div ref="confirmDialogRef" class="mm-emgr__confirm">
+              <div class="mm-emgr__confirm-title">
+                {{ isZh ? '确认删除该图标？' : 'Delete this icon?' }}
+              </div>
+              <div class="mm-emgr__confirm-body">
+                <span class="mm-emgr__confirm-ico">{{ selectedIconValue }}</span>
+                <span class="mm-emgr__confirm-hint">
+                  {{ isZh ? '按 Enter 或 空格 确认删除，按 Esc 取消' : 'Press Enter or Space to confirm, Esc to cancel' }}
+                </span>
+              </div>
+              <div class="mm-emgr__confirm-actions">
+                <button
+                  ref="cancelConfirmBtnRef"
+                  type="button"
+                  class="mm-emgr__btn"
+                  data-emgr-confirm="cancel"
+                  @click="cancelDeleteSelectedIcon"
+                >
+                  {{ isZh ? '取消' : 'Cancel' }}
+                </button>
+                <button
+                  ref="confirmDeleteBtnRef"
+                  type="button"
+                  class="mm-emgr__btn mm-emgr__btn--danger-solid"
+                  data-emgr-confirm="ok"
+                  @click="confirmDeleteSelectedIcon"
+                >
+                  {{ isZh ? '确认删除' : 'Delete' }}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -589,6 +785,7 @@ onBeforeUnmount(() => {
   padding: 20px;
 }
 .mm-emgr {
+  position: relative;
   width: min(560px, 94vw);
   max-height: min(640px, 88vh);
   background: var(--bg-elev, var(--bg));
@@ -721,9 +918,46 @@ onBeforeUnmount(() => {
   border-color: #ef4444;
   color: #ef4444;
 }
+.mm-emgr__btn--danger-solid {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #fff;
+  font-weight: 600;
+}
+.mm-emgr__btn--danger-solid:hover:not(:disabled) {
+  color: #fff;
+  opacity: 0.92;
+}
+.mm-emgr__ops-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-soft, var(--fill-1, rgba(127, 127, 127, 0.06)));
+}
+.mm-emgr__ops-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted, var(--text-3, #6b7280));
+}
+.mm-emgr__ops-ico {
+  font-size: 18px;
+  line-height: 1;
+}
+.mm-emgr__ops-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .mm-emgr__icons {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
   gap: 6px;
   max-height: 270px;
   overflow-y: auto;
@@ -731,49 +965,80 @@ onBeforeUnmount(() => {
   padding: 4px 2px;
 }
 .mm-emgr__chip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 4px 6px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--bg);
-}
-.mm-emgr__chip-ico {
-  font-size: 17px;
-  line-height: 1;
-}
-.mm-emgr__chip-ops {
+  appearance: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-}
-.mm-emgr__mini {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-muted, var(--text-3, #6b7280));
-  border-radius: 4px;
-  width: 20px;
-  height: 20px;
+  justify-content: center;
+  height: 42px;
   padding: 0;
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-}
-.mm-emgr__mini:hover:not(:disabled) {
-  border-color: var(--border);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
   color: var(--text);
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: border-color 0.1s ease, background 0.1s ease;
+}
+.mm-emgr__chip:hover {
   background: var(--fill-1, rgba(127, 127, 127, 0.12));
+  border-color: color-mix(in srgb, var(--accent, #2563eb) 45%, var(--border));
 }
-.mm-emgr__mini:disabled {
-  opacity: 0.25;
-  cursor: not-allowed;
+.mm-emgr__chip.is-selected {
+  border: 2px solid var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, var(--bg));
 }
-.mm-emgr__mini--del:hover:not(:disabled) {
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.4);
+.mm-emgr__chip-ico {
+  font-size: 20px;
+  line-height: 1;
+}
+.mm-emgr__confirm-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background: rgba(0, 0, 0, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.mm-emgr__confirm {
+  width: min(320px, 92%);
+  background: var(--bg-elev, var(--bg));
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--text) 18%, var(--border));
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mm-emgr__confirm-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.mm-emgr__confirm-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mm-emgr__confirm-ico {
+  font-size: 28px;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.mm-emgr__confirm-hint {
+  font-size: 12px;
+  color: var(--text-muted, var(--text-3, #6b7280));
+  line-height: 1.4;
+}
+.mm-emgr__confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 .mm-emgr__foot {
   display: flex;

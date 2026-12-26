@@ -1272,7 +1272,7 @@ pub async fn plugin_http_request(
     let bytes = read_response_capped(resp, MAX_HTTP_RESPONSE_BYTES)
         .await
         .map_err(scrub)?;
-    let body = String::from_utf8_lossy(&bytes).into_owned();
+    let body = scrub(String::from_utf8_lossy(&bytes).into_owned());
     Ok(PluginHttpResponse {
         status,
         ok,
