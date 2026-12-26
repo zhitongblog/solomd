@@ -1,0 +1,6 @@
+SoloMD v5.7.2 améliore le gestionnaire d’icônes de cartes mentales, ajoute le test de connexion OpenAPI et aligne la barre latérale :
+
+• Barre d’actions partagée : Les boutons individuels sont remplacés par une barre commune (Gauche / Droite / Supprimer) agissant sur l’icône sélectionnée tout en conservant la sélection.
+• Confirmation de suppression : Boîte de dialogue intégrée avant suppression avec Entrée/Espace, Échap, piège de focus Tab et protection IME/stockage externe.
+• Test de connexion OpenAPI : Nouveau bouton de test en lecture seule dans Réglages → Plugins et publication avec annulation, protection de concurrence et masquage des secrets dans les réponses HTTP.
+• Alignement de la barre latérale : Bouton de repli intégré à la ligne de recherche sous Windows/Linux et en-têtes alignés entre Espace virtuel et Dossiers.

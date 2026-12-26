@@ -1,0 +1,6 @@
+SoloMD v5.7.2 mejora el gestor de iconos de mapas mentales, añade prueba de conexión para plugins OpenAPI y alinea la barra lateral:
+
+• Barra de acciones compartida: Reemplaza los botones por icono por una barra única (Mover izquierda / derecha / Eliminar) que conserva la selección al mover.
+• Confirmación antes de eliminar: Diálogo de confirmación dentro del modal con Enter/Espacio, Escape, trampa de foco Tab y protección frente a IME o cambios externos.
+• Prueba de conexión OpenAPI: Nuevo botón de prueba de solo lectura en Ajustes → Plugins y publicación con cancelación, protección de concurrencia y ocultación de credenciales en respuestas HTTP.
+• Alineación de la barra lateral: Botón de plegado integrado en la fila de búsqueda en Windows/Linux y encabezados alineados entre Espacio virtual y Carpetas.
