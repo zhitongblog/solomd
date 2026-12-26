@@ -81,7 +81,7 @@ import {
   type EditorCommand,
 } from '../lib/editor-commands';
 import { CursorHistoryQueue } from '../lib/cursor-history';
-import { caretRowInfo, caretTopPx, caretPointPx, lastVisualRowStart, firstVisualRowEnd, measureLineHeights, offsetAtPoint, selectionBoxPx } from '../lib/textarea-metrics';
+import { caretRowInfo, caretTopPx, caretPointPx, lastVisualRowStart, firstVisualRowEnd, measureLineHeights, offsetAtPoint, selectionBoxPx, selectionClientRects } from '../lib/textarea-metrics';
 import {
   safeCursorLineBoundaryBackward,
   safeSelectLineBoundaryBackward,
@@ -176,6 +176,7 @@ import { useRenderDepsVersion } from '../composables/useRenderDepsVersion';
 import { attachCodeCopyButtons, setAllCodeBlocksFolded } from '../lib/code-copy';
 import { plantumlSvgUrl } from '../lib/plantuml';
 import { stableClickSelection } from '../lib/cm-stable-click';
+import { isPointInDomSelection, isPointInRects, isTextareaMirrorRange, reliableTextDragExtension } from '../lib/cm-text-drag';
 import { focusCodeMirrorWithoutScroll, preservePointerFocusScroll } from '../lib/cm-preserve-focus';
 import { cjkDoubleClickSelection } from '../lib/cm-cjk-dblclick';
 import { installSvgImageFallbacks, rewriteImageUrls } from '../lib/image-resolve';
@@ -3851,11 +3852,11 @@ function clearStrayDocumentSelection(keep: HTMLElement): void {
   try {
     const sel = window.getSelection?.();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-    const anchor = sel.anchorNode;
-    // A range anchored inside the field itself is the harmless mirror of the
-    // textarea's own selection; anything else is a page-level selection that
-    // shouldn't be there.
-    if (anchor && keep.contains(anchor) && anchor !== keep) return;
+    // Preserve ranges owned by `keep` itself or Chromium/WebView2's
+    // parent-anchored mirror of a `<textarea>` selection so native drag-out
+    // never loses the selection, while still stripping stray selections in
+    // other panes/blocks (#189/#210).
+    if (isTextareaMirrorRange(sel.getRangeAt(0), keep)) return;
     sel.removeAllRanges();
   } catch {
     /* getSelection unavailable — nothing to clear */
@@ -4620,6 +4621,14 @@ function plainDocOffsetAtPoint(x: number, y: number): { abs: number; block: numb
 let plainDrag: { abs: number; block: number; x: number; y: number; moved: boolean; gap: number | null } | null = null;
 let plainSwallowClick = false;
 
+function cancelPlainDrag() {
+  plainDrag = null;
+  window.removeEventListener('mousemove', onPlainDragMove);
+  window.removeEventListener('mouseup', onPlainDragEnd);
+  window.removeEventListener('dragstart', cancelPlainDrag, true);
+  window.removeEventListener('blur', cancelPlainDrag);
+}
+
 function onPlainLiveHostMouseDown(event: MouseEvent) {
   const host = plainLiveHost.value;
   if (!host || event.button !== 0) return;
@@ -4635,12 +4644,35 @@ function onPlainLiveHostMouseDown(event: MouseEvent) {
   if (maybeSelectPlainParagraph(event, clicks)) return;
   if (maybeExtendPlainSelectionByClick(event)) return;
   if (event.shiftKey || plainSelectAll.value) return;
+  // Pressing inside an existing selection (active textarea or rendered block
+  // text) may start a native cross-app text drag — do not arm multi-block
+  // range selection over it.
+  if (
+    target instanceof HTMLTextAreaElement &&
+    (target.selectionStart ?? 0) !== (target.selectionEnd ?? 0)
+  ) {
+    const selStart = Math.min(target.selectionStart ?? 0, target.selectionEnd ?? 0);
+    const selEnd = Math.max(target.selectionStart ?? 0, target.selectionEnd ?? 0);
+    let insideTextareaSel = false;
+    try {
+      const rects = selectionClientRects(target, target.value, selStart, selEnd);
+      insideTextareaSel = isPointInRects(rects, event.clientX, event.clientY, 2, 3);
+    } catch {
+      insideTextareaSel = false;
+    }
+    if (insideTextareaSel) return;
+  }
+  if (isPointInDomSelection(event.clientX, event.clientY, host)) {
+    return;
+  }
   const start = plainDocOffsetAtPoint(event.clientX, event.clientY);
   const onGap = target === host;
   if (start) {
     plainDrag = { ...start, x: event.clientX, y: event.clientY, moved: false, gap: onGap ? start.block : null };
     window.addEventListener('mousemove', onPlainDragMove);
     window.addEventListener('mouseup', onPlainDragEnd);
+    window.addEventListener('dragstart', cancelPlainDrag, true);
+    window.addEventListener('blur', cancelPlainDrag);
   }
   if (!onGap) return;
   // Keep the host from taking focus and the browser from starting a text
@@ -4659,10 +4691,8 @@ function onPlainDragMove(event: MouseEvent) {
 }
 
 function onPlainDragEnd(event: MouseEvent) {
-  window.removeEventListener('mousemove', onPlainDragMove);
-  window.removeEventListener('mouseup', onPlainDragEnd);
   const drag = plainDrag;
-  plainDrag = null;
+  cancelPlainDrag();
   if (!drag) return;
   if (!drag.moved) {
     if (drag.gap != null) {
@@ -6107,6 +6137,10 @@ function buildExtensions() {
         : [],
     ),
     sessionRestoreExtension(props.tab.id),
+    // Keep native cross-app drag-and-drop of selected text reliable across
+    // `drawSelection()` line-height padding and brisk drags without breaking
+    // stationary click-to-deselect.
+    reliableTextDragExtension(),
     // #167 — clicks during async widget renders (post tab-switch) must not
     // turn into phantom multi-line selections when the layout shifts.
     stableClickSelection(),
@@ -7490,8 +7524,7 @@ onBeforeUnmount(() => {
     clearTimeout(plainFindInputTimer);
     plainFindInputTimer = null;
   }
-  window.removeEventListener('mousemove', onPlainDragMove);
-  window.removeEventListener('mouseup', onPlainDragEnd);
+  cancelPlainDrag();
   cleanupRelayout?.();
   cleanupTransformCase?.();
   cleanupTransformCase = null;

@@ -258,7 +258,11 @@ function onFocusOut() {
     if (!props.host || !a || !props.host.contains(a) || focusInFindBar()) hide();
   }, 0);
 }
+function onWindowPointerCancelOrDragEnd() {
+  pointerDown = false;
+}
 function onWindowBlur() {
+  pointerDown = false;
   hide();
 }
 /** Back to the window with the selection still there: offer the bar again. */
@@ -283,6 +287,8 @@ function bind(host: HTMLElement | null) {
   host.addEventListener('focusout', onFocusOut, true);
   document.addEventListener('selectionchange', onDocSelectionChange);
   window.addEventListener('pointerup', onWindowPointerUp, true);
+  window.addEventListener('pointercancel', onWindowPointerCancelOrDragEnd, true);
+  window.addEventListener('dragend', onWindowPointerCancelOrDragEnd);
   window.addEventListener('blur', onWindowBlur);
   window.addEventListener('focus', onWindowFocus);
   window.addEventListener('resize', hide);
@@ -301,6 +307,8 @@ function unbind() {
   host.removeEventListener('focusout', onFocusOut, true);
   document.removeEventListener('selectionchange', onDocSelectionChange);
   window.removeEventListener('pointerup', onWindowPointerUp, true);
+  window.removeEventListener('pointercancel', onWindowPointerCancelOrDragEnd, true);
+  window.removeEventListener('dragend', onWindowPointerCancelOrDragEnd);
   window.removeEventListener('blur', onWindowBlur);
   window.removeEventListener('focus', onWindowFocus);
   window.removeEventListener('resize', hide);
