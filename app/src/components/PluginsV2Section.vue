@@ -1,0 +1,1054 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { useSettingsStore } from '../stores/settings';
+import { useToastsStore } from '../stores/toasts';
+import {
+  deletePluginSecret,
+  fetchPluginRegistry,
+  getCustomRegistryUrl,
+  getUnzooEndpoint,
+  getUnzooStatus,
+  installPluginFromFile,
+  installPluginFromUrl,
+  launchUnzooBrowser,
+  linkDevPluginDir,
+  listInstalledPluginsV2,
+  pluginHttpRequest,
+  readPluginEntry,
+  runSandboxedAsyncPlugin,
+  savePluginConfig,
+  setCustomRegistryUrl,
+  setPluginSecret,
+  setUnzooEndpoint,
+  uninstallPluginV2,
+  type InstalledPluginV2Info,
+  type PluginPublisherSpec,
+  type PluginRegistryEntry,
+  type UnzooStatus,
+} from '../lib/plugin-v2';
+
+const settings = useSettingsStore();
+const toasts = useToastsStore();
+const isZh = computed(() => (settings.language || '').startsWith('zh'));
+
+const installed = ref<InstalledPluginV2Info[]>([]);
+const loadingInstalled = ref(false);
+const expandedPluginId = ref<string | null>(null);
+const draftConfigs = ref<Record<string, Record<string, unknown>>>({});
+const draftSecrets = ref<Record<string, Record<string, string>>>({});
+const savingConfigId = ref<string | null>(null);
+const testingPluginId = ref<string | null>(null);
+const testResults = ref<Record<string, { ok: boolean; message: string }>>({});
+const testSeqById: Record<string, number> = {};
+let activeTestController: AbortController | null = null;
+
+const marketplaceOpen = ref(false);
+const loadingRegistry = ref(false);
+const registryEntries = ref<PluginRegistryEntry[]>([]);
+const registrySource = ref('');
+const registryError = ref('');
+const installingId = ref<string | null>(null);
+const batchInstallProgress = ref<{ done: number; total: number; currentName: string } | null>(null);
+const customRegistryInput = ref(getCustomRegistryUrl());
+
+const unzoo = ref<UnzooStatus | null>(null);
+const unzooEndpointInput = ref(getUnzooEndpoint());
+const checkingUnzoo = ref(false);
+
+let unmounted = false;
+let refreshSeq = 0;
+let unzooSeq = 0;
+let launchTimer: ReturnType<typeof setTimeout> | null = null;
+
+const isAppStoreRestricted = computed(
+  () => IS_APP_STORE_BUILD || Boolean(unzoo.value?.appStoreRestricted),
+);
+const canLaunchUnzoo = computed(
+  () => !isAppStoreRestricted.value && Boolean(unzoo.value) && !unzoo.value!.connected && Boolean(unzoo.value!.installedPath),
+);
+const canShowUnzooDownload = computed(
+  () => !isAppStoreRestricted.value && Boolean(unzoo.value) && !unzoo.value!.connected && !unzoo.value!.installedPath,
+);
+
+async function refreshInstalled() {
+  const seq = ++refreshSeq;
+  loadingInstalled.value = true;
+  try {
+    const list = await listInstalledPluginsV2();
+    if (unmounted || seq !== refreshSeq) return;
+    const nextDrafts: Record<string, Record<string, unknown>> = {};
+    const nextSecrets: Record<string, Record<string, string>> = { ...draftSecrets.value };
+    for (const pl of list) {
+      const id = pl.manifest.id;
+      const existingDraft = draftConfigs.value[id];
+      const merged: Record<string, unknown> = {};
+      for (const f of pl.manifest.config?.fields ?? []) {
+        if (f.type === 'secret') continue;
+        if (existingDraft && existingDraft[f.key] !== undefined && expandedPluginId.value === id) {
+          merged[f.key] = existingDraft[f.key];
+        } else {
+          merged[f.key] =
+            pl.configValues[f.key] !== undefined ? pl.configValues[f.key] : (f.default ?? '');
+        }
+      }
+      nextDrafts[id] = merged;
+      if (!nextSecrets[id]) nextSecrets[id] = {};
+    }
+    draftConfigs.value = nextDrafts;
+    draftSecrets.value = nextSecrets;
+    installed.value = list;
+  } catch (err) {
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (!unmounted && seq === refreshSeq) loadingInstalled.value = false;
+  }
+}
+
+async function refreshUnzoo() {
+  const seq = ++unzooSeq;
+  checkingUnzoo.value = true;
+  try {
+    setUnzooEndpoint(unzooEndpointInput.value);
+    const status = await getUnzooStatus(unzooEndpointInput.value);
+    if (unmounted || seq !== unzooSeq) return;
+    unzoo.value = status;
+  } catch (err) {
+    if (unmounted || seq !== unzooSeq) return;
+    unzoo.value = null;
+    toasts.error(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (!unmounted && seq === unzooSeq) checkingUnzoo.value = false;
+  }
+}
+
+async function handleLaunchUnzoo() {
+  try {
+    await launchUnzooBrowser();
+    toasts.info(isZh.value ? '正在启动 Unzoo Browser…' : 'Launching Unzoo Browser…');
+    if (launchTimer !== null) clearTimeout(launchTimer);
+    launchTimer = setTimeout(() => {
+      launchTimer = null;
+      if (!unmounted) void refreshUnzoo();
+    }, 3000);
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+let registrySeq = 0;
+
+async function loadMarketplace() {
+  if (batchInstallProgress.value !== null) return;
+  const seq = ++registrySeq;
+  marketplaceOpen.value = true;
+  loadingRegistry.value = true;
+  registryError.value = '';
+  try {
+    setCustomRegistryUrl(customRegistryInput.value);
+    const { index, sourceUrl } = await fetchPluginRegistry();
+    if (unmounted || seq !== registrySeq) return;
+    registryEntries.value = index.plugins;
+    registrySource.value = sourceUrl;
+  } catch (err) {
+    if (unmounted || seq !== registrySeq) return;
+    registryError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    if (!unmounted && seq === registrySeq) loadingRegistry.value = false;
+  }
+}
+
+const UNZOO_DOWNLOAD_URL = 'https://unzoo.ai/download?from=solomd';
+
+async function openUnzooDownload() {
+  if (isAppStoreRestricted.value) return;
+  try {
+    await openUrl(UNZOO_DOWNLOAD_URL);
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function handleInstallFromRegistry(entry: PluginRegistryEntry) {
+  if (installingId.value !== null || batchInstallProgress.value !== null) return;
+  installingId.value = entry.id;
+  try {
+    const info = await installPluginFromUrl(entry.downloadUrl, entry.sha256);
+    if (unmounted) return;
+    if (entry.requiresUnzoo && !unzoo.value?.connected && !unzoo.value?.appStoreRestricted) {
+      toasts.success(
+        isZh.value
+          ? `已安装 ${info.manifest.name}。安装或启动 Unzoo Browser 即可解锁自动填表与传图（不装也可走复制降级模式）。`
+          : `Installed ${info.manifest.name}. Install or launch Unzoo Browser to unlock auto-fill & image uploads (or use clipboard fallback).`,
+      );
+    } else {
+      toasts.success(
+        isZh.value
+          ? `已安装插件：${info.manifest.name} v${info.manifest.version}`
+          : `Installed ${info.manifest.name} v${info.manifest.version}`,
+      );
+    }
+    await refreshInstalled();
+  } catch (err) {
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (!unmounted) installingId.value = null;
+  }
+}
+
+const uninstalledRegistryEntries = computed(() =>
+  registryEntries.value.filter((entry) => installedVersionOf(entry.id) !== entry.version),
+);
+
+async function handleInstallAllFromRegistry() {
+  const targets = [...uninstalledRegistryEntries.value];
+  if (targets.length === 0 || installingId.value !== null || batchInstallProgress.value !== null) {
+    return;
+  }
+  let okCount = 0;
+  let failCount = 0;
+  let firstError = '';
+  let anyUnzoo = false;
+  batchInstallProgress.value = { done: 0, total: targets.length, currentName: targets[0].name };
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      if (unmounted) break;
+      const entry = targets[i];
+      batchInstallProgress.value = { done: i, total: targets.length, currentName: entry.name };
+      installingId.value = entry.id;
+      try {
+        await installPluginFromUrl(entry.downloadUrl, entry.sha256);
+        okCount += 1;
+        if (entry.requiresUnzoo) anyUnzoo = true;
+      } catch (err) {
+        failCount += 1;
+        if (!firstError) firstError = err instanceof Error ? err.message : String(err);
+        console.warn('[plugin-v2] batch install failed for', entry.id, err);
+      }
+    }
+    if (!unmounted) {
+      batchInstallProgress.value = { done: targets.length, total: targets.length, currentName: '' };
+      await refreshInstalled();
+      if (unmounted) return;
+      if (failCount === 0) {
+        toasts.success(
+          isZh.value
+            ? `已一键安装全部 ${okCount} 个官方插件！${anyUnzoo && !unzoo.value?.connected && !isAppStoreRestricted.value ? '（安装或启动 Unzoo Browser 即可解锁小红书/掘金/知乎等全自动填表）' : ''}`
+            : `Installed all ${okCount} official plugin(s)!`,
+        );
+      } else if (okCount === 0) {
+        toasts.error(
+          isZh.value
+            ? `批量安装失败（${failCount} 个）：${firstError || '请检查网络连接'}`
+            : `Batch install failed (${failCount}): ${firstError || 'Check network'}`,
+        );
+      } else {
+        toasts.info(
+          isZh.value
+            ? `批量安装完成：成功 ${okCount} 个，失败 ${failCount} 个`
+            : `Batch install complete: ${okCount} succeeded, ${failCount} failed`,
+        );
+      }
+    }
+  } finally {
+    if (!unmounted) {
+      installingId.value = null;
+      batchInstallProgress.value = null;
+    }
+  }
+}
+
+async function handleInstallFromArchive() {
+  const picked = await openDialog({
+    multiple: false,
+    directory: false,
+    filters: [{ name: 'SoloMD Plugin', extensions: ['solomd-plugin', 'zip'] }],
+  });
+  if (!picked || Array.isArray(picked)) return;
+  try {
+    const info = await installPluginFromFile(picked);
+    toasts.success(
+      isZh.value ? `已安装插件：${info.manifest.name}` : `Installed ${info.manifest.name}`,
+    );
+    await refreshInstalled();
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function handleLinkDevFolder() {
+  const picked = await openDialog({
+    multiple: false,
+    directory: true,
+  });
+  if (!picked || Array.isArray(picked)) return;
+  try {
+    const info = await linkDevPluginDir(picked);
+    toasts.success(
+      isZh.value
+        ? `已挂载本地开发插件：${info.manifest.name}`
+        : `Linked local dev plugin: ${info.manifest.name}`,
+    );
+    await refreshInstalled();
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function handleUninstall(pl: InstalledPluginV2Info) {
+  const prompt = isZh.value
+    ? `确定${pl.source === 'dev-link' ? '取消挂载' : '卸载'}插件「${pl.manifest.name}」并清除其保存的钥匙串密钥？`
+    : `${pl.source === 'dev-link' ? 'Unlink' : 'Uninstall'} "${pl.manifest.name}" and clear its stored Keychain secrets?`;
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(prompt)) {
+    return;
+  }
+  const pluginId = pl.manifest.id;
+  testSeqById[pluginId] = (testSeqById[pluginId] ?? 0) + 1;
+  if (testingPluginId.value === pluginId) {
+    activeTestController?.abort();
+    activeTestController = null;
+    testingPluginId.value = null;
+  }
+  try {
+    await uninstallPluginV2(pluginId);
+    if (expandedPluginId.value === pluginId) expandedPluginId.value = null;
+    if (pluginId in testResults.value) {
+      const next = { ...testResults.value };
+      delete next[pluginId];
+      testResults.value = next;
+    }
+    toasts.info(isZh.value ? '已卸载插件并清理密钥' : 'Plugin uninstalled and secrets cleared');
+    await refreshInstalled();
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function getTestableOpenApiPublisher(pl: InstalledPluginV2Info): PluginPublisherSpec | null {
+  return (
+    pl.manifest.publishers?.find(
+      (p) => p.transport === 'openapi' && p.supportsConnectionTest === true,
+    ) ?? null
+  );
+}
+
+async function persistPluginForm(pl: InstalledPluginV2Info): Promise<Record<string, unknown>> {
+  const id = pl.manifest.id;
+  const configSnapshot = { ...(draftConfigs.value[id] ?? {}) };
+  await savePluginConfig(id, configSnapshot);
+  const secretInputs = draftSecrets.value[id] ?? {};
+  for (const [key, val] of Object.entries(secretInputs)) {
+    if (val && val.trim()) {
+      await setPluginSecret(id, key, val.trim());
+      secretInputs[key] = '';
+    }
+  }
+  return configSnapshot;
+}
+
+async function handleSavePluginForm(pl: InstalledPluginV2Info) {
+  const id = pl.manifest.id;
+  if (savingConfigId.value === id || testingPluginId.value === id) return;
+  savingConfigId.value = id;
+  try {
+    await persistPluginForm(pl);
+    if (unmounted) return;
+    toasts.success(isZh.value ? '插件配置已保存（密钥已加密存入系统钥匙串）' : 'Plugin configuration saved');
+    await refreshInstalled();
+  } catch (err) {
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (!unmounted) savingConfigId.value = null;
+  }
+}
+
+async function handleTestPluginConnection(pl: InstalledPluginV2Info) {
+  const pub = getTestableOpenApiPublisher(pl);
+  if (!pub) return;
+  const id = pl.manifest.id;
+  if (testingPluginId.value !== null || savingConfigId.value === id) return;
+  const seq = (testSeqById[id] ?? 0) + 1;
+  testSeqById[id] = seq;
+  const controller = new AbortController();
+  activeTestController = controller;
+  testingPluginId.value = id;
+  try {
+    const configSnapshot = await persistPluginForm(pl);
+    if (unmounted || seq !== testSeqById[id]) return;
+    await refreshInstalled();
+    if (unmounted || seq !== testSeqById[id]) return;
+    const script = await readPluginEntry(id, pub.entry || 'main.js');
+    if (unmounted || seq !== testSeqById[id]) return;
+    const raw = (await runSandboxedAsyncPlugin(script, {
+      pluginId: id,
+      capabilities: pl.manifest.capabilities ?? [],
+      config: configSnapshot,
+      payload: {
+        mode: 'test',
+        title: '',
+        markdown: '',
+        html: '',
+        plainText: '',
+        tags: [],
+        assets: [],
+        publishMode: 'draft',
+      },
+      allowedAssetPaths: new Set<string>(),
+      timeoutMs: 15_000,
+      signal: controller.signal,
+      rpc: {
+        httpRequest: (req) => pluginHttpRequest({ ...req, pluginId: id }),
+        readAssetBase64: async () => {
+          throw new Error('Asset reads are disabled during connection tests');
+        },
+      },
+    })) as { success?: boolean; message?: string } | null;
+    if (unmounted || seq !== testSeqById[id]) return;
+    const ok = Boolean(raw && raw.success);
+    const message = String(
+      raw?.message ||
+        (ok
+          ? (isZh.value ? '连接测试成功' : 'Connection test succeeded')
+          : (isZh.value ? '连接测试失败' : 'Connection test failed')),
+    );
+    testResults.value = { ...testResults.value, [id]: { ok, message } };
+    if (ok) toasts.success(message);
+    else toasts.error(message);
+  } catch (err) {
+    if (unmounted || seq !== testSeqById[id] || controller.signal.aborted) return;
+    const message = err instanceof Error ? err.message : String(err);
+    testResults.value = { ...testResults.value, [id]: { ok: false, message } };
+    toasts.error(message);
+  } finally {
+    if (activeTestController === controller) {
+      activeTestController = null;
+    }
+    if (!unmounted && testingPluginId.value === id && seq === testSeqById[id]) {
+      testingPluginId.value = null;
+    }
+  }
+}
+
+async function handleClearSecret(pluginId: string, key: string) {
+  if (testingPluginId.value === pluginId || savingConfigId.value === pluginId) return;
+  try {
+    await deletePluginSecret(pluginId, key);
+    if (unmounted) return;
+    toasts.info(isZh.value ? '已清除密钥' : 'Secret cleared');
+    await refreshInstalled();
+  } catch (err) {
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+function openPublishModal() {
+  window.dispatchEvent(new CustomEvent('solomd:open-publish-modal'));
+}
+
+function installedVersionOf(id: string): string | null {
+  return installed.value.find((p) => p.manifest.id === id)?.manifest.version ?? null;
+}
+
+onMounted(() => {
+  void refreshInstalled();
+  void refreshUnzoo();
+});
+onBeforeUnmount(() => {
+  unmounted = true;
+  if (activeTestController) {
+    activeTestController.abort();
+    activeTestController = null;
+  }
+  if (launchTimer !== null) {
+    clearTimeout(launchTimer);
+    launchTimer = null;
+  }
+});
+</script>
+
+<template>
+  <section data-cat="plugins" class="pv2-section">
+    <h3 class="settings__group-title">
+      {{ isZh ? '插件生态 v2 与社交媒体发布（独立插件仓 + Unzoo 整合）' : 'Plugin Ecosystem v2 & Social Publishers (Standalone Registry + Unzoo)' }}
+    </h3>
+    <p class="setting-hint">
+      {{ isZh
+        ? '社交媒体发布器等外部插件独立托管于 zhitongblog/solomd-plugins（支持 SHA-256 校验、系统钥匙串密钥注入与域名白名单）。高风控平台（小红书/今日头条/知乎/掘金/番茄）可无缝对接本地 Unzoo Browser。'
+        : 'External plugins (including social/blog publishers) live in the standalone zhitongblog/solomd-plugins repository with SHA-256 verification, OS Keychain secret injection, domain allowlists, and optional local Unzoo Browser automation.' }}
+    </p>
+
+    <!-- Action bar -->
+    <div class="pv2-actions">
+      <button type="button" class="pv2-btn pv2-btn--primary" :disabled="batchInstallProgress !== null" @click="loadMarketplace">
+        {{ isZh ? '浏览在线插件市场' : 'Browse Plugin Marketplace' }}
+      </button>
+      <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleInstallFromArchive">
+        {{ isZh ? '安装本地 .solomd-plugin…' : 'Install .solomd-plugin…' }}
+      </button>
+      <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleLinkDevFolder">
+        {{ isZh ? '挂载本地开发目录…' : 'Link Local Dev Folder…' }}
+      </button>
+      <button type="button" class="pv2-btn" @click="openPublishModal">
+        {{ isZh ? '打开发布弹窗' : 'Open Publish Dialog' }}
+      </button>
+    </div>
+
+    <!-- Unzoo Browser integration box -->
+    <div class="pv2-card pv2-unzoo">
+      <div class="pv2-card__row">
+        <div class="pv2-status">
+          <span
+            class="pv2-dot"
+            :class="unzoo?.connected ? 'pv2-dot--ok' : unzoo?.installedPath ? 'pv2-dot--warn' : 'pv2-dot--idle'"
+          />
+          <strong>Unzoo Browser</strong>
+          <span class="pv2-muted">
+            <template v-if="unzoo?.connected">
+              {{ isZh ? `已连接 (${unzoo.version || 'v2'}) · ${unzoo.profiles.length} 个账号配置 · ${unzoo.plugins.length} 个原生插件` : `Connected (${unzoo.version || 'v2'}) · ${unzoo.profiles.length} profile(s) · ${unzoo.plugins.length} plugin(s)` }}
+            </template>
+            <template v-else-if="isAppStoreRestricted">
+              {{ isZh ? 'App Store 沙盒版仅支持 OpenAPI 类发布插件与剪贴板降级模式' : 'App Store edition supports OpenAPI publishers and clipboard fallback' }}
+            </template>
+            <template v-else-if="checkingUnzoo && !unzoo">
+              {{ isZh ? '正在检测本机 Unzoo Browser…' : 'Checking local Unzoo Browser…' }}
+            </template>
+            <template v-else-if="unzoo?.installedPath">
+              {{ isZh ? '已安装但未启动（启动后可解锁小红书 / 今日头条 / 知乎 / 掘金 / 番茄自动填表与传图）' : 'Installed but not running (launch to unlock Xiaohongshu / Toutiao / Zhihu / Juejin auto-fill)' }}
+            </template>
+            <template v-else-if="unzoo">
+              {{ isZh ? '未安装（小红书 / 今日头条 / 知乎 / 掘金 / 番茄全自动填表与传图推荐，可选）' : 'Not installed (optional companion browser for Xiaohongshu / Toutiao / Zhihu / Juejin auto-publish)' }}
+            </template>
+            <template v-else>
+              {{ isZh ? '无法连接本机 Unzoo 网关（点击「重新检测」重试）' : 'Unable to reach local Unzoo gateway (click Check to retry)' }}
+            </template>
+          </span>
+        </div>
+        <div class="pv2-inline-btns">
+          <button
+            v-if="canLaunchUnzoo"
+            type="button"
+            class="pv2-btn pv2-btn--primary"
+            @click="handleLaunchUnzoo"
+          >
+            {{ isZh ? '启动 Unzoo' : 'Launch Unzoo' }}
+          </button>
+          <button
+            v-if="canShowUnzooDownload"
+            type="button"
+            class="pv2-btn pv2-btn--primary"
+            @click="openUnzooDownload"
+          >
+            {{ isZh ? '免费下载 Unzoo Browser →' : 'Download Unzoo Browser →' }}
+          </button>
+          <button type="button" class="pv2-btn" :disabled="checkingUnzoo" @click="refreshUnzoo">
+            {{ checkingUnzoo ? '…' : (isZh ? '重新检测' : 'Check') }}
+          </button>
+        </div>
+      </div>
+
+      <!-- Why Unzoo explanation card (auto-expanded when Unzoo isn't installed; hidden on App Store) -->
+      <details
+        v-if="!isAppStoreRestricted && Boolean(unzoo)"
+        class="pv2-why-unzoo"
+        :open="canShowUnzooDownload"
+      >
+        <summary class="pv2-why-unzoo__summary">
+          {{ isZh ? '为什么需要 Unzoo Browser？（而不是内置浏览器或 Playwright）' : 'Why use Unzoo Browser? (instead of bundled Chromium or Playwright)' }}
+        </summary>
+        <ul class="pv2-why-unzoo__list">
+          <li>
+            <strong>{{ isZh ? '主流平台不开放 API' : 'No public posting APIs' }}：</strong>
+            {{ isZh
+              ? '小红书、知乎、今日头条、稀土掘金、番茄小说均未对个人开放官方发帖/传图 API，只能经由浏览器填表与传图。'
+              : 'Platforms like Xiaohongshu, Zhihu, Toutiao, Juejin, and Fanqie do not offer public personal publishing APIs and require real browser sessions.' }}
+          </li>
+          <li>
+            <strong>{{ isZh ? '保持 SoloMD 轻量纯净 (~8MB)' : 'Keeps SoloMD lightweight (~8MB)' }}：</strong>
+            {{ isZh
+              ? '不把 300MB+ 的 Chromium / Playwright 内核硬塞进 SoloMD，不发帖的用户零体积、零内存负担。'
+              : 'Avoids bundling a 300MB+ Chromium/Playwright runtime inside SoloMD so non-publishing writers pay zero bloat.' }}
+          </li>
+          <li>
+            <strong>{{ isZh ? '真实登录态 + 抗风控 + 多账号隔离' : 'Real sessions, anti-bot safety & multi-profiles' }}：</strong>
+            {{ isZh
+              ? 'Unzoo 是反检测 Chromium 浏览器，直接复用你正常的扫码登录态与 Human Mode 真人轨迹（SoloMD 不碰你的平台密码），比 Playwright 自动化脚本更稳、不易触发滑块或限流，还支持多账号 Profile 隔离。'
+              : 'Unzoo reuses your real logged-in browser profiles with Human Mode input (SoloMD never touches your platform passwords), avoiding headless automation bot flags and supporting isolated multi-account profiles.' }}
+          </li>
+          <li>
+            <strong>{{ isZh ? '完全可选，绝不强绑' : 'Completely optional' }}：</strong>
+            {{ isZh
+              ? '博客园 / 微信公众号 / WordPress 走官方 OpenAPI，无需 Unzoo；其他平台不装 Unzoo 也能一键「复制排版 + 打开网页」手动粘贴。'
+              : 'CNBlogs, WeChat MP, and WordPress work via official OpenAPI without Unzoo; other platforms still offer one-click copy + open-page fallback.' }}
+          </li>
+        </ul>
+      </details>
+
+      <div v-if="!isAppStoreRestricted" class="pv2-endpoint-row">
+        <span class="pv2-muted">{{ isZh ? '网关地址' : 'Gateway' }}</span>
+        <input
+          v-model="unzooEndpointInput"
+          type="text"
+          class="pv2-input"
+          placeholder="http://127.0.0.1:9399"
+          spellcheck="false"
+          @change="refreshUnzoo"
+        />
+      </div>
+    </div>
+
+    <!-- Online Marketplace drawer -->
+    <div v-if="marketplaceOpen" class="pv2-card">
+      <div class="pv2-card__row" style="margin-bottom: 8px;">
+        <strong>{{ isZh ? '在线插件市场' : 'Plugin Marketplace' }}</strong>
+        <div class="pv2-inline-btns">
+          <input
+            v-model="customRegistryInput"
+            type="text"
+            class="pv2-input"
+            style="width: 220px;"
+            :placeholder="isZh ? '自定义 registry.json 地址（可选）' : 'Custom registry.json URL (optional)'"
+            spellcheck="false"
+          />
+          <button type="button" class="pv2-btn" :disabled="loadingRegistry || batchInstallProgress !== null" @click="loadMarketplace">
+            ↻
+          </button>
+          <button type="button" class="pv2-btn" @click="marketplaceOpen = false">✕</button>
+        </div>
+      </div>
+      <p v-if="registrySource" class="pv2-muted" style="margin: 0 0 8px; font-size: 11px;">
+        {{ registrySource }}
+      </p>
+      <div v-if="loadingRegistry" class="pv2-muted">
+        {{ isZh ? '正在拉取插件目录…' : 'Fetching plugin registry…' }}
+      </div>
+      <div v-else-if="registryError" class="pv2-err">
+        {{ registryError }}
+      </div>
+      <div v-else class="pv2-list">
+        <div v-if="registryEntries.length > 1" class="pv2-batch-bar">
+          <span class="pv2-muted">
+            <template v-if="batchInstallProgress">
+              {{
+                batchInstallProgress.done >= batchInstallProgress.total
+                  ? (isZh ? `正在刷新已安装列表 (${batchInstallProgress.total}/${batchInstallProgress.total})…` : `Refreshing installed plugins (${batchInstallProgress.total}/${batchInstallProgress.total})…`)
+                  : isZh
+                    ? `正在批量安装 (${batchInstallProgress.done + 1}/${batchInstallProgress.total})：${batchInstallProgress.currentName}…`
+                    : `Installing (${batchInstallProgress.done + 1}/${batchInstallProgress.total}): ${batchInstallProgress.currentName}…`
+              }}
+            </template>
+            <template v-else-if="uninstalledRegistryEntries.length > 0">
+              {{
+                isZh
+                  ? `共 ${registryEntries.length} 个官方发布器，还有 ${uninstalledRegistryEntries.length} 个未安装/可更新`
+                  : `${registryEntries.length} official plugins (${uninstalledRegistryEntries.length} available to install/update)`
+              }}
+            </template>
+            <template v-else>
+              {{ isZh ? `全部 ${registryEntries.length} 个官方发布器均已是最新版本 ✓` : `All ${registryEntries.length} official plugins are up to date ✓` }}
+            </template>
+          </span>
+          <button
+            v-if="batchInstallProgress !== null || uninstalledRegistryEntries.length > 0"
+            type="button"
+            class="pv2-btn pv2-btn--primary"
+            :disabled="installingId !== null || batchInstallProgress !== null"
+            @click="handleInstallAllFromRegistry"
+          >
+            {{
+              batchInstallProgress
+                ? (isZh ? `安装中 (${batchInstallProgress.done}/${batchInstallProgress.total})…` : `Installing (${batchInstallProgress.done}/${batchInstallProgress.total})…`)
+                : (isZh ? `一键安装全部 (${uninstalledRegistryEntries.length})` : `Install All (${uninstalledRegistryEntries.length})`)
+            }}
+          </button>
+        </div>
+        <div v-for="entry in registryEntries" :key="entry.id" class="pv2-item">
+          <div class="pv2-item__info">
+            <div>
+              <strong>{{ entry.name }}</strong>
+              <span class="pv2-tag">v{{ entry.version }}</span>
+              <span v-if="entry.requiresUnzoo" class="pv2-tag pv2-tag--accent">Unzoo</span>
+            </div>
+            <p v-if="entry.description" class="pv2-desc">{{ entry.description }}</p>
+            <div v-if="entry.allowedDomains && entry.allowedDomains.length" class="pv2-caps">
+              <code v-for="d in entry.allowedDomains" :key="d">{{ d }}</code>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="pv2-btn pv2-btn--primary"
+            :disabled="installingId !== null"
+            @click="handleInstallFromRegistry(entry)"
+          >
+            {{
+              installingId === entry.id
+                ? (isZh ? '安装中…' : 'Installing…')
+                : installedVersionOf(entry.id) === entry.version
+                  ? (isZh ? '重装' : 'Reinstall')
+                  : installedVersionOf(entry.id)
+                    ? (isZh ? '更新' : 'Update')
+                    : (isZh ? '安装' : 'Install')
+            }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Installed v2 plugins -->
+    <div v-if="loadingInstalled" class="pv2-muted">
+      {{ isZh ? '正在加载已安装插件…' : 'Loading installed plugins…' }}
+    </div>
+    <div v-else-if="installed.length > 0" class="pv2-list" style="margin-top: 8px;">
+      <div v-for="pl in installed" :key="pl.manifest.id" class="pv2-card">
+        <div class="pv2-card__row">
+          <div class="pv2-item__info">
+            <div>
+              <strong>{{ pl.manifest.name }}</strong>
+              <span class="pv2-tag">v{{ pl.manifest.version }}</span>
+              <span v-if="pl.source === 'dev-link'" class="pv2-tag pv2-tag--accent">Dev Link</span>
+              <span v-if="pl.manifest.requiresUnzoo" class="pv2-tag">Unzoo</span>
+            </div>
+            <p v-if="pl.manifest.description" class="pv2-desc">{{ pl.manifest.description }}</p>
+            <div class="pv2-caps">
+              <code v-for="cap in pl.manifest.capabilities" :key="cap">{{ cap }}</code>
+              <code v-for="dom in pl.manifest.permissions.allowedDomains" :key="dom">🌐 {{ dom }}</code>
+            </div>
+          </div>
+          <div class="pv2-inline-btns">
+            <button
+              v-if="pl.manifest.config?.fields?.length"
+              type="button"
+              class="pv2-btn"
+              @click="expandedPluginId = expandedPluginId === pl.manifest.id ? null : pl.manifest.id"
+            >
+              {{ expandedPluginId === pl.manifest.id ? (isZh ? '收起配置' : 'Hide') : (isZh ? '配置' : 'Configure') }}
+            </button>
+            <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleUninstall(pl)">
+              {{ pl.source === 'dev-link' ? (isZh ? '取消挂载' : 'Unlink') : (isZh ? '卸载' : 'Uninstall') }}
+            </button>
+          </div>
+        </div>
+
+        <!-- Declarative config form -->
+        <div v-if="expandedPluginId === pl.manifest.id" class="pv2-form">
+          <div v-for="field in pl.manifest.config.fields" :key="field.key" class="pv2-form__field">
+            <label class="pv2-form__label">
+              {{ field.label }}
+              <span v-if="field.required" style="color: var(--danger, #ef4444);">*</span>
+              <span
+                v-if="field.type === 'secret' && pl.configuredSecrets.includes(field.key)"
+                class="pv2-tag"
+                style="margin-left: 6px;"
+              >
+                {{ isZh ? '已安全保存于钥匙串' : 'Saved in Keychain' }}
+              </span>
+            </label>
+
+            <div v-if="field.type === 'secret'" class="pv2-inline-btns">
+              <input
+                v-model="draftSecrets[pl.manifest.id][field.key]"
+                type="password"
+                class="pv2-input"
+                style="flex: 1;"
+                :placeholder="pl.configuredSecrets.includes(field.key) ? '••••••••（留空保持不变）' : (field.placeholder || '')"
+                autocomplete="off"
+              />
+              <button
+                v-if="pl.configuredSecrets.includes(field.key)"
+                type="button"
+                class="pv2-btn"
+                :disabled="testingPluginId === pl.manifest.id || savingConfigId === pl.manifest.id"
+                @click="handleClearSecret(pl.manifest.id, field.key)"
+              >
+                {{ isZh ? '清除' : 'Clear' }}
+              </button>
+            </div>
+
+            <label v-else-if="field.type === 'boolean'" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px;">
+              <input
+                v-model="draftConfigs[pl.manifest.id][field.key]"
+                type="checkbox"
+              />
+              <span>{{ field.description || field.label }}</span>
+            </label>
+
+            <select
+              v-else-if="field.type === 'select'"
+              v-model="draftConfigs[pl.manifest.id][field.key]"
+              class="pv2-input"
+            >
+              <option v-for="opt in field.options || []" :key="opt" :value="opt">{{ opt }}</option>
+            </select>
+
+            <textarea
+              v-else-if="field.type === 'textarea'"
+              v-model="(draftConfigs[pl.manifest.id][field.key] as string)"
+              rows="3"
+              class="pv2-input"
+              :placeholder="field.placeholder || ''"
+            />
+
+            <input
+              v-else
+              v-model="(draftConfigs[pl.manifest.id][field.key] as string)"
+              :type="field.type === 'number' ? 'number' : 'text'"
+              class="pv2-input"
+              :placeholder="field.placeholder || ''"
+              spellcheck="false"
+            />
+          </div>
+
+          <div class="pv2-form__actions">
+            <button
+              v-if="getTestableOpenApiPublisher(pl)"
+              type="button"
+              class="pv2-btn"
+              data-testid="plugin-test-btn"
+              :disabled="testingPluginId !== null || savingConfigId === pl.manifest.id"
+              @click="handleTestPluginConnection(pl)"
+            >
+              {{ testingPluginId === pl.manifest.id ? (isZh ? '测试中…' : 'Testing…') : (isZh ? '测试连接' : 'Test Connection') }}
+            </button>
+            <button
+              type="button"
+              class="pv2-btn pv2-btn--primary"
+              :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
+              @click="handleSavePluginForm(pl)"
+            >
+              {{ savingConfigId === pl.manifest.id ? (isZh ? '保存中…' : 'Saving…') : (isZh ? '保存配置' : 'Save Config') }}
+            </button>
+          </div>
+          <div
+            v-if="testResults[pl.manifest.id]"
+            class="pv2-test-result"
+            :class="testResults[pl.manifest.id].ok ? 'pv2-test-result--ok' : 'pv2-test-result--err'"
+            role="status"
+          >
+            <strong>{{ testResults[pl.manifest.id].ok ? (isZh ? '✓ 测试通过：' : '✓ Connected: ') : (isZh ? '✕ 测试失败：' : '✕ Failed: ') }}</strong>
+            <span>{{ testResults[pl.manifest.id].message }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.pv2-section {
+  gap: 8px;
+}
+.pv2-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pv2-btn {
+  font-size: 11.5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-elev, var(--bg));
+  color: var(--text);
+  cursor: pointer;
+}
+.pv2-btn:hover:not(:disabled) {
+  background: var(--fill-1);
+}
+.pv2-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg, #fff);
+}
+.pv2-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev, var(--bg));
+}
+.pv2-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pv2-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+.pv2-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.pv2-dot--ok {
+  background: #22c55e;
+}
+.pv2-dot--warn {
+  background: #f59e0b;
+}
+.pv2-dot--idle {
+  background: #94a3b8;
+}
+.pv2-why-unzoo {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--border);
+  background: var(--bg);
+  font-size: 12px;
+  color: var(--text-2);
+}
+.pv2-why-unzoo__summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  user-select: none;
+}
+.pv2-why-unzoo__list {
+  margin: 8px 0 2px;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1.5;
+}
+.pv2-why-unzoo__list strong {
+  color: var(--text);
+}
+.pv2-endpoint-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pv2-inline-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pv2-input {
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.pv2-muted {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.pv2-err {
+  color: var(--danger, #ef4444);
+  font-size: 12px;
+}
+.pv2-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pv2-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+}
+.pv2-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.pv2-item__info {
+  flex: 1;
+  min-width: 0;
+}
+.pv2-desc {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.pv2-tag {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.pv2-tag--accent {
+  border-color: var(--accent);
+  color: var(--accent-text, var(--accent));
+}
+.pv2-caps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+.pv2-caps code {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.pv2-form {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pv2-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pv2-form__label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.pv2-form__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.pv2-test-result {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.pv2-test-result--ok {
+  border: 1px solid color-mix(in srgb, #22c55e 45%, var(--border));
+  background: color-mix(in srgb, #22c55e 12%, var(--bg));
+  color: var(--text);
+}
+.pv2-test-result--err {
+  border: 1px solid color-mix(in srgb, #ef4444 45%, var(--border));
+  background: color-mix(in srgb, #ef4444 12%, var(--bg));
+  color: var(--text);
+}
+</style>

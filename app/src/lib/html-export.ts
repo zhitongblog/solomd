@@ -968,17 +968,18 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   :root {
     --solomd-content-max-width: ${resolvedMaxWidth};
     --accent-rule: var(--md-h1, var(--accent, #3d444d));
-    --link: var(--accent-text, var(--md-link, #0b5cad));
+    --link: var(--md-link, var(--accent-text, #0b5cad));
     --link-soft: #c9dcf0;
     --ink: var(--text, #1f2328);
     --ink-muted: var(--text-muted, #59636e);
     --rule: var(--border, #e4e6e9);
     --paper: var(--bg, #ffffff);
-    --code-bg: var(--fill-1, var(--md-code-bg, #f6f8fa));
+    --code-bg: var(--md-code-bg, var(--fill-1, #f6f8fa));
     --code-key: var(--syn-keyword, #cf222e);
     --row-alt: #f9fafb;
     --thead-bg: #f3f4f6;
-    --quote-bg: #f9fafb;
+    --quote-bg: var(--md-quote-bg, #f9fafb);
+    --quote-border: var(--md-quote-border, var(--md-h1, var(--accent, #3d444d)));
   }
   html, body { background: var(--paper); }
   body {
@@ -1020,7 +1021,8 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   }
   h3 { font-size: 1.25em; color: var(--md-h3, var(--ink)); }
   h4 { font-size: 1.05em; color: var(--md-h4, var(--ink)); }
-  h5, h6 { font-size: 1em; color: var(--md-h5, var(--ink-muted)); }
+  h5 { font-size: 1em; color: var(--md-h5, var(--ink-muted)); }
+  h6 { font-size: 1em; color: var(--md-h6, var(--ink-muted)); }
   p { margin: .9em 0; }
   a {
     color: var(--link);
@@ -1028,6 +1030,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     border-bottom: 1px solid var(--link-soft);
   }
   a:hover { border-bottom-color: var(--link); }
+  a.md-url { color: var(--md-url, var(--link)); }
   strong { color: var(--md-strong, var(--ink)); }
   em { color: var(--md-em, var(--ink)); }
   code {
@@ -1087,7 +1090,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   pre code .hljs-tag { color: var(--syn-variable, var(--code-key, #383a42)); }
   pre code .hljs-deletion { color: #d64545; }
   blockquote {
-    border-left: 4px solid var(--accent-rule);
+    border-left: 4px solid var(--quote-border);
     background: var(--quote-bg);
     margin: 1.4em 0;
     padding: .5em 1.2em;
@@ -1100,6 +1103,29 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   blockquote > :last-child { margin-bottom: 0; }
   blockquote ul, blockquote ol { padding-left: 1.5em; margin: .35em 0; }
   blockquote ul.contains-task-list { padding-left: 1.5em; }
+  blockquote.md-callout { font-style: normal; border-left-width: 3px; border-radius: 6px; padding: 10px 14px; color: var(--ink); }
+  blockquote.md-callout::before { display: block; font-weight: 600; font-size: .92em; margin-bottom: 4px; }
+  blockquote.md-callout--note { border-left-color: #316dca; background: color-mix(in srgb, #316dca 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--note::before { content: 'ℹ️ Note'; color: #316dca; }
+  blockquote.md-callout--tip { border-left-color: #347d39; background: color-mix(in srgb, #347d39 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--tip::before { content: '💡 Tip'; color: #347d39; }
+  blockquote.md-callout--important { border-left-color: #8256d0; background: color-mix(in srgb, #8256d0 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--important::before { content: '❗ Important'; color: #8256d0; }
+  blockquote.md-callout--warning { border-left-color: #a8750a; background: color-mix(in srgb, #a8750a 9%, var(--paper, #ffffff)); }
+  blockquote.md-callout--warning::before { content: '⚠️ Warning'; color: #a8750a; }
+  blockquote.md-callout--caution { border-left-color: #c93c37; background: color-mix(in srgb, #c93c37 8%, var(--paper, #ffffff)); }
+  blockquote.md-callout--caution::before { content: '🛑 Caution'; color: #c93c37; }
+  blockquote.md-callout--has-custom-title::before { display: none; }
+  .md-callout__custom-title { font-weight: 600; font-size: .92em; margin: 0 0 4px 0; }
+  mark { background: color-mix(in srgb, #f59e0b 28%, transparent); color: inherit; padding: .08em .28em; border-radius: 3px; }
+  kbd { font-family: var(--font-mono); font-size: .84em; padding: 1px 5px; border: 1px solid var(--rule); border-radius: 4px; background: var(--code-bg); }
+  dl { margin: 1em 0; }
+  dt { font-weight: 600; margin-top: .7em; }
+  dd { margin: .25em 0 .6em 1.6em; color: var(--ink-muted); }
+  .footnotes { margin-top: 2em; padding-top: 1em; border-top: 1px solid var(--rule); font-size: .9em; color: var(--ink-muted); }
+  .footnote-ref a, .footnote-backref { text-decoration: none; }
+  details { margin: .9em 0; padding: .6em 1em; border: 1px solid var(--rule); border-radius: 6px; background: var(--code-bg); }
+  details > summary { cursor: pointer; font-weight: 600; }
   ul, ol { padding-left: 1.8em; margin: .9em 0; }
   ul.contains-task-list { padding-left: 1.8em; }
   /* #767 — Suppress bullet dots on task-list items (both normal body & inside blockquotes),
@@ -1120,6 +1146,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     vertical-align: middle;
   }
   li { margin: .3em 0; }
+  li::marker { color: var(--md-list, var(--ink-muted)); }
   li > p { margin: .3em 0; }
   table {
     border-collapse: collapse;
@@ -1162,8 +1189,8 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   }
   .katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.5em 0; margin: 0.7em 0; }
   .katex:not(.katex-display .katex):has(.mfrac) { display: inline-block; margin: 0.2em 0; }
-  .mermaid-block, .plantuml-block { display: flex; justify-content: center; margin: 1.5em 0; }
-  .mermaid-block svg, .plantuml-block svg { max-width: 100%; height: auto; }
+  .mermaid-block, .plantuml-block, .whiteboard-block, .markmap-block, .excalidraw-block { display: flex; justify-content: center; margin: 1.5em 0; }
+  .mermaid-block svg, .plantuml-block svg, .whiteboard-block svg, .markmap-block svg, .excalidraw-block svg { max-width: 100%; height: auto; }
   .plantuml-block img { box-shadow: none; border-radius: 0; margin: 0; }
   pre.mermaid-error { color: #b42318; white-space: pre-wrap; }
   /* #454 — code block soft-wrap & line numbers in standalone HTML export */
@@ -1667,6 +1694,8 @@ figure,
 .mermaid-block,
 .plantuml-block,
 .whiteboard-block,
+.markmap-block,
+.excalidraw-block,
 .katex-display,
 .katex-display > .katex {
   text-align: ${a} !important;
@@ -1706,13 +1735,17 @@ body > img {
 .md-diagram,
 .mermaid-block,
 .plantuml-block,
-.whiteboard-block {
+.whiteboard-block,
+.markmap-block,
+.excalidraw-block {
   display: flex !important;
   justify-content: ${justify} !important;
 }
 .mermaid-block > svg,
 .plantuml-block > img,
-.whiteboard-block > svg {
+.whiteboard-block > svg,
+.markmap-block > svg,
+.excalidraw-block > svg {
   margin-left: ${mLeft} !important;
   margin-right: ${mRight} !important;
 }

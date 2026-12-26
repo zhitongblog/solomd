@@ -25,17 +25,30 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ACTIONS, providerById, type AIAction, type ProviderId } from '../lib/ai-providers';
+import { actionById, providerById, type AIAction, type ProviderId } from '../lib/ai-providers';
+import {
+  AI_SHORTCUTS_MAX,
+  aiRewriteCommandGroups,
+  deriveAiRewriteShortcutTitle,
+  flattenAiRewriteCommands,
+  type AiRewriteCommand,
+} from '../lib/ai-rewrite-shortcuts';
 import {
   AI_REWRITE_OPEN_EVENT,
   AI_REWRITE_ACCEPT_EVENT,
   AI_REWRITE_CANCEL_EVENT,
+  computeAiPopupPosition,
+  resolveAiPickerMnemonicKey,
+  type AIRewriteAnchorRect,
   type AIRewriteOpenDetail,
   type AIRewriteAcceptDetail,
 } from '../lib/cm-ai-rewrite';
 import { useI18n } from '../i18n';
+import { useSettingsStore } from '../stores/settings';
+import { stripReasoningBlocks } from '../lib/ai-assistant';
 
 const { t } = useI18n();
+const settingsStore = useSettingsStore();
 
 const props = defineProps<{
   /** Whether AI rewrite is enabled in settings. If false, we silently ignore opens. */
@@ -71,6 +84,52 @@ const streaming = ref(false);
 const streamingError = ref<string | null>(null);
 const requestId = ref<string | null>(null);
 const sentBanner = ref(false);
+
+// #884 — quick commands (自定义快捷命令) and the custom-prompt dialog state.
+const shortcutTitle = ref('');
+const selectedShortcutId = ref('');
+const shortcutList = computed(() => settingsStore.aiRewriteShortcuts || []);
+const pickerCommands = computed<AiRewriteCommand[]>(() =>
+  flattenAiRewriteCommands(aiRewriteCommandGroups(t, settingsStore.aiRewriteShortcuts)),
+);
+const showResult = computed(
+  () =>
+    !!action.value &&
+    (!action.value.custom || !!proposed.value || streaming.value || !!streamingError.value),
+);
+
+function chooseCommand(cmd: AiRewriteCommand): void {
+  if (cmd.kind === 'preset') {
+    const a = actionById(cmd.actionId);
+    if (a) void startAction(a);
+    return;
+  }
+  const custom = actionById('custom');
+  if (!custom) return;
+  action.value = custom;
+  if (cmd.kind === 'shortcut' && cmd.prompt) {
+    customPrompt.value = cmd.prompt;
+    if (cmd.autoStart) void startAction(custom);
+  }
+}
+
+function addShortcutFromPrompt(): void {
+  const prompt = customPrompt.value.trim();
+  if (!prompt) return;
+  const title = shortcutTitle.value.trim() || deriveAiRewriteShortcutTitle(prompt);
+  const added = settingsStore.addAiRewriteShortcut(title, prompt);
+  if (added) {
+    selectedShortcutId.value = added.id;
+    shortcutTitle.value = '';
+  }
+}
+
+function removeSelectedShortcut(): void {
+  const id = selectedShortcutId.value;
+  if (!id) return;
+  settingsStore.removeAiRewriteShortcut(id);
+  selectedShortcutId.value = '';
+}
 
 // #634 / #643 — Persist the 15 most-recent custom rewrite prompts.
 const PROMPT_HISTORY_KEY = 'solomd.aiRewritePromptHistory';
@@ -123,6 +182,53 @@ function removeHistoryPrompt(p: string): void {
 }
 
 const proposedRef = ref<HTMLDivElement | null>(null);
+const dialogRef = ref<HTMLDivElement | null>(null);
+
+// #920 — Anchor the AI rewrite dialog near the active selection (context-menu style).
+const anchorRect = ref<AIRewriteAnchorRect | null>(null);
+const popupPos = ref<{ left: number; top: number } | null>(null);
+
+function captureFallbackSelectionAnchor(): AIRewriteAnchorRect | null {
+  try {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const r = sel.getRangeAt(0).getBoundingClientRect();
+      if (r && (r.width > 0 || r.height > 0)) {
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null;
+}
+
+function updatePopupPosition(): void {
+  const anchor = anchorRect.value;
+  const el = dialogRef.value;
+  if (!anchor || !el) {
+    popupPos.value = null;
+    return;
+  }
+  const rect = el.getBoundingClientRect();
+  const width = rect.width || Math.min(720, window.innerWidth * 0.92);
+  const height = rect.height || 260;
+  popupPos.value = computeAiPopupPosition(
+    anchor,
+    { width, height },
+    { width: window.innerWidth, height: window.innerHeight },
+  );
+}
+
+const dialogStyle = computed<Record<string, string>>(() => {
+  if (!popupPos.value) return {} as Record<string, string>;
+  return {
+    position: 'fixed',
+    left: `${popupPos.value.left}px`,
+    top: `${popupPos.value.top}px`,
+    margin: '0',
+  };
+});
 
 /**
  * Local mirror of "does this provider have a key in keychain?". The
@@ -147,8 +253,12 @@ const needsKey = computed(
 
 async function refreshLiveHasKey(): Promise<void> {
   try {
+    const activeProf = settingsStore.aiActiveProfileId
+      ? settingsStore.aiSavedProfiles.find((p) => p.id === settingsStore.aiActiveProfileId) || null
+      : null;
     liveHasKey.value = await invoke<boolean>('ai_has_key', {
       provider: props.provider,
+      keySlot: activeProf?.keySlot || null,
     });
   } catch {
     liveHasKey.value = false;
@@ -167,35 +277,95 @@ function close(): void {
   cancelStream();
   open.value = false;
   range.value = null;
+  anchorRect.value = null;
+  popupPos.value = null;
   action.value = null;
   customPrompt.value = '';
+  shortcutTitle.value = '';
+  selectedShortcutId.value = '';
+  historyOpen.value = false;
   reset();
 }
 
 function onOpenEvent(ev: Event): void {
   const ce = ev as CustomEvent<AIRewriteOpenDetail>;
-  if (!ce.detail || !ce.detail.selection) return;
+  const detail = ce.detail;
+  if (!detail || !detail.selection) return;
   if (!props.enabled) return;
-  range.value = { ...ce.detail };
+  range.value = { selection: detail.selection, from: detail.from, to: detail.to };
+  anchorRect.value = detail.anchor ?? captureFallbackSelectionAnchor();
+  popupPos.value = null;
   action.value = null;
   customPrompt.value = '';
+  shortcutTitle.value = '';
+  selectedShortcutId.value = '';
+  historyOpen.value = false;
   reset();
   open.value = true;
-  // Authoritative key check now, in case the prop is stale.
-  void refreshLiveHasKey();
+  // #920 — Move focus out of the editor into the dialog immediately so a CJK
+  // IME cannot intercept picker access keys and leak text into the document.
+  void nextTick(() => {
+    updatePopupPosition();
+    if (!action.value) {
+      dialogRef.value?.focus({ preventScroll: true });
+    }
+  });
+  // Authoritative key check first — the prop can be stale right after the
+  // user adds a key in Settings, and auto-started commands check needsKey.
+  void (async () => {
+    await refreshLiveHasKey();
+    if (!open.value || !range.value) return;
+    if (detail.actionId && detail.actionId !== 'custom') {
+      const preset = actionById(detail.actionId);
+      if (preset && !preset.custom) void startAction(preset);
+      return;
+    }
+    if (detail.actionId === 'custom') {
+      const custom = actionById('custom');
+      if (!custom) return;
+      action.value = custom;
+      if (typeof detail.prompt === 'string') customPrompt.value = detail.prompt;
+      if (detail.autoStart && customPrompt.value.trim()) void startAction(custom);
+    }
+    // No actionId (plain shortcut / toolbar button): leave the command picker.
+  })();
 }
 
 function onKeydown(ev: KeyboardEvent): void {
   if (!open.value) return;
   if (ev.key === 'Escape') {
+    if (ev.isComposing || ev.keyCode === 229) return;
     ev.preventDefault();
     onReject();
+    return;
+  }
+  // #884 — Alt+Enter runs the custom prompt dialog's 改写 button.
+  if (ev.altKey && ev.key === 'Enter') {
+    if (action.value?.custom && !streaming.value && customPrompt.value.trim()) {
+      ev.preventDefault();
+      void startAction(action.value);
+    }
     return;
   }
   if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
     if (proposed.value && !streaming.value && !streamingError.value) {
       ev.preventDefault();
       onAccept();
+    }
+    return;
+  }
+  // #884 / #920 — shortcut → shortcut: with the command picker open, the
+  // access-key letter (R / S / X / E / Z / P / C / 1–9) runs the matching
+  // command, even when a CJK IME is active (`ev.key === 'Process'` / `keyCode === 229`).
+  if (!needsKey.value && !action.value && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    const key = resolveAiPickerMnemonicKey(ev);
+    if (key) {
+      const hit = pickerCommands.value.find((c) => c.mnemonic && c.mnemonic.toUpperCase() === key);
+      if (hit) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        chooseCommand(hit);
+      }
     }
   }
 }
@@ -261,7 +431,7 @@ async function startAction(a: AIAction): Promise<void> {
   });
   if (!range.value) {
     streamingError.value = 'No selection captured — close and re-select text.';
-    streaming.value = true;
+    streaming.value = false;
     sentBanner.value = false;
     action.value = a;
     return;
@@ -269,7 +439,7 @@ async function startAction(a: AIAction): Promise<void> {
   if (needsKey.value) {
     streamingError.value =
       `No API key found in keychain for "${props.provider}". Open AI Settings, paste your key, click Save & verify.`;
-    streaming.value = true;
+    streaming.value = false;
     sentBanner.value = false;
     action.value = a;
     return;
@@ -301,15 +471,20 @@ async function startAction(a: AIAction): Promise<void> {
   try {
     const userPrompt = a.custom ? customPrompt.value.trim() : a.user;
     const cfg = providerById(props.provider);
+    const activeProf = settingsStore.aiActiveProfileId
+      ? settingsStore.aiSavedProfiles.find((p) => p.id === settingsStore.aiActiveProfileId) || null
+      : null;
     const payload = {
       provider: props.provider,
-      api_format: cfg?.apiFormat || 'openai',
+      api_format: activeProf?.apiFormat || cfg?.apiFormat || 'openai',
       model: props.model || cfg?.defaultModel || '',
       system: a.system,
       user: userPrompt,
       selection: range.value.selection,
-      base_url: props.baseUrl || cfg?.defaultBaseUrl || null,
+      base_url: props.baseUrl || settingsStore.aiBaseUrls?.[props.provider] || cfg?.defaultBaseUrl || null,
       request_id: newRequestId,
+      key_slot: activeProf?.keySlot || null,
+      thinking_effort: settingsStore.aiThinkingEffort,
     };
     console.log('[ai] invoke ai_rewrite', payload);
     await invoke<string>('ai_rewrite', { request: payload });
@@ -346,7 +521,7 @@ function onAccept(): void {
   const detail: AIRewriteAcceptDetail = {
     from: range.value.from,
     to: range.value.to,
-    replacement: proposed.value,
+    replacement: stripReasoningBlocks(proposed.value) || proposed.value,
   };
   window.dispatchEvent(new CustomEvent(AI_REWRITE_ACCEPT_EVENT, { detail }));
   close();
@@ -377,16 +552,24 @@ watch(
   },
 );
 
+watch(
+  [() => action.value, () => showResult.value, () => needsKey.value],
+  () => {
+    if (!open.value) return;
+    void nextTick(() => updatePopupPosition());
+  },
+);
+
 onMounted(() => {
   window.addEventListener(AI_REWRITE_OPEN_EVENT, onOpenEvent as EventListener);
-  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', onKeydown, true);
   // Initial sync — keeps the gate truthful even before the first open.
   void refreshLiveHasKey();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener(AI_REWRITE_OPEN_EVENT, onOpenEvent as EventListener);
-  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
   cancelStream();
   unlistenChunk?.();
   unlistenDone?.();
@@ -396,8 +579,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="open" class="ai-overlay__backdrop" @click.self="onReject">
-    <div class="ai-overlay" role="dialog" aria-label="AI rewrite">
+  <div v-if="open" class="ai-overlay__backdrop" :class="{ 'ai-overlay__backdrop--anchored': !!popupPos }">
+    <div ref="dialogRef" class="ai-overlay" :style="dialogStyle" tabindex="-1" role="dialog" aria-label="AI rewrite">
       <header class="ai-overlay__head">
         <span class="ai-overlay__title">{{ t('ai.rewrite') }}</span>
         <button class="ai-overlay__close" @click="onReject" aria-label="Close">×</button>
@@ -411,28 +594,25 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- Action picker ------------------------------------------------ -->
-      <!-- #95 fix: previously this used `!customPrompt` in the condition,
-           which flipped to false the moment the user typed the FIRST
-           character into the textarea, hiding the picker (and the
-           textarea with it) and snapping straight to the streaming
-           view — so the rewrite kicked off with a one-character prompt
-           on every first keypress. The textarea only needs to disappear
-           once the rewrite has actually produced a `proposed` block to
-           display; until then keep the picker. -->
-      <div v-else-if="!action || (action.custom && !proposed)" class="ai-overlay__picker">
+      <!-- Command picker (#884) ---------------------------------------- -->
+      <div v-else-if="!action" class="ai-overlay__picker">
         <button
-          v-for="a in ACTIONS"
-          :key="a.id"
+          v-for="c in pickerCommands"
+          :key="c.commandId"
           class="ai-overlay__action"
-          :class="{ 'ai-overlay__action--active': action?.id === a.id }"
-          @click="startAction(a)"
+          :data-ai="c.commandId"
+          @click="chooseCommand(c)"
         >
-          {{ t(a.labelKey) }}
+          <span class="ai-overlay__action-label">{{ c.label }}</span>
+          <span v-if="c.mnemonic" class="ai-overlay__kbd">({{ c.mnemonic }})</span>
         </button>
-        <div v-if="action?.custom" class="ai-overlay__custom">
+      </div>
+
+      <!-- Custom prompt dialog (#884) ---------------------------------- -->
+      <div v-else-if="action.custom && !showResult" class="ai-overlay__picker">
+        <div class="ai-overlay__custom">
           <div class="ai-overlay__custom-head">
-            <label class="ai-overlay__label">{{ t('ai.customPrompt') }}</label>
+            <label class="ai-overlay__label">{{ t('ai.customPromptLabel') }}</label>
             <div class="ai-overlay__history-wrap">
               <button
                 type="button"
@@ -472,16 +652,73 @@ onBeforeUnmount(() => {
             class="ai-overlay__textarea"
             rows="3"
             :placeholder="t('ai.customPrompt')"
-            @keydown.meta.enter.prevent="action && startAction(action)"
-            @keydown.ctrl.enter.prevent="action && startAction(action)"
           ></textarea>
-          <button
-            class="ai-overlay__btn ai-overlay__btn--primary"
-            :disabled="!customPrompt.trim()"
-            @click="action && startAction(action)"
-          >
-            {{ t('ai.rewrite') }}
-          </button>
+          <div class="ai-overlay__custom-actions">
+            <button
+              type="button"
+              class="ai-overlay__btn ai-overlay__btn--primary"
+              data-action="run-custom"
+              :disabled="!customPrompt.trim() || streaming"
+              @click="startAction(action)"
+            >
+              {{ t('ai.rewrite') }}
+              <span class="ai-overlay__kbd">Alt+↵</span>
+            </button>
+          </div>
+          <div class="ai-overlay__shortcut-add">
+            <input
+              v-model="shortcutTitle"
+              type="text"
+              class="ai-overlay__input"
+              maxlength="60"
+              :placeholder="t('ai.shortcutTitle')"
+              @keydown.enter.prevent="addShortcutFromPrompt"
+            />
+            <button
+              type="button"
+              class="ai-overlay__btn"
+              data-action="add-shortcut"
+              :disabled="!customPrompt.trim() || shortcutList.length >= AI_SHORTCUTS_MAX"
+              @click="addShortcutFromPrompt"
+            >
+              {{ t('ai.addShortcut') }}
+            </button>
+          </div>
+          <div class="ai-overlay__shortcut-list-wrap">
+            <div class="ai-overlay__custom-head">
+              <label class="ai-overlay__label">
+                {{ t('ai.shortcutList') }} ({{ shortcutList.length }})
+              </label>
+              <button
+                type="button"
+                class="ai-overlay__btn ai-overlay__btn--small"
+                data-action="delete-shortcut"
+                :disabled="!selectedShortcutId"
+                @click="removeSelectedShortcut"
+              >
+                {{ t('ai.deleteShortcut') }}
+              </button>
+            </div>
+            <div v-if="shortcutList.length === 0" class="ai-overlay__shortcut-empty">
+              {{ t('ai.noShortcuts') }}
+            </div>
+            <div v-else class="ai-overlay__shortcut-list" role="listbox">
+              <button
+                v-for="s in shortcutList"
+                :key="s.id"
+                type="button"
+                class="ai-overlay__shortcut-item"
+                :class="{ 'ai-overlay__shortcut-item--active': selectedShortcutId === s.id }"
+                role="option"
+                :aria-selected="selectedShortcutId === s.id"
+                :title="s.prompt"
+                @click="selectedShortcutId = s.id"
+              >
+                <span class="ai-overlay__shortcut-name">{{ s.title }}</span>
+                <span class="ai-overlay__shortcut-prompt">{{ s.prompt }}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -559,9 +796,13 @@ onBeforeUnmount(() => {
   z-index: 1100;
   backdrop-filter: blur(3px);
 }
+.ai-overlay__backdrop--anchored {
+  background: rgba(0, 0, 0, 0.14);
+  backdrop-filter: none;
+}
 .ai-overlay {
   background: var(--bg-elev);
-  width: min(720px, 92vw);
+  width: min(560px, 92vw);
   max-height: 76vh;
   border-radius: 12px;
   border: 1px solid var(--border);
@@ -569,6 +810,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  outline: none;
 }
 .ai-overlay__head {
   display: flex;
@@ -610,6 +852,9 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 .ai-overlay__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 12px;
   border-radius: 6px;
   border: 1px solid var(--border);
@@ -647,6 +892,90 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
+}
+.ai-overlay__custom-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ai-overlay__shortcut-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ai-overlay__input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.ai-overlay__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.ai-overlay__shortcut-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.ai-overlay__shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+.ai-overlay__shortcut-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai-overlay__shortcut-item:hover {
+  background: var(--fill-1);
+}
+.ai-overlay__shortcut-item--active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.ai-overlay__shortcut-name {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.ai-overlay__shortcut-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+.ai-overlay__shortcut-empty {
+  padding: 6px 2px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.ai-overlay__btn--small {
+  padding: 3px 9px;
+  font-size: 11.5px;
 }
 
 .ai-overlay__custom-head {

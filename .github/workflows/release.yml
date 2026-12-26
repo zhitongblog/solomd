@@ -89,7 +89,8 @@ jobs:
             file \
             fuse \
             libfuse2 \
-            squashfs-tools
+            squashfs-tools \
+            zsync
 
       - name: Install frontend dependencies
         run: cd app && pnpm install --frozen-lockfile
@@ -266,8 +267,9 @@ jobs:
             exit 1
           fi
           bash scripts/fix-appimage-diricon.sh "${IMAGES[@]}"
+          bash scripts/appimage-update-metadata.sh "${IMAGES[@]}"
           for img in "${IMAGES[@]}"; do
-            gh release upload "${{ github.ref_name }}" "$img" --clobber
+            gh release upload "${{ github.ref_name }}" "$img" "$img.zsync" --clobber
           done
 
       - name: Pack solomd-mcp tarball (Linux)
@@ -506,7 +508,8 @@ jobs:
             file \
             fuse \
             libfuse2 \
-            squashfs-tools
+            squashfs-tools \
+            zsync
           sudo python3 -m pip install --upgrade cargo-zigbuild
           command -v cargo-zigbuild
           cargo-zigbuild --version

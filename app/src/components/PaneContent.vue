@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import Editor from './Editor.vue';
 import Preview from './Preview.vue';
+import Minimap from './Minimap.vue';
 import HtmlPreview from './HtmlPreview.vue';
+import ExcalidrawFileView from './ExcalidrawFileView.vue';
+import NoteMindmapView from './NoteMindmapView.vue';
 import { isHtmlTab, shouldShowHtmlEditor, shouldShowHtmlPreview } from '../lib/html-preview';
+import { isExcalidrawTab } from '../lib/excalidraw';
 import { useSettingsStore, clampSplitRatio, SPLIT_RATIO_MIN, SPLIT_RATIO_MAX } from '../stores/settings';
 import { useI18n } from '../i18n';
 import { useTilesStore } from '../stores/tiles';
@@ -35,15 +39,29 @@ const settings = useSettingsStore();
 const tiles = useTilesStore();
 const tabs = useTabsStore();
 const { t } = useI18n();
+const isZhLocale = computed(() => (settings.language || '').toLowerCase().startsWith('zh'));
 
 const editorRef = ref<InstanceType<typeof Editor> | null>(null);
 const previewRef = ref<InstanceType<typeof Preview> | null>(null);
+const mindmapRef = ref<InstanceType<typeof NoteMindmapView> | null>(null);
 
 const isHtml = computed(() => isHtmlTab(props.tab));
+const isExcalidraw = computed(() => isExcalidrawTab(props.tab));
+const showMindmap = computed(
+  () =>
+    props.tab?.language === 'markdown' &&
+    !isHtml.value &&
+    !isExcalidraw.value &&
+    settings.viewMode === 'mindmap',
+);
 
 const showEditor = computed(() => {
   if (isHtml.value) return shouldShowHtmlEditor(settings.viewMode);
-  return props.tab?.language !== 'markdown' || settings.viewMode !== 'preview';
+  if (isExcalidraw.value) return settings.viewMode === 'edit' || settings.viewMode === 'split';
+  return (
+    props.tab?.language !== 'markdown' ||
+    (settings.viewMode !== 'preview' && settings.viewMode !== 'mindmap')
+  );
 });
 // `liveEdit` mode is editor-only for Markdown: the inline-rendered markdown IS
 // the preview, so we don't show the separate Preview pane next to it.
@@ -51,10 +69,12 @@ const showEditor = computed(() => {
 // in `liveEdit`, `split`, `preview`, and `reading` modes (source-only in `edit`).
 const showPreview = computed(() => {
   if (isHtml.value) return shouldShowHtmlPreview(settings.viewMode);
+  if (isExcalidraw.value) return settings.viewMode !== 'edit';
   return (
     props.tab?.language === 'markdown' &&
     settings.viewMode !== 'edit' &&
-    settings.viewMode !== 'liveEdit'
+    settings.viewMode !== 'liveEdit' &&
+    settings.viewMode !== 'mindmap'
   );
 });
 
@@ -123,16 +143,64 @@ function onSelection(text: string) {
 
 let markScrollDriver: ((which: 'editor' | 'preview', ms?: number) => void) | null = null;
 
-function gotoLine(line: number, highlightQuery?: string) {
+interface HighlightOptions {
+  regex?: boolean;
+  caseSensitive?: boolean;
+}
+
+function gotoLine(line: number, highlightQuery?: string, highlightOpts?: HighlightOptions) {
+  if (showMindmap.value) {
+    mindmapRef.value?.scrollToLine(line);
+    return;
+  }
   if (settings.viewMode === 'preview' || settings.viewMode === 'reading') {
-    previewRef.value?.scrollToLine(line, highlightQuery);
+    previewRef.value?.scrollToLine(line, highlightQuery, highlightOpts);
   } else {
     markScrollDriver?.('editor', 400);
-    editorRef.value?.gotoLine(line, highlightQuery);
+    editorRef.value?.gotoLine(line, highlightQuery, highlightOpts);
     if (settings.viewMode === 'split') {
-      previewRef.value?.scrollToLine(line, highlightQuery);
+      previewRef.value?.scrollToLine(line, highlightQuery, highlightOpts);
     }
   }
+}
+
+let mindmapJumpSeq = 0;
+let mindmapJumpTimer: ReturnType<typeof setTimeout> | null = null;
+
+function cancelMindmapJump() {
+  mindmapJumpSeq += 1;
+  if (mindmapJumpTimer !== null) {
+    clearTimeout(mindmapJumpTimer);
+    mindmapJumpTimer = null;
+  }
+}
+
+function onMindmapJumpToLine(line: number) {
+  cancelMindmapJump();
+  const seq = ++mindmapJumpSeq;
+  const targetTabId = props.tab?.id;
+  const targetMode =
+    settings.lastNonMindmapViewMode === 'mindmap' ||
+    settings.lastNonMindmapViewMode === 'reading' ||
+    settings.lastNonMindmapViewMode === 'preview'
+      ? 'liveEdit'
+      : settings.lastNonMindmapViewMode;
+  settings.setViewMode(targetMode);
+  const runJump = (attempt = 0) => {
+    mindmapJumpTimer = null;
+    if (seq !== mindmapJumpSeq || props.tab?.id !== targetTabId) return;
+    if (!editorRef.value && attempt < 6) {
+      mindmapJumpTimer = setTimeout(() => runJump(attempt + 1), 30);
+      return;
+    }
+    // Editor.gotoLine already runs an rAF + 180ms settle pass to align the
+    // target line to viewport top after CodeMirror measures live blocks.
+    gotoLine(line);
+  };
+  void nextTick(() => {
+    if (seq !== mindmapJumpSeq || props.tab?.id !== targetTabId) return;
+    mindmapJumpTimer = setTimeout(() => runJump(0), 40);
+  });
 }
 
 // ---- #367 split divider ----
@@ -290,7 +358,6 @@ function onDividerKeydown(e: KeyboardEvent) {
 // ---- Pane-scoped scroll sync ----
 let syncEditorScroll: (() => void) | null = null;
 let syncPreviewScroll: (() => void) | null = null;
-let syncGuard = false;
 // Pane width changes (divider drag, sidebar resize, window resize) reflow both
 // panes, so the line <-> pixel mapping the last scroll established is stale.
 // Re-run the editor -> preview sync once per frame while the size changes.
@@ -369,10 +436,40 @@ function bindScrollSync() {
     }, ms);
   };
   markScrollDriver = markActive;
-  const releaseSyncGuard = () => {
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        syncGuard = false;
+  let syncGuardOwner: 'editor' | 'preview' | null = null;
+  let syncGuardSeq = 0;
+  let guardRaf1 = 0;
+  let guardRaf2 = 0;
+  let previewSettleSeq = 0;
+  let previewSettleRaf = 0;
+  let resizeRaf = 0;
+
+  const cancelGuardRafs = () => {
+    if (guardRaf1) {
+      cancelAnimationFrame(guardRaf1);
+      guardRaf1 = 0;
+    }
+    if (guardRaf2) {
+      cancelAnimationFrame(guardRaf2);
+      guardRaf2 = 0;
+    }
+  };
+  const cancelPreviewSettle = () => {
+    previewSettleSeq++;
+    if (previewSettleRaf) {
+      cancelAnimationFrame(previewSettleRaf);
+      previewSettleRaf = 0;
+    }
+  };
+  const armSyncGuard = (owner: 'editor' | 'preview') => {
+    syncGuardOwner = owner;
+    const seq = ++syncGuardSeq;
+    cancelGuardRafs();
+    guardRaf1 = requestAnimationFrame(() => {
+      guardRaf1 = 0;
+      guardRaf2 = requestAnimationFrame(() => {
+        guardRaf2 = 0;
+        if (seq === syncGuardSeq) syncGuardOwner = null;
       });
     });
   };
@@ -381,6 +478,7 @@ function bindScrollSync() {
     if ((e.type === 'pointerdown' || e.type === 'mousedown') && (e as MouseEvent).button === 0) {
       pointerHeldIn = 'editor';
     }
+    cancelPreviewSettle();
     markActive('editor');
   };
   const previewIntent = (e: Event) => {
@@ -406,7 +504,8 @@ function bindScrollSync() {
   window.addEventListener('blur', clearPointerHeld, { passive: true });
 
   const onEditorScroll = () => {
-    if (syncGuard || activePane === 'preview') return;
+    if (syncGuardOwner === 'preview' || activePane === 'preview') return;
+    cancelPreviewSettle();
     const cmRef = editorRef.value as any;
     // Fractional: 12.5 = halfway down source line 12 (soft wrap included).
     let currentLine: number | null = null;
@@ -421,9 +520,8 @@ function bindScrollSync() {
       const emax = editor.scrollHeight - editor.clientHeight;
       const pmax = preview.scrollHeight - preview.clientHeight;
       if (emax > 0 && pmax > 0) {
-        syncGuard = true;
+        armSyncGuard('editor');
         preview.scrollTop = (editor.scrollTop / emax) * pmax;
-        releaseSyncGuard();
       }
       return;
     }
@@ -434,7 +532,8 @@ function bindScrollSync() {
     // has scrolled between the two anchors' lines. Pixel fractions (rather
     // than source-line fractions) keep the panes level even when the blocks
     // between anchors have very different heights in each pane (tall wrapped
-    // paragraphs, images).
+    // paragraphs, images). Match the 8px top margin used by getViewLine() and
+    // onPreviewScroll() so both directions agree to <= 1px.
     let target = aTop;
     const b = previewLines.find((e, i) => i > idx && e.line > a.line);
     if (b && currentLine > a.line) {
@@ -442,21 +541,21 @@ function bindScrollSync() {
       const yA = cmRef?.lineTopY ? cmRef.lineTopY(a.line) : null;
       const yB = cmRef?.lineTopY ? cmRef.lineTopY(b.line) : null;
       if (yA != null && yB != null && yB > yA) {
-        t = Math.max(0, Math.min(1, (editor.scrollTop - yA) / (yB - yA)));
+        const edAnchorY = editor.scrollTop > 0 ? editor.scrollTop + 8 : editor.scrollTop;
+        t = Math.max(0, Math.min(1, (edAnchorY - yA) / (yB - yA)));
       } else {
         t = Math.min(1, (currentLine - a.line) / (b.line - a.line));
       }
       target = aTop + t * (b.el.getBoundingClientRect().top - aTop);
     }
-    syncGuard = true;
+    armSyncGuard('editor');
     preview.scrollTop += target - wrapRect.top - 8;
-    releaseSyncGuard();
   };
 
-  const onPreviewScroll = () => {
-    if (syncGuard || activePane === 'editor') return;
+  const syncEditorToCurrentPreview = (): boolean => {
     const cmRef = editorRef.value as any;
     const previewLines = getPreviewElementsByLine(preview);
+    if (!previewLines.length) return false;
     const wrapTop = preview.getBoundingClientRect().top + 8;
     // Bracket the viewport top between two anchors, take the pixel fraction
     // scrolled between them, and scroll the editor to the same fraction
@@ -485,34 +584,78 @@ function bindScrollSync() {
     }
     const yA = cmRef?.lineTopY ? cmRef.lineTopY(a.line) : null;
     const yB = b && cmRef?.lineTopY ? cmRef.lineTopY(b.line) : null;
-    syncGuard = true;
     if (yA != null && (t === 0 || (yB != null && yB > yA))) {
-      editor.scrollTop = Math.max(0, yA + (yB != null ? t * (yB - yA) : 0) - 8);
-    } else if (cmRef?.scrollToLine) {
-      cmRef.scrollToLine(targetLine);
+      const emax = Math.max(0, editor.scrollHeight - editor.clientHeight);
+      const desired = Math.min(emax, Math.max(0, yA + (yB != null ? t * (yB - yA) : 0) - 8));
+      if (Math.abs(desired - editor.scrollTop) <= 1.5) return false;
+      armSyncGuard('preview');
+      editor.scrollTop = desired;
+      return true;
     }
-    releaseSyncGuard();
+    if (cmRef?.scrollToLine) {
+      armSyncGuard('preview');
+      cmRef.scrollToLine(targetLine);
+      return true;
+    }
+    return false;
+  };
+
+  const onPreviewScroll = () => {
+    if (syncGuardOwner === 'editor' || activePane === 'editor') return;
+    const moved = syncEditorToCurrentPreview();
+    if (!moved) return;
+    // CodeMirror 6 estimates heights for unmeasured off-screen wrapped blocks
+    // until the viewport actually lands on them, so a jump into a new section
+    // can shift `lineTopY()` by 200-350px on the next measure frame. Run a
+    // bounded post-measure settle pass (max 3 frames, cancelled on unmount or
+    // newer scroll) so the editor converges to within ~1px.
+    const seq = ++previewSettleSeq;
+    if (previewSettleRaf) {
+      cancelAnimationFrame(previewSettleRaf);
+      previewSettleRaf = 0;
+    }
+    const settle = (remaining: number) => {
+      previewSettleRaf = requestAnimationFrame(() => {
+        previewSettleRaf = 0;
+        if (
+          seq !== previewSettleSeq ||
+          activePane === 'editor' ||
+          syncGuardOwner === 'editor' ||
+          !editor.isConnected ||
+          !preview.isConnected
+        ) {
+          return;
+        }
+        syncEditorToCurrentPreview();
+        // Always finish the remaining settle frames even if this frame didn't
+        // move: CodeMirror's scroll listener queues its measure rAF *after*
+        // ours, so CM's HeightMap shift often lands later in frame 1 and is
+        // only visible on frame 2.
+        if (remaining > 1) {
+          settle(remaining - 1);
+        }
+      });
+    };
+    settle(3);
   };
 
   editor.addEventListener('scroll', onEditorScroll, { passive: true });
   preview.addEventListener('scroll', onPreviewScroll, { passive: true });
 
   if (typeof ResizeObserver !== 'undefined') {
-    let raf = 0;
     let first = true;
     resizeObserver = new ResizeObserver(() => {
       // The initial callback fires on observe(); nothing has reflowed yet.
       if (first) { first = false; return; }
-      if (raf) return;
-      raf = requestAnimationFrame(() => {
-        raf = 0;
-        if (activePane) return;
+      if (resizeRaf) return;
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = 0;
+        if (activePane || !editor.isConnected || !preview.isConnected) return;
         // At the very top the anchor math lands on the first heading, not on
         // the preview's own top padding — keep both panes flush instead.
         if (editor.scrollTop <= 0) {
-          syncGuard = true;
+          armSyncGuard('editor');
           preview.scrollTop = 0;
-          releaseSyncGuard();
           return;
         }
         onEditorScroll();
@@ -522,6 +665,13 @@ function bindScrollSync() {
     resizeObserver.observe(preview);
   }
   syncEditorScroll = () => {
+    cancelGuardRafs();
+    cancelPreviewSettle();
+    if (resizeRaf) {
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf = 0;
+    }
+    syncGuardOwner = null;
     editor.removeEventListener('scroll', onEditorScroll);
     for (const ev of intentEvents) editor.removeEventListener(ev, editorIntent, true);
     window.removeEventListener('pointerup', clearPointerHeld);
@@ -530,6 +680,9 @@ function bindScrollSync() {
     window.removeEventListener('blur', clearPointerHeld);
   };
   syncPreviewScroll = () => {
+    cancelGuardRafs();
+    cancelPreviewSettle();
+    syncGuardOwner = null;
     preview.removeEventListener('scroll', onPreviewScroll);
     for (const ev of intentEvents) preview.removeEventListener(ev, previewIntent, true);
     if (activeTimer) clearTimeout(activeTimer);
@@ -551,9 +704,27 @@ function getCurrentViewportAnchor(paneEl: Element, fromMode: string): ViewportLi
     if (preview) {
       const list = getPreviewElementsByLine(preview);
       const wrapTop = preview.getBoundingClientRect().top;
-      for (const { line, el } of list) {
+      const viewH = preview.clientHeight || 600;
+      for (let i = 0; i < list.length; i++) {
+        const { line, el } = list[i];
         const r = el.getBoundingClientRect();
-        if (r.bottom >= wrapTop + 4) {
+        if (r.bottom >= wrapTop + 8) {
+          // #864 — When a tall block (image / HTML card) is mostly scrolled off
+          // the top and the very next tagged block sits cleanly inside the upper
+          // reading zone, anchor on that visible block instead of snapping back
+          // to the top of the partially scrolled-past tall block.
+          if (r.top < wrapTop - 24 && i + 1 < list.length) {
+            const next = list[i + 1];
+            const nr = next.el.getBoundingClientRect();
+            if (nr.top >= wrapTop && nr.top <= wrapTop + viewH * 0.38) {
+              return { line: next.line, offsetTop: Math.max(0, Math.round(nr.top - wrapTop)) };
+            }
+            if (next.line > line && r.height > 24) {
+              const frac = Math.max(0, Math.min(0.95, (wrapTop + 12 - r.top) / r.height));
+              const interpLine = Math.min(next.line - 1, Math.round(line + frac * (next.line - line)));
+              return { line: Math.max(line, interpLine), offsetTop: 12 };
+            }
+          }
           return { line, offsetTop: Math.max(0, Math.round(r.top - wrapTop)) };
         }
       }
@@ -711,8 +882,10 @@ onMounted(() => {
   window.addEventListener('solomd:outline-goto', onOutlineGotoEvent);
   window.addEventListener('solomd:anchor-goto', onAnchorGotoEvent);
   window.addEventListener('solomd:insert-markdown', onInsertMarkdownEvent);
+  window.addEventListener('solomd:script-editor-call', onScriptEditorCallEvent);
   window.addEventListener('solomd:insert-image-path', onInsertImagePathEvent);
   window.addEventListener('solomd:insert-image-url', onInsertImageUrlEvent);
+  window.addEventListener('solomd:insert-image-bytes', onInsertImageBytesEvent);
   window.addEventListener('solomd:upload-local-images', onUploadLocalImagesEvent);
   window.addEventListener('solomd:editor-find', onEditorFindEvent);
   window.addEventListener('solomd:preview-search', onPreviewSearchEvent);
@@ -722,6 +895,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelMindmapJump();
   if (mountRestoreTimer) {
     clearTimeout(mountRestoreTimer);
     mountRestoreTimer = null;
@@ -739,8 +913,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:outline-goto', onOutlineGotoEvent);
   window.removeEventListener('solomd:anchor-goto', onAnchorGotoEvent);
   window.removeEventListener('solomd:insert-markdown', onInsertMarkdownEvent);
+  window.removeEventListener('solomd:script-editor-call', onScriptEditorCallEvent);
   window.removeEventListener('solomd:insert-image-path', onInsertImagePathEvent);
   window.removeEventListener('solomd:insert-image-url', onInsertImageUrlEvent);
+  window.removeEventListener('solomd:insert-image-bytes', onInsertImageBytesEvent);
   window.removeEventListener('solomd:upload-local-images', onUploadLocalImagesEvent);
   window.removeEventListener('solomd:editor-find', onEditorFindEvent);
   window.removeEventListener('solomd:preview-search', onPreviewSearchEvent);
@@ -760,10 +936,22 @@ function onPreviewTopline(line: number) {
   }));
 }
 
+// #951 — Bidirectional Outline <-> NoteMindmap selection sync.
+function onMindmapSelectLine(line: number) {
+  if (!showMindmap.value || !isFocused.value) return;
+  window.dispatchEvent(new CustomEvent('solomd:mindmap-select-line', {
+    detail: { line, paneId: props.paneId },
+  }));
+}
+
 function onOutlineGotoEvent(e: Event) {
-  const { line, paneId, query } = (e as CustomEvent).detail;
+  const { line, paneId, query, regex, caseSensitive } = (e as CustomEvent).detail;
   if (paneId !== props.paneId) return;
-  gotoLine(line, typeof query === 'string' ? query : undefined);
+  gotoLine(
+    line,
+    typeof query === 'string' ? query : undefined,
+    regex || caseSensitive ? { regex: !!regex, caseSensitive: !!caseSensitive } : undefined,
+  );
 }
 
 /** #667 — Resolve `#anchor` intra-document heading/footnote links across
@@ -851,10 +1039,50 @@ function onAnchorGotoEvent(e: Event) {
 }
 
 function onInsertMarkdownEvent(e: Event) {
-  const { snippet, paneId } = (e as CustomEvent).detail;
-  if (paneId !== props.paneId) return;
-  const ed = editorRef.value as unknown as { insertMarkdown?: (s: string) => void } | null;
-  ed?.insertMarkdown?.(snippet);
+  const detail = (e as CustomEvent).detail ?? {};
+  const { snippet, paneId, mode, replaceFrom, replaceTo } = detail;
+  if (paneId && paneId !== props.paneId) return;
+  if (!paneId && !isFocused.value) return;
+  const ed = editorRef.value as unknown as {
+    insertMarkdown?: (s: string) => void;
+    applyAiEdit?: (p: {
+      snippet: string;
+      mode?: 'insert' | 'replace-selection' | 'replace-range' | 'replace-all' | 'append';
+      replaceFrom?: number;
+      replaceTo?: number;
+    }) => void;
+  } | null;
+  if (mode && mode !== 'insert' && ed?.applyAiEdit) {
+    ed.applyAiEdit({ snippet, mode, replaceFrom, replaceTo });
+  } else {
+    ed?.insertMarkdown?.(snippet);
+  }
+}
+
+// #888 — script snippet runtime asks the active editor to read/modify content.
+function onScriptEditorCallEvent(e: Event) {
+  const detail = ((e as CustomEvent).detail ?? {}) as {
+    id?: string;
+    paneId?: string;
+    method?: string;
+    args?: unknown;
+  };
+  const paneId = typeof detail.paneId === 'string' && detail.paneId ? detail.paneId : null;
+  if (paneId ? paneId !== props.paneId : !isFocused.value) return;
+  const id = String(detail.id ?? '');
+  if (!id) return;
+  let response: { id: string; ok: boolean; result?: unknown; error?: string };
+  try {
+    const ed = editorRef.value as unknown as {
+      scriptApi?: (method: string, args?: unknown) => unknown;
+    } | null;
+    if (!ed?.scriptApi) throw new Error('Editor is not ready');
+    const result = ed.scriptApi(String(detail.method ?? ''), detail.args);
+    response = { id, ok: true, result };
+  } catch (err) {
+    response = { id, ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+  window.dispatchEvent(new CustomEvent('solomd:script-editor-response', { detail: response }));
 }
 
 function onInsertImagePathEvent(e: Event) {
@@ -871,6 +1099,14 @@ function onInsertImageUrlEvent(e: Event) {
   ed?.insertImageUrl?.(url, alt || '');
 }
 
+function onInsertImageBytesEvent(e: Event) {
+  const detail = ((e as CustomEvent).detail ?? {}) as { bytes?: unknown; paneId?: string };
+  if (detail.paneId && detail.paneId !== props.paneId) return;
+  if (!(detail.bytes instanceof Uint8Array)) return;
+  const ed = editorRef.value as unknown as { insertDrawing?: (bytes: Uint8Array) => void } | null;
+  ed?.insertDrawing?.(detail.bytes);
+}
+
 function onUploadLocalImagesEvent(e: Event) {
   const { paneId } = (e as CustomEvent).detail;
   if (paneId !== props.paneId) return;
@@ -879,12 +1115,20 @@ function onUploadLocalImagesEvent(e: Event) {
 }
 
 function onEditorFindEvent(e: Event) {
-  const { paneId } = (e as CustomEvent).detail || {};
+  const detail = (e as CustomEvent).detail || {};
+  const { paneId, step } = detail;
   // No paneId → the focused pane handles it.
   if (paneId && paneId !== props.paneId) return;
   if (!paneId && !isFocused.value) return;
-  const ed = editorRef.value as unknown as { openFind?: (replace?: boolean) => void } | null;
-  ed?.openFind?.(!!(e as CustomEvent).detail?.replace);
+  const ed = editorRef.value as unknown as {
+    openFind?: (replace?: boolean) => void;
+    stepFind?: (dir: 1 | -1) => void;
+  } | null;
+  if (step === 1 || step === -1) {
+    ed?.stepFind?.(step);
+    return;
+  }
+  ed?.openFind?.(!!detail.replace);
 }
 
 /** Formula editor — same focused-pane routing as find. */
@@ -905,22 +1149,35 @@ function onEditTableEvent(e: Event) {
   ed?.openTableAtCursor?.();
 }
 
-/** Heading folding — same focused-pane routing as find (#fold). */
+/** Heading & code-block folding — same focused-pane routing as find (#fold). */
 function onFoldEvent(e: Event) {
   const { paneId, action, level } = (e as CustomEvent).detail || {};
   if (paneId && paneId !== props.paneId) return;
   if (!paneId && !isFocused.value) return;
+  const act = action || 'toggle';
   const ed = editorRef.value as unknown as {
     applyFold?: (a: string, l?: number) => void;
   } | null;
-  ed?.applyFold?.(action || 'toggle', level);
+  const pv = previewRef.value as unknown as {
+    applyFold?: (a: string, l?: number) => void;
+  } | null;
+  ed?.applyFold?.(act, level);
+  pv?.applyFold?.(act, level);
 }
 
 function onPreviewSearchEvent(e: Event) {
   if (settings.viewMode === 'reading') return;
-  const { paneId } = (e as CustomEvent).detail;
+  const { paneId, step } = (e as CustomEvent).detail || {};
   if (paneId !== props.paneId) return;
-  (previewRef.value as unknown as { openSearch?: () => void } | null)?.openSearch?.();
+  const pv = previewRef.value as unknown as {
+    openSearch?: () => void;
+    stepSearch?: (dir: 1 | -1) => void;
+  } | null;
+  if (step === 1 || step === -1) {
+    pv?.stepSearch?.(step);
+    return;
+  }
+  pv?.openSearch?.();
 }
 </script>
 
@@ -953,16 +1210,26 @@ function onPreviewSearchEvent(e: Event) {
         class="split-hover-band"
         :style="{ top: `${editorHoverBand.top}px`, height: `${editorHoverBand.height}px` }"
       />
-      <Editor
-        :key="editorImplementationKey"
-        ref="editorRef"
-        :tab="tab"
-        :focus-mode="settings.focusMode"
-        :typewriter-mode="settings.typewriterMode"
-        :spell-check="settings.spellCheck"
-        @cursor="onCursor"
-        @selection="onSelection"
-      />
+      <div class="editor-stage">
+        <Editor
+          :key="editorImplementationKey"
+          ref="editorRef"
+          :tab="tab"
+          :focus-mode="settings.focusMode"
+          :typewriter-mode="settings.typewriterMode"
+          :spell-check="settings.spellCheck"
+          @cursor="onCursor"
+          @selection="onSelection"
+        />
+        <Minimap
+          v-if="settings.showEditorMinimap"
+          variant="editor"
+          :text="tab.content"
+          scroller-selector=".cm-scroller, .plain-block-editor, .plain-editor"
+          :width="settings.minimapWidth"
+          :label="isZhLocale ? '文档缩略图（点击或拖动跳转，滚轮滚动）' : 'Document minimap (click or drag to jump, wheel to scroll)'"
+        />
+      </div>
     </div>
     <!-- #367 — draggable divider between editor and preview. -->
     <div
@@ -982,6 +1249,17 @@ function onPreviewSearchEvent(e: Event) {
       @keydown="onDividerKeydown"
     />
     <div
+      class="pane pane--mindmap"
+      v-if="showMindmap && tab"
+    >
+      <NoteMindmapView
+        ref="mindmapRef"
+        :tab="tab"
+        @jump-to-line="onMindmapJumpToLine"
+        @select-line="onMindmapSelectLine"
+      />
+    </div>
+    <div
       class="pane pane--preview"
       v-if="showPreview && tab"
       @pointermove="onPreviewPointerMove"
@@ -991,15 +1269,30 @@ function onPreviewSearchEvent(e: Event) {
         v-if="isHtml"
         :source="previewSource"
         :file-name="tab.fileName"
-      />
-      <Preview
-        v-else
-        ref="previewRef"
-        :source="previewSource"
         :file-path="tab.filePath"
-        :tab-id="tab.id"
-        @topline="onPreviewTopline"
       />
+      <ExcalidrawFileView
+        v-else-if="isExcalidraw"
+        :tab="tab"
+      />
+      <div v-else class="preview-stage">
+        <Preview
+          ref="previewRef"
+          :source="previewSource"
+          :file-path="tab.filePath"
+          :tab-id="tab.id"
+          @topline="onPreviewTopline"
+        />
+        <Minimap
+          v-if="settings.showPreviewMinimap"
+          variant="preview"
+          :text="previewSource"
+          scroller-selector=".preview-host"
+          content-selector=".preview-content"
+          :width="settings.minimapWidth"
+          :label="isZhLocale ? '预览缩略图（点击或拖动跳转，滚轮滚动）' : 'Preview minimap (click or drag to jump, wheel to scroll)'"
+        />
+      </div>
     </div>
   </div>
 </template>
@@ -1019,6 +1312,24 @@ function onPreviewSearchEvent(e: Event) {
   min-width: 0;
   height: 100%;
   position: relative;
+}
+/* #892 — editor/preview pane + optional minimap share the pane width. */
+.editor-stage,
+.preview-stage {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.editor-stage > :deep(.cm-host),
+.editor-stage > :deep(.plain-host),
+.preview-stage > :deep(.preview-host) {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  height: 100%;
 }
 .split-hover-band {
   position: absolute;

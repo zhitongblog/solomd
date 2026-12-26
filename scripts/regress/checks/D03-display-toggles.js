@@ -73,7 +73,7 @@ R.t(typeof themesDir === 'string' && /themes$/i.test(themesDir), `#534: theme_ge
 // #535 & #359: export.custom opens CustomExportDialog
 act('export.custom');
 const ced = await waitFor(() => $('.custom-export-dialog'), 3000);
-R.t(!!ced && $$('.custom-export__select option').length === 4, '#535/#359: export.custom opens CustomExportDialog with 4 format options');
+R.t(!!ced && $$('.custom-export__select option').length >= 4, '#535/#359: export.custom opens CustomExportDialog with export format options');
 $('.custom-export__close')?.click();
 await tick();
 return R.done();

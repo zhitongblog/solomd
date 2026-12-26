@@ -4,8 +4,12 @@ import { renderMarkdown } from '../lib/markdown';
 import { loadRenderDeps } from '../lib/render-deps';
 import {
   bindMermaidInteractions,
+  getMermaidRenderStyle,
+  isMermaidRenderStyle,
   renderMermaidCached,
+  setMermaidRenderStyle,
 } from '../lib/mermaid-lazy';
+import { SETTINGS_STORAGE_KEY } from '../stores/settings';
 import { themeFamily } from '../lib/themes';
 import type { Theme } from '../types';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -17,6 +21,7 @@ const TITLE_KEY = 'solomd:slideshow:title';
 const THEME_KEY = 'solomd:slideshow:theme';
 const SCALE_KEY = 'solomd:slideshow:scale';
 const SETTINGS_KEY = 'solomd:settings';
+const SETTINGS_V1_KEY = SETTINGS_STORAGE_KEY;
 
 const SCALE_MIN = 60;
 const SCALE_MAX = 180;
@@ -45,13 +50,34 @@ const idx = ref(0);
 const showHelp = ref(false);
 const title = ref('');
 
+/** Syncs persisted Mermaid style from localStorage; returns true if the active style changed. */
+function syncMermaidStyleFromStorage(): boolean {
+  try {
+    const raw = localStorage.getItem(SETTINGS_V1_KEY) || localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { mermaidStyle?: unknown };
+    if (isMermaidRenderStyle(parsed.mermaidStyle) && parsed.mermaidStyle !== getMermaidRenderStyle()) {
+      setMermaidRenderStyle(parsed.mermaidStyle);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 function readInitialThemeAndLang(): { theme: 'light' | 'dark'; isZh: boolean } {
   let appTheme: 'light' | 'dark' = 'dark';
   let isZh = false;
   try {
-    const rawSettings = localStorage.getItem(SETTINGS_KEY);
+    const rawSettings = localStorage.getItem(SETTINGS_V1_KEY) || localStorage.getItem(SETTINGS_KEY);
     if (rawSettings) {
-      const parsed = JSON.parse(rawSettings) as { theme?: Theme; language?: string };
+      const parsed = JSON.parse(rawSettings) as {
+        theme?: Theme;
+        language?: string;
+        mermaidStyle?: unknown;
+      };
+      if (isMermaidRenderStyle(parsed.mermaidStyle)) {
+        setMermaidRenderStyle(parsed.mermaidStyle);
+      }
       if (parsed.theme) appTheme = themeFamily(parsed.theme);
       if (parsed.language === 'zh') isZh = true;
     } else if (typeof navigator !== 'undefined' && /^zh/i.test(navigator.language || '')) {
@@ -274,7 +300,9 @@ function buildSection(meta: SlideMeta): HTMLElement {
  * (and re-render them cleanly when switching between light/dark slide themes).
  */
 async function renderSlideMermaid(root: HTMLElement): Promise<void> {
+  syncMermaidStyleFromStorage();
   const theme = slideTheme.value === 'dark' ? 'dark' : 'default';
+  const style = getMermaidRenderStyle();
   const codeBlocks = Array.from(
     root.querySelectorAll<HTMLElement>('pre > code.language-mermaid'),
   );
@@ -287,7 +315,8 @@ async function renderSlideMermaid(root: HTMLElement): Promise<void> {
     wrap.className = 'slide-mermaid-block';
     wrap.dataset.mermaidSource = source;
     wrap.dataset.mermaidTheme = theme;
-    const result = await renderMermaidCached(theme, source, { front: true });
+    wrap.dataset.mermaidStyle = style;
+    const result = await renderMermaidCached(theme, source, { front: true, style });
     if (result.svg) {
       wrap.innerHTML = result.svg;
       bindMermaidInteractions(wrap, result.bindFunctions);
@@ -301,14 +330,21 @@ async function renderSlideMermaid(root: HTMLElement): Promise<void> {
     root.querySelectorAll<HTMLElement>('.slide-mermaid-block[data-mermaid-source]'),
   );
   for (const wrap of existingBlocks) {
-    if (wrap.dataset.mermaidTheme === theme && wrap.querySelector('svg')) continue;
+    if (
+      wrap.dataset.mermaidTheme === theme &&
+      wrap.dataset.mermaidStyle === style &&
+      wrap.querySelector('svg')
+    ) {
+      continue;
+    }
     const source = wrap.dataset.mermaidSource || '';
     if (!source) continue;
-    const result = await renderMermaidCached(theme, source, { front: true });
+    const result = await renderMermaidCached(theme, source, { front: true, style });
     if (result.svg) {
       wrap.classList.remove('slide-mermaid-block--error');
       wrap.innerHTML = result.svg;
       wrap.dataset.mermaidTheme = theme;
+      wrap.dataset.mermaidStyle = style;
       bindMermaidInteractions(wrap, result.bindFunctions);
     } else {
       wrap.classList.add('slide-mermaid-block--error');
@@ -368,23 +404,39 @@ async function toggleFullscreen() {
   }
 }
 
+let exiting = false;
+let unmounted = false;
+
 async function exitShow() {
+  if (exiting) return;
+  exiting = true;
   try {
-    const win = getCurrentWindow();
-    if (await win.isFullscreen()) {
-      await win.setFullscreen(false);
-      await new Promise((r) => setTimeout(r, 350));
+    if (document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
     }
+    // #966 — Delegate fullscreen exit + destroy + main-window refocus to the
+    // single Rust coordinator in `runner.rs` (`CloseRequested` for slideshow
+    // windows) so Esc, HUD Exit, Cmd+W, and macOS red-button close never race
+    // or double-toggle AppKit fullscreen transitions.
+    const win = getCurrentWindow();
     await win.close();
   } catch (e) {
+    exiting = false;
     console.warn('slideshow exit failed', e);
   }
 }
 
 function onKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229 || exiting) return;
   // Reveal handles arrow keys / space / page-up/down natively. We only
   // need our own escape-hatch shortcuts: F (fullscreen), T (theme),
-  // +/-/0 (font size), Esc (exit), ? (help overlay).
+  // +/-/0 (font size), Esc / Cmd+W (exit), ? (help overlay).
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'w' || e.key === 'W') && !e.altKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    void exitShow();
+    return;
+  }
   if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     toggleFullscreen();
@@ -404,12 +456,21 @@ function onKey(e: KeyboardEvent) {
     e.preventDefault();
     showHelp.value = !showHelp.value;
   } else if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
     if (showHelp.value) {
       showHelp.value = false;
       return;
     }
-    e.preventDefault();
-    exitShow();
+    void exitShow();
+  }
+}
+
+/** Re-renders open Slideshow Mermaid blocks when settings change in the main window. */
+function onStorage(ev: StorageEvent): void {
+  if (ev.key && ev.key !== SETTINGS_V1_KEY && ev.key !== SETTINGS_KEY) return;
+  if (syncMermaidStyleFromStorage() && slidesRef.value) {
+    void renderSlideMermaid(slidesRef.value).catch(() => {});
   }
 }
 
@@ -465,18 +526,23 @@ onMounted(async () => {
     total.value = deck.getTotalSlides();
   }
 
-  window.addEventListener('keydown', onKey);
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('storage', onStorage);
 
   // Try to enter fullscreen on launch via Tauri.
   try {
     const win = getCurrentWindow();
     await new Promise((r) => setTimeout(r, 100));
-    await win.setFullscreen(true);
+    if (!exiting && !unmounted) {
+      await win.setFullscreen(true);
+    }
   } catch {}
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKey);
+  unmounted = true;
+  window.removeEventListener('keydown', onKey, true);
+  window.removeEventListener('storage', onStorage);
   try {
     deck?.destroy();
   } catch {}
@@ -524,6 +590,14 @@ onBeforeUnmount(() => {
             @click="zoomIn"
           >+</button>
         </div>
+        <button
+          type="button"
+          class="slide__btn"
+          :title="isZh ? '退出幻灯片 (Esc)' : 'Exit slideshow (Esc)'"
+          @click="exitShow"
+        >
+          {{ isZh ? '退出' : 'Exit' }}
+        </button>
       </div>
       <span class="slide__hint">
         {{ isZh ? 'T 主题 · +/- 字号 · F 全屏 · ? 帮助 · Esc 退出' : 'T theme · +/- zoom · F fullscreen · ? help · Esc exit' }}

@@ -1,0 +1,15 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import DocsShell from '../../components/DocsShell.astro';
+import Content from '../../docs-content/en/drawing-diagrams.astro';
+import { DOC_SEO } from '../../data/docs-seo';
+
+const lang = 'en' as const;
+const seo = DOC_SEO[lang]['drawing-diagrams'];
+---
+
+<Layout title={seo.title} description={seo.description} lang={lang}>
+  <DocsShell lang={lang} slug="drawing-diagrams">
+    <Content lang={lang} />
+  </DocsShell>
+</Layout>

@@ -1,0 +1,6 @@
+Novità in SoloMD 5.6.8:
+- Correzione salvataggio Mac App Store (#943): Risolto il salvataggio di singoli file in ~/Documents o ~/Downloads in ambiente sandbox scrivendo in sicurezza direttamente sul file autorizzato.
+- Ordine cartelle coerente nella sincronizzazione (#916): Risolte le differenze di ordinamento delle cartelle tra dispositivi dopo eliminazione e ricreazione in sincronizzazione cifrata.
+- Spaziatura lettere e font CJK classici: Nuovo cursore per la spaziatura (predefinito 0.02em; codice e formule a 0) e nuovi font CJK classici.
+- Colore del testo e barra di formattazione: Selettore colore testo adattivo per temi chiari/scuri; Annulla/Ripeti a sinistra e pedice/apice a destra.
+- Finestre strette: Menu compatto per la modalità vista a protezione delle schede e testo dell’editor sempre visibile sotto i 600px.

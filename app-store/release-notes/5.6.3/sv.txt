@@ -1,0 +1,7 @@
+Nyheter i SoloMD 5.6.3:
+- Tankekartvy för hela anteckningen: visa alla rubriker och listor i en anteckning som en interaktiv tankekarta vid sidan av Redigera, Delad, Förhandsgranskning och Läsning, med vikbara grenar, panorering och rammarkering, direktredigering utan förlust av frontmatter, tabeller, kod eller LaTeX, SVG/PNG-export och Gå till källkod.
+- WebDAV MOVE-namnbyte och stabil manuell sortering: namnbyten använder MOVE på servern utan att ladda upp oförändrade filer igen, med förkontroll och offlinestöd; snapshots behåller ordningen för borttagna och återskapade mappar.
+- Vikbart innehåll överallt: kodblock och H1–H6-rubriker kan vikas i Live Edit, plain-block-redigeraren och Förhandsgranskning/Läsning.
+- Automatisk skiljeteckenkonvertering vid inmatning (valfri): av som standard; hoppar över kod, formler, HTML, URL:er och Markdown-syntax.
+- Rendering-, LaTeX- och redigerarfixar: LaTeX-formler, tabeller i listor, callout-block, rullning, inklistring, kortkommandon, fetstil i tabeller, sökhopp, bildsökvägar, tldraw och Excalidraw PDF-skalning.
+- Gränssnittsputs: flikfält, verktygsfält, inställningar, sidofält och minikarta.

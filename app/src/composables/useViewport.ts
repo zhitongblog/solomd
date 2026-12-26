@@ -83,12 +83,11 @@ export function isNarrowViewport(): boolean {
 }
 
 /**
- * 5.0 §7 — a tablet held in portrait, or an unfolded foldable phone such as
- * iPhone Duo's inner display (669×951 pt portrait / 951×669 pt landscape):
- * wide enough for the desktop shell, too narrow for a persistent 260 px
- * sidebar beside the text. There the sidebar floats over the editor instead,
- * like iPad Notes. Touch only, so a desktop window dragged to the same width
- * keeps its sidebar in the layout.
+ * 5.0 §7 — a tablet held in portrait, an unfolded foldable phone such as
+ * iPhone Duo's inner display (669×951 pt portrait / 951×669 pt landscape), or
+ * a desktop window squeezed to 601–1023 px: wide enough for the desktop shell,
+ * too narrow for a persistent 260 px sidebar beside the text. There the
+ * sidebar floats over the editor instead, like iPad Notes.
  *
  * Excludes short landscape phone viewports (`min-height: 481px`), such as
  * iPhone Duo's folded outer display held sideways (678×466 pt), so
@@ -96,12 +95,11 @@ export function isNarrowViewport(): boolean {
  */
 const TABLET_OVERLAY_QUERY =
   `(min-width: ${NARROW_BREAKPOINT_PX + 1}px) and (max-width: 1023px) and ` +
-  `(min-height: ${SHORT_BREAKPOINT_PX + 1}px) and (pointer: coarse)`;
+  `(min-height: ${SHORT_BREAKPOINT_PX + 1}px)`;
 const tabletOverlay = ref(false);
 let tabletMql: MediaQueryList | null = null;
 function evaluateTablet(): void {
-  // DEV-only QA hook, like ?forcePlain: preview the iPad-portrait overlay in a
-  // mouse-driven browser, where `pointer: coarse` never matches.
+  // DEV-only QA hook, like ?forcePlain, to preview the overlay on demand.
   const forced =
     import.meta.env?.DEV && typeof location !== 'undefined' && location.search.includes('forceTabletOverlay');
   tabletOverlay.value = forced || (tabletMql?.matches ?? false);

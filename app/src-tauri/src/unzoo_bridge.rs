@@ -1,0 +1,1425 @@
+//! Unzoo Browser Bridge — Local Gateway Integration (`127.0.0.1:9399`).
+//!
+//! Security & Reliability Invariants:
+//! - Always builds `reqwest::Client` with `.no_proxy()` and `.redirect(Policy::none())`.
+//! - Status probes enforce a hard 4-second timeout.
+//! - `unzoo_run_plugin` and `unzoo_run_flow` require a valid installed `plugin_id`,
+//!   verify `unzoo:invoke`, `allowedUnzooPlugins`, and validate `flow.publish_url`
+//!   + every `navigate` step URL against `manifest.permissions.allowed_domains`.
+//! - Strict validation of `element_type` prevents JS injection; media uploads are
+//!   restricted to verified regular image files via `validate_upload_media_path`.
+//! - Total flow execution is bounded (max 64 steps, 240s deadline).
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use tauri::AppHandle;
+
+pub const DEFAULT_UNZOO_ENDPOINT: &str = "http://127.0.0.1:9399";
+const UNZOO_CLIENT_SLUG: &str = "solomd";
+const STATUS_TIMEOUT_SECS: u64 = 4;
+const MAX_UPLOAD_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_FLOW_STEPS: usize = 64;
+const MAX_FLOW_DEADLINE_SECS: u64 = 240;
+
+// ---------------------------------------------------------------------------
+// Data types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooProfileInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooPluginInfo {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooStatus {
+    pub connected: bool,
+    pub version: Option<String>,
+    pub endpoint: String,
+    pub installed_path: Option<String>,
+    pub app_store_restricted: bool,
+    pub profiles: Vec<UnzooProfileInfo>,
+    pub plugins: Vec<UnzooPluginInfo>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooFlowLoginCheck {
+    #[serde(default = "default_login_method")]
+    pub method: String,
+    #[serde(default)]
+    pub pattern: String,
+    #[serde(default)]
+    pub selector: Option<String>,
+    #[serde(default)]
+    pub message: Option<String>,
+    #[serde(default = "default_login_wait_secs")]
+    pub wait_seconds: u64,
+}
+
+fn default_login_method() -> String {
+    "url_contains".to_string()
+}
+
+fn default_login_wait_secs() -> u64 {
+    120
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooFlowStep {
+    pub name: String,
+    pub action: String,
+    #[serde(default)]
+    pub selector: Option<String>,
+    #[serde(default)]
+    pub fallback_selectors: Vec<String>,
+    #[serde(default)]
+    pub text: Option<String>,
+    #[serde(default)]
+    pub exclude_text: Vec<String>,
+    #[serde(default)]
+    pub element_type: Option<String>,
+    #[serde(default)]
+    pub field: Option<String>,
+    #[serde(default)]
+    pub max_length: Option<usize>,
+    #[serde(default)]
+    pub format: Option<String>, // "text" | "html" | "html_paragraphs"
+    #[serde(default)]
+    pub use_real_click: bool,
+    #[serde(default)]
+    pub wait_after: u64,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
+    pub confirm: bool,
+    #[serde(default)]
+    pub draft_only: bool,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooFlowSuccessCheck {
+    #[serde(default = "default_success_method")]
+    pub method: String,
+    #[serde(default)]
+    pub pattern: Option<String>,
+    #[serde(default)]
+    pub selector: Option<String>,
+    #[serde(default = "default_max_wait_secs")]
+    pub max_wait_seconds: u64,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+fn default_success_method() -> String {
+    "url_changed".to_string()
+}
+
+fn default_max_wait_secs() -> u64 {
+    8
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooFlowSpec {
+    pub name: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+    pub publish_url: String,
+    /// Optional plugin config key whose non-empty string value overrides `publish_url`
+    /// (still validated against `manifest.permissions.allowed_domains`).
+    #[serde(default)]
+    pub publish_url_config_key: Option<String>,
+    #[serde(default)]
+    pub login_check: Option<UnzooFlowLoginCheck>,
+    #[serde(default)]
+    pub steps: Vec<UnzooFlowStep>,
+    #[serde(default)]
+    pub success_check: Option<UnzooFlowSuccessCheck>,
+    #[serde(default)]
+    pub image_required: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooPublishPayload {
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub markdown: String,
+    #[serde(default)]
+    pub html: String,
+    #[serde(default)]
+    pub plain_text: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub images: Vec<String>,
+    #[serde(default)]
+    pub cover_image: Option<String>,
+    #[serde(default = "default_publish_mode")]
+    pub publish_mode: String,
+    #[serde(default)]
+    pub profile_path: Option<String>,
+    #[serde(default)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+
+fn default_publish_mode() -> String {
+    "draft".to_string()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooStepOutcome {
+    pub step: String,
+    pub status: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnzooRunResult {
+    pub success: bool,
+    pub status: String,
+    pub message: String,
+    pub url: Option<String>,
+    pub steps: Vec<UnzooStepOutcome>,
+    pub raw_data: Option<serde_json::Value>,
+}
+
+// ---------------------------------------------------------------------------
+// Endpoint, client & helper utilities
+// ---------------------------------------------------------------------------
+
+pub fn normalize_unzoo_endpoint(endpoint: Option<&str>) -> Result<String, String> {
+    let raw = endpoint
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_UNZOO_ENDPOINT)
+        .trim_end_matches('/');
+    let parsed = reqwest::Url::parse(raw).map_err(|e| format!("invalid Unzoo endpoint: {e}"))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("Unzoo endpoint must use http or https".into());
+    }
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    let is_local = host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]";
+    if !is_local && parsed.scheme() != "https" {
+        return Err("non-localhost Unzoo endpoints must use HTTPS".into());
+    }
+    Ok(raw.to_string())
+}
+
+fn build_unzoo_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| format!("unzoo http client: {e}"))
+}
+
+fn unzoo_api_key() -> Option<String> {
+    if let Ok(v) = std::env::var("UNZOO_API_KEY") {
+        if !v.trim().is_empty() {
+            return Some(v);
+        }
+    }
+    super::ai_keystore::read_key("unzoo-api-key")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+}
+
+async fn unzoo_api_get(
+    client: &reqwest::Client,
+    base: &str,
+    path: &str,
+) -> Result<serde_json::Value, String> {
+    let mut req = client
+        .get(format!("{base}{path}"))
+        .header("X-Unzoo-Client", UNZOO_CLIENT_SLUG);
+    if let Some(key) = unzoo_api_key() {
+        req = req
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("X-API-Key", key);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Unzoo GET {path} failed: {}", e.without_url()))?;
+    if !resp.status().is_success() {
+        return Err(format!("Unzoo GET {path} HTTP {}", resp.status()));
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Unzoo GET {path} invalid JSON: {e}"))
+}
+
+async fn unzoo_api_post(
+    client: &reqwest::Client,
+    base: &str,
+    path: &str,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let mut req = client
+        .post(format!("{base}{path}"))
+        .header("X-Unzoo-Client", UNZOO_CLIENT_SLUG)
+        .json(&body);
+    if let Some(key) = unzoo_api_key() {
+        req = req
+            .header(reqwest::header::AUTHORIZATION, format!("Bearer {key}"))
+            .header("X-API-Key", key);
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Unzoo POST {path} failed: {}", e.without_url()))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("Unzoo POST {path} HTTP {status}: {text}"));
+    }
+    resp.json::<serde_json::Value>()
+        .await
+        .map_err(|e| format!("Unzoo POST {path} invalid JSON: {e}"))
+}
+
+pub fn detect_unzoo_executable() -> Option<String> {
+    if let Ok(env_exe) = std::env::var("UNZOO_EXE") {
+        let p = Path::new(&env_exe);
+        if p.exists() {
+            return Some(env_exe);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        for candidate in ["/Applications/Unzoo Browser.app", "/Applications/Unzoo.app"] {
+            if Path::new(candidate).exists() {
+                return Some(candidate.to_string());
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            let user_app = Path::new(&home).join("Applications/Unzoo Browser.app");
+            if user_app.exists() {
+                return Some(user_app.to_string_lossy().to_string());
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut candidates = vec![
+            r"C:\Program Files\Unzoo Browser\unzoo.exe".to_string(),
+            r"C:\Program Files (x86)\Unzoo Browser\unzoo.exe".to_string(),
+        ];
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(format!(r"{local}\Unzoo Browser\unzoo.exe"));
+            candidates.push(format!(r"{local}\Programs\Unzoo Browser\unzoo.exe"));
+        }
+        for c in candidates {
+            if Path::new(&c).exists() {
+                return Some(c);
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for candidate in ["/usr/bin/unzoo", "/usr/local/bin/unzoo", "/opt/unzoo/unzoo"] {
+            if Path::new(candidate).exists() {
+                return Some(candidate.to_string());
+            }
+        }
+    }
+    None
+}
+
+pub fn validate_element_type(tag: &str) -> Result<String, String> {
+    let trimmed = tag.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return Err("invalid elementType".into());
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next().ok_or_else(|| "empty elementType".to_string())?;
+    if !first.is_ascii_alphabetic()
+        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '-')
+    {
+        return Err(format!("invalid elementType '{trimmed}'"));
+    }
+    Ok(trimmed.to_ascii_uppercase())
+}
+
+pub fn escape_js_single(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+pub fn escape_html_text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub fn format_contenteditable_html(value: &str, format: &str) -> String {
+    match format {
+        "html" => value.to_string(),
+        "html_paragraphs" => value
+            .split('\n')
+            .map(|line| {
+                if line.is_empty() {
+                    "<p><br></p>".to_string()
+                } else {
+                    format!("<p>{}</p>", escape_html_text(line))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => escape_html_text(value).replace('\n', "<br>"),
+    }
+}
+
+pub fn should_execute_step(step: &UnzooFlowStep, publish_mode: &str) -> bool {
+    let is_draft = publish_mode != "publish";
+    if is_draft && step.confirm {
+        return false;
+    }
+    if !is_draft && step.draft_only {
+        return false;
+    }
+    true
+}
+
+fn resolve_payload_field(payload: &UnzooPublishPayload, field: &str) -> String {
+    match field {
+        "title" => payload.title.clone(),
+        "summary" => payload.summary.clone(),
+        "markdown" => payload.markdown.clone(),
+        "html" => payload.html.clone(),
+        "content" | "plainText" | "plain_text" => {
+            if !payload.plain_text.is_empty() {
+                payload.plain_text.clone()
+            } else {
+                payload.markdown.clone()
+            }
+        }
+        "tags" => payload.tags.join(", "),
+        other => match payload.extra.get(other) {
+            Some(serde_json::Value::String(s)) => s.clone(),
+            Some(serde_json::Value::Null) | None => String::new(),
+            Some(v) => v.to_string(),
+        },
+    }
+}
+
+fn extract_eval_string(resp: &serde_json::Value) -> Option<String> {
+    let val = resp
+        .get("data")
+        .and_then(|d| d.get("result"))
+        .or_else(|| resp.get("result"))?;
+    match val {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Bool(b) => Some(b.to_string()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        serde_json::Value::Null => None,
+        other => Some(other.to_string()),
+    }
+}
+
+async fn unzoo_eval(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    js: &str,
+) -> Result<Option<String>, String> {
+    let mut body = serde_json::json!({ "expression": js });
+    if let Some(tid) = tab_id {
+        body["tab_id"] = serde_json::json!(tid);
+    }
+    let resp = unzoo_api_post(client, base, "/api/v1/evaluate", body).await?;
+    Ok(extract_eval_string(&resp))
+}
+
+async fn find_first_selector(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    step: &UnzooFlowStep,
+) -> Result<Option<String>, String> {
+    let mut candidates = Vec::new();
+    if let Some(ref s) = step.selector {
+        if !s.is_empty() {
+            candidates.push(s.clone());
+        }
+    }
+    candidates.extend(step.fallback_selectors.iter().cloned());
+    for sel in candidates {
+        let js = format!(
+            "document.querySelector('{}') ? 'found' : null",
+            escape_js_single(&sel)
+        );
+        if unzoo_eval(client, base, tab_id, &js).await?.as_deref() == Some("found") {
+            return Ok(Some(sel));
+        }
+    }
+    Ok(None)
+}
+
+// ---------------------------------------------------------------------------
+// Tauri Commands
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn unzoo_status(
+    app: AppHandle,
+    endpoint: Option<String>,
+) -> Result<UnzooStatus, String> {
+    super::ai_keystore::prime_config_dir(&app);
+    let base = normalize_unzoo_endpoint(endpoint.as_deref())?;
+    let installed_path = detect_unzoo_executable();
+
+    if super::app_build::IS_APP_STORE {
+        return Ok(UnzooStatus {
+            connected: false,
+            version: None,
+            endpoint: base,
+            installed_path: None,
+            app_store_restricted: true,
+            profiles: Vec::new(),
+            plugins: Vec::new(),
+            error: Some(
+                "Unzoo local browser integration is unavailable in the App Store sandboxed edition."
+                    .into(),
+            ),
+        });
+    }
+
+    let client = build_unzoo_client(STATUS_TIMEOUT_SECS)?;
+    let status_val = match unzoo_api_get(&client, &base, "/api/v1/status").await {
+        Ok(v) => v,
+        Err(err) => {
+            return Ok(UnzooStatus {
+                connected: false,
+                version: None,
+                endpoint: base,
+                installed_path,
+                app_store_restricted: false,
+                profiles: Vec::new(),
+                plugins: Vec::new(),
+                error: Some(err),
+            });
+        }
+    };
+
+    let data = status_val.get("data").unwrap_or(&status_val);
+    let version = data
+        .get("version")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let connected = data
+        .get("browser_connected")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+
+    let (profiles_res, plugins_res) = tokio::join!(
+        unzoo_api_get(&client, &base, "/api/v1/profiles"),
+        unzoo_api_get(&client, &base, "/api/v1/plugins"),
+    );
+
+    let mut profiles = Vec::new();
+    if let Ok(pv) = profiles_res {
+        let arr = pv
+            .get("data")
+            .and_then(|d| {
+                d.as_array()
+                    .or_else(|| d.get("profiles").and_then(|x| x.as_array()))
+            })
+            .or_else(|| pv.as_array());
+        if let Some(items) = arr {
+            for item in items {
+                let id = item
+                    .get("profile_id")
+                    .or_else(|| item.get("id"))
+                    .or_else(|| item.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("default")
+                    .to_string();
+                let name = item
+                    .get("name")
+                    .or_else(|| item.get("display_name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(&id)
+                    .to_string();
+                let path = item
+                    .get("path")
+                    .or_else(|| item.get("profile_path"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                profiles.push(UnzooProfileInfo { id, name, path });
+            }
+        }
+    }
+
+    let mut plugins = Vec::new();
+    if let Ok(plv) = plugins_res {
+        let arr = plv
+            .get("data")
+            .and_then(|d| {
+                d.as_array()
+                    .or_else(|| d.get("plugins").and_then(|x| x.as_array()))
+            })
+            .or_else(|| plv.as_array());
+        if let Some(items) = arr {
+            for item in items {
+                let Some(id) = item.get("id").and_then(|v| v.as_str()) else {
+                    continue;
+                };
+                let name = item
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(id)
+                    .to_string();
+                let version = item
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let description = item
+                    .get("description")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let enabled = item
+                    .get("enabled")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or_else(|| {
+                        item.get("state")
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.eq_ignore_ascii_case("enabled"))
+                            .unwrap_or(true)
+                    });
+                plugins.push(UnzooPluginInfo {
+                    id: id.to_string(),
+                    name,
+                    version,
+                    description,
+                    enabled,
+                });
+            }
+        }
+    }
+
+    Ok(UnzooStatus {
+        connected,
+        version,
+        endpoint: base,
+        installed_path,
+        app_store_restricted: false,
+        profiles,
+        plugins,
+        error: None,
+    })
+}
+
+#[tauri::command]
+pub fn unzoo_launch() -> Result<String, String> {
+    if super::app_build::IS_APP_STORE {
+        return super::app_build::app_store_disabled();
+    }
+    let exe = detect_unzoo_executable()
+        .ok_or_else(|| "Unzoo Browser is not installed on this machine".to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-a")
+            .arg(&exe)
+            .spawn()
+            .map_err(|e| format!("failed to launch Unzoo Browser: {e}"))?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        std::process::Command::new(&exe)
+            .spawn()
+            .map_err(|e| format!("failed to launch Unzoo Browser: {e}"))?;
+    }
+    Ok(exe)
+}
+
+/// Mode B1: Delegate publishing directly to an installed Unzoo native plugin,
+/// verifying `unzoo:invoke` and `allowedUnzooPlugins` from the SoloMD plugin manifest on disk.
+#[tauri::command]
+pub async fn unzoo_run_plugin(
+    app: AppHandle,
+    endpoint: Option<String>,
+    solomd_plugin_id: String,
+    unzoo_plugin_id: String,
+    input: serde_json::Value,
+) -> Result<UnzooRunResult, String> {
+    if super::app_build::IS_APP_STORE {
+        return super::app_build::app_store_disabled();
+    }
+    super::ai_keystore::prime_config_dir(&app);
+    let (_root, manifest) =
+        super::plugin_host::resolve_plugin_root_and_manifest(&app, &solomd_plugin_id)?;
+    if !manifest.capabilities.iter().any(|c| c == "unzoo:invoke") {
+        return Err(format!(
+            "capability denied: plugin '{}' does not declare 'unzoo:invoke'",
+            manifest.id
+        ));
+    }
+    super::plugin_host::validate_plugin_id(&unzoo_plugin_id)?;
+    if !manifest
+        .permissions
+        .allowed_unzoo_plugins
+        .iter()
+        .any(|p| p == &unzoo_plugin_id)
+    {
+        return Err(format!(
+            "permission denied: Unzoo plugin '{}' is not in allowedUnzooPlugins",
+            unzoo_plugin_id
+        ));
+    }
+
+    let base = normalize_unzoo_endpoint(endpoint.as_deref())?;
+    let client = build_unzoo_client(180)?;
+
+    let resp = unzoo_api_post(
+        &client,
+        &base,
+        &format!("/api/v1/plugins/{unzoo_plugin_id}/run"),
+        serde_json::json!({ "input": input }),
+    )
+    .await?;
+
+    let ok = resp
+        .get("success")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let data = resp.get("data").cloned();
+    let msg = resp
+        .get("error")
+        .or_else(|| data.as_ref().and_then(|d| d.get("message")))
+        .and_then(|v| v.as_str())
+        .unwrap_or(if ok {
+            "Unzoo plugin completed"
+        } else {
+            "Unzoo plugin returned an error"
+        })
+        .to_string();
+    let url = data
+        .as_ref()
+        .and_then(|d| d.get("url").or_else(|| d.get("draft_url")))
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let wanted_publish = input
+        .get("publish_mode")
+        .and_then(|v| v.as_str())
+        .map(|s| s == "立即发布" || s == "publish")
+        .unwrap_or(false);
+
+    Ok(UnzooRunResult {
+        success: ok,
+        status: if !ok {
+            "failed".into()
+        } else if wanted_publish {
+            "published".into()
+        } else {
+            "draft_ready".into()
+        },
+        message: msg,
+        url,
+        steps: vec![UnzooStepOutcome {
+            step: format!("unzoo-plugin:{unzoo_plugin_id}"),
+            status: if ok { "ok".into() } else { "failed".into() },
+            detail: None,
+        }],
+        raw_data: data,
+    })
+}
+
+/// Mode B2: Execute a declarative JSON publish flow over Unzoo Browser's REST API,
+/// enforcing `unzoo:invoke`, `allowedDomains` on every URL, step caps, and overall deadline.
+#[tauri::command]
+pub async fn unzoo_run_flow(
+    app: AppHandle,
+    endpoint: Option<String>,
+    solomd_plugin_id: String,
+    flow: UnzooFlowSpec,
+    payload: UnzooPublishPayload,
+) -> Result<UnzooRunResult, String> {
+    if super::app_build::IS_APP_STORE {
+        return super::app_build::app_store_disabled();
+    }
+    super::ai_keystore::prime_config_dir(&app);
+    let (_root, manifest) =
+        super::plugin_host::resolve_plugin_root_and_manifest(&app, &solomd_plugin_id)?;
+    if !manifest.capabilities.iter().any(|c| c == "unzoo:invoke") {
+        return Err(format!(
+            "capability denied: plugin '{}' does not declare 'unzoo:invoke'",
+            manifest.id
+        ));
+    }
+    if flow.steps.len() > MAX_FLOW_STEPS {
+        return Err(format!("flow exceeds maximum of {MAX_FLOW_STEPS} steps"));
+    }
+
+    // Resolve optional config override for publish_url (e.g. Fanqie writerUrl).
+    let effective_publish_url = flow
+        .publish_url_config_key
+        .as_deref()
+        .and_then(|k| payload.extra.get(k))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&flow.publish_url)
+        .to_string();
+
+    // Enforce manifest allowedDomains on publish_url AND every navigate step URL!
+    super::plugin_host::validate_http_target(
+        &effective_publish_url,
+        &manifest.permissions.allowed_domains,
+    )?;
+    for step in &flow.steps {
+        if step.action == "navigate" {
+            let step_url = step
+                .url
+                .as_deref()
+                .ok_or_else(|| format!("navigate step '{}' missing url", step.name))?;
+            super::plugin_host::validate_http_target(
+                step_url,
+                &manifest.permissions.allowed_domains,
+            )?;
+        }
+        if let Some(ref et) = step.element_type {
+            if !et.trim().is_empty() {
+                validate_element_type(et)?;
+            }
+        }
+    }
+
+    let base = normalize_unzoo_endpoint(endpoint.as_deref())?;
+    let client = build_unzoo_client(30)?;
+    let deadline = Instant::now() + Duration::from_secs(MAX_FLOW_DEADLINE_SECS);
+    let mut outcomes: Vec<UnzooStepOutcome> = Vec::new();
+
+    if flow.image_required && payload.images.is_empty() {
+        return Ok(UnzooRunResult {
+            success: false,
+            status: "failed".into(),
+            message: format!(
+                "{} requires at least one image attached to the note.",
+                flow.display_name.as_deref().unwrap_or(&flow.name)
+            ),
+            url: None,
+            steps: outcomes,
+            raw_data: None,
+        });
+    }
+
+    // 1. Optional profile launch (multi-account isolation).
+    if let Some(ref profile_path) = payload.profile_path {
+        if !profile_path.trim().is_empty() {
+            let _ = unzoo_api_post(
+                &client,
+                &base,
+                "/api/v1/profiles/launch",
+                serde_json::json!({ "profile_path": profile_path }),
+            )
+            .await;
+            tokio::time::sleep(Duration::from_millis(800)).await;
+        }
+    }
+
+    // 2. Open a fresh tab at the platform publish URL.
+    let tab_resp = unzoo_api_post(
+        &client,
+        &base,
+        "/api/v1/tabs/create",
+        serde_json::json!({ "url": effective_publish_url }),
+    )
+    .await?;
+    let tab_id = tab_resp
+        .get("data")
+        .and_then(|d| d.get("tab_id"))
+        .and_then(|v| v.as_i64());
+    outcomes.push(UnzooStepOutcome {
+        step: "navigate".into(),
+        status: "ok".into(),
+        detail: Some(effective_publish_url.clone()),
+    });
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+
+    // 3. Login check with interactive user-banner wait.
+    if let Some(ref lc) = flow.login_check {
+        let mut logged_in = check_logged_in(&client, &base, tab_id, lc).await?;
+        if !logged_in {
+            let notice = lc
+                .message
+                .as_deref()
+                .unwrap_or("SoloMD + Unzoo: 请先在当前页面登录账号，登录成功后将自动继续填充草稿...");
+            let banner_js = format!(
+                "(function(){{if(document.getElementById('solomd-unzoo-login-banner'))return 'shown';var d=document.createElement('div');d.id='solomd-unzoo-login-banner';d.style.cssText='position:fixed;top:0;left:0;right:0;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;text-align:center;padding:12px 16px;font-size:14px;font-weight:600;z-index:2147483647;font-family:system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,0.2)';d.textContent='{}';document.body&&document.body.prepend(d);return 'shown';}})()",
+                escape_js_single(notice)
+            );
+            let _ = unzoo_eval(&client, &base, tab_id, &banner_js).await;
+
+            let max_wait = lc.wait_seconds.min(180);
+            let mut waited = 0u64;
+            while waited < max_wait && Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                waited += 2;
+                if check_logged_in(&client, &base, tab_id, lc).await.unwrap_or(false) {
+                    logged_in = true;
+                    break;
+                }
+            }
+            if !logged_in {
+                outcomes.push(UnzooStepOutcome {
+                    step: "login_check".into(),
+                    status: "failed".into(),
+                    detail: Some(notice.to_string()),
+                });
+                return Ok(UnzooRunResult {
+                    success: false,
+                    status: "need_login".into(),
+                    message: notice.to_string(),
+                    url: Some(effective_publish_url),
+                    steps: outcomes,
+                    raw_data: None,
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+        }
+        outcomes.push(UnzooStepOutcome {
+            step: "login_check".into(),
+            status: "ok".into(),
+            detail: None,
+        });
+    }
+
+    // 4. Execute configured steps sequentially within overall deadline.
+    let pre_url = unzoo_eval(&client, &base, tab_id, "document.location.href")
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| effective_publish_url.clone());
+
+    for step in &flow.steps {
+        if Instant::now() >= deadline {
+            return Ok(UnzooRunResult {
+                success: false,
+                status: "failed".into(),
+                message: "Publish flow exceeded maximum time limit (240s).".into(),
+                url: Some(pre_url),
+                steps: outcomes,
+                raw_data: None,
+            });
+        }
+        if !should_execute_step(step, &payload.publish_mode) {
+            outcomes.push(UnzooStepOutcome {
+                step: step.name.clone(),
+                status: "skipped".into(),
+                detail: Some(format!("publish_mode={}", payload.publish_mode)),
+            });
+            continue;
+        }
+
+        let res = execute_single_flow_step(&client, &base, tab_id, step, &payload).await;
+        match res {
+            Ok(detail) => {
+                outcomes.push(UnzooStepOutcome {
+                    step: step.name.clone(),
+                    status: "ok".into(),
+                    detail,
+                });
+            }
+            Err(err) => {
+                if step.optional {
+                    outcomes.push(UnzooStepOutcome {
+                        step: step.name.clone(),
+                        status: "skipped".into(),
+                        detail: Some(format!("optional step skipped: {err}")),
+                    });
+                } else {
+                    outcomes.push(UnzooStepOutcome {
+                        step: step.name.clone(),
+                        status: "failed".into(),
+                        detail: Some(err.clone()),
+                    });
+                    return Ok(UnzooRunResult {
+                        success: false,
+                        status: "failed".into(),
+                        message: format!("Step '{}' failed: {err}", step.name),
+                        url: Some(pre_url),
+                        steps: outcomes,
+                        raw_data: None,
+                    });
+                }
+            }
+        }
+
+        if step.wait_after > 0 {
+            tokio::time::sleep(Duration::from_millis(step.wait_after.min(15_000))).await;
+        }
+    }
+
+    // 5. Final URL & optional success verification in `publish` mode.
+    let mut final_url = unzoo_eval(&client, &base, tab_id, "document.location.href")
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(pre_url.clone());
+
+    if payload.publish_mode == "publish" {
+        if let Some(ref sc) = flow.success_check {
+            let max_wait = sc.max_wait_seconds.min(30);
+            let mut verified = false;
+            for _ in 0..max_wait {
+                if Instant::now() >= deadline {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                let cur = unzoo_eval(&client, &base, tab_id, "document.location.href")
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
+                if !cur.is_empty() {
+                    final_url = cur.clone();
+                }
+                match sc.method.as_str() {
+                    "url_changed" if !cur.is_empty() && cur != pre_url => {
+                        verified = true;
+                        break;
+                    }
+                    "url_contains" => {
+                        if let Some(ref pat) = sc.pattern {
+                            if cur.contains(pat.as_str()) {
+                                verified = true;
+                                break;
+                            }
+                        }
+                    }
+                    "element_exists" => {
+                        if let Some(ref sel) = sc.selector {
+                            let js = format!(
+                                "document.querySelector('{}') ? 'found' : null",
+                                escape_js_single(sel)
+                            );
+                            if unzoo_eval(&client, &base, tab_id, &js)
+                                .await
+                                .ok()
+                                .flatten()
+                                .as_deref()
+                                == Some("found")
+                            {
+                                verified = true;
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if !verified {
+                return Ok(UnzooRunResult {
+                    success: false,
+                    status: "failed".into(),
+                    message: "Publish verification timed out; please check the Unzoo tab.".into(),
+                    url: Some(final_url),
+                    steps: outcomes,
+                    raw_data: None,
+                });
+            }
+        }
+        return Ok(UnzooRunResult {
+            success: true,
+            status: "published".into(),
+            message: flow
+                .success_check
+                .as_ref()
+                .and_then(|s| s.message.clone())
+                .unwrap_or_else(|| "Published via Unzoo Browser".into()),
+            url: Some(final_url),
+            steps: outcomes,
+            raw_data: None,
+        });
+    }
+
+    Ok(UnzooRunResult {
+        success: true,
+        status: "draft_ready".into(),
+        message: "Content filled in Unzoo Browser (draft mode). Review and publish in Unzoo."
+            .into(),
+        url: Some(final_url),
+        steps: outcomes,
+        raw_data: None,
+    })
+}
+
+async fn check_logged_in(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    lc: &UnzooFlowLoginCheck,
+) -> Result<bool, String> {
+    match lc.method.as_str() {
+        "selector_exists" => {
+            let sel = lc.selector.as_deref().unwrap_or(&lc.pattern);
+            let js = format!(
+                "document.querySelector('{}') ? 'yes' : 'no'",
+                escape_js_single(sel)
+            );
+            Ok(unzoo_eval(client, base, tab_id, &js).await?.as_deref() != Some("yes"))
+        }
+        _ => {
+            let cur = unzoo_eval(client, base, tab_id, "document.location.href")
+                .await?
+                .unwrap_or_default();
+            Ok(!cur.contains(&lc.pattern))
+        }
+    }
+}
+
+async fn execute_single_flow_step(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    step: &UnzooFlowStep,
+    payload: &UnzooPublishPayload,
+) -> Result<Option<String>, String> {
+    match step.action.as_str() {
+        "navigate" => {
+            let url = step
+                .url
+                .as_deref()
+                .ok_or_else(|| "navigate step missing url".to_string())?;
+            let mut body = serde_json::json!({ "url": url });
+            if let Some(tid) = tab_id {
+                body["tab_id"] = serde_json::json!(tid);
+            }
+            unzoo_api_post(client, base, "/api/v1/navigate", body).await?;
+            Ok(Some(url.to_string()))
+        }
+        "wait_for_selector" => {
+            let timeout = step.timeout_ms.unwrap_or(10_000).min(30_000);
+            let mut elapsed = 0u64;
+            while elapsed < timeout {
+                if let Some(sel) = find_first_selector(client, base, tab_id, step).await? {
+                    return Ok(Some(sel));
+                }
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                elapsed += 400;
+            }
+            Err("timed out waiting for selector".into())
+        }
+        "click_text" => {
+            let text = step
+                .text
+                .as_deref()
+                .ok_or_else(|| "click_text step missing text".to_string())?;
+            if step.use_real_click {
+                let mut body = serde_json::json!({ "text": text });
+                if let Some(tid) = tab_id {
+                    body["tab_id"] = serde_json::json!(tid);
+                }
+                let res = unzoo_api_post(client, base, "/api/v1/click", body).await;
+                if res.is_ok() {
+                    return Ok(Some(format!("human-click '{text}'")));
+                }
+            }
+            let tag_filter = match step.element_type.as_deref().map(|s| s.trim()) {
+                Some(t) if !t.is_empty() => {
+                    let safe_tag = validate_element_type(t)?;
+                    format!("el.tagName === '{}' && ", escape_js_single(&safe_tag))
+                }
+                _ => String::new(),
+            };
+            let exclude_js = if step.exclude_text.is_empty() {
+                String::new()
+            } else {
+                let conds: Vec<String> = step
+                    .exclude_text
+                    .iter()
+                    .map(|ex| format!("!el.textContent.includes('{}')", escape_js_single(ex)))
+                    .collect();
+                format!(" && {}", conds.join(" && "))
+            };
+            let js = format!(
+                "(function(){{var els=document.querySelectorAll('a,button,div,span');for(var el of els){{if({tag_filter}el.textContent&&el.textContent.trim()==='{}'&&el.offsetHeight>0{exclude_js}){{el.click();return 'clicked';}}}}return null;}})()",
+                escape_js_single(text)
+            );
+            if unzoo_eval(client, base, tab_id, &js).await?.as_deref() == Some("clicked") {
+                Ok(Some(format!("clicked '{text}'")))
+            } else {
+                Err(format!("button/text '{text}' not found"))
+            }
+        }
+        "click_selector" => {
+            let sel = find_first_selector(client, base, tab_id, step)
+                .await?
+                .ok_or_else(|| "selector not found".to_string())?;
+            if step.use_real_click {
+                let mut body = serde_json::json!({ "selector": sel });
+                if let Some(tid) = tab_id {
+                    body["tab_id"] = serde_json::json!(tid);
+                }
+                unzoo_api_post(client, base, "/api/v1/click", body).await?;
+                return Ok(Some(format!("human-click {sel}")));
+            }
+            let js = format!(
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.click();return 'clicked';}})()",
+                escape_js_single(&sel)
+            );
+            if unzoo_eval(client, base, tab_id, &js).await?.as_deref() == Some("clicked") {
+                Ok(Some(sel))
+            } else {
+                Err(format!("failed to click '{sel}'"))
+            }
+        }
+        "upload_file" => {
+            if payload.images.is_empty() {
+                return Ok(Some("no local images to upload".into()));
+            }
+            let sel = find_first_selector(client, base, tab_id, step)
+                .await?
+                .ok_or_else(|| "file input selector not found".to_string())?;
+
+            unzoo_eval(client, base, tab_id, "window.__solomd_dt = new DataTransfer();").await?;
+            let upload_res: Result<Option<String>, String> = async {
+                let mut count = 0usize;
+                for img_path in &payload.images {
+                    let canonical = super::plugin_host::validate_upload_media_path(
+                        Path::new(img_path),
+                        MAX_UPLOAD_IMAGE_BYTES,
+                    )?;
+                    let bytes = std::fs::read(&canonical)
+                        .map_err(|e| format!("read image '{img_path}': {e}"))?;
+                    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+                    let fname = canonical
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or("image.png");
+                    let ext = canonical
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .unwrap_or("png")
+                        .to_ascii_lowercase();
+                    let mime = match ext.as_str() {
+                        "jpg" | "jpeg" => "image/jpeg",
+                        "webp" => "image/webp",
+                        "gif" => "image/gif",
+                        "svg" => "image/svg+xml",
+                        _ => "image/png",
+                    };
+                    let add_js = format!(
+                        "(function(){{var raw=atob('{b64}');var arr=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);var f=new File([new Blob([arr],{{type:'{mime}'}})],'{}',{{type:'{mime}',lastModified:Date.now()}});window.__solomd_dt.items.add(f);return 'ok';}})()",
+                        escape_js_single(fname)
+                    );
+                    if unzoo_eval(client, base, tab_id, &add_js).await?.as_deref() == Some("ok") {
+                        count += 1;
+                    }
+                }
+                let assign_js = format!(
+                    "(function(){{var inp=document.querySelector('{}');if(!inp)return null;inp.files=window.__solomd_dt.files;inp.dispatchEvent(new Event('change',{{bubbles:true}}));var n=inp.files.length;delete window.__solomd_dt;return 'ok:'+n;}})()",
+                    escape_js_single(&sel)
+                );
+                let out = unzoo_eval(client, base, tab_id, &assign_js).await?;
+                if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
+                    Ok(Some(format!("uploaded {count} image(s)")))
+                } else {
+                    Err("failed to attach files to input".into())
+                }
+            }
+            .await;
+            if upload_res.is_err() {
+                let _ = unzoo_eval(client, base, tab_id, "delete window.__solomd_dt;").await;
+            }
+            upload_res
+        }
+        "set_input_value" => {
+            let sel = find_first_selector(client, base, tab_id, step)
+                .await?
+                .ok_or_else(|| "input selector not found".to_string())?;
+            let field_name = step.field.as_deref().unwrap_or("title");
+            let mut val = resolve_payload_field(payload, field_name);
+            if let Some(max_len) = step.max_length {
+                val = val.chars().take(max_len).collect();
+            }
+            let js = format!(
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;var proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;var setter=Object.getOwnPropertyDescriptor(proto,'value').set;el.focus();setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));return 'ok:'+el.value.length;}})()",
+                escape_js_single(&sel),
+                escape_js_single(&val)
+            );
+            let out = unzoo_eval(client, base, tab_id, &js).await?;
+            if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
+                Ok(out)
+            } else {
+                Err(format!("failed to set input '{sel}'"))
+            }
+        }
+        "set_contenteditable" => {
+            let sel = find_first_selector(client, base, tab_id, step)
+                .await?
+                .ok_or_else(|| "contenteditable editor not found".to_string())?;
+            let field_name = step.field.as_deref().unwrap_or("content");
+            let mut val = resolve_payload_field(payload, field_name);
+            if let Some(max_len) = step.max_length {
+                val = val.chars().take(max_len).collect();
+            }
+            let fmt = step.format.as_deref().unwrap_or("html_paragraphs");
+            let html = format_contenteditable_html(&val, fmt);
+            // Handles: (1) Draft.js via synthetic ClipboardEvent('paste'), (2) plain <textarea>
+            // via native value setter, (3) ProseMirror/Tiptap/Quill via innerHTML + InputEvent.
+            let js = format!(
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.focus();if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){{var proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));return 'ok:'+el.value.length;}}if(el.classList&&el.classList.contains('public-DraftEditor-content')){{var dt=new DataTransfer();dt.setData('text/html','{}');dt.setData('text/plain','{}');el.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:dt,bubbles:true,cancelable:true}}));return 'ok:draftjs';}}el.innerHTML='{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return 'ok:'+el.textContent.length;}})()",
+                escape_js_single(&sel),
+                escape_js_single(&val),
+                escape_js_single(&html),
+                escape_js_single(&val),
+                escape_js_single(&html),
+            );
+            let out = unzoo_eval(client, base, tab_id, &js).await?;
+            if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
+                Ok(out)
+            } else {
+                Err(format!("failed to fill editor '{sel}'"))
+            }
+        }
+        "set_codemirror_value" => {
+            let sel = find_first_selector(client, base, tab_id, step)
+                .await?
+                .ok_or_else(|| "CodeMirror container not found".to_string())?;
+            let field_name = step.field.as_deref().unwrap_or("markdown");
+            let mut val = resolve_payload_field(payload, field_name);
+            if let Some(max_len) = step.max_length {
+                val = val.chars().take(max_len).collect();
+            }
+            let js = format!(
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;var cm=el.CodeMirror||(el.closest&&el.closest('.CodeMirror')&&el.closest('.CodeMirror').CodeMirror);if(cm&&typeof cm.setValue==='function'){{cm.setValue('{}');return 'ok:cm5:'+cm.getValue().length;}}if(el.tagName==='TEXTAREA'){{var setter=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;el.focus();setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));return 'ok:ta:'+el.value.length;}}return null;}})()",
+                escape_js_single(&sel),
+                escape_js_single(&val),
+                escape_js_single(&val),
+            );
+            let out = unzoo_eval(client, base, tab_id, &js).await?;
+            if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
+                Ok(out)
+            } else {
+                Err(format!("failed to set CodeMirror value on '{sel}'"))
+            }
+        }
+        other => Err(format!("unsupported flow action '{other}'")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn endpoint_normalization_allows_localhost_and_requires_https_remotely() {
+        assert_eq!(
+            normalize_unzoo_endpoint(None).unwrap(),
+            "http://127.0.0.1:9399"
+        );
+        assert_eq!(
+            normalize_unzoo_endpoint(Some("http://127.0.0.1:9399/")).unwrap(),
+            "http://127.0.0.1:9399"
+        );
+        assert!(normalize_unzoo_endpoint(Some("http://192.168.1.10:9399")).is_err());
+        assert!(normalize_unzoo_endpoint(Some("https://unzoo.internal.example")).is_ok());
+        assert!(normalize_unzoo_endpoint(Some("file:///etc/passwd")).is_err());
+    }
+
+    #[test]
+    fn element_type_validator_blocks_js_injection() {
+        assert_eq!(validate_element_type("button").unwrap(), "BUTTON");
+        assert_eq!(validate_element_type("custom-btn").unwrap(), "CUSTOM-BTN");
+        assert!(validate_element_type("' || alert(1) || '").is_err());
+        assert!(validate_element_type("123").is_err());
+        assert!(validate_element_type("").is_err());
+    }
+
+    #[test]
+    fn draft_mode_skips_confirm_publish_steps_and_runs_draft_only_steps() {
+        let publish_step = UnzooFlowStep {
+            name: "publish".into(),
+            action: "click_text".into(),
+            selector: None,
+            fallback_selectors: vec![],
+            text: Some("发布".into()),
+            exclude_text: vec![],
+            element_type: Some("button".into()),
+            field: None,
+            max_length: None,
+            format: None,
+            use_real_click: true,
+            wait_after: 2000,
+            timeout_ms: None,
+            optional: false,
+            confirm: true,
+            draft_only: false,
+            url: None,
+        };
+        let draft_step = UnzooFlowStep {
+            name: "save_draft".into(),
+            confirm: false,
+            draft_only: true,
+            ..publish_step.clone()
+        };
+        assert!(!should_execute_step(&publish_step, "draft"));
+        assert!(should_execute_step(&draft_step, "draft"));
+        assert!(should_execute_step(&publish_step, "publish"));
+        assert!(!should_execute_step(&draft_step, "publish"));
+    }
+
+    #[test]
+    fn html_paragraphs_and_js_escaping_handle_newlines_and_quotes() {
+        let html = format_contenteditable_html("a & b\n\n<script>", "html_paragraphs");
+        assert_eq!(html, "<p>a &amp; b</p><p><br></p><p>&lt;script&gt;</p>");
+        let esc = escape_js_single("it's \"ok\"\nline2");
+        assert_eq!(esc, "it\\'s \\\"ok\\\"\\nline2");
+    }
+}

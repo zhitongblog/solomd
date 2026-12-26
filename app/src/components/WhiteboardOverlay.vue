@@ -29,7 +29,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from '../i18n';
 import Icons from './Icons.vue';
 import '../styles/panels.css';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, themeFamily } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import { replaceBoardSnapshot, type BoardThemeTokens } from '../lib/tldraw-board';
 import type { BoardHandle } from '../lib/tldraw-runtime';
@@ -51,7 +51,7 @@ let mountToken = 0;
 
 function theme(): BoardThemeTokens {
   return {
-    colorScheme: settings.theme === 'dark' ? 'dark' : 'light',
+    colorScheme: themeFamily(settings.theme) === 'dark' ? 'dark' : 'light',
     locale: settings.language || 'en',
   };
 }
@@ -72,6 +72,9 @@ async function onOpen(e: Event) {
   open.value = true;
   loading.value = true;
   const token = ++mountToken;
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
   // Wait a tick so the surface div renders, then mount the board.
   await Promise.resolve();
   requestAnimationFrame(async () => {
@@ -121,20 +124,29 @@ function close() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (open.value && e.key === 'Escape') {
-    e.preventDefault();
-    close();
+  if (!open.value || e.key !== 'Escape') return;
+  const overlayEl = document.querySelector('.wb-overlay');
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    active &&
+    overlayEl?.contains(active) &&
+    (active.tagName === 'TEXTAREA' || active.tagName === 'INPUT' || active.isContentEditable)
+  ) {
+    return;
   }
+  e.preventDefault();
+  e.stopPropagation();
+  close();
 }
 
 onMounted(() => {
   window.addEventListener(WHITEBOARD_OPEN_EVENT, onOpen);
-  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', onKeydown, true);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener(WHITEBOARD_OPEN_EVENT, onOpen);
-  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
   close();
 });
 </script>

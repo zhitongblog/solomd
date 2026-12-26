@@ -1,0 +1,6 @@
+SoloMD 5.6.5 yenilikleri:
+- Kritik düzeltmeler: Ayarlar, Hakkında ve Yardım pencerelerinin açılmasını engelleyebilen Ayarlar başlatma hatası giderildi; Windows MSI güncelleyici betiği düzeltildi; Baidu Netdisk senkronizasyon günlüklerindeki erişim belirteçleri gizlendi.
+- Genel Görev Zihin Haritası: Görevler panelinden etkileşimli zihin haritası açın (Not -> H1–H3 -> Görevler -> Alt Görevler); dengeli/sağa yerleşim, yakınlaştırma/kaydırma, dal katlama, kaydedilmemiş sekme desteği ve tıklayarak atlama sunar.
+- CSP Uyumlu Kod Parçacığı Betikleri ve CM6 Düzenleyici: betikler unsafe-eval olmadan blob ES modülleriyle çalışır; parçacık penceresi sürüklenebilir, boyutu hatırlanarak yeniden boyutlandırılabilir ve CodeMirror 6 kullanır.
+- Baidu Netdisk sunucu tarafı yeniden adlandırma/taşıma ile değişmeyen dosyalar tekrar yüklenmez.
+- Yazım ve beyaz tahta iyileştirmeleri: AI yeniden yazma penceresi seçimin yanında ve IME uyumlu açılır; Esc satır içi tldraw düzenlemeden çıkar; tablo araç çubuğu boşluğu artırıldı.

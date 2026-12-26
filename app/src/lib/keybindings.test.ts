@@ -81,13 +81,27 @@ test('factory defaults have no chord bound twice, on any platform', async () => 
   }
 });
 
+test('#856 — Alt+1…0 select visible right-sidebar panes', async () => {
+  const { KEY_ACTIONS, resolveBindings } = await import('./keybindings.ts');
+  const defaults = (id: string) => KEY_ACTIONS.find((a) => a.id === id)?.defaults;
+  for (let i = 1; i <= 9; i++) {
+    assert.deepEqual(defaults(`rs.pane${i}`), [`Alt+${i}`]);
+  }
+  assert.deepEqual(defaults('rs.pane10'), ['Alt+0']);
+  const map = resolveBindings({}, 'windows');
+  assert.equal(map.get('Alt+1'), 'rs.pane1');
+  assert.equal(map.get('Alt+0'), 'rs.pane10');
+  // The digit row is independent of Mod+digit headings.
+  assert.equal(map.get('Mod+1'), 'fmt.h1');
+});
+
 test('B4 new commands ship bound only where the chord was free', async () => {
   const { KEY_ACTIONS } = await import('./keybindings.ts');
   const d = (id: string) => KEY_ACTIONS.find((a) => a.id === id)?.defaults;
   assert.deepEqual(d('editor.selectWord'), []); // Mod+D is the daily note
   assert.deepEqual(d('heading.promote'), []); // Mod+= zooms the UI
   assert.deepEqual(d('heading.demote'), []);
-  assert.deepEqual(d('heading.paragraph'), []);
+  assert.deepEqual(d('heading.paragraph'), ['Mod+Alt+0']);
   assert.deepEqual(d('editor.deleteWord'), ['Mod+Shift+D']);
   assert.deepEqual(d('editor.selectLine'), ['Mod+L']);
   assert.deepEqual(d('editor.jumpToSelection'), ['Mod+Alt+J']);

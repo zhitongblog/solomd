@@ -22,7 +22,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { sep } from '@tauri-apps/api/path';
 import { useFiles } from './useFiles';
 import { useWorkspaceStore } from '../stores/workspace';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, resolveSyncTargetFolder } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import {
@@ -31,6 +31,7 @@ import {
   dailyNoteLeafStem,
   applyTemplate,
   defaultDailyTemplate,
+  planDailyNoteMoves,
 } from '../lib/daily-notes';
 import {
   isSafPath,
@@ -221,11 +222,125 @@ export function useDailyNotes() {
     return openDateNote(shiftDate(new Date(), 1));
   }
 
+  /**
+   * #850 — move legacy flat `YYYY-MM-DD.md` notes in the daily folder into
+   * the year/month folders the current format describes. Runs once per
+   * workspace after opening (App.vue) and on demand from Settings.
+   */
+  async function organizeDailyNotes(): Promise<{
+    moved: number;
+    failed: number;
+    skipped: number;
+  }> {
+    const resolved = resolveDailyPath(new Date());
+    const ws = workspace.currentFolder;
+    if (!resolved || !ws || isSafPath(ws) || ws.startsWith('content://')) {
+      return { moved: 0, failed: 0, skipped: 0 };
+    }
+    const cfg = readDailySettings();
+    let entries: Array<{ name: string; is_dir: boolean }>;
+    try {
+      entries = await invoke<Array<{ name: string; is_dir: boolean }>>('list_dir', {
+        path: resolved.folder,
+        showHidden: false,
+      });
+    } catch {
+      return { moved: 0, failed: 0, skipped: 0 };
+    }
+    const moves = planDailyNoteMoves(
+      entries.map((e) => ({ name: e.name, isDir: e.is_dir })),
+      cfg.dailyNotesFormat,
+    );
+    if (moves.length === 0) {
+      return { moved: 0, failed: 0, skipped: 0 };
+    }
+
+    // Mark pending push BEFORE moving any files if this vault has cloud auto-sync
+    // enabled so a concurrent/reconnect cloud pull never mistakes the moved-away
+    // flat `Daily/YYYY-MM-DD.md` paths for missing local files and re-downloads them.
+    const settings = useSettingsStore();
+    const syncFolder = resolveSyncTargetFolder(
+      resolved.folder,
+      ws,
+      settings.syncVaults,
+      settings.syncOnlyRegisteredVaults,
+    );
+    const hasAutoCloud =
+      Boolean(syncFolder) &&
+      ((settings.webdavEnabled && settings.webdavAutoSync && Boolean(settings.webdavUrl.trim())) ||
+        (settings.cloudVaultAutoSync && Boolean(settings.cloudVaultDir.trim())) ||
+        (settings.cloudApiAutoSync &&
+          (settings.cloudApiProvider === 'r2'
+            ? Boolean(settings.cloudR2Endpoint.trim() && settings.cloudR2Bucket.trim())
+            : Boolean(settings.cloudApiToken.trim()))));
+    if (syncFolder && hasAutoCloud) {
+      await invoke('sync_mark_pending_push', {
+        workspace: syncFolder,
+        reason: '日记按年月目录自动归档',
+      }).catch(() => {});
+    }
+
+    let moved = 0;
+    let failed = 0;
+    let skipped = 0;
+    for (const move of moves) {
+      const from = joinPath(resolved.folder, move.from);
+      const parts = move.to.split('/');
+      const to = joinPath(resolved.folder, move.to);
+      try {
+        // Avoid colliding if the organized target file already exists on disk.
+        const existingTarget = await invoke<{ content: string }>('read_file', { path: to })
+          .then((r) => r.content)
+          .catch(() => null);
+        if (existingTarget !== null) {
+          const flatContent = await invoke<{ content: string }>('read_file', { path: from })
+            .then((r) => r.content)
+            .catch(() => null);
+          if (flatContent !== null && flatContent === existingTarget) {
+            // Byte-identical duplicate left behind by an interrupted pull: clean up the flat duplicate.
+            await invoke('fs_delete', { path: from }).catch(() => {});
+            moved += 1;
+          } else {
+            skipped += 1;
+          }
+          continue;
+        }
+        await invoke('fs_create_dir', {
+          path: joinPath(resolved.folder, ...parts.slice(0, -1)),
+        }).catch(() => {});
+        await invoke('fs_rename', {
+          from,
+          to,
+          workspaceRoot: ws,
+          updateLinks: true,
+        });
+        moved += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    if (moved > 0) {
+      void import('../stores/workspaceIndex')
+        .then(({ useWorkspaceIndexStore }) => useWorkspaceIndexStore().rescan())
+        .catch(() => {});
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('solomd:workspace-mutated', {
+            detail: { path: resolved.folder, workspace: ws, source: 'rename' },
+          }),
+        );
+        window.dispatchEvent(new CustomEvent('solomd:remote-pulled'));
+      }
+    }
+    return { moved, failed, skipped };
+  }
+
   return {
     openDateNote,
     openTodayNote,
     openYesterday,
     openTomorrow,
+    organizeDailyNotes,
     resolveDailyPath,
   };
 }

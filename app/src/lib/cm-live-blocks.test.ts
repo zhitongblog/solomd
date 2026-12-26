@@ -11,6 +11,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -913,4 +916,15 @@ test('#732: linked badge images inside <div align="center"> still render ImageWi
     3,
     `expected 3 ImageWidgets inside <div align="center"> when cursor is on line 1, got ${insideHits.length}`,
   );
+});
+
+test('#861: clicking a TOC entry scrolls the heading to the top of the viewport', () => {
+  const src = fs.readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'cm-live-blocks.ts'),
+    'utf8',
+  );
+  const from = src.indexOf('cm-live-toc__link');
+  const tocClick = src.slice(from, src.indexOf('view.focus();', from));
+  assert.match(tocClick, /EditorView\.scrollIntoView\(pos, \{ y: 'start', yMargin: 8 \}\)/);
+  assert.doesNotMatch(tocClick, /scrollIntoView: true/);
 });

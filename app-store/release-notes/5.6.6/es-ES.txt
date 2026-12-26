@@ -1,0 +1,5 @@
+Novedades en SoloMD 5.6.6:
+- Mapas mentales Markmap (#922 / #926): nuevos diseños Derecha, Equilibrado y Organigrama, 5 temas de color, exportación/copia PNG adaptada a los 5 temas oscuros y salto directo al código fuente.
+- Mapa mental global de tareas (#923): copia como imagen / exportación PNG y mejoras de interacción.
+- Sincronización en la nube y Baidu Netdisk (#924 / #925): renombrado de carpetas cifradas en servidor conservando el AAD AEAD (actualiza todos los dispositivos a 5.6.6+) y corrección para archivos recreados tras borrado local.
+- Desplazamiento dividido y mejoras de interfaz (#927-#931): sincronización de desplazamiento en vista dividida con precisión de 0–2 px, clic derecho en espacio vacío del árbol para crear en la raíz, orden exacto en barra de herramientas personalizada, exportación de documentación API de scripts (.md) y modales protegidos contra clics accidentales fuera de la ventana.

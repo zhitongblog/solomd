@@ -13,6 +13,7 @@
 
 import { enclosingListContentIndent } from './list-continuation';
 import { applyChanges, mapPos, renumberChanges } from './list-renumber.ts';
+import { SAFE_CSS_COLOR_RE } from './html-live-render.ts';
 
 export type FormatKind =
   | 'bold'
@@ -20,6 +21,7 @@ export type FormatKind =
   | 'italic'
   | 'strike'
   | 'highlight'
+  | 'textColor'
   | 'code'
   | 'link'
   | 'subscript'
@@ -32,7 +34,7 @@ export type FormatKind =
   | 'codeblock';
 
 export const FORMAT_KINDS: FormatKind[] = [
-  'bold', 'italic', 'underline', 'strike', 'highlight', 'code', 'link',
+  'bold', 'italic', 'underline', 'strike', 'highlight', 'textColor', 'code', 'link',
   'subscript', 'superscript',
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'quote', 'ul', 'ol', 'task', 'codeblock',
@@ -269,6 +271,216 @@ export const HIGHLIGHT_COLOR_SWATCHES: HighlightSwatch[] = [
   { id: 'purple', color: '#d8b4fe', labelZh: '浅紫', labelEn: 'Purple' },
   { id: 'pink', color: '#fda4af', labelZh: '珊瑚粉', labelEn: 'Pink' },
 ];
+
+export const TEXT_COLOR_SWATCHES: HighlightSwatch[] = [
+  { id: 'red', color: '#e03131', labelZh: '赤红', labelEn: 'Red' },
+  { id: 'orange', color: '#e8590c', labelZh: '橙色', labelEn: 'Orange' },
+  { id: 'amber', color: '#d97706', labelZh: '琥珀', labelEn: 'Amber' },
+  { id: 'green', color: '#2b8a3e', labelZh: '森绿', labelEn: 'Green' },
+  { id: 'teal', color: '#0c8599', labelZh: '青蓝', labelEn: 'Teal' },
+  { id: 'blue', color: '#1971c2', labelZh: '深蓝', labelEn: 'Blue' },
+  { id: 'purple', color: '#7048e8', labelZh: '紫罗兰', labelEn: 'Purple' },
+  { id: 'gray', color: '#64748b', labelZh: '石板灰', labelEn: 'Gray' },
+];
+
+export const TEXT_COLOR_SWATCHES_DARK: HighlightSwatch[] = [
+  { id: 'red', color: '#ff6b6b', labelZh: '亮红', labelEn: 'Red' },
+  { id: 'orange', color: '#ff922b', labelZh: '亮橙', labelEn: 'Orange' },
+  { id: 'amber', color: '#fcc419', labelZh: '金黄', labelEn: 'Amber' },
+  { id: 'green', color: '#51cf66', labelZh: '翠绿', labelEn: 'Green' },
+  { id: 'teal', color: '#22b8cf', labelZh: '青蓝', labelEn: 'Teal' },
+  { id: 'blue', color: '#4dabf7', labelZh: '天蓝', labelEn: 'Blue' },
+  { id: 'purple', color: '#b197fc', labelZh: '浅紫', labelEn: 'Purple' },
+  { id: 'gray', color: '#adb5bd', labelZh: '浅灰', labelEn: 'Gray' },
+];
+
+interface StyleDecl {
+  prop: string;
+  val: string;
+  raw: string;
+}
+
+function parseStyleDecls(styleVal: string): StyleDecl[] {
+  const out: StyleDecl[] = [];
+  for (const part of styleVal.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon < 0) continue;
+    const prop = trimmed.slice(0, colon).trim().toLowerCase();
+    const val = trimmed.slice(colon + 1).trim();
+    out.push({ prop, val, raw: trimmed });
+  }
+  return out;
+}
+
+function inspectColorTagAttrs(tagName: string, attrs: string): {
+  prevColor: string | null;
+  remainingDecls: StyleDecl[];
+  otherAttrs: string;
+} {
+  const styleRe = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
+  const styleMatch = styleRe.exec(attrs);
+  const decls = styleMatch ? parseStyleDecls(styleMatch[1] ?? styleMatch[2] ?? '') : [];
+  const colorDecl = decls.find((d) => d.prop === 'color');
+  const remainingDecls = decls.filter((d) => d.prop !== 'color');
+
+  let fontColor: string | null = null;
+  let stripped = attrs.replace(styleRe, '');
+  if (tagName === 'font') {
+    const fontColorRe = /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+    const fm = fontColorRe.exec(stripped);
+    if (fm) {
+      fontColor = (fm[1] ?? fm[2] ?? fm[3] ?? '').trim() || null;
+      stripped = stripped.replace(fontColorRe, '');
+    }
+  }
+  const otherAttrs = stripped.replace(/\s+/g, ' ').trim();
+  const prevColor = colorDecl?.val ?? fontColor;
+  return { prevColor, remainingDecls, otherAttrs };
+}
+
+function rewriteColorTagWrapper(
+  tagName: string,
+  remainingDecls: StyleDecl[],
+  otherAttrs: string,
+  nextColor: string,
+): { open: string; close: string } | null {
+  if (!nextColor) {
+    if (remainingDecls.length === 0 && !otherAttrs) return null;
+    const stylePart = remainingDecls.length
+      ? ` style="${remainingDecls.map((d) => d.raw).join('; ')}"`
+      : '';
+    const attrPart = otherAttrs ? ` ${otherAttrs}` : '';
+    return { open: `<${tagName}${attrPart}${stylePart}>`, close: `</${tagName}>` };
+  }
+  if (remainingDecls.length === 0 && !otherAttrs) {
+    return { open: `<span style="color: ${nextColor}">`, close: '</span>' };
+  }
+  const nextStyle = [...remainingDecls.map((d) => d.raw), `color: ${nextColor}`].join('; ');
+  const attrPart = otherAttrs ? ` ${otherAttrs}` : '';
+  return { open: `<${tagName}${attrPart} style="${nextStyle}">`, close: `</${tagName}>` };
+}
+
+/**
+ * Apply, switch, or clear text foreground color via `<span style="color: ...">...</span>`.
+ * - Rejects unsafe CSS color values via `SAFE_CSS_COLOR_RE`.
+ * - Preserves sibling CSS declarations (e.g. `background-color`) when editing or clearing `color`.
+ * - Supports nested `<span>` elements and multiline selections (preserving `LINE_PREFIX`).
+ */
+export function applyTextColor(doc: string, from: number, to: number, color: string): FormatEdit {
+  const a = Math.max(0, Math.min(from, to, doc.length));
+  const b = Math.max(0, Math.min(Math.max(from, to), doc.length));
+  const trimmedColor = color.trim();
+  if (trimmedColor && !SAFE_CSS_COLOR_RE.test(trimmedColor)) {
+    return { from: a, to: b, insert: doc.slice(a, b), selFrom: a, selTo: b };
+  }
+
+  // Multiline selection: wrap/replace/clear each non-empty line independently,
+  // preserving list/heading/blockquote prefixes just like `toggleTagLines`.
+  if (doc.slice(a, b).includes('\n')) {
+    const segs = doc.slice(a, b).split('\n');
+    const atLineStart = a === 0 || doc[a - 1] === '\n';
+    const parts = segs.map((seg, i) => {
+      const lineStart = i > 0 || atLineStart;
+      const pre = lineStart ? seg.match(LINE_PREFIX)?.[0] ?? '' : '';
+      const rest = seg.slice(pre.length);
+      const core = rest.replace(/\s+$/, '');
+      return { pre, core, post: rest.slice(core.length) };
+    });
+    const filled = parts.filter((p) => p.core);
+    const fullColorSpanRe = /^<(span|font)\b([^>]*)>([\s\S]*)<\/\1\s*>$/i;
+    const allHaveSameColor =
+      trimmedColor !== '' &&
+      filled.length > 0 &&
+      filled.every((p) => {
+        const m = fullColorSpanRe.exec(p.core);
+        if (!m) return false;
+        const inner = m[3];
+        if (new RegExp(`<${m[1]}\\b`, 'i').test(inner)) return false;
+        const { prevColor } = inspectColorTagAttrs(m[1].toLowerCase(), m[2] ?? '');
+        return prevColor !== null && prevColor.toLowerCase() === trimmedColor.toLowerCase();
+      });
+    const targetColor = allHaveSameColor ? '' : trimmedColor;
+    const insert = parts
+      .map(({ pre, core, post }) => {
+        if (!core) return pre + post;
+        const lineEdit = applyTextColor(core, 0, core.length, targetColor);
+        const nextCore = core.slice(0, lineEdit.from) + lineEdit.insert + core.slice(lineEdit.to);
+        return pre + nextCore + post;
+      })
+      .join('\n');
+    return { from: a, to: b, insert, selFrom: a, selTo: a + insert.length };
+  }
+
+  const ls = a > 0 ? doc.lastIndexOf('\n', a - 1) + 1 : 0;
+  let le = doc.indexOf('\n', b);
+  if (le < 0) le = doc.length;
+  const line = doc.slice(ls, le);
+  const colorSpanRe = /<(span|font)\b([^>]*)>(.*?)<\/\1\s*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = colorSpanRe.exec(line)) !== null) {
+    const tagName = m[1].toLowerCase();
+    const attrs = m[2] ?? '';
+    const openLen = m[0].indexOf('>') + 1;
+    const closeLen = m[0].length - m[0].toLowerCase().lastIndexOf('</');
+    const innerRaw = m[0].slice(openLen, m[0].length - closeLen);
+    // If this match crosses a nested opening tag of the same name, advance to the inner tag.
+    const nestedOpen = new RegExp(`<${tagName}\\b`, 'i').exec(innerRaw);
+    if (nestedOpen) {
+      colorSpanRe.lastIndex = m.index + openLen + nestedOpen.index;
+      continue;
+    }
+    const { prevColor, remainingDecls, otherAttrs } = inspectColorTagAttrs(tagName, attrs);
+    if (!prevColor) continue;
+    const spanStart = ls + m.index;
+    const spanEnd = spanStart + m[0].length;
+    const contentStart = spanStart + openLen;
+    const contentEnd = spanEnd - closeLen;
+    if (
+      (a >= contentStart && b <= contentEnd) ||
+      (a === spanStart && b === spanEnd)
+    ) {
+      const inner = doc.slice(contentStart, contentEnd);
+      const nextColor =
+        !trimmedColor || prevColor.toLowerCase() === trimmedColor.toLowerCase() ? '' : trimmedColor;
+      const wrapped = rewriteColorTagWrapper(tagName, remainingDecls, otherAttrs, nextColor);
+      if (!wrapped) {
+        return {
+          from: spanStart,
+          to: spanEnd,
+          insert: inner,
+          selFrom: spanStart,
+          selTo: spanStart + inner.length,
+        };
+      }
+      const nextInsert = `${wrapped.open}${inner}${wrapped.close}`;
+      return {
+        from: spanStart,
+        to: spanEnd,
+        insert: nextInsert,
+        selFrom: spanStart + wrapped.open.length,
+        selTo: spanStart + wrapped.open.length + inner.length,
+      };
+    }
+  }
+
+  if (!trimmedColor) {
+    return { from: a, to: b, insert: doc.slice(a, b), selFrom: a, selTo: b };
+  }
+
+  const [s, e] = a === b ? textRun(doc, a, b) : targetRange(doc, a, b);
+  const inner = doc.slice(s, e);
+  const open = `<span style="color: ${trimmedColor}">`;
+  const close = '</span>';
+  return {
+    from: s,
+    to: e,
+    insert: `${open}${inner}${close}`,
+    selFrom: s + open.length,
+    selTo: s + open.length + inner.length,
+  };
+}
 
 /**
  * Apply or toggle a colored `<mark style="background-color: ...">` or standard
@@ -1036,6 +1248,7 @@ export function applyFormat(doc: string, from: number, to: number, kind: FormatK
     case 'italic': return toggleStars(doc, a, b, 1);
     case 'strike': return toggleWrap(doc, a, b, '~~');
     case 'highlight': return toggleWrap(doc, a, b, '==');
+    case 'textColor': return applyTextColor(doc, a, b, TEXT_COLOR_SWATCHES[0].color);
     case 'code': return toggleWrap(doc, a, b, '`');
     case 'link': return makeLink(doc, a, b);
     case 'underline': return toggleTag(doc, a, b, 'u');

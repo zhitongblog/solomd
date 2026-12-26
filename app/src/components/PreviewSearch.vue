@@ -6,6 +6,7 @@ import {
   findPreviewHitsInText,
   type PreviewTextHit,
 } from '../lib/preview-search-hits';
+import { cosineSimilarity, embedSemantic } from '../lib/semantic-search';
 
 const props = defineProps<{ container: HTMLElement }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -17,6 +18,7 @@ const query = ref('');
 const matchCount = ref(0);
 const matchTruncated = ref(false);
 const currentIdx = ref(0);
+const semanticMode = ref(false);
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let observerTimer: ReturnType<typeof setTimeout> | null = null;
@@ -50,6 +52,10 @@ function clearMarks() {
         : Array.from(props.container.querySelectorAll<HTMLElement>('mark.ps-mark'));
     const dirtyParents = new Set<Node>();
     for (const mark of marks) {
+      if (mark.tagName !== 'MARK') {
+        mark.classList.remove('ps-mark--current', 'ps-semantic-hit');
+        continue;
+      }
       const parent = mark.parentNode;
       if (!parent) continue;
       dirtyParents.add(parent);
@@ -80,6 +86,46 @@ function doSearch(opts?: { preserveIndex?: boolean; scroll?: boolean }) {
   clearMarks();
   const q = query.value.trim();
   if (!q || !props.container) return;
+
+  if (semanticMode.value) {
+    const qVec = embedSemantic(q, true);
+    const qLower = q.toLowerCase();
+    const blocks = Array.from(
+      props.container.querySelectorAll<HTMLElement>(
+        'p, li, h1, h2, h3, h4, h5, h6, blockquote, tr, pre',
+      ),
+    );
+    const scored: Array<{ el: HTMLElement; score: number }> = [];
+    for (const blk of blocks) {
+      const txt = (blk.textContent || '').trim();
+      if (!txt) continue;
+      let score = cosineSimilarity(qVec, embedSemantic(txt, false));
+      if (txt.toLowerCase().includes(qLower)) {
+        score = Math.min(1, Math.max(score, 0.55) + 0.25);
+      }
+      if (score >= 0.16) {
+        scored.push({ el: blk, score });
+      }
+    }
+    if (scored.length > 0) {
+      const top = scored
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 30)
+        .map((x) => x.el);
+      // Re-order in DOM reading order for predictable Next/Prev stepping
+      const domOrdered = blocks.filter((b) => top.includes(b));
+      for (const el of domOrdered) el.classList.add('ps-semantic-hit');
+      markElements = domOrdered;
+      matchCount.value = domOrdered.length;
+      matchTruncated.value = false;
+      currentIdx.value =
+        opts?.preserveIndex && domOrdered.length > 0
+          ? Math.min(prevIdx, domOrdered.length - 1)
+          : 0;
+      highlightCurrent(opts?.scroll !== false);
+    }
+    return;
+  }
 
   pauseObserver();
   try {
@@ -213,6 +259,12 @@ function onKeydown(e: KeyboardEvent) {
     close();
     return;
   }
+  if ((e.key === 'F3' || e.code === 'F3') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.shiftKey) goPrev(); else goNext();
+    return;
+  }
   if (e.key === 'Enter') {
     e.preventDefault();
     if (e.shiftKey) goPrev(); else goNext();
@@ -264,7 +316,17 @@ function focusInput() {
   inputRef.value?.focus();
 }
 
-defineExpose({ focusInput });
+function step(dir: 1 | -1) {
+  if (dir < 0) goPrev();
+  else goNext();
+}
+
+function toggleSemantic() {
+  semanticMode.value = !semanticMode.value;
+  doSearch();
+}
+
+defineExpose({ focusInput, step });
 </script>
 
 <template>
@@ -284,6 +346,13 @@ defineExpose({ focusInput });
     </span>
     <button class="ps-btn" :disabled="matchCount === 0" :title="t('plainFind.prev')" @click="goPrev">&#9650;</button>
     <button class="ps-btn" :disabled="matchCount === 0" :title="t('plainFind.next')" @click="goNext">&#9660;</button>
+    <button
+      class="ps-btn ps-btn--semantic"
+      :class="{ 'ps-btn--active': semanticMode }"
+      :aria-pressed="semanticMode"
+      :title="t('plainFind.semantic')"
+      @click="toggleSemantic"
+    >{{ (semanticMode ? '☑ ' : '☐ ') + t('plainFind.semantic') }}</button>
     <button class="ps-btn ps-btn--close" :title="t('plainFind.close')" @click="close">&#10005;</button>
   </div>
 </template>
@@ -337,6 +406,22 @@ defineExpose({ focusInput });
 .ps-btn:disabled {
   opacity: 0.3;
   cursor: default;
+}
+.ps-btn--active {
+  background: var(--accent-soft);
+  color: var(--accent-text, var(--accent));
+}
+.ps-btn--semantic {
+  white-space: nowrap;
+  padding: 3px 8px;
+}
+:global(.ps-semantic-hit) {
+  background: rgba(255, 208, 0, 0.16);
+  border-radius: 4px;
+}
+:global(.ps-semantic-hit.ps-mark--current) {
+  background: rgba(255, 165, 0, 0.3);
+  outline: 1px solid var(--accent);
 }
 .ps-btn--close {
   font-size: 14px;

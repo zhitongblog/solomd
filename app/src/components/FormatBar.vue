@@ -25,12 +25,14 @@
  * command will find them. The bar is desktop-only: the phone has KeyboardBar,
  * and the settings switch is hidden there for the same reason.
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import Icon from './Icons.vue';
 import { useI18n } from '../i18n';
 import { useTilesStore } from '../stores/tiles';
+import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
 import { themeFamily } from '../lib/themes';
+import { findExcalidrawFences, newExcalidrawId } from '../lib/excalidraw';
 import {
   INSERT_TABLE_DEFAULT_COLS,
   INSERT_TABLE_DEFAULT_ROWS,
@@ -43,14 +45,44 @@ import {
   inGridSelection,
   type GridSize,
 } from '../lib/table-grid';
-import { HIGHLIGHT_COLOR_SWATCHES, type FormatKind } from '../lib/md-format';
+import {
+  HIGHLIGHT_COLOR_SWATCHES,
+  TEXT_COLOR_SWATCHES,
+  TEXT_COLOR_SWATCHES_DARK,
+  type FormatKind,
+} from '../lib/md-format';
 
 const { t } = useI18n();
 const tiles = useTilesStore();
+const tabs = useTabsStore();
 const settings = useSettingsStore();
+const textColorSwatches = computed(() =>
+  themeFamily(settings.theme) === 'dark' ? TEXT_COLOR_SWATCHES_DARK : TEXT_COLOR_SWATCHES,
+);
+const activeTextColor = ref(textColorSwatches.value[0].color);
+watch(
+  () => themeFamily(settings.theme),
+  (fam, prev) => {
+    if (fam === prev) return;
+    const prevList = prev === 'dark' ? TEXT_COLOR_SWATCHES_DARK : TEXT_COLOR_SWATCHES;
+    const nextList = fam === 'dark' ? TEXT_COLOR_SWATCHES_DARK : TEXT_COLOR_SWATCHES;
+    const idx = prevList.findIndex((s) => s.color.toLowerCase() === activeTextColor.value.toLowerCase());
+    if (idx >= 0 && nextList[idx]) {
+      activeTextColor.value = nextList[idx].color;
+    }
+  },
+);
 
 function format(kind: FormatKind, color?: string) {
   window.dispatchEvent(new CustomEvent('solomd:format-markdown', { detail: { kind, color } }));
+}
+function applyTextColorPick(color: string) {
+  if (color) activeTextColor.value = color;
+  format('textColor', color);
+}
+function onCustomTextColorChange(e: Event) {
+  const val = (e.target as HTMLInputElement).value;
+  if (val) applyTextColorPick(val);
 }
 function onCustomHighlightInput(e: Event) {
   const val = (e.target as HTMLInputElement).value;
@@ -187,13 +219,37 @@ const MERMAID_TEMPLATES: MermaidTemplate[] = [
 ];
 
 function insertMermaidTemplate(tpl: MermaidTemplate) {
-  const fence = tpl.fence || 'mermaid';
+  let fence = tpl.fence || 'mermaid';
+  let excalidrawBoardId = '';
+  if (tpl.id === 'excalidraw') {
+    excalidrawBoardId = newExcalidrawId();
+    fence = `excalidraw id="${excalidrawBoardId}"`;
+  }
   const snippet = `\n\`\`\`${fence}\n${tpl.code}\n\`\`\`\n`;
   window.dispatchEvent(
     new CustomEvent('solomd:insert-markdown', {
       detail: { snippet, paneId: tiles.focusedPaneId },
     }),
   );
+  if (excalidrawBoardId) {
+    requestAnimationFrame(() => {
+      const tab = tabs.activeTab;
+      if (!tab) return;
+      const fences = findExcalidrawFences(tab.content || '');
+      const inserted = fences.find((f) => f.boardId === excalidrawBoardId);
+      if (!inserted) return;
+      window.dispatchEvent(
+        new CustomEvent('solomd:excalidraw-open', {
+          detail: {
+            tabId: tab.id,
+            fenceIndex: inserted.index,
+            boardId: inserted.boardId,
+            sceneJson: inserted.body,
+          },
+        }),
+      );
+    });
+  }
 }
 </script>
 
@@ -205,9 +261,46 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
     data-format-bar
     @mousedown.prevent
   >
-    <!-- bold · underline · italic · strikethrough -->
+    <!-- undo · redo (most frequent on far left) -->
+    <button class="fbar__btn" :title="t('formatBar.undo')" :aria-label="t('formatBar.undo')" @click="history('undo')">
+      <Icon name="undo" />
+    </button>
+    <button class="fbar__btn" :title="t('formatBar.redo')" :aria-label="t('formatBar.redo')" @click="history('redo')">
+      <Icon name="redo" />
+    </button>
+
+    <span class="fbar__sep" aria-hidden="true" />
+
+    <!-- heading · bold · italic · underline · strikethrough · highlight · text color -->
+    <div class="fbar__pop">
+      <button
+        class="fbar__btn"
+        :title="t('formatBar.headingTip')"
+        :aria-label="t('formatBar.heading')"
+        aria-haspopup="true"
+      >
+        <Icon name="heading" />
+      </button>
+      <div class="fbar__panel">
+        <div class="fbar__panel-box fbar__panel-box--menu">
+          <button
+            v-for="level in headingLevels"
+            :key="level"
+            class="fbar__menu-item"
+            :title="t(`cmd.fmt.${level}`)"
+            @click="format(level)"
+          >
+            <span class="fbar__menu-key">{{ level.toUpperCase() }}</span>
+            <span class="fbar__menu-text" :class="`fbar__menu-text--${level}`">{{ t(`cmd.fmt.${level}`) }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
     <button class="fbar__btn" :title="t('cmd.fmt.bold')" :aria-label="t('cmd.fmt.bold')" @click="format('bold')">
       <Icon name="bold" />
+    </button>
+    <button class="fbar__btn" :title="t('cmd.fmt.italic')" :aria-label="t('cmd.fmt.italic')" @click="format('italic')">
+      <Icon name="italic" />
     </button>
     <button
       class="fbar__btn"
@@ -216,9 +309,6 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
       @click="format('underline')"
     >
       <Icon name="underline" />
-    </button>
-    <button class="fbar__btn" :title="t('cmd.fmt.italic')" :aria-label="t('cmd.fmt.italic')" @click="format('italic')">
-      <Icon name="italic" />
     </button>
     <button class="fbar__btn" :title="t('cmd.fmt.strike')" :aria-label="t('cmd.fmt.strike')" @click="format('strike')">
       <Icon name="strikethrough" />
@@ -263,57 +353,53 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
         </div>
       </div>
     </div>
-
-    <span class="fbar__sep" aria-hidden="true" />
-
-    <!-- heading (levels on hover) · subscript · superscript · quote -->
     <div class="fbar__pop">
       <button
-        class="fbar__btn"
-        :title="t('formatBar.headingTip')"
-        :aria-label="t('formatBar.heading')"
+        class="fbar__btn fbar__btn--textcolor"
+        :title="t('formatBar.textColor')"
+        :aria-label="t('formatBar.textColor')"
         aria-haspopup="true"
+        @click="applyTextColorPick(activeTextColor)"
       >
-        <Icon name="heading" />
+        <span class="fbar__tc-glyph">
+          <span class="fbar__tc-letter">A</span>
+          <span class="fbar__tc-bar" :style="{ backgroundColor: activeTextColor }" />
+        </span>
       </button>
       <div class="fbar__panel">
-        <div class="fbar__panel-box fbar__panel-box--menu">
-          <button
-            v-for="level in headingLevels"
-            :key="level"
-            class="fbar__menu-item"
-            :title="t(`cmd.fmt.${level}`)"
-            @click="format(level)"
-          >
-            <span class="fbar__menu-key">{{ level.toUpperCase() }}</span>
-            <span class="fbar__menu-text" :class="`fbar__menu-text--${level}`">{{ t(`cmd.fmt.${level}`) }}</span>
-          </button>
+        <div class="fbar__panel-box fbar__hl-box">
+          <div class="fbar__hl-swatches">
+            <button
+              class="fbar__hl-swatch fbar__hl-swatch--clear"
+              :title="t('formatBar.textColorClear')"
+              @click="format('textColor', '')"
+            >
+              ✕
+            </button>
+            <button
+              v-for="sw in textColorSwatches"
+              :key="sw.id"
+              class="fbar__hl-swatch"
+              :style="{ backgroundColor: sw.color }"
+              :title="settings.language === 'zh' ? sw.labelZh : sw.labelEn"
+              @click="applyTextColorPick(sw.color)"
+            />
+          </div>
+          <label class="fbar__hl-custom" @mousedown.stop>
+            <span>{{ t('formatBar.textColorCustom') }}</span>
+            <input
+              type="color"
+              :value="activeTextColor"
+              @change="onCustomTextColorChange"
+            />
+          </label>
         </div>
       </div>
     </div>
-    <button
-      class="fbar__btn"
-      :title="t('cmd.fmt.subscript')"
-      :aria-label="t('cmd.fmt.subscript')"
-      @click="format('subscript')"
-    >
-      <Icon name="subscript" />
-    </button>
-    <button
-      class="fbar__btn"
-      :title="t('cmd.fmt.superscript')"
-      :aria-label="t('cmd.fmt.superscript')"
-      @click="format('superscript')"
-    >
-      <Icon name="superscript" />
-    </button>
-    <button class="fbar__btn" :title="t('cmd.fmt.quote')" :aria-label="t('cmd.fmt.quote')" @click="format('quote')">
-      <Icon name="quote" />
-    </button>
 
     <span class="fbar__sep" aria-hidden="true" />
 
-    <!-- unordered list · ordered list · task list -->
+    <!-- unordered list · ordered list · task list · quote -->
     <button
       class="fbar__btn"
       :title="t('cmd.fmt.ul')"
@@ -333,21 +419,13 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
     <button class="fbar__btn" :title="t('cmd.fmt.task')" :aria-label="t('cmd.fmt.task')" @click="format('task')">
       <Icon name="task" />
     </button>
+    <button class="fbar__btn" :title="t('cmd.fmt.quote')" :aria-label="t('cmd.fmt.quote')" @click="format('quote')">
+      <Icon name="quote" />
+    </button>
 
     <span class="fbar__sep" aria-hidden="true" />
 
-    <!-- inline code · code block · link · image · table (grid on hover) -->
-    <button class="fbar__btn" :title="t('cmd.fmt.code')" :aria-label="t('cmd.fmt.code')" @click="format('code')">
-      <Icon name="code" />
-    </button>
-    <button
-      class="fbar__btn"
-      :title="t('cmd.fmt.codeblock')"
-      :aria-label="t('cmd.fmt.codeblock')"
-      @click="format('codeblock')"
-    >
-      <Icon name="codeblock" />
-    </button>
+    <!-- link · image · table · inline code · code block -->
     <button class="fbar__btn" :title="t('cmd.fmt.link')" :aria-label="t('cmd.fmt.link')" @click="format('link')">
       <Icon name="link" />
     </button>
@@ -358,14 +436,6 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
       @click="command('editor.insertImage')"
     >
       <Icon name="image" />
-    </button>
-    <button
-      class="fbar__btn"
-      :title="settings.language === 'zh' ? '插入附件…' : 'Insert attachment…'"
-      :aria-label="settings.language === 'zh' ? '插入附件…' : 'Insert attachment…'"
-      @click="command('editor.insertAttachment')"
-    >
-      <Icon name="paperclip" />
     </button>
     <div class="fbar__pop" :class="{ 'fbar__pop--closed': justInserted }" @mouseleave="leaveGrid">
       <button
@@ -414,8 +484,31 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
         </div>
       </div>
     </div>
+    <button class="fbar__btn" :title="t('cmd.fmt.code')" :aria-label="t('cmd.fmt.code')" @click="format('code')">
+      <Icon name="code" />
+    </button>
+    <button
+      class="fbar__btn"
+      :title="t('cmd.fmt.codeblock')"
+      :aria-label="t('cmd.fmt.codeblock')"
+      @click="format('codeblock')"
+    >
+      <Icon name="codeblock" />
+    </button>
+
+    <span class="fbar__sep fbar__btn--secondary" aria-hidden="true" />
+
+    <!-- less frequent on the right: attachment · mermaid · subscript · superscript · format document -->
+    <button
+      class="fbar__btn fbar__btn--secondary"
+      :title="settings.language === 'zh' ? '插入附件…' : 'Insert attachment…'"
+      :aria-label="settings.language === 'zh' ? '插入附件…' : 'Insert attachment…'"
+      @click="command('editor.insertAttachment')"
+    >
+      <Icon name="paperclip" />
+    </button>
     <!-- #497 — Mermaid diagram template quick picker -->
-    <div class="fbar__pop">
+    <div class="fbar__pop fbar__btn--secondary">
       <button
         class="fbar__btn"
         :title="settings.language === 'zh' ? '插入 Mermaid 图表' : 'Insert Mermaid Diagram'"
@@ -441,18 +534,24 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
         </div>
       </div>
     </div>
-
-    <span class="fbar__sep" aria-hidden="true" />
-
-    <!-- undo · redo · format the document (the format.markdown command) -->
-    <button class="fbar__btn" :title="t('formatBar.undo')" :aria-label="t('formatBar.undo')" @click="history('undo')">
-      <Icon name="undo" />
-    </button>
-    <button class="fbar__btn" :title="t('formatBar.redo')" :aria-label="t('formatBar.redo')" @click="history('redo')">
-      <Icon name="redo" />
+    <button
+      class="fbar__btn fbar__btn--secondary"
+      :title="t('cmd.fmt.subscript')"
+      :aria-label="t('cmd.fmt.subscript')"
+      @click="format('subscript')"
+    >
+      <Icon name="subscript" />
     </button>
     <button
-      class="fbar__btn"
+      class="fbar__btn fbar__btn--secondary"
+      :title="t('cmd.fmt.superscript')"
+      :aria-label="t('cmd.fmt.superscript')"
+      @click="format('superscript')"
+    >
+      <Icon name="superscript" />
+    </button>
+    <button
+      class="fbar__btn fbar__btn--secondary"
       :title="t('cmd.format.markdown')"
       :aria-label="t('cmd.format.markdown')"
       @click="command('format.markdown')"
@@ -509,10 +608,17 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
   margin: 0 var(--sp-2);
   background: var(--hairline);
 }
-
 .fbar__pop {
   position: relative;
   display: inline-flex;
+}
+/* Narrow desktop windows (601–760 px): drop secondary tools so the bar stays
+   one row instead of wrapping into two rows of chrome. Has to follow
+   `.fbar__pop`'s display so the Mermaid wrapper is hidden too. */
+@media (max-width: 760px) {
+  .fbar__btn--secondary {
+    display: none;
+  }
 }
 .fbar__panel {
   position: absolute;
@@ -626,7 +732,7 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid rgba(0, 0, 0, 0.14);
+  border: 1px solid var(--border);
   border-radius: 4px;
   cursor: pointer;
   display: inline-flex;
@@ -644,6 +750,28 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
 .fbar__hl-swatch--default {
   background: var(--mark-bg, rgba(255, 212, 0, 0.52));
   color: var(--text);
+}
+.fbar__hl-swatch--clear {
+  background: var(--bg);
+  color: var(--text-2);
+}
+.fbar__tc-glyph {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  gap: 1px;
+}
+.fbar__tc-letter {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 13px;
+}
+.fbar__tc-bar {
+  width: 14px;
+  height: 3px;
+  border-radius: 1.5px;
 }
 .fbar__hl-custom {
   display: flex;

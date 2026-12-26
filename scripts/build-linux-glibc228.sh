@@ -177,6 +177,13 @@ EOF
     exit 1
   fi
 
+  # #875 / #882 — AppImage post-processing. Order matters: the compat runtime
+  # and .DirIcon repair change the image bytes, and the update metadata /
+  # .zsync must describe the final image.
+  bash "$ROOT/scripts/fix-appimage-diricon.sh" "$APPIMAGE_OUT"
+  bash "$ROOT/scripts/appimage-glibc-compat.sh" "$APPIMAGE_OUT"
+  bash "$ROOT/scripts/appimage-update-metadata.sh" "$APPIMAGE_OUT"
+
   ls -lh "$ROOT/dist-linux-glibc228/"
 }
 

@@ -35,3 +35,33 @@ export function shouldShowHtmlEditor(viewMode: ViewMode): boolean {
 export function shouldShowHtmlPreview(viewMode: ViewMode): boolean {
   return viewMode !== 'edit';
 }
+
+/**
+ * #859 — URL of the dedicated `solomd-html` protocol for a registered preview
+ * token. Windows WebView2 maps custom schemes to `http://<scheme>.localhost`;
+ * macOS / Linux WebViews serve the scheme itself.
+ */
+export function htmlPreviewSrc(token: string, userAgent?: string): string {
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /Windows/i.test(ua)
+    ? `http://solomd-html.localhost/${token}`
+    : `solomd-html://localhost/${token}`;
+}
+
+/**
+ * #859 — The protocol is desktop-only; mobile and plain-browser dev builds
+ * keep rendering via `srcdoc` (which stays subject to the main-window CSP).
+ */
+export function canUseHtmlPreviewProtocol(
+  hasTauriShell?: boolean,
+  mobile?: boolean,
+): boolean {
+  const shell =
+    hasTauriShell ?? (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window);
+  const mobileUa =
+    mobile ??
+    /Android|iPhone|iPad|iPod/i.test(
+      typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    );
+  return shell && !mobileUa;
+}

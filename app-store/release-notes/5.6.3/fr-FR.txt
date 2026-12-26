@@ -1,0 +1,7 @@
+Nouveautés de SoloMD 5.6.3 :
+- Vue Carte mentale de note complète : affichez tous les titres et listes d'une note sous forme de carte mentale interactive aux côtés des modes Édition, Partagé, Aperçu et Lecture, avec pliage des branches, déplacement et sélection par zone, édition sur place sans perte (frontmatter, tableaux, code, LaTeX), export SVG/PNG et Aller à la source.
+- Renommage WebDAV MOVE et stabilité de l'ordre manuel : le renommage utilise MOVE côté serveur sans renvoyer les fichiers inchangés, avec vérification préalable et prise en charge hors ligne ; les instantanés conservent la position des dossiers supprimés puis recréés.
+- Pliage de contenu partout : pliage des blocs de code et des titres H1–H6 dans l'édition en direct, l'éditeur en blocs simples et l'aperçu/lecture.
+- Conversion automatique de ponctuation à la saisie (optionnelle) : désactivée par défaut, ignore code, formules, HTML, URL et syntaxe Markdown.
+- Corrections rendu, LaTeX et éditeur : formules LaTeX, tableaux dans des listes, blocs d'alerte, défilement, collage, raccourcis, gras dans les tableaux, saut de recherche, chemins d'images, tldraw et mise à l'échelle PDF Excalidraw.
+- Finitions d'interface : barre d'onglets, barre d'outils, réglages, barre latérale et minicarte.

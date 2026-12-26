@@ -1,0 +1,159 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import '../styles/docs.css';
+import {
+  DOC_CATEGORIES,
+  DOC_DEFS,
+  TASK_DEFS,
+  docsHref,
+  docsSearchHref,
+  docsSearchIndexUrl,
+  getDocsLocale,
+  type DocSlug,
+} from '../data/docs';
+import type { Lang } from '../i18n/translations';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const msg = getDocsLocale(lang);
+const ui = msg.ui;
+const searchAction = docsSearchHref(lang);
+const startSlugs: DocSlug[] = ['getting-started', 'feature-map', 'editor'];
+const issuesUrl = 'https://github.com/zhitongblog/solomd/issues/new';
+const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
+const homeConfig = JSON.stringify({
+  indexUrl: docsSearchIndexUrl(lang),
+  noResults: ui.noResults,
+}).replace(/</g, '\\u003c');
+---
+
+<Layout title={msg.meta.title} description={msg.meta.description} lang={lang}>
+  <Header lang={lang} />
+  <main id="main" class="docs-home container" data-docs-home>
+    <section class="docs-hero">
+      <div class="docs-hero-kicker">
+        <span aria-hidden="true">📚</span>
+        <span>{ui.heroKicker}</span>
+      </div>
+      <h1>{ui.heroTitle}</h1>
+      <p class="docs-hero-lead">{ui.heroLead}</p>
+
+      <div class="docs-hero-search">
+        <form action={searchAction} method="get" role="search" data-docs-home-search>
+          <input
+            type="search"
+            name="q"
+            placeholder={ui.searchPlaceholder}
+            aria-label={ui.searchLabel}
+            autocomplete="off"
+            data-docs-home-query
+          />
+          <button type="submit">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="16.5" y1="16.5" x2="21" y2="21"></line>
+            </svg>
+            <span>{ui.searchButton}</span>
+          </button>
+        </form>
+        <div class="docs-suggest" data-docs-home-suggest hidden></div>
+        <p class="docs-hero-hint">{ui.searchHint}</p>
+      </div>
+    </section>
+
+    <section class="docs-section">
+      <div class="docs-section-head">
+        <h2>{ui.startHere}</h2>
+        <p class="docs-section-lead">{ui.startHereLead}</p>
+      </div>
+      <div class="docs-start-grid">
+        {startSlugs.map((slug, i) => (
+          <a class="docs-start-card" href={docsHref(lang, slug)}>
+            <span class="docs-start-step">{String(i + 1).padStart(2, '0')}</span>
+            <span class="docs-start-title">{msg.docs[slug].title}</span>
+            <p>{msg.docs[slug].lead}</p>
+          </a>
+        ))}
+      </div>
+    </section>
+
+    <section class="docs-section">
+      <div class="docs-section-head">
+        <h2>{ui.findTask}</h2>
+        <p class="docs-section-lead">{ui.findTaskLead}</p>
+      </div>
+      <div class="docs-task-grid">
+        {TASK_DEFS.map((task) => (
+          <a class="docs-task-card" href={docsHref(lang, task.slug)}>
+            <span class="docs-task-icon" aria-hidden="true">{task.icon}</span>
+            <span>{msg.tasks[task.id]}</span>
+          </a>
+        ))}
+      </div>
+    </section>
+
+    <section class="docs-section">
+      <div class="docs-section-head">
+        <h2>{ui.allDocs}</h2>
+      </div>
+      <div class="docs-filter" role="group" aria-label={ui.filterCategory} data-docs-home-filters>
+        <button type="button" class="docs-chip is-active" data-docs-filter="all" aria-pressed="true">
+          {ui.allCategories}
+        </button>
+        {DOC_CATEGORIES.map((cat) => (
+          <button type="button" class="docs-chip" data-docs-filter={cat.id} aria-pressed="false">
+            <span aria-hidden="true">{cat.icon}</span>
+            <span>{msg.categories[cat.id]}</span>
+          </button>
+        ))}
+      </div>
+
+      {DOC_CATEGORIES.map((cat) => (
+        <section class="docs-cat-group" id={`cat-${cat.id}`} data-docs-cat-group={cat.id}>
+          <h3 class="docs-cat-title">
+            <span aria-hidden="true">{cat.icon}</span>
+            <span>{msg.categories[cat.id]}</span>
+          </h3>
+          <div class="docs-guide-grid">
+            {DOC_DEFS.filter((d) => d.category === cat.id).map((d) => (
+              <a class="docs-guide-card" href={docsHref(lang, d.slug)}>
+                <span class="docs-guide-title">
+                  <span>{msg.docs[d.slug].title}</span>
+                  {'badge' in d && d.badge && (
+                    <span class={`docs-badge docs-badge--${d.badge}`}>
+                      {d.badge === 'new' ? ui.newBadge : ui.updatedBadge}
+                    </span>
+                  )}
+                </span>
+                <p>{msg.docs[d.slug].lead}</p>
+                <span class="docs-guide-cta">{ui.readGuide} →</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      ))}
+    </section>
+
+    <section class="docs-help-cta">
+      <div class="docs-help-cta__text">
+        <p class="docs-help-cta__title">{ui.stillNeedHelp}</p>
+        <p class="docs-help-cta__desc">{ui.stillNeedHelpText}</p>
+      </div>
+      <div class="docs-help-actions">
+        <a class="btn btn--primary" href={issuesUrl} target="_blank" rel="noopener">{ui.openIssue}</a>
+        <a class="btn btn--secondary" href={discussionsUrl} target="_blank" rel="noopener">{ui.askGithub}</a>
+      </div>
+    </section>
+  </main>
+  <Footer lang={lang} />
+  <script is:inline type="application/json" data-docs-home-config set:html={homeConfig}></script>
+  <script>
+    import { initDocsHomePage } from '../scripts/docs-search';
+    initDocsHomePage();
+  </script>
+</Layout>

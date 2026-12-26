@@ -17,11 +17,13 @@
  *   overlay's caret and selection aligned with the visible text.
  */
 
+import { SAFE_CSS_COLOR_RE } from './html-live-render.ts';
+
 export function escapePlainHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-export function formatPlainInlineWithMarkers(raw: string): string {
+export function formatPlainInlineWithMarkers(raw: string, decorateUrl = false): string {
   const codeSpans: string[] = [];
   const withCodePlaceholders = raw.replace(/(`+)([^`\n]+?)\1/g, (_m, ticks: string, inner: string) => {
     const idx = codeSpans.length;
@@ -37,7 +39,12 @@ export function formatPlainInlineWithMarkers(raw: string): string {
   );
   out = out.replace(
     /(!?)\[([^\]\n]+)\]\(([^)\n]+)\)/g,
-    '<span class="plain-md-marker">$1[</span><a href="$3">$2</a><span class="plain-md-marker">]($3)</span>',
+    (_m, bang: string, label: string, url: string) =>
+      // #897 — in the always-show-markers view the link destination stays
+      // visible; tag it `plain-md-url` so it can pick up `--md-url`.
+      decorateUrl
+        ? `<span class="plain-md-marker">${bang}[</span><a href="${url}">${label}</a><span class="plain-md-marker">](</span><span class="plain-md-url">${url}</span><span class="plain-md-marker">)</span>`
+        : `<span class="plain-md-marker">${bang}[</span><a href="${url}">${label}</a><span class="plain-md-marker">](${url})</span>`,
   );
   out = out.replace(
     /(\*\*|__)([^\n]+?)\1/g,
@@ -55,6 +62,38 @@ export function formatPlainInlineWithMarkers(raw: string): string {
     /(^|[^*])(\*)([^*\n]+?)\2(?!\*)/g,
     '$1<span class="plain-md-marker">$2</span><em>$3</em><span class="plain-md-marker">$2</span>',
   );
+  // Render safe colored `<span style="color: ...">` / `<font color="...">` inline wrappers
+  // in Windows plain-block live/mirror mode with hidden/dimmed tag markers.
+  out = out.replace(
+    /(&lt;(span|font)\b([^<>]*)&gt;)((?:(?!&lt;\2\b)[^\n])*?)(&lt;\/\2\s*&gt;)/gi,
+    (full, openEsc: string, tagName: string, attrs: string, inner: string, closeEsc: string) => {
+      let textColor = '';
+      let bgColor = '';
+      const styleMatch = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+      const styleVal = (styleMatch?.[1] ?? styleMatch?.[2] ?? '').trim();
+      if (styleVal) {
+        for (const decl of styleVal.split(';')) {
+          const colon = decl.indexOf(':');
+          if (colon < 0) continue;
+          const prop = decl.slice(0, colon).trim().toLowerCase();
+          const val = decl.slice(colon + 1).trim();
+          if (!SAFE_CSS_COLOR_RE.test(val)) continue;
+          if (prop === 'color') textColor = val;
+          else if (prop === 'background-color' || prop === 'background') bgColor = val;
+        }
+      }
+      if (!textColor && tagName.toLowerCase() === 'font') {
+        const cm = /\bcolor\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s&]+))/i.exec(attrs);
+        const val = (cm?.[1] ?? cm?.[2] ?? cm?.[3] ?? '').trim();
+        if (val && SAFE_CSS_COLOR_RE.test(val)) textColor = val;
+      }
+      if (!textColor && !bgColor) return full;
+      const parts: string[] = [];
+      if (textColor) parts.push(`color:${textColor}`);
+      if (bgColor) parts.push(`background-color:${bgColor}`);
+      return `<span class="plain-md-marker">${openEsc}</span><span style="${parts.join(';')}">${inner}</span><span class="plain-md-marker">${closeEsc}</span>`;
+    },
+  );
   out = out.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx) => codeSpans[Number(idx)] ?? '');
   return out;
 }
@@ -69,25 +108,30 @@ export function renderPlainVisibleMarkers(src: string): string {
   const singleHeading = /^(\s*(#{1,6})\s+)(.*)$/.exec(src);
   if (singleHeading && !src.includes('\n')) {
     const level = singleHeading[2].length;
-    return `<h${level} class="plain-block__markers"><span class="plain-md-marker">${escapePlainHtml(singleHeading[1])}</span>${formatPlainInlineWithMarkers(singleHeading[3])}</h${level}>`;
+    return `<h${level} class="plain-block__markers"><span class="plain-md-marker">${escapePlainHtml(singleHeading[1])}</span>${formatPlainInlineWithMarkers(singleHeading[3], true)}</h${level}>`;
   }
   const lines = src.split('\n').map((line) => {
     if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-      return `<span class="plain-md-marker">${escapePlainHtml(line)}</span>`;
+      return `<span class="plain-md-marker plain-md-hr-marker">${escapePlainHtml(line)}</span>`;
     }
     const prefixMatch = /^(\s*(?:[-+*]\s+\[[ xX]\]\s+|(?:[-+*]|\d+[.)])\s+|(?:>\s?)+|#{1,6}\s+))(.*)$/.exec(
       line,
     );
     if (prefixMatch) {
-      return `<span class="plain-md-marker">${escapePlainHtml(prefixMatch[1])}</span>${formatPlainInlineWithMarkers(prefixMatch[2])}`;
+      // #897 — list markers keep `--md-list` even while "always show markers" is on.
+      const listPrefix = /^\s*(?:[-+*]\s+\[[ xX]\]\s+|(?:[-+*]|\d+[.)])\s+)/.test(prefixMatch[1]);
+      const cls = listPrefix ? 'plain-md-marker plain-md-list-marker' : 'plain-md-marker';
+      return `<span class="${cls}">${escapePlainHtml(prefixMatch[1])}</span>${formatPlainInlineWithMarkers(prefixMatch[2], true)}`;
     }
-    return formatPlainInlineWithMarkers(line);
+    return formatPlainInlineWithMarkers(line, true);
   });
   return `<div class="plain-block__markers">${lines.join('\n')}</div>`;
 }
 
 /** A whole line that is itself marker syntax — hidden end to end in the mirror. */
 const MIRROR_MARKER_LINE = /^\s*(?:`{3,}.*|~{3,}.*|\$\$|\\\[|\\\]|\.{3}|={3,}|-{3,}|\*{3,}|_{3,}|:{3,}.*)$/;
+/** Opening/closing math fence carrying a LaTeX environment on the same line (`$$\begin{align*}`, `\end{align*}$$`). */
+const MIRROR_MATH_FENCE_EDGE = /^(\s*\$\$)(.+)$|^(.+?)(\$\$\s*)$/;
 /** One-line math block (`$$E=mc^2$$`, `\[x\]`), own block in the splitter. */
 const MIRROR_MATH_SINGLE = /^(\s*(?:\$\$|\\\[))(.*?)(\$\$|\\\])(\s*)$/;
 const MIRROR_LINE_PREFIX =
@@ -115,6 +159,13 @@ export function renderPlainMirror(src: string): string {
     const mathSingle = MIRROR_MATH_SINGLE.exec(line);
     if (mathSingle) {
       return `<span class="plain-md-marker">${escapePlainHtml(mathSingle[1])}</span>${formatPlainInlineWithMarkers(mathSingle[2])}<span class="plain-md-marker">${escapePlainHtml(mathSingle[3] + mathSingle[4])}</span>`;
+    }
+    const mathEdge = MIRROR_MATH_FENCE_EDGE.exec(line);
+    if (mathEdge) {
+      if (mathEdge[1]) {
+        return `<span class="plain-md-marker">${escapePlainHtml(mathEdge[1])}</span>${formatPlainInlineWithMarkers(mathEdge[2])}`;
+      }
+      return `${formatPlainInlineWithMarkers(mathEdge[3])}<span class="plain-md-marker">${escapePlainHtml(mathEdge[4])}</span>`;
     }
     const prefixMatch = MIRROR_LINE_PREFIX.exec(line);
     if (prefixMatch) {

@@ -29,7 +29,9 @@ import { useInbox } from '../composables/useInbox';
 import { useInboxView } from '../composables/useInboxView';
 import { useDailyNotes } from '../composables/useDailyNotes';
 import { useGitQuickActions } from '../composables/useGitQuickActions';
+import { useRecentEditsStore } from '../stores/recentEdits';
 import { shortcutLabel } from '../lib/keybindings';
+import { samePath } from '../lib/path-key';
 import { isMobile, usesCommandKey } from '../lib/platform';
 import { isSafPath, safRecoverVaultForPath } from '../lib/saf-fs';
 import { parentDirOf } from '../lib/new-file-target';
@@ -81,6 +83,107 @@ const switcherChord = computed(
   () => shortcutLabel('quickSwitcher.open', settings.keybindings, usesCommandKey()) || '',
 );
 
+// #885 — inline search in the sidebar: click the field, type in place, and
+// pick from a dropdown of filtered workspace notes (Ctrl+P still opens the
+// centered quick-switcher dialog).
+const recentEdits = useRecentEditsStore();
+const INLINE_SEARCH_LIMIT = 30;
+const inlineSearchOpen = ref(false);
+const inlineQuery = ref('');
+const inlineSelected = ref(0);
+const inlineInputRef = ref<HTMLInputElement | null>(null);
+const inlineSearchWrap = ref<HTMLElement | null>(null);
+
+const inlineResults = computed<string[]>(() => {
+  const openTabPaths = tabs.tabs
+    .map((tb) => tb.filePath)
+    .filter((p): p is string => !!p);
+  const extra = [...openTabPaths, ...idx.entries.map((e) => e.path)];
+  return recentEdits
+    .topN(INLINE_SEARCH_LIMIT, inlineQuery.value, workspace.recentFiles, extra)
+    .slice(0, INLINE_SEARCH_LIMIT);
+});
+watch(inlineResults, () => {
+  inlineSelected.value = 0;
+});
+watch(
+  () => workspace.currentFolder,
+  () => {
+    inlineQuery.value = '';
+    inlineSearchOpen.value = false;
+  },
+);
+
+function inlineBasename(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+}
+function inlineDirname(path: string): string {
+  const key = path.replace(/\\/g, '/');
+  const at = key.lastIndexOf('/');
+  return at > 0 ? path.slice(0, at).replace(/\\/g, '/') : '';
+}
+function openInlineSearch() {
+  if (phone.value) {
+    emit('open-quick-switcher');
+    return;
+  }
+  inlineSearchOpen.value = true;
+  void nextTick(() => {
+    inlineInputRef.value?.focus();
+    inlineInputRef.value?.select();
+  });
+}
+function closeInlineSearch(clear = false) {
+  inlineSearchOpen.value = false;
+  if (clear) inlineQuery.value = '';
+}
+function onInlineSearchInput(e: Event) {
+  inlineQuery.value = (e.target as HTMLInputElement).value;
+  inlineSearchOpen.value = true;
+}
+function moveInlineSelection(delta: number) {
+  const n = inlineResults.value.length;
+  if (n === 0) return;
+  inlineSelected.value = (inlineSelected.value + delta + n) % n;
+}
+function openInlineResult(path: string) {
+  inlineSearchOpen.value = false;
+  inlineSelected.value = 0;
+  inlineQuery.value = '';
+  const existing = tabs.tabs.find((tb) => tb.filePath && samePath(tb.filePath, path));
+  if (existing) {
+    tabs.activate(existing.id);
+    return;
+  }
+  void files.openPath(path, { bypassNewWindow: true });
+}
+function onInlineSearchKey(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeInlineSearch(true);
+    inlineInputRef.value?.blur();
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    moveInlineSelection(1);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    moveInlineSelection(-1);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    const path = inlineResults.value[inlineSelected.value];
+    if (path) openInlineResult(path);
+  }
+}
+function onInlineSearchOutsidePointer(e: Event) {
+  if (!inlineSearchOpen.value) return;
+  const wrap = inlineSearchWrap.value;
+  if (wrap && e.target instanceof Node && wrap.contains(e.target)) return;
+  inlineSearchOpen.value = false;
+}
+
 // ── nav rows ────────────────────────────────────────────────────────────────
 /** 今天 reads as selected while today's note is the open document. */
 const todayActive = computed(() => {
@@ -131,6 +234,12 @@ const recentList = computed(() =>
     const folder = parts.length > 1 ? parts[parts.length - 2] : '';
     return { path, name, folder };
   }),
+);
+const showRecentCard = computed(() => recentList.value.length > 0);
+const showPhoneCards = computed(
+  () =>
+    showRecentCard.value ||
+    (hasFolder.value && (settings.dailyNotesEnabled || settings.inboxWorkflowEnabled)),
 );
 function toggleRecent(ev: MouseEvent) {
   recentOpen.value = !recentOpen.value;
@@ -326,6 +435,7 @@ onMounted(() => {
   window.addEventListener('contextmenu', onWindowPointerDown, true);
   window.addEventListener('keydown', onWindowKey);
   window.addEventListener('solomd:close-menus', onGlobalCloseMenus);
+  window.addEventListener('pointerdown', onInlineSearchOutsidePointer, true);
 });
 onBeforeUnmount(() => {
   window.removeEventListener('click', onWindowClick);
@@ -333,6 +443,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('contextmenu', onWindowPointerDown, true);
   window.removeEventListener('keydown', onWindowKey);
   window.removeEventListener('solomd:close-menus', onGlobalCloseMenus);
+  window.removeEventListener('pointerdown', onInlineSearchOutsidePointer, true);
 });
 </script>
 
@@ -343,14 +454,14 @@ onBeforeUnmount(() => {
     :style="{ '--sb-w': settings.fileTreeWidth + 'px' }"
     data-testid="sidebar"
   >
-    <!-- macOS: the traffic lights sit in this strip; on Windows/Linux it provides
-         the same 52 px strip and collapse button aligned with the toolbar. -->
+    <!-- macOS: the traffic lights sit in this strip. On Windows/Linux (#973) we
+         fold the collapse button into the search row so it doesn't waste an
+         entire blank row below the menu bar. -->
     <h1 v-if="phone" class="sb__title">{{ t('phone.notes') }}</h1>
     <div
-      v-else
+      v-else-if="props.macInset"
       class="sb__inset"
-      :class="{ 'sb__inset--win': !props.macInset }"
-      :data-tauri-drag-region="props.macInset ? '' : undefined"
+      data-tauri-drag-region=""
     >
       <button
         class="sb__icon-btn"
@@ -363,16 +474,75 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div class="sb__search-wrap">
-      <button class="sb__search" type="button" @click="emit('open-quick-switcher')">
+    <div
+      ref="inlineSearchWrap"
+      class="sb__search-wrap"
+      :class="{ 'sb__search-wrap--win': !phone && !props.macInset }"
+    >
+      <button v-if="phone" class="sb__search" type="button" @click="openInlineSearch()">
         <Icon name="search" :size="14" class="sb__search-icon" />
         <span class="sb__search-ph">{{ t('sidebar.search') }}</span>
-        <kbd v-if="switcherChord && !phone" class="sb__chord">{{ switcherChord }}</kbd>
       </button>
+      <div
+        v-else
+        class="sb__search-field"
+        :class="{ 'sb__search-field--open': inlineSearchOpen }"
+      >
+        <Icon name="search" :size="14" class="sb__search-icon" />
+        <input
+          ref="inlineInputRef"
+          class="sb__search-input"
+          type="text"
+          :value="inlineQuery"
+          :placeholder="t('sidebar.search')"
+          :aria-label="t('sidebar.search')"
+          spellcheck="false"
+          autocomplete="off"
+          @input="onInlineSearchInput"
+          @keydown="onInlineSearchKey"
+          @focus="inlineSearchOpen = true"
+        />
+        <kbd v-if="switcherChord && !inlineQuery" class="sb__chord">{{ switcherChord }}</kbd>
+      </div>
+      <button
+        v-if="!phone && !props.macInset"
+        class="sb__icon-btn sb__collapse-inline"
+        type="button"
+        :title="t('sidebar.collapse')"
+        :aria-label="t('sidebar.collapse')"
+        @click="emit('toggle')"
+      >
+        <Icon name="sidebar" :size="16" />
+      </button>
+      <div
+        v-if="inlineSearchOpen && !phone"
+        class="sb__search-drop"
+        role="listbox"
+        :aria-label="t('sidebar.search')"
+      >
+        <button
+          v-for="(path, i) in inlineResults"
+          :key="path"
+          type="button"
+          class="sb__search-item"
+          :class="{ 'sb__search-item--active': i === inlineSelected }"
+          role="option"
+          :aria-selected="i === inlineSelected"
+          :title="path"
+          @mouseenter="inlineSelected = i"
+          @click="openInlineResult(path)"
+        >
+          <span class="sb__search-item-name">{{ inlineBasename(path) }}</span>
+          <span v-if="inlineDirname(path)" class="sb__search-item-path">{{ inlineDirname(path) }}</span>
+        </button>
+        <div v-if="inlineResults.length === 0" class="sb__search-empty">
+          {{ inlineQuery.trim() ? t('quickSwitcher.noMatch') : t('quickSwitcher.empty') }}
+        </div>
+      </div>
     </div>
 
     <div class="sb__scroll">
-      <nav v-if="phone" class="sb__cards" :aria-label="t('phone.notes')">
+      <nav v-if="phone && showPhoneCards" class="sb__cards" :aria-label="t('phone.notes')">
         <button v-if="hasFolder && settings.dailyNotesEnabled" class="sb__card" type="button" @click="openToday">
           <Icon name="today" :size="20" class="sb__card-icon" />
           <span class="sb__card-label">{{ t('sidebar.today') }}</span>
@@ -388,7 +558,7 @@ onBeforeUnmount(() => {
           <span class="sb__card-label">{{ t('sidebar.inbox') }}</span>
           <span class="sb__card-sub">{{ t('phone.count', { n: inbox.inboxCount.value }) }}</span>
         </button>
-        <button class="sb__card" type="button" aria-haspopup="menu" :aria-expanded="recentOpen" @click.stop="toggleRecent">
+        <button v-if="showRecentCard" class="sb__card" type="button" aria-haspopup="menu" :aria-expanded="recentOpen" @click.stop="toggleRecent">
           <Icon name="recent" :size="20" class="sb__card-icon" />
           <span class="sb__card-label">{{ t('sidebar.recent') }}</span>
           <span class="sb__card-sub">{{ t('phone.count', { n: recentList.length }) }}</span>
@@ -453,19 +623,19 @@ onBeforeUnmount(() => {
       </section>
       <section class="sb__virtual" data-testid="virtual-workspace">
         <div class="sb__virtual-head">
-          <span class="sb__label">{{ settings.language === 'zh' ? '虚拟工作空间' : 'Virtual Workspace' }}</span>
+          <span class="sb__section-label">{{ settings.language?.startsWith('zh') ? '虚拟工作空间' : 'Virtual Workspace' }}</span>
           <div class="sb__virtual-actions">
             <button
               v-if="canPinActiveTabToVirtual"
               class="sb__row-tool"
               type="button"
-              :title="settings.language === 'zh' ? '将当前文档加入虚拟工作空间' : 'Pin active note to Virtual Workspace'"
+              :title="settings.language?.startsWith('zh') ? '将当前文档加入虚拟工作空间' : 'Pin active note to Virtual Workspace'"
               @click="pinActiveTabToVirtual"
             >📌</button>
             <button
               class="sb__row-tool"
               type="button"
-              :title="settings.language === 'zh' ? '添加分散目录中的 Markdown 文件…' : 'Add scattered Markdown files…'"
+              :title="settings.language?.startsWith('zh') ? '添加分散目录中的 Markdown 文件…' : 'Add scattered Markdown files…'"
               @click="addScatteredFilesToVirtual"
             >
               <Icon name="plus" :size="14" />
@@ -483,23 +653,23 @@ onBeforeUnmount(() => {
                 <input
                   v-model="editingVirtualAlias"
                   class="sb__virtual-input"
-                  :placeholder="settings.language === 'zh' ? '别名（如：前端 AGENTS.md）' : 'Alias (e.g. Frontend AGENTS.md)'"
+                  :placeholder="settings.language?.startsWith('zh') ? '别名（如：前端 AGENTS.md）' : 'Alias (e.g. Frontend AGENTS.md)'"
                   @keydown.enter.prevent="saveEditVirtualItem(item.path)"
                   @keydown.escape.prevent="cancelEditVirtualItem"
                 />
                 <input
                   v-model="editingVirtualNote"
                   class="sb__virtual-input"
-                  :placeholder="settings.language === 'zh' ? '备注说明（可选）' : 'Note / comment (optional)'"
+                  :placeholder="settings.language?.startsWith('zh') ? '备注说明（可选）' : 'Note / comment (optional)'"
                   @keydown.enter.prevent="saveEditVirtualItem(item.path)"
                   @keydown.escape.prevent="cancelEditVirtualItem"
                 />
                 <div class="sb__virtual-edit-btns">
                   <button type="button" class="sb__chip" @click="saveEditVirtualItem(item.path)">
-                    {{ settings.language === 'zh' ? '保存' : 'Save' }}
+                    {{ settings.language?.startsWith('zh') ? '保存' : 'Save' }}
                   </button>
                   <button type="button" class="sb__chip" @click="cancelEditVirtualItem">
-                    {{ settings.language === 'zh' ? '取消' : 'Cancel' }}
+                    {{ settings.language?.startsWith('zh') ? '取消' : 'Cancel' }}
                   </button>
                 </div>
               </div>
@@ -524,13 +694,13 @@ onBeforeUnmount(() => {
                 <button
                   class="sb__row-tool"
                   type="button"
-                  :title="settings.language === 'zh' ? '设置别名与备注' : 'Edit alias & note'"
+                  :title="settings.language?.startsWith('zh') ? '设置别名与备注' : 'Edit alias & note'"
                   @click.stop="startEditVirtualItem(item)"
                 >✎</button>
                 <button
                   class="sb__row-tool"
                   type="button"
-                  :title="settings.language === 'zh' ? '从虚拟工作空间移除' : 'Remove from Virtual Workspace'"
+                  :title="settings.language?.startsWith('zh') ? '从虚拟工作空间移除' : 'Remove from Virtual Workspace'"
                   @click.stop="workspace.removeVirtualItem(item.path)"
                 >×</button>
               </div>
@@ -724,16 +894,28 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   padding: 0 var(--sp-2) 0 80px;
 }
-.sb__inset--win {
-  padding: 0 var(--sp-2);
-}
 .sb__pad {
   flex: none;
   height: var(--sp-3);
 }
 .sb__search-wrap {
+  position: relative;
   flex: none;
   padding: 0 var(--sp-2) var(--sp-2);
+}
+/* #973 — On Windows/Linux, keep search and collapse toggle on one compact row. */
+.sb__search-wrap--win {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: var(--sp-2);
+}
+.sb__search-wrap--win .sb__search-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sb__collapse-inline {
+  flex: none;
 }
 .sb__search {
   display: flex;
@@ -753,6 +935,102 @@ onBeforeUnmount(() => {
 }
 .sb__search:hover {
   background: var(--fill-2);
+}
+/* #885 — inline sidebar search field + results dropdown. */
+.sb__search-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--fill-1);
+  color: var(--text-3);
+  font-size: 13px;
+}
+.sb__search-field:hover {
+  background: var(--fill-2);
+}
+.sb__search-field:focus-within,
+.sb__search-field--open {
+  background: var(--bg-pop, var(--bg));
+  border-color: var(--accent, var(--border));
+  box-shadow: var(--ring);
+  color: var(--text);
+}
+.sb__search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.sb__search-input::placeholder {
+  color: var(--text-3);
+}
+.sb__search-drop {
+  position: absolute;
+  top: calc(100% - 2px);
+  left: var(--sp-2);
+  width: min(340px, calc(100vw - 24px));
+  max-height: min(380px, 60vh);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-pop, var(--bg));
+  color: var(--text);
+  border: var(--bd-hair, 1px solid var(--border));
+  border-radius: 10px;
+  box-shadow: var(--sh-modal, 0 10px 30px rgba(0, 0, 0, 0.22));
+  z-index: 200;
+}
+.sb__search-item {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.sb__search-item--active,
+.sb__search-item:hover {
+  background: var(--fill-2, var(--fill-1));
+}
+.sb__search-item-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb__search-item-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 12px;
+  text-align: right;
+  direction: rtl;
+}
+.sb__search-empty {
+  padding: 8px;
+  color: var(--text-3);
+  font-size: 12px;
 }
 .sb__search:focus-visible,
 .sb__row:focus-visible,
@@ -880,8 +1158,8 @@ onBeforeUnmount(() => {
 }
 .sb__row-tool {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -907,7 +1185,8 @@ onBeforeUnmount(() => {
   color: var(--accent-text);
 }
 @media (hover: none) {
-  .sb__row-tool {
+  .sb__row-tool,
+  .sb__virtual-actions .sb__row-tool {
     opacity: 1;
   }
 }
@@ -1196,10 +1475,34 @@ onBeforeUnmount(() => {
   padding: 4px 16px 12px;
 }
 .sb--phone .sb__search {
-  height: 38px;
+  height: 44px;
   border-radius: var(--r-lg);
   font-size: 15px;
   padding: 0 12px;
+}
+.sb--phone .sb__search-field {
+  height: 44px;
+}
+.sb--phone .sb__primary {
+  height: 44px;
+}
+.sb--phone .sb__row {
+  height: auto;
+  min-height: 44px;
+}
+.sb--phone .sb__virtual-item .sb__row {
+  min-height: 44px;
+}
+.sb--phone .sb__virtual-head {
+  height: auto;
+  min-height: 44px;
+}
+.sb--phone .sb__section-label {
+  font-size: calc(var(--ui-font-size, 13px) + 1px);
+}
+.sb--phone .sb__row-tool {
+  width: 44px;
+  height: 44px;
 }
 .sb__cards {
   display: grid;
@@ -1274,19 +1577,47 @@ onBeforeUnmount(() => {
 .sb__fab:active {
   transform: scale(0.94);
 }
+/* #973 — Align section headings (Virtual Workspace / Folders) with nav rows:
+   16px left offset (8px container padding + 8px inner padding), uniform UI font size,
+   vertically centered with action buttons, and compact consistent spacing. */
 .sb__virtual {
-  padding: 2px 8px 4px;
+  flex: none;
+  position: sticky;
+  left: 0;
+  margin-top: var(--sp-2);
+  padding: 0 var(--sp-2);
 }
 .sb__virtual-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-right: 4px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 2px 0 8px;
+}
+.sb__section-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-font-size, 13px);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-2);
 }
 .sb__virtual-actions {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 2px;
+}
+.sb__virtual-actions .sb__row-tool {
+  opacity: 0.72;
+}
+.sb__virtual-head:hover .sb__row-tool,
+.sb__virtual-actions .sb__row-tool:focus-visible {
+  opacity: 1;
 }
 .sb__virtual-list {
   display: flex;

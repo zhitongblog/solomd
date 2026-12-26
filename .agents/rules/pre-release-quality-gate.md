@@ -1,48 +1,88 @@
 ---
 trigger: always_on
-description: Mandatory pre-commit & pre-release bug prediction audit and quality gate for SoloMD (synced across Windows & macOS via Git)
+description: Mandatory 4-Layer Watchdog Gate (Static Invariants + Adversarial Code Review + Automated Verification + Regression Flywheel) for SoloMD
 ---
 
-# SoloMD Pre-Release Quality Gate & Bug Prediction Audit
+# SoloMD Four-Layer Quality Watchdog ("四层看门机制")
 
-Before finishing any bugfix/feature batch or cutting a release (especially before switching to Mac to run `./scripts/release.sh`), **ALWAYS** perform this adversarial self-audit and verification gate. Never rely solely on "the happy path compiles".
+Before declaring **ANY** feature or bugfix batch complete, committing, or cutting a release, you MUST pass **ALL FOUR LAYERS** below. Never rely solely on "the happy path compiles".
 
-## 1. Adversarial Bug Prediction Checklist (Audit Your Own Diff First)
+---
 
-Review `git diff` line by line against SoloMD's highest-frequency regression classes:
+## Layer 1 — Automated Static Invariants & Golden Corpus (`npm run gate:static`)
 
-1. **Multi-Device Sync State Machine (`webdav_sync.rs`, `useGithubSync.ts`, `WebdavSyncSettings.vue`, `FileTree.vue`)**
-   - **No local artifacts leaked to cloud**: Ensure conflict copies (`* (冲突副本 *).*`), temp files, `.lnk` files, and internal metadata are excluded by `should_sync_file` and never uploaded.
-   - **No UI freeze on slow/offline networks**: Every pre-action cloud check (e.g. pre-rename freshness check) MUST have a hard timeout (`<= 4s`), fail open gracefully (push-time conflict protection remains the backstop), and be scoped strictly via `resolveSyncTargetFolder(...)` so unregistered folders incur zero network overhead.
-   - **No dual-live ("多活") or resurrection**: Any change touching push/pull/rename/delete MUST add a Rust state-machine unit test simulating two workspaces (`PC A` + `PC B`): `edit/rename/delete -> concurrent edit -> push blocked -> pull reconciled -> push clean`.
+Run `cd app && node scripts/quality-gate.mjs --static` (cross-platform: Windows / macOS / Linux). It enforces zero-drift invariants automatically:
 
-2. **All 5 Dark Themes & Print / Export Canvas**
-   - **Never hardcode `settings.theme === 'dark'`**: SoloMD has 5 dark themes (`dark`, `nord`, `solarized-dark`, `monokai`, `dracula`). Always use `themeFamily(settings.theme) === 'dark'`.
-   - **Print / PDF page margins**: Chromium/WebView2 paints `@page` margins from `<html>`'s `color-scheme` and background canvas, not just `<body>`. Any light-print rule MUST override both `html` and `body` (`color-scheme: light !important; background: #ffffff !important`) and `@page { background: #ffffff }`.
+1. **Tauri IPC Contract**: Every frontend `invoke('cmd')` MUST exist in Rust `generate_handler![]` (`runner.rs` / `lib.rs`), and shared commands MUST keep `lib.rs` ↔ `runner.rs` parity.
+2. **Event Bus Closure**: Every `window.dispatchEvent(new CustomEvent('solomd:...'))` MUST have at least one active listener in `src/` (eliminates silent dead-event bugs like typos or renamed handlers).
+3. **All 5 Dark Themes**: NEVER hardcode `settings.theme === 'dark'`. Always use `themeFamily(settings.theme) === 'dark'`.
+4. **Sandbox Security**: NEVER put `allow-same-origin` on rendered HTML preview `<iframe>`s.
+5. **15-Locale i18n Integrity & LF Normalization**: All `app/src/i18n/*.ts` files MUST keep LF line endings and complete keys across all 15 locales.
+6. **Golden Markdown Corpus Smoke Test**: Every `.md` file in `app/src/assets/welcome/` and `testfile/` MUST render via `renderMarkdown()` with **0 `.katex-error`**, **0 `\u200B` leaks in `href`/`src`**, and **0 parser throws** (including `parseNoteMindmap`).
 
-3. **Cross-Platform WebView & Input Differences (Windows / macOS / Linux)**
-   - **Windows (WebView2)**: Verify non-integer DPI (125%/150%), `usePlainWindowsEditor`, frameless titlebar hit-testing, and `PrintToPdf`.
-   - **macOS (WKWebView)**: Guard custom pointer drags with Euclidean threshold (`>= 8px`) + hold/fast threshold + `(e.buttons & 1) === 0` abort + `@pointercancel` cleanup so external Magic Trackpad tap-to-click never turns into phantom drags or drops `click` events.
-   - **Linux (WebKitGTK)**: Preserve glibc 2.28 compatibility and respect installation package type (`.deb` / `.rpm` / `.flatpak` / `.AppImage`).
+---
 
-4. **Release Asset Filenames & Updater Parity**
-   - Whenever touching updater download logic, build scripts, or website download links, ALWAYS cross-check exact filenames against the previous GitHub Release via:
-     ```bash
-     gh release view --json assets --jq '.assets[].name'
-     ```
-     Double-check architecture/separator quirks (`amd64.deb` vs `arm64.deb` vs `x86_64.rpm` vs `aarch64.rpm` vs `amd64.AppImage` vs `aarch64.AppImage` vs `x86_64.flatpak` vs `x64_en-US.msi`).
+## Layer 2 — Mandatory Independent Adversarial Code Review (Before Declaring Done)
 
-5. **Security & Sandboxing**
-   - Any rendered user HTML preview (`HtmlPreview.vue`) MUST use `<iframe srcdoc sandbox="">` (or opt-in `sandbox="allow-scripts"`) and MUST **NEVER** include `allow-same-origin`.
+The author context MUST NOT self-certify a multi-file change. After implementing changes, spawn an independent read-only adversarial Code Review subagent over the full `git diff` targeting SoloMD's 6 highest-frequency hidden bug classes:
 
-## 2. Mandatory Automated Verification Gate
+1. **Async / Timer Races**:
+   - Re-check live tab state (`id`, `filePath`, cleanliness) AFTER every `await` (e.g. `read_file`, clipboard, sync) and flush debounced editor edits (`solomd:flush-content-sync`) first.
+   - Guard delayed `rAF` / `setTimeout` scroll/focus callbacks with a monotonic sequence counter + `tab.id` check + `onBeforeUnmount` cleanup.
+2. **Data Loss & Lifecycle Integrity**:
+   - Never let repeat-close safety valves bypass `UnsavedDialog` when IPC is alive.
+   - Never destroy an active interactive widget (tldraw / mindmap / table editor) mid-edit via unstable `WidgetType.eq()`.
+   - Never let auxiliary windows overwrite main window's split layout (`tiles.persist()`).
+   - Whole-note structured views (e.g. Mindmap View) MUST mutate only exact heading/list line ranges and NEVER drop frontmatter, prose, tables, code blocks, or LaTeX.
+3. **Five-Surface Feature Parity**:
+   - Every editing/rendering/folding/view-mode change MUST check all 5 surfaces: **CodeMirror Live Edit**, **CodeMirror Source**, **Windows Plain-Block Editor (`usePlainWindowsEditor`)**, **Preview / Reading Mode**, and **Mindmap View**.
+   - Adding a `ViewMode` MUST audit `Editor.vue` (`activeEditorViewMode`), `PaneContent.vue`, `Toolbar.vue` (`.seg` `--seg-n`), `App.vue` (`showFormatBar`), `KeyboardBar.vue`, `useShortcuts.ts`, `app-menu.ts`, and `SettingsPanel.vue`.
+4. **Multi-Device Sync State Machine (`webdav_sync.rs`, `useGithubSync.ts`, `FileTree.vue`)**:
+   - Exclude local artifacts (`* (冲突副本 *).*`, `.lnk`, temp files) from upload.
+   - Every pre-action cloud check MUST have a hard timeout (`<= 4s`), skip cleanly when offline (`navigator.onLine === false`), and scope strictly via `resolveSyncTargetFolder(...)`.
+   - Encrypted mode AEAD binds `local_rel` as AAD + nonce input — never server-side `MOVE` `.enc` files without preserving decryption compatibility.
+   - Any sync state-machine change MUST include a Rust unit test simulating two clients / offline rename / conflict / fallback.
+5. **Shortcuts, Focus & IME Safety**:
+   - Guard custom key handlers against `e.isComposing || e.keyCode === 229`.
+   - Modal overlays MUST handle `Escape` even when focus stayed on the editor behind the modal, and clean up `window` listeners on `blur` + `onBeforeUnmount`.
+   - Shortcut recorder MUST forbid bare unmodified keys, Shift-only typing keys, and OS clipboard/undo chords.
+6. **Cross-Platform & Export Consistency**:
+   - Print / PDF light mode overrides both `html` and `body` + `@page`.
+   - macOS WKWebView pointer drags use `>= 8px` threshold + `(e.buttons & 1) === 0` abort + `pointercancel`.
+   - Copy / Export pipelines (Preview Copy, Word Copy, HTML, PDF, DOCX, TextBundle) strip UI chrome (fold buttons, badges, copy buttons) and preserve paths containing spaces/parentheses.
 
-Before committing or running `./scripts/release.sh` (on Windows or Mac), ALL of the following MUST pass with **0 errors and 0 warnings**:
+---
 
-- **GitHub Issue Re-check**: `gh issue list --repo zhitongblog/solomd --state open --limit 15` (confirm no newly reported critical regression slipped in).
-- **Rust Unit Tests**: `cd app/src-tauri && cargo test --lib`
-- **Rust Binary Check (target platform)**: `cd app/src-tauri && cargo check --bin SoloMD`
-- **Full Frontend Unit Tests** (includes `lib.rs` ↔ `runner.rs` Tauri command parity & 15-locale i18n parity):
-  - macOS / Linux: `./scripts/pre-release-gate.sh` (runs all checks in one command)
-  - Windows: run `node --test --experimental-strip-types --import ./scripts/test-register.mjs` over all `app/src/**/*.test.ts` + `npm run build`
-- **Production Typecheck & Bundle**: `cd app && npm run build` (`vue-tsc --noEmit && vite build`)
+## Layer 3 — Full Automated Gate & Git / CI Enforcement
+
+Before committing or cutting a release, run the single unified gate command:
+
+- **Full Gate (Windows / macOS / Linux)**:
+  ```bash
+  cd app && npm run gate
+  ```
+  Runs all 5 stages with **0 errors and 0 warnings**:
+  1. Static Invariant Audit (`quality-gate.mjs`)
+  2. Golden Markdown Corpus Smoke Test
+  3. Full Frontend Unit Tests (`node --test` across all `src/**/*.test.ts`)
+  4. TypeScript Typecheck & Production Bundle (`vue-tsc --noEmit && vite build`)
+  5. Rust Desktop Check & Unit Tests (`cargo check --bin SoloMD && cargo test --lib`)
+
+- **Local Git `pre-push` Hook** (one-time install per machine):
+  ```bash
+  node scripts/install-git-hooks.mjs
+  ```
+  Automatically runs `npm run gate:fast` before every `git push`.
+
+- **GitHub Actions CI (`.github/workflows/tests.yml`)** & **Release Script (`./scripts/pre-release-gate.sh`)**:
+  Both enforce `quality-gate.mjs --static`, full frontend + Rust tests, and `npm run build` on every push/PR/release.
+
+- **Release Asset Parity**: Whenever touching updater or release scripts, verify exact filenames via `gh release view --json assets --jq '.assets[].name'`.
+
+---
+
+## Layer 4 — Zero-Repeat Regression Flywheel ("一个 Bug = 一条永久守卫")
+
+Every user-reported bug MUST produce:
+1. A minimal reproduction unit test in `app/src/lib/v*.test.ts` or `app/src-tauri/src/*.rs`.
+2. If the bug represents a **systemic class** (e.g., dead event, missing IPC, theme hardcode, LaTeX corpus breakage, sync race), add a permanent invariant rule to `app/scripts/quality-gate.mjs` or a golden fixture so the entire bug class can never ship a second time.

@@ -16,7 +16,7 @@ RUN apt-get update \
        build-essential binutils curl ca-certificates git perl pkg-config \
        python3 python3-pip libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
        libappindicator3-dev librsvg2-dev patchelf file xz-utils \
-       libdbus-1-dev xdg-utils squashfs-tools fuse libfuse2 \
+       libdbus-1-dev xdg-utils squashfs-tools fuse libfuse2 zsync \
   && rm -rf /var/lib/apt/lists/*
 
 # Install Node.js 20 (matching target arch) + pnpm 10

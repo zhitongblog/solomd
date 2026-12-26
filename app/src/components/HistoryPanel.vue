@@ -130,6 +130,7 @@ watch(
 );
 
 function onSnapshotSavedEvent() {
+  expandedSnapId.value = null;
   snapDiffCache.value = {};
   void reloadSnapshots();
 }

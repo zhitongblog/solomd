@@ -1,0 +1,6 @@
+Nouveautés de SoloMD 5.6.8 :
+- Correctif d’enregistrement Mac App Store (#943) : Corrige l’enregistrement de fichiers ouverts individuellement dans ~/Documents ou ~/Downloads en écrivant directement dans le fichier autorisé lorsque le sandbox bloque les fichiers temporaires.
+- Ordre des dossiers cohérent en synchronisation (#916) : Corrige les écarts d’ordre des dossiers entre appareils après suppression et recréation en synchronisation chiffrée.
+- Espacement des lettres et polices CJK classiques : Nouveau curseur d’espacement (0.02em par défaut ; code et formules à 0) et ajout des polices CJK classiques.
+- Couleur du texte et barre de mise en forme : Sélecteur de couleur adapté aux thèmes clair/sombre ; Annuler/Rétablir placés à gauche et indice/exposant à droite.
+- Fenêtres étroites : Sélecteur de vue compact protégeant les onglets et texte de l’éditeur toujours visible sous 600px.

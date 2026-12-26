@@ -26,6 +26,7 @@ import { frozenDuringComposition, isImeSafeFlushTransaction } from './cm-ime-gua
 import { tags as t } from '@lezer/highlight';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { bulletDecoForDepth, hrDeco, listItemHasTask, type MdSyntaxNode } from './cm-live-render';
+import { inlineMathSpans } from './cm-live-blocks';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
 
 // Marker node names (from @lezer/markdown) we want to hide off-line.
@@ -39,6 +40,8 @@ const HIDDEN_MARK_NODES = new Set<string>([
 ]);
 
 const hideDeco = Decoration.replace({});
+const codeMark = Decoration.mark({ class: 'cm-md-code' });
+const listPrefixMark = Decoration.mark({ class: 'cm-md-list-prefix' });
 
 function isInsideFrontmatter(doc: EditorView['state']['doc'], pos: number): boolean {
   if (doc.lines < 2) return false;
@@ -109,6 +112,21 @@ const makeLiveMarkdownPlugin = (showMarkers: boolean, hideActiveLineMarkers = fa
       const fromLine = suppressCaretReveal ? -1 : view.state.doc.lineAt(sel.from).number;
       const toLine = suppressCaretReveal ? -1 : view.state.doc.lineAt(sel.to).number;
       const tree = syntaxTree(view.state);
+      const inlineMathCache = new Map<number, Array<{ from: number; to: number }>>();
+      const getLineMath = (ln: number) => {
+        const cached = inlineMathCache.get(ln);
+        if (cached) return cached;
+        const lineObj = view.state.doc.line(ln);
+        const t = lineObj.text;
+        const list =
+          t.includes('$') || t.includes('\\(') || t.includes('\\[')
+            ? inlineMathSpans(t).map((s) => ({ from: lineObj.from + s.start, to: lineObj.from + s.end }))
+            : [];
+        inlineMathCache.set(ln, list);
+        return list;
+      };
+      const insideInlineMath = (ln: number, a: number, b: number) =>
+        getLineMath(ln).some((s) => a < s.to && b > s.from);
 
       for (const { from, to } of view.visibleRanges) {
         tree.iterate({
@@ -119,8 +137,46 @@ const makeLiveMarkdownPlugin = (showMarkers: boolean, hideActiveLineMarkers = fa
             const line = view.state.doc.lineAt(node.from).number;
             // Keep everything raw on the line(s) the cursor / selection touches.
             const onCaretLine = line >= fromLine && line <= toLine;
+            if ((HIDDEN_MARK_NODES.has(name) || name === 'Escape') && insideInlineMath(line, node.from, node.to)) {
+              return;
+            }
+
+            // #897 — inline code: colour its content with `--md-code` via a
+            // mark class (the `monospace` highlight tag paints fenced code too,
+            // so it can't carry the inline-only colour), while keeping the
+            // backtick marker hiding/reveal behaviour below.
+            if (name === 'InlineCode' && node.to > node.from) {
+              const p = node.node as unknown as MdSyntaxNode;
+              let firstMark: MdSyntaxNode | null = null;
+              let lastMark: MdSyntaxNode | null = null;
+              for (let c = p.firstChild; c; c = c.nextSibling) {
+                if (c.name === 'CodeMark') {
+                  if (!firstMark) firstMark = c;
+                  lastMark = c;
+                }
+              }
+              const hasPair =
+                !!firstMark && !!lastMark && firstMark !== lastMark
+                && firstMark.from <= node.from && lastMark.to >= node.to;
+              const openFrom = hasPair ? firstMark!.from : node.from;
+              const openTo = hasPair ? firstMark!.to : node.from;
+              const closeFrom = hasPair ? lastMark!.from : node.to;
+              const closeTo = hasPair ? lastMark!.to : node.to;
+              const addMarker = (a: number, b: number) => {
+                if (b <= a) return;
+                if (showMarkers) builder.add(a, b, markerMark);
+                else if (!onCaretLine) builder.add(a, b, hideDeco);
+              };
+              addMarker(openFrom, openTo);
+              if (closeFrom > openTo) builder.add(openTo, closeFrom, codeMark);
+              addMarker(closeFrom, closeTo);
+              return;
+            }
 
             if (HIDDEN_MARK_NODES.has(name)) {
+              // Inline-code CodeMarks are emitted together with their content
+              // mark in the InlineCode branch above (keeps builder order valid).
+              if (name === 'CodeMark' && node.node.parent?.name === 'InlineCode') return;
               if (showMarkers) {
                 if (node.to > node.from) builder.add(node.from, node.to, markerMark);
                 return;
@@ -148,7 +204,15 @@ const makeLiveMarkdownPlugin = (showMarkers: boolean, hideActiveLineMarkers = fa
             // is consistent: a heading that renders shouldn't sit above a bullet
             // list that doesn't.
             if (name === 'ListMark') {
-              if (showMarkers || onCaretLine || node.to <= node.from) return;
+              if (node.to <= node.from) return;
+              if (showMarkers || onCaretLine) {
+                const after = view.state.doc.sliceString(
+                  node.to,
+                  Math.min(node.to + 1, view.state.doc.length),
+                );
+                builder.add(node.from, after === ' ' ? node.to + 1 : node.to, listPrefixMark);
+                return;
+              }
               const mark = view.state.doc.sliceString(node.from, node.to);
               const isBullet = mark === '-' || mark === '*' || mark === '+';
               if (!isBullet) return; // ordered list keeps its number
@@ -206,12 +270,12 @@ export const markdownRichStyle = HighlightStyle.define([
   { tag: t.strong, fontWeight: '700', color: 'var(--md-strong)' },
   { tag: t.emphasis, fontStyle: 'italic', color: 'var(--md-em)' },
   { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--text-muted)' },
-  { tag: t.link, color: 'var(--accent-text)', textDecoration: 'underline' },
-  { tag: t.url, color: 'var(--accent-text)', textDecoration: 'underline' },
+  { tag: t.link, color: 'var(--md-link, var(--accent-text))', textDecoration: 'underline' },
+  { tag: t.url, color: 'var(--md-url, var(--accent-text))', textDecoration: 'underline' },
   { tag: t.monospace, fontFamily: 'var(--font-mono)', color: 'var(--text)', backgroundColor: 'var(--fill-1)' },
   { tag: t.quote, color: 'var(--md-quote, var(--text-2))' },
   { tag: t.processingInstruction, color: 'var(--text-3)' },
-  { tag: t.contentSeparator, color: 'var(--text-3)' },
+  { tag: t.contentSeparator, color: 'var(--md-hr, var(--text-3))' },
   // Code block syntax highlighting (provided by nested language packages)
   { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier, t.self], color: 'var(--syn-keyword)' },
   { tag: [t.string, t.special(t.string), t.regexp, t.escape], color: 'var(--syn-string)' },
@@ -239,6 +303,14 @@ const liveTheme = EditorView.theme({
     color: 'var(--text-faint)',
     fontWeight: 'normal',
     fontStyle: 'normal',
+  },
+  // #897 — theme-variable overrides for inline code and list markers (the
+  // syntax tags paint fenced code / all list text, so these stay scoped).
+  '.cm-md-code, .cm-md-code span': {
+    color: 'var(--md-code, var(--text))',
+  },
+  '.cm-md-list-prefix, .cm-md-list-prefix span': {
+    color: 'var(--md-list, var(--text-3))',
   },
   '.tok-meta, .cm-formatting, .ͼe': {
     color: 'var(--text-faint)',

@@ -10,6 +10,12 @@ import { useRenderDepsVersion } from '../composables/useRenderDepsVersion';
 import { plantumlSvgUrl } from '../lib/plantuml';
 import { installSvgImageFallbacks, rewriteImageUrls } from '../lib/image-resolve';
 import { openImageOverlay, type OverlayStrings } from '../lib/image-overlay';
+import {
+  copyDiagramSvgToClipboard,
+  openChartContextMenu,
+  openDiagramSourceDialog,
+  replaceDiagramSource,
+} from '../lib/diagram-actions';
 import { svgToPngBlob, diagramBackground } from '../lib/mermaid-export';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { documentDir, join } from '@tauri-apps/api/path';
@@ -17,7 +23,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { isIOS } from '../lib/platform';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, themeFamily } from '../stores/settings';
 import { useTabsStore } from '../stores/tabs';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
@@ -29,7 +35,10 @@ import {
 } from '../lib/note-embed';
 import PreviewSearch from './PreviewSearch.vue';
 import { applySearchMarksIn, clearSearchMarksIn } from '../lib/preview-search-hits';
-import { attachCodeCopyButtons as attachSharedCodeCopyButtons } from '../lib/code-copy';
+import {
+  attachCodeCopyButtons as attachSharedCodeCopyButtons,
+  setAllCodeBlocksFolded,
+} from '../lib/code-copy';
 import { serializePreviewRangeWithTable } from '../lib/preview-copy';
 import { syncGithubRenderStyleTag } from '../lib/github-markdown-style';
 import { writePngToClipboard } from '../lib/image-clipboard';
@@ -86,26 +95,37 @@ function findMathBlock(
 ): { from: number; to: number; latex: string } | null {
   const lines = source.split('\n');
   let openIdx = -1;
+  let openDelim: '$$' | '\\[' = '$$';
   for (let k = startLine - 1; k >= 0 && k < Math.min(lines.length, startLine + 1); k++) {
-    if (k >= 0 && lines[k]?.includes('$$')) { openIdx = k; break; }
+    if (k >= 0 && lines[k]?.includes('$$')) {
+      openIdx = k;
+      openDelim = '$$';
+      break;
+    }
+    if (k >= 0 && lines[k]?.includes('\\[')) {
+      openIdx = k;
+      openDelim = '\\[';
+      break;
+    }
   }
   if (openIdx === -1) return null;
+  const closeDelim = openDelim === '\\[' ? '\\]' : '$$';
   const openLine = lines[openIdx];
-  const openPos = openLine.indexOf('$$');
-  const afterOpen = openLine.slice(openPos + 2);
-  // Single-line: $$ latex $$
-  const sameClose = afterOpen.indexOf('$$');
+  const openPos = openLine.indexOf(openDelim);
+  const afterOpen = openLine.slice(openPos + openDelim.length);
+  // Single-line: $$ latex $$ or \[ latex \]
+  const sameClose = afterOpen.indexOf(closeDelim);
   if (sameClose !== -1) {
     return { from: openIdx, to: openIdx, latex: afterOpen.slice(0, sameClose).trim() };
   }
-  // Multi-line: find the closing $$
+  // Multi-line: find the closing delimiter
   let closeIdx = -1;
   for (let k = openIdx + 1; k < lines.length; k++) {
-    if (lines[k].includes('$$')) { closeIdx = k; break; }
+    if (lines[k].includes(closeDelim)) { closeIdx = k; break; }
   }
   if (closeIdx === -1) return null;
   const closeLine = lines[closeIdx];
-  const tail = closeLine.slice(0, closeLine.indexOf('$$'));
+  const tail = closeLine.slice(0, closeLine.indexOf(closeDelim));
   const latex = [afterOpen, ...lines.slice(openIdx + 1, closeIdx), tail]
     .join('\n')
     .replace(/^\s*\n|\n\s*$/g, '')
@@ -379,6 +399,7 @@ let mermaidViewportObserver: IntersectionObserver | null = null;
 let restoringTabScroll = false;
 let explicitLineJumped = false;
 let mermaidRenderPending = false;
+let pendingImageLoads = 0;
 let mermaidSettleTimer: ReturnType<typeof setTimeout> | null = null;
 let userScrolledDuringRender = false;
 
@@ -387,9 +408,12 @@ function markMermaidUserIntent(): void {
   userScrolledDuringRender = true;
 }
 
-/** Only persist a scroll offset once the DOM has its final height. */
+/** Only persist a scroll offset once the DOM has its final height (diagrams + images). */
 function canPersistScrollMemory(): boolean {
-  return !restoringTabScroll && (!mermaidRenderPending || userScrolledDuringRender);
+  return (
+    !restoringTabScroll &&
+    ((!mermaidRenderPending && pendingImageLoads <= 0) || userScrolledDuringRender)
+  );
 }
 
 /**
@@ -425,6 +449,11 @@ async function processMermaid() {
       if (result.svg) {
         const wrap = document.createElement('div');
         wrap.className = 'mermaid-block';
+        // #902 — Preserve data-source-line across <pre> -> .mermaid-block replacement
+        // so semantic search & TOC jumps scroll straight to the rendered diagram.
+        if (pre.dataset.sourceLine) {
+          wrap.dataset.sourceLine = pre.dataset.sourceLine;
+        }
         // Keep the source so a theme switch can re-render this diagram.
         wrap.dataset.mermaidSource = code;
         wrap.innerHTML = result.svg;
@@ -435,6 +464,11 @@ async function processMermaid() {
       } else {
         const err = document.createElement('pre');
         err.className = 'mermaid-error';
+        if (pre.dataset.sourceLine) {
+          err.dataset.sourceLine = pre.dataset.sourceLine;
+        }
+        // 保存原始源码，切换 Mermaid 渲染风格/引擎后可自动重试恢复
+        err.dataset.mermaidSource = code;
         err.textContent = `Mermaid error: ${result.error ?? 'unknown error'}`;
         pre.replaceWith(err);
       }
@@ -513,11 +547,73 @@ async function processMermaid() {
   }, 150);
 }
 
+function processExcalidrawBlocks() {
+  if (!host.value || !props.tabId) return;
+  const blocks = host.value.querySelectorAll<HTMLElement>('.excalidraw-block');
+  if (blocks.length === 0) return;
+  void import('../lib/excalidraw').then(({ findExcalidrawFences }) => {
+    const fences = findExcalidrawFences(props.source || '');
+    const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+    const editLabel = isZh ? '✎ 编辑画板' : '✎ Edit Excalidraw';
+    Array.from(blocks).forEach((wrap, idx) => {
+      if (wrap.dataset.interactiveBound === '1') return;
+      wrap.dataset.interactiveBound = '1';
+      const fence = fences[idx];
+      wrap.classList.add('excalidraw-block--clickable');
+      wrap.setAttribute('role', 'button');
+      wrap.setAttribute('tabindex', '0');
+      wrap.title = isZh ? '点击打开 Excalidraw 交互式画板' : 'Click to edit in Excalidraw';
+      const openFull = (ev: Event) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        window.dispatchEvent(
+          new CustomEvent('solomd:excalidraw-open', {
+            detail: {
+              tabId: props.tabId,
+              fenceIndex: fence?.index ?? idx,
+              boardId: fence?.boardId ?? '',
+              sceneJson: fence?.body ?? '{}',
+            },
+          }),
+        );
+      };
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'excalidraw-block__edit-btn';
+      editBtn.textContent = editLabel;
+      editBtn.addEventListener('click', openFull);
+      wrap.appendChild(editBtn);
+      wrap.addEventListener('click', openFull);
+      wrap.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          openFull(ev);
+        }
+      });
+      // #898 — Right-click context menu on Excalidraw in Preview & Reading modes.
+      wrap.addEventListener('contextmenu', (ev) => {
+        const svg = wrap.querySelector('svg');
+        openChartContextMenu(ev, {
+          zh: isZh,
+          hasSvg: !!svg,
+          onZoom: () => {
+            if (svg) openImageOverlay({ source: svg, strings: overlayStrings() });
+          },
+          onCopy: () => {
+            if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+          },
+          onEdit: () => openFull(ev),
+        });
+      });
+    });
+  });
+}
+
 // v4.6 F7 — render ```tldraw fences as static board thumbnails in the preview.
 // The fence body is a TLStoreSnapshot; we ask the runtime adapter (dynamic
 // import) to export it to a printable SVG so non-editing surfaces stay light.
 // The board class survives markdown-it as `code.language-tldraw`.
 async function processWhiteboards() {
+  processExcalidrawBlocks();
   if (!host.value) return;
   const blocks = host.value.querySelectorAll('pre > code.language-tldraw');
   if (blocks.length === 0) return;
@@ -529,9 +625,10 @@ async function processWhiteboards() {
   const { findTldrawFences } = await import('../lib/tldraw-board');
   const fences = findTldrawFences(props.source || '');
   const theme = {
-    colorScheme: (settings.theme === 'dark' ? 'dark' : 'light') as 'dark' | 'light',
+    colorScheme: (themeFamily(settings.theme) === 'dark' ? 'dark' : 'light') as 'dark' | 'light',
     locale: settings.language || 'en',
   };
+  const isZh = (settings.language || '').toLowerCase().startsWith('zh');
   const list = Array.from(blocks);
   for (let idx = 0; idx < list.length; idx++) {
     const block = list[idx];
@@ -542,23 +639,42 @@ async function processWhiteboards() {
     const fence = fences[idx];
     const wrap = document.createElement('div');
     wrap.className = 'whiteboard-block';
+    if (pre.dataset.sourceLine) {
+      wrap.dataset.sourceLine = pre.dataset.sourceLine;
+    }
     const attachEditButton = () => {
-      if (!fence || !props.tabId) return;
-      wrap.classList.add('whiteboard-block--clickable');
-      wrap.setAttribute('role', 'button');
-      wrap.setAttribute('tabindex', '0');
-      wrap.title = t('whiteboard.openFull');
       const openFull = () => {
+        if (!fence || !props.tabId) return;
         window.dispatchEvent(
           new CustomEvent('solomd:whiteboard-open', {
             detail: { boardId: fence.boardId, tabId: props.tabId, snapshot: fence.snapshot },
           }),
         );
       };
+      // #898 — Right-click context menu on Whiteboard in Preview & Reading modes.
+      wrap.addEventListener('contextmenu', (ev) => {
+        const svg = wrap.querySelector('svg');
+        openChartContextMenu(ev, {
+          zh: isZh,
+          hasSvg: !!svg,
+          onZoom: () => {
+            if (svg) openImageOverlay({ source: svg, strings: overlayStrings() });
+          },
+          onCopy: () => {
+            if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+          },
+          ...(fence && props.tabId ? { onEdit: openFull } : {}),
+        });
+      });
+      if (!fence || !props.tabId) return;
+      wrap.classList.add('whiteboard-block--clickable');
+      wrap.setAttribute('role', 'button');
+      wrap.setAttribute('tabindex', '0');
+      wrap.title = t('whiteboard.openFull');
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'whiteboard-block__edit-btn';
-      editBtn.textContent = settings.language?.startsWith('zh') ? '✎ 编辑绘图' : '✎ Edit Drawing';
+      editBtn.textContent = isZh ? '✎ 编辑绘图' : '✎ Edit Drawing';
       editBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         openFull();
@@ -595,9 +711,13 @@ async function processWhiteboards() {
 // on screen were drawn for the old theme and processMermaid skips them, so put
 // their source back as a fence first and let it render them again (#354).
 // A note with no diagrams still never loads the renderer.
-watch(() => settings.theme, () => {
+watch(() => [settings.theme, settings.mermaidStyle], () => {
   if (host.value) {
-    for (const wrap of Array.from(host.value.querySelectorAll<HTMLElement>('.mermaid-block[data-mermaid-source]'))) {
+    for (const wrap of Array.from(
+      host.value.querySelectorAll<HTMLElement>(
+        '.mermaid-block[data-mermaid-source], .mermaid-error[data-mermaid-source]',
+      ),
+    )) {
       const pre = document.createElement('pre');
       const code = document.createElement('code');
       code.className = 'language-mermaid';
@@ -620,13 +740,124 @@ function overlayStrings(): OverlayStrings {
   };
 }
 
+// #887 — markmap blocks get a hover edit button, double-click and right-click
+// entry that open the graphical mindmap editor.
+function attachMarkmapOverlayHandlers() {
+  if (!host.value) return;
+  const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+  const blocks = Array.from(host.value.querySelectorAll<HTMLElement>('.markmap-block'));
+  blocks.forEach((block, fenceIndex) => {
+    if (block.dataset.mmBound === '1') return;
+    block.dataset.mmBound = '1';
+    let source = block.dataset.markmapSource || '';
+    try {
+      source = decodeURIComponent(source);
+    } catch {
+      /* keep raw */
+    }
+    const openEditor = (e?: Event) => {
+      e?.preventDefault();
+      e?.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent('solomd:mindmap-open', {
+          detail: { tabId: props.tabId, fenceIndex, source },
+        }),
+      );
+    };
+    const openZoom = () => {
+      const svg = block.querySelector('svg');
+      if (!svg) return;
+      openImageOverlay({
+        source: svg,
+        strings: overlayStrings(),
+        actions: [
+          { label: t('overlay.exportPng'), onClick: () => exportDiagramPng(svg) },
+          { label: t('overlay.copyImage'), onClick: () => copyDiagramPng(svg) },
+        ],
+      });
+    };
+    block.classList.add('markmap-block--editable');
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'markmap-block__edit-btn';
+    editBtn.textContent = isZh ? '✎ 编辑思维导图' : '✎ Edit Mindmap';
+    editBtn.title = isZh ? '在图形化思维导图编辑器中打开' : 'Open in the graphical mindmap editor';
+    editBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    editBtn.addEventListener('click', openEditor);
+    block.appendChild(editBtn);
+    block.addEventListener('dblclick', (e) => {
+      if ((e.target as Element | null)?.closest?.('a, button')) return;
+      openEditor(e);
+    });
+    block.addEventListener('click', (e) => {
+      if ((e.target as Element | null)?.closest?.('a, button')) return;
+      if (!settings.chartClickToZoom) return;
+      e.stopPropagation();
+      e.preventDefault();
+      openZoom();
+    });
+    block.addEventListener('contextmenu', (e) => {
+      if ((e.target as Element | null)?.closest?.('a')) return;
+      const svg = block.querySelector('svg');
+      openChartContextMenu(e as MouseEvent, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: openZoom,
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEditMindmap: openEditor,
+        onEdit: source
+          ? () => {
+              openDiagramSourceDialog({
+                source,
+                zh: isZh,
+                language: 'markmap',
+                onSave: (next) => {
+                  const tab = tabs.tabs.find((x) => x.id === props.tabId);
+                  if (!tab || !props.tabId) return;
+                  const updated = replaceDiagramSource(tab.content || '', source, next);
+                  if (updated !== null && updated !== tab.content) {
+                    tabs.setContent(props.tabId, updated);
+                  }
+                },
+              });
+            }
+          : undefined,
+      });
+    });
+  });
+}
+
 function attachImageOverlayHandlers() {
   if (!host.value) return;
 
   installSvgImageFallbacks(host.value);
+  attachMarkmapOverlayHandlers();
 
   const images = host.value.querySelectorAll('img');
   for (const img of Array.from(images)) {
+    // #864 — Re-anchor the preview scroll position as async local / MDZip / web
+    // images decode and expand layout height above the target line, preventing
+    // large downward viewport drift after switching from Edit/LiveEdit to Preview.
+    if (!img.complete && (img as HTMLElement).dataset.scrollSettleBound !== '1') {
+      (img as HTMLElement).dataset.scrollSettleBound = '1';
+      pendingImageLoads += 1;
+      let settled = false;
+      const onImgSettled = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(safetyTimer);
+        pendingImageLoads = Math.max(0, pendingImageLoads - 1);
+        scheduleMermaidScrollRestore();
+      };
+      const safetyTimer = setTimeout(onImgSettled, 2500);
+      img.addEventListener('load', onImgSettled, { once: true });
+      img.addEventListener('error', onImgSettled, { once: true });
+    }
     if ((img as HTMLElement).dataset.overlayBound === '1') continue;
     (img as HTMLElement).dataset.overlayBound = '1';
     img.addEventListener('click', (e: MouseEvent) => {
@@ -644,13 +875,8 @@ function attachImageOverlayHandlers() {
   for (const block of Array.from(blocks)) {
     if ((block as HTMLElement).dataset.overlayBound === '1') continue;
     (block as HTMLElement).dataset.overlayBound = '1';
-    block.addEventListener('click', ((e: MouseEvent) => {
-      // #462 — Let clicks on embedded links inside a Mermaid diagram pass
-      // through to `handleLinkClick` instead of opening the zoom overlay.
-      if ((e.target as Element | null)?.closest?.('a')) return;
-      e.stopPropagation();
-      e.preventDefault();
-      const svg = block.querySelector('svg');
+    const openMermaidOverlay = (el: Element) => {
+      const svg = el.querySelector('svg');
       if (!svg) return;
       openImageOverlay({
         source: svg,
@@ -661,6 +887,50 @@ function attachImageOverlayHandlers() {
           { label: t('overlay.exportPng'), onClick: () => exportDiagramPng(svg) },
           { label: t('overlay.copyImage'), onClick: () => copyDiagramPng(svg) },
         ],
+      });
+    };
+    block.addEventListener('click', ((e: MouseEvent) => {
+      // #462 — Let clicks on embedded links inside a Mermaid diagram pass
+      // through to `handleLinkClick` instead of opening the zoom overlay.
+      if ((e.target as Element | null)?.closest?.('a')) return;
+      // #889 — Click-to-zoom is opt-in (default off): accidental clicks on a
+      // chart must not interrupt reading. Zoom stays available via the chart
+      // context menu (图片放大(&Z)) or the setting toggle.
+      if (!settings.chartClickToZoom) return;
+      e.stopPropagation();
+      e.preventDefault();
+      openMermaidOverlay(block);
+    }) as EventListener);
+    block.addEventListener('contextmenu', ((e: Event) => {
+      const me = e as MouseEvent;
+      const el = block as HTMLElement;
+      const isZh = (settings.language || '').toLowerCase().startsWith('zh');
+      const svg = el.querySelector('svg');
+      const source = el.dataset.mermaidSource || '';
+      openChartContextMenu(me, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: () => openMermaidOverlay(el),
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEdit: source
+          ? () => {
+              openDiagramSourceDialog({
+                source,
+                zh: isZh,
+                language: 'mermaid',
+                onSave: (next) => {
+                  const tab = tabs.tabs.find((x) => x.id === props.tabId);
+                  if (!tab || !props.tabId) return;
+                  const updated = replaceDiagramSource(tab.content || '', source, next);
+                  if (updated !== null && updated !== tab.content) {
+                    tabs.setContent(props.tabId, updated);
+                  }
+                },
+              });
+            }
+          : undefined,
       });
     }) as EventListener);
   }
@@ -674,6 +944,9 @@ function attachCodeCopyButtons() {
   attachSharedCodeCopyButtons(host.value, {
     label: t('toolbar.copy'),
     onError: (err) => useToastsStore().error(`Copy failed: ${err}`),
+    foldable: settings.foldingEnabled,
+    foldLabel: t('menubar.foldToggle'),
+    unfoldLabel: t('menubar.unfoldAll'),
     run: {
       enabled: settings.codeBlockRunEnabled,
       label: t('codeRun.run'),
@@ -685,10 +958,166 @@ function attachCodeCopyButtons() {
       maxLines: settings.codeBlockRunMaxLines,
     },
   });
+  attachHeadingFolds();
+}
+
+const HEADING_TAG_RE = /^H([1-6])$/;
+
+function syncPreviewHeadingVisibility(article: HTMLElement) {
+  const children = Array.from(article.children) as HTMLElement[];
+  const foldStack: number[] = [];
+  for (const el of children) {
+    const m = HEADING_TAG_RE.exec(el.tagName);
+    if (m) {
+      const level = Number(m[1]);
+      while (foldStack.length > 0 && foldStack[foldStack.length - 1] >= level) {
+        foldStack.pop();
+      }
+      const hidden = foldStack.length > 0;
+      el.classList.toggle('preview-fold-hidden', hidden);
+      if (!hidden && el.classList.contains('preview-heading--folded')) {
+        foldStack.push(level);
+      }
+    } else {
+      el.classList.toggle('preview-fold-hidden', foldStack.length > 0);
+    }
+  }
+}
+
+function attachHeadingFolds() {
+  const article = host.value;
+  if (!article) return;
+  const children = Array.from(article.children) as HTMLElement[];
+  if (!settings.foldingEnabled || !settings.showPreviewHeadingFold) {
+    for (const el of children) {
+      el.classList.remove('preview-heading--foldable', 'preview-heading--folded', 'preview-fold-hidden');
+      el.querySelector(':scope > .preview-fold-btn')?.remove();
+      el.querySelector(':scope > .preview-fold-badge')?.remove();
+    }
+    return;
+  }
+  for (let i = 0; i < children.length; i += 1) {
+    const el = children[i];
+    const m = HEADING_TAG_RE.exec(el.tagName);
+    if (!m) continue;
+    const level = Number(m[1]);
+    let sectionCount = 0;
+    for (let j = i + 1; j < children.length; j += 1) {
+      const hm = HEADING_TAG_RE.exec(children[j].tagName);
+      if (hm && Number(hm[1]) <= level) break;
+      sectionCount += 1;
+    }
+    if (sectionCount === 0) {
+      el.classList.remove('preview-heading--foldable', 'preview-heading--folded');
+      el.querySelector(':scope > .preview-fold-btn')?.remove();
+      el.querySelector(':scope > .preview-fold-badge')?.remove();
+      continue;
+    }
+    el.classList.add('preview-heading--foldable');
+    const toggle = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const folded = el.classList.toggle('preview-heading--folded');
+      const btn = el.querySelector<HTMLButtonElement>(':scope > .preview-fold-btn');
+      if (btn) {
+        btn.textContent = folded ? '›' : '⌄';
+        btn.setAttribute('aria-expanded', String(!folded));
+      }
+      syncPreviewHeadingVisibility(article);
+    };
+    let btn = el.querySelector<HTMLButtonElement>(':scope > .preview-fold-btn');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'preview-fold-btn';
+      btn.textContent = el.classList.contains('preview-heading--folded') ? '›' : '⌄';
+      btn.setAttribute('aria-expanded', String(!el.classList.contains('preview-heading--folded')));
+      btn.addEventListener('click', toggle);
+      el.insertBefore(btn, el.firstChild);
+    }
+    let badge = el.querySelector<HTMLSpanElement>(':scope > .preview-fold-badge');
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'preview-fold-badge';
+      badge.addEventListener('click', toggle);
+      el.appendChild(badge);
+    }
+    badge.textContent = `⋯ ${sectionCount}`;
+  }
+  syncPreviewHeadingVisibility(article);
+}
+
+function applyFold(
+  action: 'toggle' | 'all' | 'none' | 'level' | 'codeBlocks' | 'unfoldCodeBlocks',
+  level = 2,
+) {
+  const article = host.value;
+  if (!article || !settings.foldingEnabled) return;
+  if (action === 'codeBlocks') {
+    setAllCodeBlocksFolded(article, true);
+    return;
+  }
+  if (action === 'unfoldCodeBlocks') {
+    setAllCodeBlocksFolded(article, false);
+    return;
+  }
+  if (!settings.showPreviewHeadingFold) {
+    if (action === 'none') setAllCodeBlocksFolded(article, false);
+    return;
+  }
+  const headings = Array.from(article.querySelectorAll<HTMLElement>('.preview-heading--foldable'));
+  const setHeadingFolded = (h: HTMLElement, folded: boolean) => {
+    h.classList.toggle('preview-heading--folded', folded);
+    const btn = h.querySelector<HTMLButtonElement>(':scope > .preview-fold-btn');
+    if (btn) {
+      btn.textContent = folded ? '›' : '⌄';
+      btn.setAttribute('aria-expanded', String(!folded));
+    }
+  };
+  if (action === 'none') {
+    for (const h of headings) setHeadingFolded(h, false);
+    setAllCodeBlocksFolded(article, false);
+    syncPreviewHeadingVisibility(article);
+    return;
+  }
+  if (action === 'all') {
+    for (const h of headings) setHeadingFolded(h, true);
+    syncPreviewHeadingVisibility(article);
+    return;
+  }
+  if (action === 'level') {
+    for (const h of headings) {
+      const m = HEADING_TAG_RE.exec(h.tagName);
+      const lv = m ? Number(m[1]) : 6;
+      setHeadingFolded(h, lv >= level);
+    }
+    syncPreviewHeadingVisibility(article);
+    return;
+  }
+  // action === 'toggle': toggle the heading nearest the top of the viewport.
+  const container = article.parentElement as HTMLElement | null;
+  const topEdge = container ? container.getBoundingClientRect().top + 16 : 0;
+  let target: HTMLElement | null = null;
+  for (const h of headings) {
+    if (h.classList.contains('preview-fold-hidden')) continue;
+    if (h.getBoundingClientRect().top <= topEdge) target = h;
+    else break;
+  }
+  target = target ?? headings[0] ?? null;
+  if (target) {
+    setHeadingFolded(target, !target.classList.contains('preview-heading--folded'));
+    syncPreviewHeadingVisibility(article);
+  }
 }
 
 watch(
-  () => [settings.codeBlockRunEnabled, settings.codeBlockRunTimeoutSec, settings.codeBlockRunMaxLines],
+  () => [
+    settings.foldingEnabled,
+    settings.showPreviewHeadingFold,
+    settings.codeBlockRunEnabled,
+    settings.codeBlockRunTimeoutSec,
+    settings.codeBlockRunMaxLines,
+  ],
   () => attachCodeCopyButtons(),
 );
 
@@ -739,6 +1168,58 @@ async function copyDiagramPng(svg: SVGElement) {
 // or view modes restores each document's reading position. The flags live
 // with the mermaid render state above because the render pass needs them.
 
+function unfoldPreviewTarget(article: HTMLElement, target: HTMLElement) {
+  // Expand any collapsed code-block shell containing or matched by target.
+  const codeShell = target.closest<HTMLElement>('.code-block-shell--collapsed');
+  if (codeShell) {
+    codeShell.classList.remove('code-block-shell--collapsed');
+    const foldBtn = codeShell.querySelector<HTMLButtonElement>('.code-fold-button');
+    if (foldBtn) {
+      foldBtn.setAttribute('aria-expanded', 'true');
+      foldBtn.textContent = '⌄';
+    }
+  }
+  // Walk up to the direct child of `article` and unfold any enclosing folded ancestor heading.
+  let topChild: HTMLElement | null = target;
+  while (topChild && topChild.parentElement !== article) {
+    topChild = topChild.parentElement;
+  }
+  if (!topChild) return;
+  const children = Array.from(article.children) as HTMLElement[];
+  const idx = children.indexOf(topChild);
+  if (idx < 0) return;
+  const targetHeadingMatch = HEADING_TAG_RE.exec(topChild.tagName);
+  let ceilingLevel = targetHeadingMatch ? Number(targetHeadingMatch[1]) : 7;
+  let changed = false;
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    const el = children[i];
+    const hm = HEADING_TAG_RE.exec(el.tagName);
+    if (!hm) continue;
+    const lv = Number(hm[1]);
+    if (lv < ceilingLevel) {
+      ceilingLevel = lv;
+      if (el.classList.contains('preview-heading--folded')) {
+        el.classList.remove('preview-heading--folded');
+        const btn = el.querySelector<HTMLButtonElement>(':scope > .preview-fold-btn');
+        if (btn) {
+          btn.textContent = '⌄';
+          btn.setAttribute('aria-expanded', 'true');
+        }
+        changed = true;
+      }
+      if (ceilingLevel <= 1) break;
+    }
+  }
+  if (changed) syncPreviewHeadingVisibility(article);
+}
+
+function isPreviewNodeHidden(el: HTMLElement): boolean {
+  if (el.classList.contains('preview-fold-hidden')) return true;
+  if (el.closest('.preview-fold-hidden')) return true;
+  if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return true;
+  return false;
+}
+
 function scrollToSourceLineQuiet(line: number, offsetTop?: number): boolean {
   const article = host.value;
   const container = article?.parentElement as HTMLElement | null;
@@ -759,6 +1240,7 @@ function scrollToSourceLineQuiet(line: number, offsetTop?: number): boolean {
     }
   }
   const target = nodes[best];
+  unfoldPreviewTarget(article, target);
   const nodeLine = Number(target.getAttribute('data-source-line') || 1);
   const targetRect = target.getBoundingClientRect();
   let inBlockOffset = 0;
@@ -814,6 +1296,7 @@ watch(
     // every tab opened afterwards.
     userScrolledDuringRender = false;
     mermaidRenderPending = false;
+    pendingImageLoads = 0;
     explicitLineJumped = false;
     await nextTick();
     restoreTabScroll(newId);
@@ -840,6 +1323,7 @@ function capturePreviewReadingAnchor() {
   let best: HTMLElement | null = null;
   let bestTop = -Infinity;
   for (const el of nodes) {
+    if (isPreviewNodeHidden(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.bottom <= cTop) continue;
     if (r.top <= cTop + 12) {
@@ -854,7 +1338,12 @@ function capturePreviewReadingAnchor() {
     }
   }
   const line = best ? Number(best.getAttribute('data-source-line') || 1) : 1;
-  const text = best ? (best.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  let text = '';
+  if (best) {
+    const clone = best.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('.preview-fold-btn, .preview-fold-badge').forEach((n) => n.remove());
+    text = (clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  }
   const offsetTop = best ? Math.max(0, best.getBoundingClientRect().top - cTop) : TOP_GAP;
   return {
     tabId: props.tabId,
@@ -1093,12 +1582,33 @@ function onHostKeydown(e: KeyboardEvent) {
   const el = scrollHostRef.value ?? (host.value?.parentElement as HTMLElement | null);
   if (!el) return;
 
+  // #437 — classic pager scroll: advance a full viewport minus exactly one
+  // rendered text line so the reader keeps their place without several lines
+  // of overlap. Derive the line height from the actual prose instead of a
+  // fixed 0.88 ratio.
+  const pageStep = () => {
+    let lineHeight = 0;
+    const probe = host.value?.querySelector<HTMLElement>('p, li, blockquote, td, h1, h2, h3, h4, h5, h6');
+    if (probe) {
+      const cs = getComputedStyle(probe);
+      const lh = parseFloat(cs.lineHeight);
+      const fs = parseFloat(cs.fontSize);
+      if (Number.isFinite(lh) && lh > 0) lineHeight = lh;
+      else if (Number.isFinite(fs) && fs > 0) lineHeight = fs * 1.6;
+    }
+    if (!lineHeight) {
+      const fs = parseFloat(getComputedStyle(el).fontSize) || 16;
+      lineHeight = fs * 1.6;
+    }
+    return Math.max(lineHeight, el.clientHeight - Math.ceil(lineHeight));
+  };
+
   if (e.key === 'PageDown' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
-    el.scrollBy({ top: Math.round(el.clientHeight * 0.88), behavior: 'smooth' });
+    el.scrollBy({ top: Math.round(pageStep()), behavior: 'smooth' });
   } else if (e.key === 'PageUp' && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     e.preventDefault();
-    el.scrollBy({ top: -Math.round(el.clientHeight * 0.88), behavior: 'smooth' });
+    el.scrollBy({ top: -Math.round(pageStep()), behavior: 'smooth' });
   } else if (e.key === ' ' && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     const dir = e.shiftKey ? -1 : 1;
@@ -1159,12 +1669,26 @@ function openSearch() {
   nextTick(() => searchRef.value?.focusInput());
 }
 
+function stepSearch(dir: 1 | -1) {
+  if (!searchOpen.value) {
+    clearSearchMarksIn(host.value);
+    searchOpen.value = true;
+    nextTick(() => searchRef.value?.focusInput());
+    return;
+  }
+  searchRef.value?.step?.(dir);
+}
+
 /**
  * Scroll the preview pane so the element tagged with `data-source-line="N"`
  * (where N is the nearest line ≤ the requested line) is brought to the top.
  * Used by the outline and Global Search when viewMode === 'preview' / 'reading' / 'split'.
  */
-function scrollToLine(line: number, highlightQuery?: string) {
+function scrollToLine(
+  line: number,
+  highlightQuery?: string,
+  highlightOpts?: { regex?: boolean; caseSensitive?: boolean },
+) {
   explicitLineJumped = true;
   const article = host.value;
   if (!article) return;
@@ -1191,12 +1715,17 @@ function scrollToLine(line: number, highlightQuery?: string) {
     }
   }
   const target = nodes[best];
+  unfoldPreviewTarget(article, target);
 
   let scrollAnchor: HTMLElement = target;
   if (!searchOpen.value) {
     const q = (highlightQuery || '').trim();
     if (q) {
-      const marks = applySearchMarksIn(article, q);
+      // #879 — regex + case flags ride along with the highlight query.
+      const marks = applySearchMarksIn(article, q, {
+        regex: highlightOpts?.regex === true,
+        caseSensitive: highlightOpts?.caseSensitive === true,
+      });
       if (marks.length > 0) {
         const insideTarget = marks.find((m) => target.contains(m));
         const currentMark =
@@ -1255,6 +1784,7 @@ function onHostScroll() {
     const limit = container.getBoundingClientRect().top + TOP_GAP + 2;
     let line = 0;
     for (const el of Array.from(article.querySelectorAll<HTMLElement>('[data-source-line]'))) {
+      if (isPreviewNodeHidden(el)) continue;
       if (el.getBoundingClientRect().top > limit) break;
       line = Number(el.getAttribute('data-source-line') || 0) || line;
     }
@@ -1281,7 +1811,7 @@ function onPreviewCopy(e: ClipboardEvent) {
   e.preventDefault();
 }
 
-defineExpose({ scrollToLine, openSearch });
+defineExpose({ scrollToLine, openSearch, stepSearch, applyFold });
 </script>
 
 <template>
@@ -1305,6 +1835,7 @@ defineExpose({ scrollToLine, openSearch });
       class="preview-content"
       :class="{
         'preview-content--fit': settings.previewFitWidth,
+        'preview-content--chart-click-zoom': settings.chartClickToZoom,
         'preview-content--reading': skin === 'reading',
         'preview-content--github': settings.renderStyle === 'github',
         'cb-numbered-on': settings.codeBlockLineNumbers,
@@ -1362,7 +1893,6 @@ defineExpose({ scrollToLine, openSearch });
   height: 100%;
   overflow: auto;
   background: var(--bg);
-  border-left: 1px solid var(--border);
   outline: none;
 }
 :where(.preview-content) {
@@ -1382,6 +1912,7 @@ defineExpose({ scrollToLine, openSearch });
      via the `--content-font-size` CSS custom property set in App.vue. */
   font-size: var(--content-font-size, 16px);
   line-height: var(--editor-line-height, 1.8);
+  letter-spacing: var(--editor-letter-spacing, 0.02em);
   /* #293 — prose must never push past the column. Text pasted out of Word, a
      web page or a chat transcript often joins its words with NO-BREAK SPACE
      (U+00A0) instead of U+0020; the reporter's file had 119 of them against 23
@@ -1429,17 +1960,24 @@ defineExpose({ scrollToLine, openSearch });
 :where(.preview-content) h6 { font-size: 0.95em; font-weight: 600; color: var(--md-h6); }
 :where(.preview-content) > :first-child { margin-top: 0; }
 :where(.preview-content) p { margin: var(--paragraph-spacing, 0.9em) 0; }
+:where(.preview-content) strong { color: var(--md-strong, var(--text)); }
+:where(.preview-content) em { color: var(--md-em, var(--text)); }
 :where(.preview-content) a {
-  color: var(--accent-text);
+  color: var(--md-link, var(--accent-text));
   text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--accent-text) 35%, transparent);
+  text-decoration-color: color-mix(in srgb, var(--md-link, var(--accent-text)) 35%, transparent);
   text-underline-offset: 3px;
+}
+/* #897 — bare URLs / autolinks carry the `md-url` class from markdown-it. */
+:where(.preview-content) a.md-url {
+  color: var(--md-url, var(--accent-text));
+  text-decoration-color: color-mix(in srgb, var(--md-url, var(--accent-text)) 35%, transparent);
 }
 :where(.preview-content) a:hover { text-decoration-color: currentColor; }
 :where(.preview-content) code {
   font-family: var(--font-mono);
   font-size: 0.875em;
-  color: var(--text);
+  color: var(--md-code, var(--text));
   background: var(--fill-1);
   padding: 0.12em 0.35em;
   border-radius: var(--r-xs);
@@ -1557,7 +2095,7 @@ defineExpose({ scrollToLine, openSearch });
   padding-left: 0.2em;
 }
 :where(.preview-content) li::marker {
-  color: var(--text-3);
+  color: var(--md-list, var(--text-3));
   font-variant-numeric: tabular-nums;
 }
 :where(.preview-content) dl {
@@ -1596,7 +2134,7 @@ defineExpose({ scrollToLine, openSearch });
 }
 :where(.preview-content) hr {
   border: none;
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--md-hr, var(--hairline));
   margin: 2em 0;
 }
 :where(.preview-content) p:has(> img:only-child),
@@ -1630,8 +2168,11 @@ defineExpose({ scrollToLine, openSearch });
   display: flex;
   justify-content: var(--media-justify, flex-start);
   margin: 1.5em 0;
-  cursor: zoom-in;
   transition: opacity 0.15s;
+}
+/* #889 — only show the zoom-in cursor when click-to-zoom is enabled. */
+:where(.preview-content.preview-content--chart-click-zoom) .mermaid-block {
+  cursor: zoom-in;
 }
 /* v4.10 #163 — PlantUML server-rendered diagrams. */
 :where(.preview-content) .plantuml-block {
@@ -1693,6 +2234,92 @@ defineExpose({ scrollToLine, openSearch });
 :where(.preview-content) .whiteboard-block--empty {
   color: var(--text-faint);
   font-style: italic;
+}
+:where(.preview-content) .whiteboard-block {
+  position: relative;
+}
+:where(.preview-content) .markmap-block {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 1.5em 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+:where(.preview-content) .markmap-block svg {
+  max-width: 100%;
+  height: auto;
+}
+:where(.preview-content) .whiteboard-block__edit-btn,
+:where(.preview-content) .excalidraw-block__edit-btn,
+:where(.preview-content) .markmap-block__edit-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  opacity: 0.88;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+:where(.preview-content) .whiteboard-block__edit-btn:hover,
+:where(.preview-content) .excalidraw-block__edit-btn:hover,
+:where(.preview-content) .markmap-block__edit-btn:hover {
+  opacity: 1;
+  border-color: var(--accent, #ff9f40);
+  color: var(--accent, #ff9f40);
+}
+:where(.preview-content) .excalidraw-block {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 1.5em 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+:where(.preview-content) .excalidraw-block--clickable {
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+:where(.preview-content) .excalidraw-block--clickable:hover {
+  border-color: var(--accent, #ff9f40);
+  box-shadow: 0 0 0 1px var(--accent, #ff9f40);
+}
+:where(.preview-content) .excalidraw-block--clickable:focus-visible {
+  outline: 2px solid var(--accent, #ff9f40);
+  outline-offset: 2px;
+}
+@media print {
+  .whiteboard-block__edit-btn,
+  .excalidraw-block__edit-btn,
+  .markmap-block__edit-btn {
+    display: none !important;
+  }
+  :where(.preview-content) .excalidraw-block {
+    margin: 0.8em 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+  }
+  :where(.preview-content) .excalidraw-block svg.solomd-excalidraw {
+    --excalidraw-render-max-w: min(100%, var(--excalidraw-pdf-w, 100%));
+    width: min(100%, var(--excalidraw-pdf-w, 100%)) !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: 0 auto !important;
+  }
 }
 :where(.preview-content) .katex-display {
   /* KaTeX draws tall delimiters, limits and \dfrac a few px past the formula
@@ -1783,7 +2410,13 @@ defineExpose({ scrollToLine, openSearch });
   font-family: var(--content-font-family, var(--font-ui));
   font-size: var(--content-font-size, 16px);
   line-height: var(--editor-line-height, 1.8);
+  letter-spacing: var(--editor-letter-spacing, 0.02em);
   color: var(--text);
+}
+:where(.preview-content) code,
+:where(.preview-content) pre,
+:where(.preview-content) .katex {
+  letter-spacing: 0;
 }
 /* #117 — let the Fit-Width toggle widen reading mode too (full-bleed reading
    column instead of the fixed 720px). Needs higher specificity than the plain

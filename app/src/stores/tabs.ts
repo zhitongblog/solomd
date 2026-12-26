@@ -147,7 +147,9 @@ function readBucket(key: string): PersistedState | null {
           if (typeof t.content === 'string' && t.content.includes('\r\n')) {
             t.content = t.content.replace(/\r\n/g, '\n');
           }
-          if (typeof t.savedContent === 'string' && t.savedContent.includes('\r\n')) {
+          if (t.savedContent === undefined) {
+            t.savedContent = t.content;
+          } else if (typeof t.savedContent === 'string' && t.savedContent.includes('\r\n')) {
             t.savedContent = t.savedContent.replace(/\r\n/g, '\n');
           }
         }
@@ -246,11 +248,11 @@ function rememberLaunchCursors(list: Tab[]) {
 let cursorPersistTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useTabsStore = defineStore('tabs', {
-  state: (): PersistedState => {
+  state: (): PersistedState & { contentRevision: number } => {
     const s = loadPersisted();
     rememberLaunchCursors(s.tabs);
     if (s.activeId) recordMruVisit(s.activeId);
-    return s;
+    return { ...s, contentRevision: 0 };
   },
   getters: {
     activeTab(state): Tab | undefined {
@@ -407,11 +409,15 @@ export const useTabsStore = defineStore('tabs', {
       t.encoding = payload.encoding;
       t.hadBom = payload.hadBom;
       t.lineEnding = lineEnding;
+      if (changed) this.contentRevision += 1;
       return changed;
     },
     setContent(id: string, content: string) {
       const t = this.tabs.find((x) => x.id === id);
-      if (t) t.content = content;
+      if (t && t.content !== content) {
+        t.content = content;
+        this.contentRevision += 1;
+      }
     },
     /** A12 — record the caret (1-based line/col) the editor reports. The
      *  auto-persist watcher in App.vue keys on content, not on the caret,
@@ -446,6 +452,7 @@ export const useTabsStore = defineStore('tabs', {
       if (!t) return;
       t.content = content;
       t.savedContent = content;
+      this.contentRevision += 1;
     },
     /** #91 — repoint a tab at a new path WITHOUT touching `savedContent`.
      *  Used when a file is renamed while it has unsaved edits: the on-disk
@@ -494,6 +501,7 @@ export const useTabsStore = defineStore('tabs', {
       const stamped = stampGoalSetAtIfMissing(t.content);
       if (stamped !== t.content) {
         t.content = stamped;
+        this.contentRevision += 1;
       }
       t.savedContent = t.content;
       t.language = inferLanguage(t.fileName);
@@ -753,13 +761,22 @@ export const useTabsStore = defineStore('tabs', {
       this.groups = this.groups.filter((g) => this.tabs.some((t) => t.groupId === g.id));
       this.persist();
     },
-    persist() {
+    persist(): boolean {
       try {
+        // Deduplicate `savedContent` for clean tabs (cuts localStorage footprint
+        // ~50% and avoids QuotaExceededError data loss on large workspaces).
+        const compactTabs = this.tabs.map((t) =>
+          t.content === t.savedContent ? { ...t, savedContent: undefined } : t,
+        );
         localStorage.setItem(
           bucketKey(currentWorkspaceFolder()),
-          JSON.stringify({ tabs: this.tabs, activeId: this.activeId, groups: this.groups }),
+          JSON.stringify({ tabs: compactTabs, activeId: this.activeId, groups: this.groups }),
         );
-      } catch {}
+        return true;
+      } catch (err) {
+        console.warn('[tabs] persist to localStorage failed:', err);
+        return false;
+      }
     },
     /** #103 — when this is an auxiliary window, record it in the shared
      *  windows registry so the main window re-spawns it on the next launch.
@@ -781,9 +798,12 @@ export const useTabsStore = defineStore('tabs', {
     persistToFolder(folder: string | null) {
       if (!perWorkspaceTabsEnabled()) return this.persist();
       try {
+        const compactTabs = this.tabs.map((t) =>
+          t.content === t.savedContent ? { ...t, savedContent: undefined } : t,
+        );
         localStorage.setItem(
           bucketKey(folder),
-          JSON.stringify({ tabs: this.tabs, activeId: this.activeId, groups: this.groups }),
+          JSON.stringify({ tabs: compactTabs, activeId: this.activeId, groups: this.groups }),
         );
       } catch {}
     },

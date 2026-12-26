@@ -1,0 +1,6 @@
+Nouveautés de SoloMD 5.6.0 :
+- Canevas Excalidraw interactif : intégrez et modifiez des tableaux blancs Excalidraw directement dans vos notes Markdown et fichiers .excalidraw.
+- Assistant IA multi-modèles : basculez rapidement entre vos profils en modes Ask, Edit et Agent avec mentions @note et blocs de raisonnement repliables.
+- Sélecteur de type de bloc et extraits épinglés : convertissez toute ligne entre titres, paragraphes, listes et encadrés, et épinglez vos extraits favoris en haut.
+- Raccourcis et défilement synchronisé : Mod+Alt+0 pour paragraphe, /toc pour table des matières, Alt+1..0 pour le panneau droit et meilleure synchronisation Édition/Aperçu.
+- Corrections de synchronisation, TLS et export : reprise fiable après renommage hors ligne, certificats racines système, ressources CDN dans l'aperçu HTML et liens de sommaire PDF corrigés.

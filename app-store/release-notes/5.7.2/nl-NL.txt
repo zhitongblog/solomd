@@ -1,0 +1,6 @@
+SoloMD v5.7.2 verbetert het mindmap-pictogrammenbeheer, voegt een verbindingstest voor OpenAPI-plugins toe en lijnt de zijbalk uit:
+
+• Gedeelde pictogrammenbalk: Losse knoppen per pictogram zijn vervangen door één balk (Links / Rechts / Verwijderen) voor het geselecteerde pictogram met behoud van selectie.
+• Verwijderbevestiging: Een bevestigingsdialoog in het venster met Enter/Spatie, Escape, Tab-focusval en IME-/externe-opslagbeveiliging.
+• OpenAPI-verbindingstest: Nieuwe alleen-lezen testknop bij Instellingen → Plug-ins en publiceren met annulering, gelijktijdigheidsbeveiliging en maskering van geheimen in HTTP-antwoorden.
+• Zijbalkuitlijning: Inklapknop op Windows/Linux op de zoekrij geplaatst en de kopjes voor Virtuele werkruimte en Mappen gelijkgetrokken.

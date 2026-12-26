@@ -1,0 +1,5 @@
+Nyheter i SoloMD 5.6.7:
+- Enhetliga tankekartor (#935 / #936): anteckningens tankekarta, globala uppgifter och Markmap-redigeraren stöder nu alla 3 layouter (Höger, Balanserad, Organisationsschema), 5 färgteman samt Kopiera bild / exportera SVG / PNG; hopp till källkod rullar målraden högst upp.
+- Stabilare minikarta och inbäddade block (#939): flimmer i minikartan vid rullning åtgärdat; markera och kopiera text direkt i `![[...]]`-kort utan att de fälls ihop, med Kopiera/Källa-knappar och horisontell rullning för breda tabeller.
+- Rubrikfällning i förhandsgranskning (#937): fällpilar flyttade till vänstermarginalen med på/av-reglage i Inställningar.
+- Synkronisering och arbetsyta (#933 / #934): enkel serverbaserad mappnamnändring för kategoriserad + krypterad Baidu Netdisk; åtgärdade „Navigering → Ny typ“ när en annan sidopanel är aktiv.

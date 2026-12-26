@@ -613,3 +613,72 @@ describe('#831 & #832 — Complete scrollable conflict file list & Space/Enter c
     assert.match(conflictModal, /e\.key === ' '[\s\S]*?e\.code === 'Space'/);
   });
 });
+
+describe('#848 — /toc inserts a table of contents; paragraph on Mod+Alt+0', () => {
+  it('offers [TOC] in the slash popup and binds Convert to Paragraph', async () => {
+    const { SLASH_BLOCKS } = await import('./slash-blocks.ts');
+    const toc = SLASH_BLOCKS.find((b) => b.id === 'toc');
+    assert.ok(toc, 'slash popup should offer a toc block');
+    assert.equal(toc!.snippet, '[TOC]\n${cursor}');
+    assert.ok(toc!.keywords?.includes('目录'));
+
+    const { KEY_ACTIONS, resolveBindings } = await import('./keybindings.ts');
+    assert.deepEqual(
+      KEY_ACTIONS.find((a) => a.id === 'heading.paragraph')?.defaults,
+      ['Mod+Alt+0'],
+    );
+    assert.equal(resolveBindings({}, 'windows').get('Mod+Alt+0'), 'heading.paragraph');
+  });
+});
+
+describe('#855 — Mod+U underlines inside the CodeMirror pane', () => {
+  it('binds the chord in the editor keymap and swallows the webview default', () => {
+    const editor = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    assert.match(editor, /key:\s*'Mod-u'/);
+    assert.match(editor, /applyFormatKind\('underline'\)/);
+    assert.match(editor, /key:\s*'Mod-u',[\s\S]{0,200}?preventDefault:\s*true/);
+  });
+
+  it('filters historyKeymap through cmKeyOwnedByApp so undoSelection does not shadow Mod-u', async () => {
+    const editor = readFileSync(resolve(appSrc, 'components/Editor.vue'), 'utf8');
+    // historyKeymap binds Mod-u to undoSelection; spreading it raw in the static
+    // keymap ahead of our Mod-u binding caused Ctrl+U to collapse selection and
+    // jump the caret back to the line end instead of underlining.
+    assert.match(editor, /\[\.\.\.defaultKeymap,\s*\.\.\.searchKeymap,\s*\.\.\.historyKeymap\]/);
+    const staticKeymapMatch = editor.match(/baseKeymapCompartment\.of\(baseKeymap\(\)\),[\s\S]*?keymap\.of\(\[([\s\S]*?)\]\)/);
+    assert.ok(staticKeymapMatch, 'expected static keymap.of([...]) after baseKeymapCompartment');
+    assert.doesNotMatch(
+      staticKeymapMatch[1],
+      /\.\.\.historyKeymap/,
+      'unfiltered historyKeymap must not sit in the static keymap where its Mod-u shadows underline',
+    );
+
+    const { historyKeymap } = await import('@codemirror/commands');
+    const { cmKeyOwnedByApp } = await import('./keybindings.ts');
+    assert.ok(
+      historyKeymap.some((b) => b.key === 'Mod-u'),
+      'sanity check: @codemirror/commands historyKeymap defines Mod-u (undoSelection)',
+    );
+    for (const platform of ['windows', 'mac', 'linux'] as const) {
+      const filtered = historyKeymap.filter((b) => !cmKeyOwnedByApp(b, {}, platform));
+      assert.equal(
+        filtered.some((b) => b.key === 'Mod-u'),
+        false,
+        `Mod-u from historyKeymap must be filtered out on ${platform} while fmt.underline owns Mod+U`,
+      );
+      assert.equal(
+        filtered.some((b) => b.key === 'Mod-z'),
+        true,
+        `Mod-z undo must remain active on ${platform}`,
+      );
+      const rebound = historyKeymap.filter(
+        (b) => !cmKeyOwnedByApp(b, { 'fmt.underline': ['Mod+Alt+U'] }, platform),
+      );
+      assert.equal(
+        rebound.some((b) => b.key === 'Mod-u'),
+        true,
+        `Mod-u from historyKeymap should be restored on ${platform} when fmt.underline is rebound`,
+      );
+    }
+  });
+});

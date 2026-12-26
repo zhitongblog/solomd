@@ -124,6 +124,7 @@ Automated layers that run first: `pnpm test` (frontend unit tests),
 | K3 | shortcuts: rebind, conflict warning, reset, Typora preset; native menu accelerators follow | |
 | K4 | language switch (all 15) — no overflow in header, menus, settings | |
 | K5 | telemetry switch (not shown in S/I) | |
+| K6 | settings.mermaidStyle (`soft` / `sharp` / `native`) | switches Pele Soft Modern / Minimal Clean / native Mermaid live across Preview, Live Edit, Plain-Live and Slideshow; exports (PNG/PDF/DOCX/HTML) preserve rounded cards, colors and 16px base typography |
 
 ## L. Platform specials
 | id | check | pass when |

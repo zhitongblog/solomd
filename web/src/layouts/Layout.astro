@@ -4,6 +4,7 @@ import nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 import '../styles/global.css';
 import type { Lang } from '../i18n/translations';
+import { getDocsLocale } from '../data/docs';
 
 const PAGES_ROOT = fileURLToPath(new URL('../pages', import.meta.url));
 function routeExists(routePath: string): boolean {
@@ -41,6 +42,9 @@ const isLangHome = path === '/' || /^\/[a-z]{2}\/$/.test(path);
 const enSubPath = path.startsWith('/zh/') ? path.slice(3) : path;
 const zhSubPath = path.startsWith('/zh/') ? path : `/zh${path}`;
 const hasBilingualSubpage = !isLangHome && routeExists(enSubPath) && routeExists(zhSubPath);
+const docsSubPath = path.match(/^(?:\/[a-z]{2})?(\/docs(?:\/.*)?)$/)?.[1] ?? null;
+const docsAltHref = (code: Lang) => `https://solomd.app${code === 'en' ? '' : '/' + code}${docsSubPath ?? ''}`;
+const docsLocale = getDocsLocale(lang);
 const ogLocale = OG_LOCALE[lang];
 const ogImage = lang === 'zh' ? 'https://solomd.app/og-image-zh.png' : 'https://solomd.app/og-image.png';
 
@@ -70,7 +74,7 @@ if (!isLangHome) {
     acc += `/${seg}`;
     const isLast = i === relSegments.length - 1;
     const labelMap: Record<string, string> = {
-      docs: lang === 'zh' ? '文档' : 'Docs',
+      docs: docsLocale.ui.navDocs,
       compare: lang === 'zh' ? '对比' : 'Compare',
       blog: lang === 'zh' ? '博客' : 'Blog',
       'whats-new': lang === 'zh' ? '更新日志' : "What's New",
@@ -81,7 +85,7 @@ if (!isLangHome) {
     breadcrumbItems.push({
       "@type": "ListItem",
       position: breadcrumbItems.length + 1,
-      name: isLast ? cleanTitle : (labelMap[seg] || seg),
+      name: seg === 'docs' ? (labelMap[seg] || (isLast ? cleanTitle : seg)) : (isLast ? cleanTitle : (labelMap[seg] || seg)),
       item: `https://solomd.app${acc}/`,
     });
   }
@@ -121,7 +125,26 @@ if (!isLangHome) {
         <link rel="alternate" hreflang="x-default" href="https://solomd.app/" />
         </>
         )}
-        {hasBilingualSubpage && (
+        {docsSubPath && (
+        <>
+        <link rel="alternate" hreflang="en" href={docsAltHref('en')} />
+        <link rel="alternate" hreflang="zh-CN" href={docsAltHref('zh')} />
+        <link rel="alternate" hreflang="ja" href={docsAltHref('ja')} />
+        <link rel="alternate" hreflang="ko" href={docsAltHref('ko')} />
+        <link rel="alternate" hreflang="de" href={docsAltHref('de')} />
+        <link rel="alternate" hreflang="fr" href={docsAltHref('fr')} />
+        <link rel="alternate" hreflang="es" href={docsAltHref('es')} />
+        <link rel="alternate" hreflang="pt" href={docsAltHref('pt')} />
+        <link rel="alternate" hreflang="it" href={docsAltHref('it')} />
+        <link rel="alternate" hreflang="pl" href={docsAltHref('pl')} />
+        <link rel="alternate" hreflang="nl" href={docsAltHref('nl')} />
+        <link rel="alternate" hreflang="tr" href={docsAltHref('tr')} />
+        <link rel="alternate" hreflang="sv" href={docsAltHref('sv')} />
+        <link rel="alternate" hreflang="uk" href={docsAltHref('uk')} />
+        <link rel="alternate" hreflang="x-default" href={docsAltHref('en')} />
+        </>
+        )}
+        {!docsSubPath && hasBilingualSubpage && (
         <>
         <link rel="alternate" hreflang="en" href={`https://solomd.app${enSubPath}`} />
         <link rel="alternate" hreflang="zh-CN" href={`https://solomd.app${zhSubPath}`} />
@@ -181,9 +204,9 @@ if (!isLangHome) {
       "applicationCategory": "ProductivityApplication",
       "applicationSubCategory": "Markdown Editor",
       "operatingSystem": "macOS, Windows, Linux, Android, iOS",
-      "softwareVersion": "5.5.6",
+      "softwareVersion": "5.7.2",
       "datePublished": "2026-05-17",
-      "dateModified": "2026-11-15",
+      "dateModified": "2026-12-26",
       "releaseNotes": "https://solomd.app/whats-new/",
       "fileSize": "14MB-30MB",
       "url": "https://solomd.app",

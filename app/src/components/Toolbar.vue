@@ -22,6 +22,7 @@ import { useFiles } from '../composables/useFiles';
 import { useViewport } from '../composables/useViewport';
 import { shortcutLabel } from '../lib/keybindings';
 import { itemShortcut, type MenuNode, type TopMenu } from '../lib/app-menu';
+import { parseAiRewriteCommandId } from '../lib/ai-rewrite-shortcuts';
 import { useAppMenu } from '../composables/useAppMenu';
 import { useExport } from '../composables/useExport';
 import { useToastsStore } from '../stores/toasts';
@@ -37,6 +38,7 @@ import { isIOS, isMobile, isWindowsDesktop, usesCommandKey } from '../lib/platfo
 import { macTitleBar, winTitleBar } from '../lib/chrome';
 import { displayTabTitle } from '../lib/tab-title';
 import { isHtmlTab } from '../lib/html-preview';
+import { isExcalidrawTab } from '../lib/excalidraw';
 
 const hasTauriShell = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
@@ -93,12 +95,16 @@ const workspace = useWorkspaceStore();
 const tiles = useTilesStore();
 const files = useFiles();
 const exporter = useExport();
+function openPublishModal() {
+  window.dispatchEvent(new CustomEvent('solomd:open-publish-modal'));
+}
 const toasts = useToastsStore();
 const gitQuick = useGitQuickActions();
 
 const isMarkdown = computed(() => tabs.activeTab?.language === 'markdown');
 const isHtml = computed(() => isHtmlTab(tabs.activeTab));
-const canPreview = computed(() => isMarkdown.value || isHtml.value);
+const isExcalidraw = computed(() => isExcalidrawTab(tabs.activeTab));
+const canPreview = computed(() => isMarkdown.value || isHtml.value || isExcalidraw.value);
 
 // #622 / #644 — Customizable toolbar items & docking into the Windows titlebar
 // right after the menubar so the entire tab-bar row belongs to open tabs.
@@ -122,6 +128,18 @@ const customCommandItems = computed(() => {
 });
 function hasToolbarItem(id: ToolbarItemId): boolean {
   return activeToolbarItems.value.has(id);
+}
+// #930 — Honor the exact user-configured order from `settings.toolbarItems` across
+// built-in controls (viewMode, search, export, rightSidebar, more, …) and custom commands.
+const toolbarItemOrder = computed(() => {
+  const map = new Map<string, number>();
+  normalizedToolbarItems.value.forEach((id, idx) => map.set(id, idx));
+  return map;
+});
+function toolbarOrderStyle(id: string): Record<string, string | number> | undefined {
+  if (isNarrow.value) return undefined;
+  const idx = toolbarItemOrder.value.get(id);
+  return idx !== undefined ? { order: idx } : { order: 999 };
 }
 /** #708 — Resolve custom user-selected icon (SVG name or emoji glyph) for built-in toolbar buttons. */
 function builtinIconFor(id: ToolbarItemId, fallback: string): string {
@@ -230,7 +248,8 @@ function onCleanAI() {
  * builders the same `solomd:ai-rewrite-open` event off the active editor's
  * selection so both routes funnel into AIRewriteOverlay.
  */
-function onAIRewrite() {
+function onAIRewrite(ev?: Event) {
+  const detail = (ev as CustomEvent | undefined)?.detail as { commandId?: string } | undefined;
   if (!tabs.activeTab) {
     toasts.warning(t('toast.noActiveDoc'));
     return;
@@ -295,8 +314,24 @@ function onAIRewrite() {
     toasts.info(t('toast.selectTextForAi', { chord: jChord }));
     return;
   }
+  // #884 — submenu / context-menu picks carry the command id they chose; the
+  // overlay starts presets immediately and prefills quick commands.
+  const openDetail: Record<string, unknown> = { ...picked };
+  const parsed = detail?.commandId ? parseAiRewriteCommandId(detail.commandId) : null;
+  if (parsed?.kind === 'preset') {
+    openDetail.actionId = parsed.actionId;
+  } else if (parsed?.kind === 'shortcut') {
+    const shortcut = (settings.aiRewriteShortcuts || []).find((s) => s.id === parsed.shortcutId);
+    // The command was removed between rendering the submenu and clicking it.
+    if (!shortcut) return;
+    openDetail.actionId = 'custom';
+    openDetail.prompt = shortcut.prompt;
+    openDetail.autoStart = true;
+  } else if (parsed?.kind === 'custom') {
+    openDetail.actionId = 'custom';
+  }
   window.dispatchEvent(
-    new CustomEvent('solomd:ai-rewrite-open', { detail: picked }),
+    new CustomEvent('solomd:ai-rewrite-open', { detail: openDetail }),
   );
 }
 
@@ -354,10 +389,14 @@ async function onOpenExternal() {
 
 const exportOpen = ref(false);
 const moreOpen = ref(false);
+const viewModeOpen = ref(false);
+const narrowTabsOpen = ref(false);
 const pomoOpen = ref(false);
 
 const exportBtnRef = ref<HTMLElement | null>(null);
 const moreBtnRef = ref<HTMLElement | null>(null);
+const viewModeBtnRef = ref<HTMLElement | null>(null);
+const narrowTabsBtnRef = ref<HTMLElement | null>(null);
 
 /**
  * The More menu holds everything the 4.x strip carried that the header no
@@ -376,17 +415,38 @@ function goMorePage(p: MorePage) {
  *  control is just "clean AI artifacts" (see the template). */
 const aiRewriteAvailable = computed(() => !IS_APP_STORE_BUILD && settings.aiEnabled);
 
-type ViewModeId = 'edit' | 'split' | 'liveEdit' | 'preview' | 'reading';
-/** The header's segmented switch: the four modes people move between while
- *  writing (split = source left, preview right). Reading stays in the View
- *  menu and the palette. */
-const segModes: Array<{ mode: ViewModeId; label: string }> = [
-  { mode: 'liveEdit', label: 'header.segLive' },
-  { mode: 'edit', label: 'header.segSource' },
-  { mode: 'split', label: 'header.segSplit' },
-  { mode: 'preview', label: 'header.segPreview' },
-];
-const segIndex = computed(() => segModes.findIndex((m) => m.mode === settings.viewMode));
+type ViewModeId = 'edit' | 'split' | 'liveEdit' | 'preview' | 'reading' | 'mindmap';
+/** The header's segmented switch: the modes people move between while writing
+ *  (split = source left, preview right; mindmap = whole-note mindmap for
+ *  Markdown). Reading stays in the View menu and the palette. */
+const segModes = computed<Array<{ mode: ViewModeId; label: string }>>(() => {
+  const base: Array<{ mode: ViewModeId; label: string }> = [
+    { mode: 'liveEdit', label: 'header.segLive' },
+    { mode: 'edit', label: 'header.segSource' },
+    { mode: 'split', label: 'header.segSplit' },
+    { mode: 'preview', label: 'header.segPreview' },
+  ];
+  if (isMarkdown.value) {
+    base.push({ mode: 'mindmap', label: 'header.segMindmap' });
+  }
+  return base;
+});
+const segIndex = computed(() => segModes.value.findIndex((m) => m.mode === settings.viewMode));
+const activeViewModeLabel = computed(() => {
+  const cur = segModes.value.find((m) => m.mode === settings.viewMode);
+  return t(cur?.label ?? 'header.segLive');
+});
+function pickCompactViewMode(mode: ViewModeId) {
+  pickViewMode(mode);
+  closeAllDropdowns();
+}
+function selectNarrowTab(id: string) {
+  tabs.activate(id);
+  closeAllDropdowns();
+}
+const isNonEditorMode = computed(
+  () => settings.viewMode === 'preview' || settings.viewMode === 'mindmap',
+);
 // #788 — External macOS Magic Trackpad tap-to-click can jitter a few pixels on
 // finger lift inside WKWebView, causing WebKit to drop the synthetic `click`
 // event even though `pointerdown` + `pointerup` fired on the same control.
@@ -543,6 +603,11 @@ function openImageUrlDialog() {
   window.dispatchEvent(new CustomEvent('solomd:open-image-url-dialog'));
 }
 
+function openDrawingDialog() {
+  closeAllDropdowns();
+  window.dispatchEvent(new CustomEvent('solomd:open-drawing-dialog'));
+}
+
 function openInsertTableDialog() {
   closeAllDropdowns();
   window.dispatchEvent(new CustomEvent('solomd:open-insert-table-dialog'));
@@ -558,6 +623,8 @@ function shortPath(p: string) {
 function closeAllDropdowns() {
   exportOpen.value = false;
   moreOpen.value = false;
+  viewModeOpen.value = false;
+  narrowTabsOpen.value = false;
   morePage.value = 'root';
   pomoOpen.value = false;
   menubarOpen.value = null;
@@ -626,9 +693,8 @@ const menubarItems = computed<MenuNode[]>(
 // a child of the menu: the menu scrolls (max-height), which would clip it.
 const menubarSub = ref<{ key: string; top: number; left: number } | null>(null);
 const SUBMENU_WIDTH = 240;
-function openMenubarSub(key: string, e: MouseEvent) {
+function openMenubarSubAt(key: string, r: { right: number; left: number; top: number }) {
   cancelMenubarSubClose();
-  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
   // Open to the right; flip left when the window has no room there.
   const left = r.right + SUBMENU_WIDTH > window.innerWidth - 8 ? r.left - SUBMENU_WIDTH : r.right - 2;
   menubarSub.value = { key, top: r.top - 4, left: Math.max(8, left) };
@@ -641,6 +707,45 @@ function openMenubarSub(key: string, e: MouseEvent) {
     const fitTop = Math.max(8, window.innerHeight - 8 - el.scrollHeight);
     if (fitTop < sub.top) menubarSub.value = { ...sub, top: fitTop };
   });
+}
+function openMenubarSub(key: string, e: MouseEvent) {
+  openMenubarSubAt(key, (e.currentTarget as HTMLElement).getBoundingClientRect());
+}
+// #884 — access keys: with a menubar menu open, pressing a item's mnemonic
+// letter ((R) / (S) / … / (1)–(9)) runs it, matching the native menu bar.
+function onMenubarAccessKey(e: KeyboardEvent) {
+  if (!menubarOpen.value) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1) return;
+  const target = e.target as HTMLElement | null;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    return;
+  }
+  const key = e.key.toUpperCase();
+  const matches = (n: MenuNode) =>
+    (n.type === 'item' || n.type === 'submenu') && !!n.mnemonic && n.mnemonic.toUpperCase() === key;
+  const subItems = menubarSubItems.value;
+  if (subItems) {
+    const hit = subItems.find((n) => matches(n) && (n.type !== 'item' || n.enabled !== false));
+    if (hit) {
+      e.preventDefault();
+      e.stopPropagation();
+      menuAction(hit);
+      return;
+    }
+  }
+  const entry = menubarItems.value.find(matches);
+  if (!entry) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (entry.type === 'item') {
+    menuAction(entry);
+    return;
+  }
+  if (entry.type !== 'submenu') return;
+  const btn = document.querySelector<HTMLElement>(
+    `.menubar__menu [data-sub="${CSS.escape(entry.id)}"]`,
+  );
+  if (btn) openMenubarSubAt(entry.id, btn.getBoundingClientRect());
 }
 const menubarSubEl = ref<HTMLElement | null>(null);
 // Moving diagonally from the row to the submenu crosses the rows below it;
@@ -701,7 +806,15 @@ function winToggleMax() {
 }
 function winClose() {
   // Routes through Tauri's close-requested flow → unsaved-tabs confirm.
-  if (hasTauriShell) void getCurrentWindow().close();
+  // #910 — If Tauri window.close IPC rejects in a degraded multi-window state,
+  // fall back to force_close_window / window.close instead of silently no-oping.
+  if (hasTauriShell) {
+    void getCurrentWindow()
+      .close()
+      .catch(() => invoke('force_close_window').catch(() => window.close()));
+  } else {
+    window.close();
+  }
 }
 async function refreshMaximized() {
   if (!hasTauriShell) return;
@@ -758,11 +871,13 @@ onBeforeUnmount(() => {
   }
 });
 // Exclusive open: opening one dropdown closes others.
-type DropdownName = 'export' | 'more';
+type DropdownName = 'export' | 'more' | 'viewMode' | 'narrowTabs';
 // Both triggers sit at the right end of the header.
 const dropdowns: Record<DropdownName, { open: typeof exportOpen; btn: typeof exportBtnRef; align: 'left' | 'right' }> = {
   export: { open: exportOpen, btn: exportBtnRef, align: 'right' },
   more: { open: moreOpen, btn: moreBtnRef, align: 'right' },
+  viewMode: { open: viewModeOpen, btn: viewModeBtnRef, align: 'right' },
+  narrowTabs: { open: narrowTabsOpen, btn: narrowTabsBtnRef, align: 'right' },
 };
 /** The trigger of the menu that is open now, so Escape can hand focus back. */
 let lastTrigger: HTMLElement | null = null;
@@ -797,7 +912,13 @@ function openByKey(name: DropdownName) {
   void focusMenuItem('first');
 }
 const anyToolbarMenuOpen = computed(
-  () => exportOpen.value || moreOpen.value || pomoOpen.value || Boolean(menubarOpen.value),
+  () =>
+    exportOpen.value ||
+    moreOpen.value ||
+    viewModeOpen.value ||
+    narrowTabsOpen.value ||
+    pomoOpen.value ||
+    Boolean(menubarOpen.value),
 );
 let menuHistoryDepth = 0;
 let menuHistoryPopping = false;
@@ -950,6 +1071,7 @@ onMounted(() => {
   document.addEventListener('mousedown', onDocClick, true);
   document.addEventListener('contextmenu', onDocClick, true);
   document.addEventListener('keydown', onEscapeKey, true);
+  document.addEventListener('keydown', onMenubarAccessKey, true);
   window.addEventListener('resize', onViewportChange);
   window.addEventListener('scroll', onScrollAnywhere, true);
   window.addEventListener('popstate', onMenuPopState);
@@ -970,6 +1092,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocClick, true);
   document.removeEventListener('contextmenu', onDocClick, true);
   document.removeEventListener('keydown', onEscapeKey, true);
+  document.removeEventListener('keydown', onMenubarAccessKey, true);
   window.removeEventListener('resize', onViewportChange);
   window.removeEventListener('scroll', onScrollAnywhere, true);
   window.removeEventListener('solomd:open-pomodoro', onOpenPomodoroEvent);
@@ -1013,6 +1136,7 @@ onBeforeUnmount(() => {
             >
               <span class="dropdown__check"></span>
               <span class="dropdown__name">{{ entry.label }}</span>
+              <span v-if="entry.mnemonic" class="dropdown__mnemonic">({{ entry.mnemonic }})</span>
               <span class="dropdown__shortcut"><Icon name="chevron-right" :size="12" /></span>
             </button>
             <button
@@ -1026,6 +1150,7 @@ onBeforeUnmount(() => {
             >
               <span class="dropdown__check">{{ entry.checked ? '✓' : '' }}</span>
               <span class="dropdown__name">{{ entry.label }}</span>
+              <span v-if="entry.mnemonic" class="dropdown__mnemonic">({{ entry.mnemonic }})</span>
               <span v-if="menuShortcut(entry)" class="dropdown__shortcut">{{ menuShortcut(entry) }}</span>
             </button>
           </template>
@@ -1049,6 +1174,7 @@ onBeforeUnmount(() => {
             >
               <span class="dropdown__check">{{ entry.checked ? '✓' : '' }}</span>
               <span class="dropdown__name">{{ entry.label }}</span>
+              <span v-if="entry.mnemonic" class="dropdown__mnemonic">({{ entry.mnemonic }})</span>
               <span v-if="menuShortcut(entry)" class="dropdown__shortcut">{{ menuShortcut(entry) }}</span>
             </button>
           </template>
@@ -1105,7 +1231,7 @@ onBeforeUnmount(() => {
     class="toolbar"
     :class="{
       'toolbar--mac': macTitleBar,
-      'toolbar--lead': !settings.showFileTree,
+      'toolbar--lead': !settings.showFileTree || isNarrow,
       'toolbar--minimal': settings.toolbarHidden,
       'toolbar--narrow': isNarrow,
       'toolbar--with-labels': settings.toolbarShowLabels && !isNarrow,
@@ -1119,6 +1245,60 @@ onBeforeUnmount(() => {
         <span>{{ t('phone.notes') }}</span>
       </button>
       <span class="toolbar__phone-title">{{ phoneTitle }}</span>
+      <div v-if="!isMobile() && tabs.tabs.length > 1" class="dropdown toolbar__narrow-tabs" data-no-drag>
+        <button
+          ref="narrowTabsBtnRef"
+          type="button"
+          class="seg-compact__btn"
+          :class="{ active: narrowTabsOpen }"
+          :aria-expanded="narrowTabsOpen"
+          aria-haspopup="menu"
+          :title="t('header.switchTabs')"
+          :aria-label="t('header.switchTabs')"
+          @pointerdown="onTapControlDown('dd:narrowTabs', $event)"
+          @pointerup="onTapControlUp('dd:narrowTabs', $event, () => toggleDropdown('narrowTabs'))"
+          @pointercancel="tapPress = null"
+          @click="onDropdownTriggerClick('narrowTabs', $event)"
+          @keydown.down.prevent="openByKey('narrowTabs')"
+          @keydown.enter.prevent="openByKey('narrowTabs')"
+          @keydown.space.prevent="openByKey('narrowTabs')"
+        >
+          <span>{{ tabs.tabs.length }}</span>
+          <span class="seg-compact__caret" aria-hidden="true">▾</span>
+        </button>
+        <Teleport to="body">
+          <div
+            v-if="narrowTabsOpen"
+            class="dropdown__backdrop"
+            aria-hidden="true"
+            @pointerdown.prevent="onBackdropDismiss"
+            @click="onBackdropDismiss"
+          />
+          <div
+            v-if="narrowTabsOpen"
+            class="dropdown__menu"
+            role="menu"
+            data-tb-menu
+            :style="floatStyle"
+            @keydown="onMenuKeydown"
+            @click="onDropdownMenuClick"
+          >
+            <button
+              v-for="tb in tabs.tabs"
+              :key="tb.id"
+              class="dropdown__item dropdown__item--single"
+              role="menuitemradio"
+              :aria-checked="tb.id === tabs.activeId"
+              :class="{ 'is-active': tb.id === tabs.activeId }"
+              tabindex="-1"
+              @mousedown.prevent="selectNarrowTab(tb.id)"
+            >
+              <span class="dropdown__check">{{ tb.id === tabs.activeId ? '✓' : '' }}</span>
+              <span class="dropdown__name dropdown__tab-name">{{ displayTabTitle(tb, settings.tabTitleFromFirstLine) }}</span>
+            </button>
+          </div>
+        </Teleport>
+      </div>
     </template>
     <button
       v-else-if="!settings.showFileTree"
@@ -1157,7 +1337,7 @@ onBeforeUnmount(() => {
           :class="{ 'seg--none': segIndex < 0 }"
           role="radiogroup"
           :aria-label="t('header.viewModes')"
-          :style="{ '--seg-i': Math.max(0, segIndex) }"
+          :style="{ '--seg-i': Math.max(0, segIndex), '--seg-n': segModes.length, ...toolbarOrderStyle('viewMode') }"
         >
           <span class="seg__thumb" aria-hidden="true" />
           <button
@@ -1172,6 +1352,67 @@ onBeforeUnmount(() => {
             @pointercancel="tapPress = null"
             @click="onSegClick(m.mode)"
           >{{ t(m.label) }}</button>
+        </div>
+
+        <!-- Compact view-mode dropdown shown on medium/narrow desktop widths (<= 1060px)
+             so the multi-tab strip keeps generous horizontal room. -->
+        <div
+          v-if="canPreview && hasToolbarItem('viewMode') && !isNarrow"
+          class="dropdown seg-compact"
+          :style="toolbarOrderStyle('viewMode')"
+        >
+          <button
+            ref="viewModeBtnRef"
+            type="button"
+            class="seg-compact__btn"
+            :class="{ active: viewModeOpen }"
+            :aria-label="t('header.viewModes')"
+            :title="t('header.viewModes')"
+            :aria-expanded="viewModeOpen"
+            aria-haspopup="menu"
+            @pointerdown="onTapControlDown('dd:viewMode', $event)"
+            @pointerup="onTapControlUp('dd:viewMode', $event, () => toggleDropdown('viewMode'))"
+            @pointercancel="tapPress = null"
+            @click="onDropdownTriggerClick('viewMode', $event)"
+            @keydown.down.prevent="openByKey('viewMode')"
+            @keydown.enter.prevent="openByKey('viewMode')"
+            @keydown.space.prevent="openByKey('viewMode')"
+          >
+            <span>{{ activeViewModeLabel }}</span>
+            <span class="seg-compact__caret" aria-hidden="true">▾</span>
+          </button>
+          <Teleport to="body">
+            <div
+              v-if="viewModeOpen"
+              class="dropdown__backdrop"
+              aria-hidden="true"
+              @pointerdown.prevent="onBackdropDismiss"
+              @click="onBackdropDismiss"
+            />
+            <div
+              v-if="viewModeOpen"
+              class="dropdown__menu"
+              role="menu"
+              data-tb-menu
+              :style="floatStyle"
+              @keydown="onMenuKeydown"
+              @click="onDropdownMenuClick"
+            >
+              <button
+                v-for="m in segModes"
+                :key="m.mode"
+                class="dropdown__item dropdown__item--single"
+                role="menuitemradio"
+                :aria-checked="settings.viewMode === m.mode"
+                :class="{ 'is-active': settings.viewMode === m.mode }"
+                tabindex="-1"
+                @mousedown.prevent="pickCompactViewMode(m.mode)"
+              >
+                <span class="dropdown__check">{{ settings.viewMode === m.mode ? '✓' : '' }}</span>
+                <span class="dropdown__name">{{ t(m.label) }}</span>
+              </button>
+            </div>
+          </Teleport>
         </div>
 
         <div class="toolbar__actions">
@@ -1190,6 +1431,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('newFile')"
             class="icon-btn"
+            :style="toolbarOrderStyle('newFile')"
             @click="files.newFile()"
             :title="t('toolbarCustom.item.newFile')"
             :aria-label="t('toolbarCustom.item.newFile')"
@@ -1200,6 +1442,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('save')"
             class="icon-btn"
+            :style="toolbarOrderStyle('save')"
             @click="files.saveActive()"
             :title="t('toolbarCustom.item.save')"
             :aria-label="t('toolbarCustom.item.save')"
@@ -1210,6 +1453,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('outline')"
             class="icon-btn"
+            :style="toolbarOrderStyle('outline')"
             :class="{ active: !!tabs.activeTab?.showOutline && !settings.rightSidebarHidden }"
             @click="onToggleOutlineQuick"
             :title="t('toolbarCustom.item.outline')"
@@ -1221,6 +1465,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('inspector')"
             class="icon-btn"
+            :style="toolbarOrderStyle('inspector')"
             :class="{ active: settings.showInspector && !settings.rightSidebarHidden }"
             @click="onToggleInspectorQuick"
             :title="t('toolbarCustom.item.inspector')"
@@ -1232,6 +1477,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && isMarkdown && hasToolbarItem('insertFrontmatter')"
             class="icon-btn"
+            :style="toolbarOrderStyle('insertFrontmatter')"
             @click="onInsertFrontmatterQuick"
             :title="t('toolbarCustom.item.insertFrontmatter')"
             :aria-label="t('toolbarCustom.item.insertFrontmatter')"
@@ -1242,6 +1488,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('formatBar')"
             class="icon-btn"
+            :style="toolbarOrderStyle('formatBar')"
             :class="{ active: settings.formatBar || settings.showFormattingBar }"
             @click="settings.toggleFormatBar()"
             :title="t('toolbarCustom.item.formatBar')"
@@ -1253,6 +1500,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('focusMode')"
             class="icon-btn"
+            :style="toolbarOrderStyle('focusMode')"
             :class="{ active: settings.focusMode }"
             @click="settings.toggleFocusMode()"
             :title="t('toolbarCustom.item.focusMode')"
@@ -1264,6 +1512,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('theme')"
             class="icon-btn"
+            :style="toolbarOrderStyle('theme')"
             @click="onToggleThemeQuick"
             :title="t('toolbarCustom.item.theme')"
             :aria-label="t('toolbarCustom.item.theme')"
@@ -1274,6 +1523,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('gitAdd') && gitQuick.isGitRepo.value"
             class="icon-btn"
+            :style="toolbarOrderStyle('gitAdd')"
             :disabled="gitQuick.busyAdd.value"
             @click="gitQuick.gitAdd()"
             :title="t('gitQuick.addTitle')"
@@ -1285,6 +1535,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('gitPull') && gitQuick.isGitRepo.value"
             class="icon-btn"
+            :style="toolbarOrderStyle('gitPull')"
             :disabled="gitQuick.busyPull.value"
             @click="gitQuick.gitPull()"
             :title="t('gitQuick.pullTitle')"
@@ -1296,6 +1547,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('gitPush') && gitQuick.isGitRepo.value"
             class="icon-btn"
+            :style="toolbarOrderStyle('gitPush')"
             :disabled="gitQuick.busyPush.value"
             @click="gitQuick.gitPush()"
             :title="t('gitQuick.pushTitle')"
@@ -1307,6 +1559,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('settings')"
             class="icon-btn"
+            :style="toolbarOrderStyle('settings')"
             @click="$emit('open-settings')"
             :title="t('toolbarCustom.item.settings')"
             :aria-label="t('toolbarCustom.item.settings')"
@@ -1318,6 +1571,7 @@ onBeforeUnmount(() => {
           <button
             v-if="!isNarrow && hasToolbarItem('search')"
             class="icon-btn"
+            :style="toolbarOrderStyle('search')"
             @click="$emit('open-search')"
             :title="tip('toolbar.searchTooltip', 'search.global')"
             :aria-label="t('toolbar.searchTooltip')"
@@ -1327,7 +1581,7 @@ onBeforeUnmount(() => {
             <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '搜索' : 'Search' }}</span>
           </button>
 
-          <div v-if="hasToolbarItem('export') || isNarrow" class="dropdown">
+          <div v-if="hasToolbarItem('export') || isNarrow" class="dropdown" :style="toolbarOrderStyle('export')">
         <button
           ref="exportBtnRef"
           class="icon-btn"
@@ -1355,6 +1609,13 @@ onBeforeUnmount(() => {
             @click.stop.prevent="onBackdropDismiss"
           ></div>
           <div v-if="exportOpen" class="dropdown__menu" role="menu" data-tb-menu :style="floatStyle" @keydown="onMenuKeydown" @click="onDropdownMenuClick">
+            <template v-if="!isMobile() && !IS_APP_STORE_BUILD">
+              <button class="dropdown__item" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => openPublishModal())">
+                <span class="dropdown__name">{{ t('publish.menuLabel') }}</span>
+                <span class="dropdown__path">{{ settings.language === 'zh' ? '小红书 · 掘金 · 知乎 · 博客园 · 公众号…' : 'Xiaohongshu · Juejin · Zhihu · CNBlogs · WP…' }}</span>
+              </button>
+              <div class="dropdown__sep"></div>
+            </template>
             <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => exporter.exportHtml())">
               <span class="dropdown__name">{{ t('toolbar.exportHtml') }}</span>
             </button>
@@ -1417,12 +1678,13 @@ onBeforeUnmount(() => {
         </Teleport>
       </div>
 
-      <!-- #665 — User-added arbitrary command palette actions -->
+      <!-- #665 / #930 — User-added arbitrary command palette actions -->
       <button
         v-for="item in customCommandItems"
         v-show="!isNarrow"
         :key="item.id"
         class="icon-btn"
+        :style="toolbarOrderStyle(item.id)"
         @click="runCustomToolbarCommand(item)"
         :title="item.label"
         :aria-label="item.label"
@@ -1435,6 +1697,7 @@ onBeforeUnmount(() => {
       <button
         v-if="!isNarrow && hasToolbarItem('rightSidebar')"
         class="icon-btn"
+        :style="toolbarOrderStyle('rightSidebar')"
         :class="{ active: !settings.rightSidebarHidden }"
         @click="settings.toggleRightSidebar"
         :title="tip('toolbar.rightSidebarTooltip', 'view.toggleRightSidebar')"
@@ -1446,7 +1709,7 @@ onBeforeUnmount(() => {
         <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '侧栏' : 'Sidebar' }}</span>
       </button>
 
-      <div v-if="hasToolbarItem('more') || isNarrow" class="dropdown">
+      <div v-if="hasToolbarItem('more') || isNarrow" class="dropdown" :style="toolbarOrderStyle('more')">
         <button
           ref="moreBtnRef"
           class="icon-btn"
@@ -1594,11 +1857,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitemcheckbox"
                 :aria-checked="settings.focusMode"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(() => settings.toggleFocusMode())"
               >
                 <span class="dropdown__check">{{ settings.focusMode ? '✓' : '' }}</span>
@@ -1606,11 +1869,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitemcheckbox"
                 :aria-checked="settings.typewriterMode"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(() => settings.toggleTypewriterMode())"
               >
                 <span class="dropdown__check">{{ settings.typewriterMode ? '✓' : '' }}</span>
@@ -1618,11 +1881,11 @@ onBeforeUnmount(() => {
               </button>
               <button
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitemcheckbox"
                 :aria-checked="settings.spellCheck"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(() => settings.toggleSpellCheck())"
               >
                 <span class="dropdown__check">{{ settings.spellCheck ? '✓' : '' }}</span>
@@ -1631,10 +1894,10 @@ onBeforeUnmount(() => {
               <button
                 v-if="isMarkdown"
                 class="dropdown__item dropdown__item--single"
-                :class="{ 'dropdown__item--disabled': settings.viewMode === 'preview' }"
+                :class="{ 'dropdown__item--disabled': isNonEditorMode }"
                 role="menuitem"
                 tabindex="-1"
-                :disabled="settings.viewMode === 'preview'"
+                :disabled="isNonEditorMode"
                 @mousedown.prevent="act(onOpenCjkProofread)"
               >
                 <span class="dropdown__check"></span>
@@ -1646,8 +1909,8 @@ onBeforeUnmount(() => {
                 <span class="dropdown__check"></span>
                 <span class="dropdown__name">{{ isIOS() ? t('header.share') : t('header.openExternal') }}</span>
               </button>
-              <button class="dropdown__item dropdown__item--single" role="menuitemcheckbox" :aria-checked="settings.theme === 'dark'" tabindex="-1" @mousedown.prevent="toggleThemeFromMenu()">
-                <span class="dropdown__check">{{ settings.theme === 'dark' ? '✓' : '' }}</span>
+              <button class="dropdown__item dropdown__item--single" role="menuitemcheckbox" :aria-checked="themeFamily(settings.theme) === 'dark'" tabindex="-1" @mousedown.prevent="toggleThemeFromMenu()">
+                <span class="dropdown__check">{{ themeFamily(settings.theme) === 'dark' ? '✓' : '' }}</span>
                 <span class="dropdown__name">{{ t('toolbar.darkMode') }}</span>
               </button>
               <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="act(() => $emit('open-help'))">
@@ -1724,6 +1987,10 @@ onBeforeUnmount(() => {
               <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="openImageUrlDialog()">
                 <span class="dropdown__check"></span>
                 <span class="dropdown__name">{{ t('toolbar.insertNetworkImage') }}</span>
+              </button>
+              <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="openDrawingDialog()">
+                <span class="dropdown__check"></span>
+                <span class="dropdown__name">{{ t('toolbar.insertDrawing') }}</span>
               </button>
               <button class="dropdown__item dropdown__item--single" role="menuitem" tabindex="-1" @mousedown.prevent="dispatchFormat('quote')">
                 <span class="dropdown__check"></span>
@@ -1823,11 +2090,12 @@ onBeforeUnmount(() => {
   margin-right: 2px;
 }
 .toolbar__tabs {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 160px;
+  min-width: clamp(64px, 18vw, 120px);
   height: 100%;
   display: flex;
   align-items: center;
+  overflow: hidden;
 }
 .toolbar__doc-title {
   font-size: 13px;
@@ -1891,10 +2159,9 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .toolbar__actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
+  /* #930 — Flatten into parent `.toolbar__dock-wrap` flex container so CSS `order`
+     reorders built-in buttons, viewMode seg, and custom commands together. */
+  display: contents;
 }
 .dropdown {
   position: relative;
@@ -1947,10 +2214,6 @@ onBeforeUnmount(() => {
     width: 40px;
     height: 40px;
   }
-  .seg__btn {
-    height: 32px;
-    padding: 0 14px;
-  }
 }
 /* ── Phone nav bar (5.0 §8) ──────────────────────────────────────────── */
 .toolbar--narrow {
@@ -1994,11 +2257,11 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-/* ── Segmented 实时 / 源码 / 预览 — the thumb slides ─────────────────── */
+/* ── Segmented 实时 / 源码 / 分栏 / 预览 / 脑图 — the thumb slides ──── */
 .seg {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(4, minmax(44px, 1fr));
+  grid-template-columns: repeat(var(--seg-n, 4), minmax(44px, 1fr));
   grid-auto-columns: 1fr;
   padding: 3px;
   gap: 0;
@@ -2012,7 +2275,7 @@ onBeforeUnmount(() => {
   top: 3px;
   bottom: 3px;
   left: 3px;
-  width: calc((100% - 6px) / 4);
+  width: calc((100% - 6px) / var(--seg-n, 4));
   border-radius: var(--r-sm);
   background: var(--bg);
   box-shadow: var(--sh-thumb);
@@ -2055,9 +2318,82 @@ onBeforeUnmount(() => {
   outline: none;
   box-shadow: var(--ring);
 }
-/* The switch needs ~180px; below ~640px it moves into "More". */
-.toolbar--narrow .seg {
+/* The switch needs ~240px; below 1060px collapse to a compact dropdown pill
+   so the multi-tab strip keeps generous room. Below 600px it moves into "More". */
+.seg-compact {
   display: none;
+  margin: 0 2px;
+}
+.seg-compact__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--fill-1);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+.seg-compact__btn:hover,
+.seg-compact__btn.active {
+  background: var(--fill-2);
+}
+.seg-compact__caret {
+  font-size: 10px;
+  opacity: 0.72;
+}
+.toolbar__narrow-tabs {
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+.dropdown__tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+.toolbar--narrow .seg,
+.toolbar--narrow .seg-compact {
+  display: none;
+}
+@media (max-width: 1060px) {
+  .seg {
+    display: none;
+  }
+  .seg-compact {
+    display: inline-flex;
+  }
+}
+/* 601–1023 px (iPad portrait and narrow desktop windows): keep thumb math accurate
+   if `.seg` is ever rendered and ensure tabs remain prioritized. */
+@media (min-width: 601px) and (max-width: 1023px) {
+  .seg {
+    margin: 0 2px;
+    padding: 2px;
+  }
+  .seg__thumb {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px) / var(--seg-n, 5));
+  }
+  .seg__btn {
+    padding: 0 8px;
+  }
+}
+/* Coarse pointer trumps the trim above: keep the segments finger-sized. */
+@media (pointer: coarse) {
+  .seg__btn {
+    height: 32px;
+    padding: 0 14px;
+  }
 }
 
 /* ── Windows title bar ─────────────────────────────────────────────────── */
@@ -2277,6 +2613,12 @@ onBeforeUnmount(() => {
 }
 .dropdown__item--back .dropdown__name {
   font-weight: 600;
+}
+.dropdown__mnemonic {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .dropdown__shortcut {
   margin-left: auto;

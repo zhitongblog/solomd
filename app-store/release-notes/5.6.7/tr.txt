@@ -1,0 +1,5 @@
+SoloMD 5.6.7 yenilikleri:
+- Birleşik zihin haritası düzenleri, temaları ve dışa aktarım (#935 / #936): Not Zihin Haritası, Genel Görevler Zihin Haritası ve Markmap Düzenleyici artık 3 düzen (Sağa, Dengeli, Organizasyon Şeması), 5 renk teması ve Görsel Kopyala / SVG / PNG dışa aktarımını destekliyor; kaynağa atlama hedef satırı ekranın üstüne hizalar.
+- Mini harita ve gömülü blok kararlılığı (#939): kaydırma sırasında mini harita titremesi giderildi; `![[...]]` kartlarında metin katlanmadan yerinde seçilip kopyalanabilir, Kopyala/Kaynak düğmeleri ve geniş tablolar için yatay kaydırma eklendi.
+- Önizleme başlık katlama okları (#937): oklar sol boşluğa taşındı ve Ayarlar’dan açılıp kapatılabilir hale getirildi.
+- Eşitleme ve çalışma alanı (#933 / #934): kategorili + şifreli Baidu Netdisk modunda tek sunucu isteğiyle klasör yeniden adlandırma; «Gezinme → Yeni Tür» iletişim kutusunun açılmama sorunu giderildi.

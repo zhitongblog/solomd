@@ -1,0 +1,6 @@
+Co nowego w SoloMD 5.6.5:
+- Krytyczne poprawki: naprawiono błąd inicjalizacji Ustawień blokujący otwieranie Ustawień, O programie i Pomocy; naprawiono skrypt aktualizacji MSI w Windows; zamaskowano tokeny Baidu Netdisk w logach synchronizacji.
+- Globalna mapa myśli zadań: otwórz interaktywną mapę myśli z panelu Zadań (Notatka -> H1–H3 -> Zadania -> Podzadania) z układem zrównoważonym i prawostronnym, powiększaniem/przesuwaniem, zwijaniem, obsługą niezapisanych kart i skokiem po kliknięciu.
+- Bezpieczne skrypty fragmentów (CSP) i edytor CM6: skrypty działają jako moduły ES blob bez unsafe-eval; okno fragmentów można przeciągać i zmieniać jego rozmiar z zapamiętywaniem oraz korzysta z CodeMirror 6.
+- Zmiana nazw i przenoszenie po stronie serwera Baidu Netdisk bez ponownego wysyłania niezmienionych plików.
+- Usprawnienia pisania i tablicy: okno przeredagowania AI obok zaznaczenia z obsługą IME; Esc kończy edycję tldraw; większy odstęp paska tabeli.

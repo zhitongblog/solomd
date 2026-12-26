@@ -1,0 +1,6 @@
+Nieuw in SoloMD 5.6.1:
+- Geünificeerde zoekfunctie en semantisch zoeken: globale en mapzoekopdrachten samengebracht in het rechter zoekpaneel met 3 bereiken, inklapbare groepen en opties voor semantisch, regex, hoofdletters en heel woord.
+- GitHub-sync tussen Windows en iOS: initialiseert lokale branches vanaf een niet-lege remote HEAD, ruimt conflicterende niet-gevolgde bestanden op en toont een branchkiezer bij de eerste verbinding.
+- Tldraw-export overal: rendert tldraw-whiteboards naar losse SVG/PNG voor HTML, DOCX, PDF, PNG en Afdrukken.
+- Editor, dagnotities en thema's: Mod+U-onderstreping gerepareerd, afgeronde markering van de actieve regel, wachten op cloud-pull vóór het ordenen van dagnotities en kleuroverschrijvingen voor alle 17 CSS-thema's.
+- Contextmenu's en zijbalk: sneltoetsletters in tab- en snippetmenu's en uitvinken van inactieve panelen in de rechterzijbalk.

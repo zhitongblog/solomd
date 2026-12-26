@@ -1,0 +1,6 @@
+SoloMD v5.7.2 refines the Mindmap Icon Manager, adds OpenAPI publisher connection testing, and aligns sidebar layout:
+
+• Shared Mindmap Icon Manager Toolbar: Replaced per-chip move/delete buttons with a single shared toolbar (Move Left / Move Right / Delete) targeting the selected icon while preserving selection across moves.
+• Icon Delete Confirmation: Added an in-modal confirmation dialog before deleting an icon, with Enter/Space confirm, Escape cancel, Tab focus trap, and IME/external-storage guards.
+• OpenAPI Publisher Connection Test: Added a read-only Test Connection button in Settings → Plugins & Publishing with cancellation and concurrency guards, plus response-body secret scrubbing in Rust.
+• Sidebar Layout Alignment: Folded the Windows/Linux sidebar collapse button onto the search row and aligned Virtual Workspace and Folders section headings for spacing, typography, and touch targets.

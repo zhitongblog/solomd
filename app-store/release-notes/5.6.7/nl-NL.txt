@@ -1,0 +1,5 @@
+Nieuw in SoloMD 5.6.7:
+- Uniforme mindmap-indelingen, thema's & export (#935 / #936): Notitie-mindmap, Globale taken-mindmap en Markmap-editor ondersteunen nu alle 3 indelingen (Rechts, Gebalanceerd, Organogram), 5 kleurthema's en Afbeelding kopiëren / SVG / PNG-export; springen naar bron lijnt de doelregel bovenaan uit.
+- Stabielere minimap en ingesloten blokken (#939): flikkering van de minimap bij scrollen verholpen; tekst in `![[...]]`-kaarten kan direct worden geselecteerd en gekopieerd zonder in te klappen, met Kopieer/Bron-knoppen en horizontaal scrollbare tabellen.
+- Koptekst-invouwpijlen in voorbeeldweergave (#937): pijlen naar de linkermarge verplaatst en schakelbaar gemaakt in Instellingen.
+- Synchronisatie & werkruimte (#933 / #934): map hernoemen op de server in één verzoek voor gecategoriseerde + versleutelde Baidu Netdisk; „Navigatie → Nieuw type“ opent nu altijd betrouwbaar.

@@ -1,0 +1,6 @@
+SoloMD v5.7.2 förbättrar ikonhanteraren för tankekartor, lägger till anslutningstest för OpenAPI-insticksprogram och linjerar sidofältet:
+
+• Gemensamt verktygsfält: Separata knappar per ikon ersattes med ett gemensamt fält (Vänster / Höger / Ta bort) för vald ikon med bibehållen markering.
+• Bekräftelse vid borttagning: Ny bekräftelsedialog i modalen med Enter/Blanksteg, Escape, Tab-fokusfälla samt IME- och externlagringsskydd.
+• OpenAPI-anslutningstest: Ny skrivskyddad testknapp under Inställningar → Insticksprogram och publicering med avbrytning, samtidighetsskydd och maskering av hemligheter i HTTP-svar.
+• Justering av sidofältet: Fällknappen på Windows/Linux flyttades till sökraden och rubrikerna för Virtuell arbetsyta och Mappar linjerades.

@@ -1,0 +1,6 @@
+SoloMD v5.7.2 verbessert die Mindmap-Symbolverwaltung, fügt einen Verbindungstest für OpenAPI-Publishing-Plugins hinzu und richtet die Seitenleiste sauberer aus:
+
+• Gemeinsame Symbol-Werkzeugleiste: Einzelne Aktionen pro Symbol wurden durch eine zentrale Leiste (Links / Rechts / Löschen) für das ausgewählte Symbol ersetzt; die Auswahl bleibt beim Verschieben erhalten.
+• Löschbestätigung für Symbole: Ein Bestätigungsdialog schützt vor versehentlichem Löschen mit Enter/Leertaste, Escape, Tab-Fokusfalle und IME-/Speicherschutz.
+• Verbindungstest für OpenAPI-Plugins: Neuer schreibgeschützter Test-Button unter Einstellungen → Plugins & Veröffentlichen mit Abbruch- und Nebenläufigkeitsschutz sowie Schwärzung sensibler Daten in HTTP-Antworten.
+• Seitenleisten-Ausrichtung: Einklapp-Schaltfläche unter Windows/Linux auf der Suchzeile integriert und die Überschriften für Virtuellen Arbeitsbereich und Ordner angeglichen.

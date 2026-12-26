@@ -23,6 +23,7 @@
 import { StateEffect, StateField, Transaction } from '@codemirror/state';
 import type { EditorState } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
+import { isPointInCmSelection } from './cm-text-drag.ts';
 
 // `dragStartEffect` is exported only so dev / self-test code can verify the
 // field is wired; production code never imports it directly.
@@ -79,6 +80,21 @@ const dragTracker = ViewPlugin.fromClass(
         // mouse-drag text selection without freezing/rebuilding CM decorations.
         const target = e.target as Element | null;
         if (target?.closest?.('.cm-live-block--table, .cm-live-table__cell--editing')) return;
+        // Pressing inside an existing selection (unmodified primary single press)
+        // initiates a native OS text drag, NOT a drag-selection. Never dispatch
+        // `dragStartEffect` on pointermove during drag initiation — a mid-gesture
+        // view update cancels native drag. Modified/multi-click drags (Alt/Shift
+        // or double-click+drag) still run CM6 drag-selection and keep protection.
+        if (
+          !e.shiftKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          e.detail <= 1 &&
+          isPointInCmSelection(view, e.clientX, e.clientY)
+        ) {
+          return;
+        }
         pointerDown = true;
       };
       const onMove = (e: PointerEvent) => {
@@ -96,6 +112,8 @@ const dragTracker = ViewPlugin.fromClass(
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', end);
       window.addEventListener('pointercancel', end);
+      window.addEventListener('dragstart', end, true);
+      window.addEventListener('dragend', end);
       // Losing the window (app switch, Cmd-Tab) can swallow the pointerup.
       window.addEventListener('blur', end);
       this.cleanup = () => {
@@ -103,6 +121,8 @@ const dragTracker = ViewPlugin.fromClass(
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
+        window.removeEventListener('dragstart', end, true);
+        window.removeEventListener('dragend', end);
         window.removeEventListener('blur', end);
       };
     }

@@ -717,6 +717,7 @@ async function pushCloudApi(repairMissing = false) {
     if ((res.remote_updates_available ?? 0) > 0) {
       setTimeout(() => { nextPullTriggerReason = '同步上传后检测变更自动下载'; void pullCloudApi(); }, 80);
     }
+    window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: workspace.currentFolder } }));
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
@@ -914,6 +915,7 @@ async function pushWorkspace(repairMissing = false) {
     if ((res.remote_updates_available ?? 0) > 0) {
       setTimeout(() => { nextPullTriggerReason = '同步上传后检测变更自动下载'; void pullWorkspace(); }, 80);
     }
+    window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: workspace.currentFolder } }));
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
@@ -1070,6 +1072,7 @@ async function pushCloudVault(repairMissing = false) {
     clearSyncAuthIssue('local_vault');
     finishChannelProgress('local_vault', true, `✅ ${res.message}`);
     toasts.success(res.message);
+    window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: workspace.currentFolder } }));
     window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
     if ((res.remote_updates_available ?? 0) > 0) {
       setTimeout(() => { nextPullTriggerReason = '同步上传后检测变更自动下载'; void pullCloudVault(); }, 80);

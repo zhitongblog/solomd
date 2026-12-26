@@ -354,6 +354,39 @@ pub fn atomic_write_bytes(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
         (Some(p), Some(f)) => (p, f),
         _ => {
+            // #943 — Under macOS App Sandbox (Mac App Store), opening a single
+            // file via NSOpenPanel (or saving a new file via NSSavePanel) grants
+            // write access to that exact file URL, NOT to create arbitrary
+            // sibling `.solomd-save-*.tmp` files in its parent folder (which
+            // fails with EPERM / PermissionDenied). Also covers Unix directories
+            // where the folder is non-writable (0o555) but the target file itself
+            // is writable. Fall back to writing directly to `real_target` without
+            // pre-truncating on open so an unsuccessful open leaves the original
+            // file untouched.
+            if create_err
+                .as_ref()
+                .map(|e| e.kind() == std::io::ErrorKind::PermissionDenied)
+                .unwrap_or(false)
+            {
+                let direct_open = if existing_meta.is_some() {
+                    fs::OpenOptions::new().write(true).open(&real_target)
+                } else {
+                    fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&real_target)
+                };
+                match direct_open {
+                    Ok(mut f) => {
+                        return f
+                            .write_all(bytes)
+                            .and_then(|_| f.set_len(bytes.len() as u64))
+                            .and_then(|_| f.sync_all())
+                            .map_err(|e| format!("write failed: {e}"));
+                    }
+                    Err(e) => return Err(format!("write failed: {e}")),
+                }
+            }
             let reason = create_err
                 .map(|e| e.to_string())
                 .unwrap_or_else(|| "could not allocate temporary save file".to_string());
@@ -716,6 +749,126 @@ pub fn get_temp_dir() -> String {
     std::env::temp_dir().to_string_lossy().to_string()
 }
 
+static OS_VERSION_CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// #890 — OS version string for the `${winver}` snippet variable. Windows
+/// mirrors `Get-CimInstance Win32_OperatingSystem | Select Caption,Version,
+/// BuildNumber` joined as `Caption(Version)` (e.g.
+/// `Microsoft Windows 10 专业版(10.0.19045)`), falling back to the registry
+/// when PowerShell/CIM is unavailable. Cached for the process lifetime.
+pub fn os_version_string() -> String {
+    OS_VERSION_CACHE
+        .get_or_init(detect_os_version_string)
+        .clone()
+}
+
+#[cfg(target_os = "windows")]
+fn detect_os_version_string() -> String {
+    if let Some(v) = windows_os_version_cim() {
+        return v;
+    }
+    if let Some(v) = windows_os_version_registry_fallback() {
+        return v;
+    }
+    "Windows".to_string()
+}
+
+#[cfg(target_os = "windows")]
+fn windows_os_version_cim() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = "$OutputEncoding = [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+                  $o = Get-CimInstance Win32_OperatingSystem; \
+                  Write-Output ($o.Caption + '(' + $o.Version + ')')";
+    let out = std::process::Command::new(windows_powershell_exe())
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if s.is_empty() || !s.contains('(') || !s.ends_with(')') {
+        return None;
+    }
+    Some(s)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_os_version_registry_fallback() -> Option<String> {
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::RegKey;
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let key = hklm
+        .open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", KEY_READ)
+        .ok()?;
+    let caption: String = key.get_value("ProductName").ok()?;
+    let build: String = key
+        .get_value("CurrentBuildNumber")
+        .ok()
+        .or_else(|| key.get_value("CurrentBuild").ok())?;
+    let major: u32 = key
+        .get_value("CurrentMajorVersionNumber")
+        .unwrap_or(10);
+    let minor: u32 = key
+        .get_value("CurrentMinorVersionNumber")
+        .unwrap_or(0);
+    Some(format!("{caption}({major}.{minor}.{build})"))
+}
+
+#[cfg(target_os = "macos")]
+fn detect_os_version_string() -> String {
+    let ver = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty());
+    match ver {
+        Some(v) => format!("macOS {v}"),
+        None => "macOS".to_string(),
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn detect_os_version_string() -> String {
+    if let Ok(text) = std::fs::read_to_string("/etc/os-release") {
+        for line in text.lines() {
+            if let Some(rest) = line.strip_prefix("PRETTY_NAME=") {
+                let name = rest.trim().trim_matches('"');
+                if !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    let mut os = std::env::consts::OS.to_string();
+    if let Some(first) = os.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    os
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", unix)))]
+fn detect_os_version_string() -> String {
+    std::env::consts::OS.to_string()
+}
+
+#[tauri::command]
+pub async fn get_os_version() -> String {
+    tauri::async_runtime::spawn_blocking(os_version_string)
+        .await
+        .unwrap_or_else(|_| "".to_string())
+}
+
 /// #724 — Permanently remove an unpacked `.textpack` working folder under
 /// `<OS temp>/solomd-textpack` without sending temporary files to the OS
 /// Recycle Bin / Trash (unlike `fs_delete`). Refuses paths outside that root.
@@ -1006,6 +1159,7 @@ pub async fn print_webview_to_pdf(
     paper: Option<(f64, f64)>,
     margins: Option<(f64, f64, f64, f64)>,
     outlines: Option<Vec<(u8, String, usize, f64)>>,
+    title: Option<String>,
 ) -> Result<(), String> {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
@@ -1082,6 +1236,7 @@ pub async fn print_webview_to_pdf(
     // Done when the file is a complete PDF (ends with %%EOF) and has stopped
     // growing. Bounded in time and size so a runaway job can't fill the disk.
     let path2 = path.clone();
+    let title2 = title.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         use std::io::{Read, Seek, SeekFrom};
         const MAX_BYTES: u64 = 200 * 1024 * 1024;
@@ -1169,12 +1324,64 @@ pub async fn print_webview_to_pdf(
                         }
                     }
                 }
+                if let Some(t) = title2.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                    if let Err(e) = set_pdf_title_lopdf(&path2, t) {
+                        eprintln!("[pdf] title injection warning: {e}");
+                    }
+                }
                 return Ok(());
             }
         }
     })
     .await
     .map_err(|e| format!("join: {e}"))?
+}
+
+/// #876 — Set the PDF `/Info` dictionary `/Title` (UTF-16BE with BOM so CJK
+/// titles survive) on a generated vector PDF. Uses `lopdf` on every desktop
+/// platform so the document-properties title is independent of the print
+/// engine's own metadata.
+#[allow(dead_code)]
+fn set_pdf_title_lopdf(path: &str, title: &str) -> Result<(), String> {
+    use lopdf::{Dictionary, Document, Object, StringFormat};
+
+    let title = title.trim();
+    if title.is_empty() {
+        return Ok(());
+    }
+    let mut doc = Document::load(path).map_err(|e| format!("load pdf for title: {e}"))?;
+    let mut encoded = Vec::with_capacity(2 + title.len() * 2);
+    encoded.push(0xFE);
+    encoded.push(0xFF);
+    for unit in title.encode_utf16() {
+        encoded.extend_from_slice(&unit.to_be_bytes());
+    }
+    let make_obj = || Object::String(encoded.clone(), StringFormat::Hexadecimal);
+
+    match doc.trailer.get(b"Info").cloned() {
+        Ok(Object::Reference(info_id)) => match doc.objects.get_mut(&info_id) {
+            Some(Object::Dictionary(dict)) => {
+                dict.set("Title", make_obj());
+            }
+            _ => {
+                let mut dict = Dictionary::new();
+                dict.set("Title", make_obj());
+                doc.objects.insert(info_id, Object::Dictionary(dict));
+            }
+        },
+        Ok(Object::Dictionary(mut dict)) => {
+            dict.set("Title", make_obj());
+            doc.trailer.set("Info", Object::Dictionary(dict));
+        }
+        _ => {
+            let mut dict = Dictionary::new();
+            dict.set("Title", make_obj());
+            let info_id = doc.add_object(dict);
+            doc.trailer.set("Info", Object::Reference(info_id));
+        }
+    }
+    doc.save(path).map_err(|e| format!("save pdf title: {e}"))?;
+    Ok(())
 }
 
 /// #607 / #552 / #625 — Inject hierarchical UTF-16BE BOM PDF outlines (bookmarks)
@@ -1370,6 +1577,7 @@ pub async fn print_webview_to_pdf(
     paper: Option<(f64, f64)>,
     margins: Option<(f64, f64, f64, f64)>,
     outlines: Option<Vec<(u8, String, usize, f64)>>,
+    title: Option<String>,
 ) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment6, ICoreWebView2_2, ICoreWebView2_7,
@@ -1461,12 +1669,23 @@ pub async fn print_webview_to_pdf(
         .map_err(|_| "PDF export timed out".to_string())?
         .map_err(|_| "WebView2 PrintToPdf channel closed unexpectedly".to_string())??;
 
-    if let Some(items) = outlines.filter(|v| !v.is_empty()) {
+    let has_outlines = outlines.as_ref().is_some_and(|v| !v.is_empty());
+    let has_title = title.as_deref().is_some_and(|t| !t.trim().is_empty());
+    if has_outlines || has_title {
         let path2 = path.clone();
         let margins2 = margins;
+        let items = outlines.unwrap_or_default();
+        let title2 = title;
         let _ = tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = inject_pdf_outlines_lopdf(&path2, &items, margins2) {
-                eprintln!("[pdf] outline injection warning: {e}");
+            if !items.is_empty() {
+                if let Err(e) = inject_pdf_outlines_lopdf(&path2, &items, margins2) {
+                    eprintln!("[pdf] outline injection warning: {e}");
+                }
+            }
+            if let Some(t) = title2.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                if let Err(e) = set_pdf_title_lopdf(&path2, t) {
+                    eprintln!("[pdf] title injection warning: {e}");
+                }
             }
         })
         .await;
@@ -1482,6 +1701,7 @@ pub async fn print_webview_to_pdf(
     paper: Option<(f64, f64)>,
     margins: Option<(f64, f64, f64, f64)>,
     outlines: Option<Vec<(u8, String, usize, f64)>>,
+    title: Option<String>,
 ) -> Result<(), String> {
     use gio::prelude::*;
     use std::sync::{Arc, Mutex};
@@ -1558,12 +1778,23 @@ pub async fn print_webview_to_pdf(
         .map_err(|_| "PDF export timed out".to_string())?
         .map_err(|_| "WebKitGTK print channel closed unexpectedly".to_string())??;
 
-    if let Some(items) = outlines.filter(|v| !v.is_empty()) {
+    let has_outlines = outlines.as_ref().is_some_and(|v| !v.is_empty());
+    let has_title = title.as_deref().is_some_and(|t| !t.trim().is_empty());
+    if has_outlines || has_title {
         let path2 = path.clone();
         let margins2 = margins;
+        let items = outlines.unwrap_or_default();
+        let title2 = title;
         let _ = tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = inject_pdf_outlines_lopdf(&path2, &items, margins2) {
-                eprintln!("[pdf] outline injection warning: {e}");
+            if !items.is_empty() {
+                if let Err(e) = inject_pdf_outlines_lopdf(&path2, &items, margins2) {
+                    eprintln!("[pdf] outline injection warning: {e}");
+                }
+            }
+            if let Some(t) = title2.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                if let Err(e) = set_pdf_title_lopdf(&path2, t) {
+                    eprintln!("[pdf] title injection warning: {e}");
+                }
             }
         })
         .await;
@@ -1579,6 +1810,7 @@ pub async fn print_webview_to_pdf(
     _paper: Option<(f64, f64)>,
     _margins: Option<(f64, f64, f64, f64)>,
     _outlines: Option<Vec<(u8, String, usize, f64)>>,
+    _title: Option<String>,
 ) -> Result<(), String> {
     Err("direct PDF export is desktop-only; use print_webview".into())
 }
@@ -4072,26 +4304,31 @@ pub fn is_windows_portable_install_with_registry(
             return false;
         }
     }
-    // Registered Windows MSI / NSIS install directory (including custom paths
-    // like `D:\软件\solomd\已安装`) is never portable — even if an older build
-    // mistakenly ran the portable updater and dropped a stray `README.txt` there.
-    for reg_dir in registered_install_dirs {
-        let reg_norm = norm(reg_dir);
-        if !reg_norm.is_empty() && dir_norm == reg_norm {
-            return false;
-        }
-    }
     // MSI bundle resources (`icons/file_icon.ico`, `resources/dicts/`) are only
-    // installed by the MSI package and never exist in the portable ZIP.
+    // installed by the MSI package and never exist in the portable ZIP, so they
+    // always win over a stray README.txt.
     if exe_dir.join("icons").join("file_icon.ico").is_file()
         || exe_dir.join("resources").join("dicts").is_dir()
     {
         return false;
     }
-    // Portable README marker from release.yml.
+    // #896 — Portable README marker from release.yml wins over a stale
+    // `InstallDir` registry entry left behind by an older MSI install. Users
+    // who unpacked the portable ZIP over/next to an old MSI-managed folder
+    // carry both markers; MSI bundle resources above still identify genuine
+    // MSI directories, so a README dropped into a real MSI install cannot flip
+    // it to portable.
     if let Ok(readme) = fs::read_to_string(exe_dir.join("README.txt")) {
         if readme.to_ascii_lowercase().contains("portable build") {
             return true;
+        }
+    }
+    // Registered Windows MSI / NSIS install directory without portable markers
+    // (including custom paths like `D:\软件\solomd\已安装`) is not portable.
+    for reg_dir in registered_install_dirs {
+        let reg_norm = norm(reg_dir);
+        if !reg_norm.is_empty() && dir_norm == reg_norm {
+            return false;
         }
     }
     // Without an explicit portable marker (`data/` or portable `README.txt`),
@@ -4550,11 +4787,17 @@ fn build_windows_portable_update_script(
          $exeDir = {exe_dir_expr}\n\
          $targetExe = {target_exe_expr}\n\
          $zip = {zip_expr}\n\
+         $log = Join-Path ([System.IO.Path]::GetTempPath()) 'solomd-update.log'\n\
+         function Write-UpdateLog([string]$msg) {{\n\
+         \x20 try {{ Add-Content -LiteralPath $log -Value (('[{{0}}] {{1}}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg)) -Encoding UTF8 -ErrorAction SilentlyContinue }} catch {{}}\n\
+         }}\n\
          Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
          $srcExe = Join-Path $stage 'SoloMD.exe'\n\
+         $copyOk = $false\n\
          for ($r = 0; $r -lt 10; $r++) {{\n\
          \x20 try {{\n\
          \x20   Copy-Item -LiteralPath $srcExe -Destination $targetExe -Force -ErrorAction Stop\n\
+         \x20   $copyOk = $true\n\
          \x20   break\n\
          \x20 }} catch {{\n\
          \x20   Start-Sleep -Seconds 1\n\
@@ -4566,18 +4809,128 @@ fn build_windows_portable_update_script(
          \x20   Copy-Item -LiteralPath $src -Destination (Join-Path $exeDir $extra) -Force -ErrorAction SilentlyContinue\n\
          \x20 }}\n\
          }}\n\
+         Write-UpdateLog ('result=' + $(if ($copyOk) {{ 0 }} else {{ 1 }}))\n\
          {relaunch_block}\
          Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue\n\
          Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue\n"
     )
 }
 
-/// Discussion #816 / #826 / Unicode-path fix — Build a PowerShell helper script
-/// (launched via `-EncodedCommand` UTF-16LE so Chinese/non-ASCII paths in both
-/// the install directory and `%TEMP%` are never mangled by `cmd.exe`'s OEM/GBK
-/// codepage) that waits for `pid` to exit, runs `msiexec.exe /i` synchronously,
-/// and automatically relaunches `SoloMD.exe` when installation succeeds (exit
-/// code 0 or 3010).
+/// #896 — Location of the update helper's outcome log in `%TEMP%`.
+fn windows_update_log_file() -> PathBuf {
+    std::env::temp_dir().join("solomd-update.log")
+}
+
+/// #896 — Result written by the Windows update helper after `msiexec` (or the
+/// portable copy) finishes. Read once on the next app start so failure and
+/// cancellation are surfaced instead of looking like a silent self-close.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct UpdateOutcome {
+    pub status: String,
+    pub exit_code: i32,
+    pub version: Option<String>,
+    pub detail: Option<String>,
+}
+
+fn update_outcome_version(line: &str) -> Option<String> {
+    let after = line.split("msi=").nth(1)?;
+    let filename = after
+        .trim()
+        .trim_end_matches(')')
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("");
+    let rest = filename.strip_prefix("SoloMD_")?;
+    let ver = rest.split('_').next()?.trim();
+    if !ver.is_empty() && ver.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        Some(ver.to_string())
+    } else {
+        None
+    }
+}
+
+fn parse_update_outcome(log_text: &str) -> Option<UpdateOutcome> {
+    let mut exit_code: Option<i32> = None;
+    let mut version: Option<String> = None;
+    let mut detail: Option<String> = None;
+    for raw in log_text.lines() {
+        let line = raw.trim();
+        let msg = line
+            .rsplit_once("] ")
+            .map(|(_, m)| m.trim())
+            .unwrap_or(line);
+        if let Some(code) = msg
+            .strip_prefix("result=")
+            .and_then(|s| s.trim().parse::<i32>().ok())
+        {
+            exit_code = Some(code);
+        }
+        if let Some(ver) = update_outcome_version(msg) {
+            version = Some(ver);
+        }
+        if msg.starts_with("msiexec launch failed") || msg.starts_with("msiexec finished") {
+            detail = Some(msg.to_string());
+        }
+    }
+    let exit_code = exit_code?;
+    let status = match exit_code {
+        0 | 3010 => "success",
+        1223 | 1602 => "cancelled",
+        _ => "failed",
+    };
+    Some(UpdateOutcome {
+        status: status.to_string(),
+        exit_code,
+        version,
+        detail,
+    })
+}
+
+fn take_update_outcome_at(path: &Path) -> Option<UpdateOutcome> {
+    let text = fs::read_to_string(path).ok()?;
+    let outcome = parse_update_outcome(&text)?;
+    let _ = fs::remove_file(path);
+    Some(outcome)
+}
+
+/// #896 — Consume the last Windows update helper result, if any. Returns `None`
+/// when no update helper ran or the helper never reached a final result.
+#[tauri::command]
+pub fn take_update_outcome() -> Option<UpdateOutcome> {
+    take_update_outcome_at(&windows_update_log_file())
+}
+
+/// #896 — The helper writes a ready file before waiting on the app PID, and
+/// the app only exits after it shows up (instead of unconditionally exiting
+/// after 800 ms, which previously hid a helper that never started).
+#[allow(dead_code)]
+fn windows_update_ready_file(pid: u32) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("solomd-update-ready-{pid}.txt"))
+}
+
+#[cfg(any(target_os = "windows", test))]
+#[allow(dead_code)]
+fn wait_for_windows_update_ready(path: &Path, timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if path.is_file() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// #896 / Discussion #816 / #826 / Unicode-path fix — Build a PowerShell helper
+/// script (launched via `-EncodedCommand` UTF-16LE so Chinese/non-ASCII paths in
+/// both the install directory and `%TEMP%` are never mangled by `cmd.exe`'s
+/// OEM/GBK codepage) that waits for `pid` to exit, runs `msiexec.exe /i` with
+/// elevation (`-Verb RunAs`, `/passive`, `/L*v` log), records the exit code in
+/// `%TEMP%\solomd-update.log`, and relaunches `SoloMD.exe` whether the install
+/// succeeded (0 / 3010), was cancelled (1223 / 1602) or failed (1603) so the
+/// user is never stranded after the app exits.
 #[allow(dead_code)]
 fn build_windows_msi_update_script(
     pid: u32,
@@ -4587,47 +4940,68 @@ fn build_windows_msi_update_script(
 ) -> String {
     let msi_expr = ps_string_expr(msi_str);
     let target_exe_expr = ps_string_expr(target_exe_str);
-    if !auto_relaunch {
-        return format!(
-            "$ErrorActionPreference = 'SilentlyContinue'\n\
-             $msi = {msi_expr}\n\
-             Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
-             Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $msi + '\"')\n"
-        );
-    }
+    let ready_expr = ps_string_expr(&windows_update_ready_file(pid).to_string_lossy());
+    let relaunch_fn = if auto_relaunch {
+        "function Start-SoloMD {\n\
+         \x20 Start-Sleep -Milliseconds 1200\n\
+         \x20 if (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue) { return }\n\
+         \x20 $candidates = @()\n\
+         \x20 foreach ($regPath in @('HKLM:\\Software\\zhitong\\SoloMD', 'HKCU:\\Software\\zhitong\\SoloMD')) {\n\
+         \x20   $regDir = (Get-ItemProperty -Path $regPath -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir\n\
+         \x20   if (-not [string]::IsNullOrWhiteSpace($regDir)) {\n\
+         \x20     $candidates += (Join-Path $regDir.Trim('\"') 'SoloMD.exe')\n\
+         \x20   }\n\
+         \x20 }\n\
+         \x20 if (-not [string]::IsNullOrWhiteSpace($targetExe)) { $candidates += $targetExe }\n\
+         \x20 if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'SoloMD\\SoloMD.exe') }\n\
+         \x20 if (${env:ProgramFiles(x86)}) { $candidates += (Join-Path ${env:ProgramFiles(x86)} 'SoloMD\\SoloMD.exe') }\n\
+         \x20 if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'SoloMD\\SoloMD.exe') }\n\
+         \x20 foreach ($cand in $candidates) {\n\
+         \x20   if (Test-Path -LiteralPath $cand -PathType Leaf) {\n\
+         \x20     $candDir = Split-Path -Parent $cand\n\
+         \x20     Start-Process -FilePath $cand -WorkingDirectory $candDir\n\
+         \x20     Start-Sleep -Milliseconds 1500\n\
+         \x20     if (-not (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue)) {\n\
+         \x20       Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $cand + '\"')\n\
+         \x20     }\n\
+         \x20     break\n\
+         \x20   }\n\
+         \x20 }\n\
+         }\n"
+    } else {
+        ""
+    };
+    let relaunch_call = if auto_relaunch {
+        "Start-SoloMD\n"
+    } else {
+        ""
+    };
     format!(
-        "$ErrorActionPreference = 'SilentlyContinue'\n\
+        "$ErrorActionPreference = 'Stop'\n\
          $msi = {msi_expr}\n\
          $targetExe = {target_exe_expr}\n\
+         $ready = {ready_expr}\n\
+         $log = Join-Path ([System.IO.Path]::GetTempPath()) 'solomd-update.log'\n\
+         function Write-UpdateLog([string]$msg) {{\n\
+         \x20 try {{ Add-Content -LiteralPath $log -Value (('[{{0}}] {{1}}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg)) -Encoding UTF8 -ErrorAction SilentlyContinue }} catch {{}}\n\
+         }}\n\
+         {relaunch_fn}\
+         Write-UpdateLog ('update helper started (pid=' + $PID + ', msi=' + $msi + ')')\n\
+         try {{ Set-Content -LiteralPath $ready -Value 'ready' -Encoding ASCII -ErrorAction SilentlyContinue }} catch {{}}\n\
          Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue\n\
-         $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $msi + '\"') -Wait -PassThru\n\
-         if ($p -and ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010)) {{\n\
-         \x20 Start-Sleep -Milliseconds 1200\n\
-         \x20 if (-not (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue)) {{\n\
-         \x20   $candidates = @()\n\
-         \x20   foreach ($regPath in @('HKLM:\\Software\\zhitong\\SoloMD', 'HKCU:\\Software\\zhitong\\SoloMD')) {{\n\
-         \x20     $regDir = (Get-ItemProperty -Path $regPath -Name 'InstallDir' -ErrorAction SilentlyContinue).InstallDir\n\
-         \x20     if (-not [string]::IsNullOrWhiteSpace($regDir)) {{\n\
-         \x20       $candidates += (Join-Path $regDir.Trim('\"') 'SoloMD.exe')\n\
-         \x20     }}\n\
-         \x20   }}\n\
-         \x20   if (-not [string]::IsNullOrWhiteSpace($targetExe)) {{ $candidates += $targetExe }}\n\
-         \x20   if ($env:ProgramFiles) {{ $candidates += (Join-Path $env:ProgramFiles 'SoloMD\\SoloMD.exe') }}\n\
-         \x20   if (${{env:ProgramFiles(x86)}}) {{ $candidates += (Join-Path ${{env:ProgramFiles(x86)}} 'SoloMD\\SoloMD.exe') }}\n\
-         \x20   if ($env:LOCALAPPDATA) {{ $candidates += (Join-Path $env:LOCALAPPDATA 'SoloMD\\SoloMD.exe') }}\n\
-         \x20   foreach ($cand in $candidates) {{\n\
-         \x20     if (Test-Path -LiteralPath $cand -PathType Leaf) {{\n\
-         \x20       $candDir = Split-Path -Parent $cand\n\
-         \x20       Start-Process -FilePath $cand -WorkingDirectory $candDir\n\
-         \x20       Start-Sleep -Milliseconds 1500\n\
-         \x20       if (-not (Get-Process -Name 'SoloMD' -ErrorAction SilentlyContinue)) {{\n\
-         \x20         Start-Process -FilePath 'explorer.exe' -ArgumentList ('\"' + $cand + '\"')\n\
-         \x20       }}\n\
-         \x20       break\n\
-         \x20     }}\n\
-         \x20   }}\n\
-         \x20 }}\n\
-         }}\n"
+         $msiLog = Join-Path ([System.IO.Path]::GetTempPath()) ('solomd-msi-' + (Get-Date -Format 'yyyyMMddHHmmss') + '.log')\n\
+         $exitCode = -1\n\
+         try {{\n\
+         \x20 $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i \"' + $msi + '\" /passive /L*v \"' + $msiLog + '\"') -Verb RunAs -Wait -PassThru\n\
+         \x20 if ($p) {{ $exitCode = $p.ExitCode }}\n\
+         \x20 Write-UpdateLog ('msiexec finished with exit code ' + $exitCode + ' (log: ' + $msiLog + ')')\n\
+         }} catch {{\n\
+         \x20 $exitCode = 1223\n\
+         \x20 Write-UpdateLog ('msiexec launch failed: ' + $_.Exception.Message)\n\
+         }}\n\
+         Write-UpdateLog ('result=' + $exitCode)\n\
+         {relaunch_call}\
+         Remove-Item -LiteralPath $ready -Force -ErrorAction SilentlyContinue\n"
     )
 }
 
@@ -4846,6 +5220,7 @@ pub async fn download_and_install_update(
             let stage_str = clean_windows_path_for_script(&stage_dir);
             let zip_str = clean_windows_path_for_script(&dest_path);
             let target_exe_str = clean_windows_path_for_script(&current_exe);
+            let _ = std::fs::remove_file(windows_update_log_file());
             let script = build_windows_portable_update_script(
                 pid,
                 &stage_str,
@@ -4865,25 +5240,27 @@ pub async fn download_and_install_update(
             return Ok(format!("portable:{}", target_exe_str));
         }
 
-        if should_relaunch {
-            // Discussion #816 — Spawn a detached UTF-16LE PowerShell MSI helper
-            // that waits for this PID to exit cleanly, runs `msiexec.exe /i`
-            // synchronously, and automatically relaunches SoloMD when
-            // installation completes (exit code 0 or 3010).
-            let target_exe_str = std::env::current_exe()
-                .ok()
-                .map(|p| clean_windows_path_for_script(&p))
-                .unwrap_or_default();
-            let msi_str = clean_windows_path_for_script(&dest_path);
-            let script = build_windows_msi_update_script(pid, &msi_str, &target_exe_str, true);
-            spawn_windows_powershell_helper(&script)
-                .map_err(|e| format!("failed to launch MSI update helper: {e}"))?;
-        } else {
-            std::process::Command::new("msiexec")
-                .arg("/i")
-                .arg(&dest_path)
-                .spawn()
-                .map_err(|e| format!("failed to launch MSI installer: {e}"))?;
+        // #896 — Always go through the elevated PowerShell helper (it logs
+        // msiexec's exit code and relaunches SoloMD on failure/cancel), and
+        // only exit once the helper confirmed it is running via its ready file.
+        // Previously we exited unconditionally after 800 ms, so a helper that
+        // died on startup looked like a silent self-close. Remove any stale
+        // outcome log first so the next launch only reports this attempt.
+        let _ = std::fs::remove_file(windows_update_log_file());
+        let target_exe_str = std::env::current_exe()
+            .ok()
+            .map(|p| clean_windows_path_for_script(&p))
+            .unwrap_or_default();
+        let msi_str = clean_windows_path_for_script(&dest_path);
+        let ready_path = windows_update_ready_file(pid);
+        let _ = std::fs::remove_file(&ready_path);
+        let script = build_windows_msi_update_script(pid, &msi_str, &target_exe_str, should_relaunch);
+        spawn_windows_powershell_helper(&script)
+            .map_err(|e| format!("failed to launch MSI update helper: {e}"))?;
+        if !wait_for_windows_update_ready(&ready_path, std::time::Duration::from_secs(4)) {
+            return Err(
+                "MSI update helper did not start; the installer was not launched".to_string(),
+            );
         }
         let app_for_exit = app.clone();
         std::thread::spawn(move || {
@@ -5893,6 +6270,55 @@ pub fn write_snippets_file(app: tauri::AppHandle, content: String) -> Result<Str
     Ok(path.to_string_lossy().into_owned())
 }
 
+fn script_log_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let dir = super::portable::app_config_dir(app.path())
+        .map_err(|e| format!("resolve app config dir failed: {e}"))?;
+    Ok(dir.join("logs").join("snippet-scripts.log"))
+}
+
+fn append_script_log_to(path: &std::path::Path, line: &str) -> Result<(), String> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create script log dir failed: {e}"))?;
+    }
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| format!("open script log failed: {e}"))?;
+    let sanitized = line.replace(['\r', '\n'], " ");
+    writeln!(file, "{sanitized}").map_err(|e| format!("append script log failed: {e}"))?;
+    Ok(())
+}
+
+/// #888 — append one line to `<app_config_dir>/logs/snippet-scripts.log`
+/// (backs the script snippet `api.log.file(...)` API).
+#[tauri::command]
+pub fn append_script_log(app: tauri::AppHandle, line: String) -> Result<String, String> {
+    let path = script_log_file_path(&app)?;
+    append_script_log_to(&path, &line)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod script_log_tests {
+    use super::*;
+
+    #[test]
+    fn appends_lines_and_sanitizes_newlines() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs").join("snippet-scripts.log");
+        append_script_log_to(&path, "[2026-01-01 00:00:00] [INFO] hello").unwrap();
+        append_script_log_to(&path, "multi\nline\r\nentry").unwrap();
+        let content = fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            content,
+            "[2026-01-01 00:00:00] [INFO] hello\nmulti line  entry\n"
+        );
+    }
+}
+
 #[cfg(test)]
 mod list_dir_times_tests {
     use super::*;
@@ -6110,6 +6536,50 @@ mod v523_regression_tests {
         let child_dest = reloaded.get_dictionary(child_id).unwrap().get(b"Dest").unwrap().as_array().unwrap();
         let child_y = child_dest[3].as_float().expect("child bookmark /XYZ top Y must be numeric");
         assert!(child_y < top_y, "mid-page heading must have lower PDF Y than top-of-page heading");
+    }
+
+    #[test]
+    fn set_pdf_title_lopdf_writes_utf16be_document_title() {
+        use lopdf::{dictionary, Document};
+
+        let dir = tempfile::tempdir().unwrap();
+        let pdf_path = dir.path().join("title.pdf");
+
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        });
+        doc.objects.insert(
+            pages_id,
+            lopdf::Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        doc.save(&pdf_path).unwrap();
+
+        let path_str = pdf_path.to_string_lossy().to_string();
+        set_pdf_title_lopdf(&path_str, "我的书卷 Title").unwrap();
+
+        let reloaded = Document::load(&pdf_path).unwrap();
+        let info_id = reloaded.trailer.get(b"Info").unwrap().as_reference().unwrap();
+        let info = reloaded.get_dictionary(info_id).unwrap();
+        let raw = info.get(b"Title").unwrap().as_str().unwrap();
+        assert_eq!(&raw[..2], &[0xFE, 0xFF]);
+        let units: Vec<u16> = raw[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "我的书卷 Title");
     }
 
     #[test]
@@ -6445,7 +6915,15 @@ mod v523_regression_tests {
         assert!(msi_on.contains(r"$msi = 'C:\Users\张三\AppData\Local\Temp\SoloMD_5.5.3_x64.msi'"));
         assert!(msi_on.contains(r"$targetExe = 'D:\软件\solomd\已安装\SoloMD.exe'"));
         assert!(msi_on.contains("Start-Process -FilePath 'msiexec.exe'"));
-        assert!(msi_on.contains("$p.ExitCode -eq 0 -or $p.ExitCode -eq 3010"));
+        // #896 — elevated + visible passive UI + verbose log + logged exit code
+        assert!(msi_on.contains("-Verb RunAs"));
+        assert!(msi_on.contains("/passive"));
+        assert!(msi_on.contains("/L*v"));
+        assert!(msi_on.contains("$p.ExitCode"));
+        assert!(msi_on.contains("solomd-update.log"));
+        assert!(msi_on.contains("Write-UpdateLog ('result=' + $exitCode)"));
+        assert!(msi_on.contains("Start-SoloMD"));
+        assert!(msi_on.contains("solomd-update-ready-4242.txt"));
         assert!(msi_on.contains(r"HKLM:\Software\zhitong\SoloMD"));
         assert!(msi_on.contains(r"SoloMD\SoloMD.exe"));
         assert!(msi_on.contains("Test-Path -LiteralPath $cand -PathType Leaf"));
@@ -6481,8 +6959,9 @@ mod v523_regression_tests {
             r"D:\软件\solomd\已安装\SoloMD.exe",
             false,
         );
-        assert!(!msi_off.contains("$p.ExitCode"));
+        assert!(!msi_off.contains("Start-SoloMD"));
         assert!(msi_off.contains("Start-Process -FilePath 'msiexec.exe'"));
+        assert!(msi_off.contains("-Verb RunAs"));
 
         let port_on = build_windows_portable_update_script(
             9001,
@@ -6506,6 +6985,85 @@ mod v523_regression_tests {
             false,
         );
         assert!(!port_off.contains("Start-Process -FilePath $targetExe"));
+
+        // Regression: generated PowerShell scripts must never contain stray Rust
+        // format! double-braces (`{{` / `}}`) — previously `${{env:ProgramFiles(x86)}}`
+        // inside the plain `relaunch_fn` string caused a PowerShell parse error on
+        // startup so the MSI helper never wrote its ready file and the UI fell back
+        // to opening the Gitee/GitHub release webpage after downloading the MSI.
+        let msi_on = build_windows_msi_update_script(
+            9001,
+            r"C:\Users\张三\AppData\Local\Temp\SoloMD_5.6.3_x64_en-US.msi",
+            r"C:\Program Files\SoloMD\SoloMD.exe",
+            true,
+        );
+        let msi_off = build_windows_msi_update_script(
+            9001,
+            r"C:\Temp\SoloMD_5.6.3_x64_en-US.msi",
+            r"C:\Program Files\SoloMD\SoloMD.exe",
+            false,
+        );
+        for (label, script) in [
+            ("msi_on", &msi_on),
+            ("msi_off", &msi_off),
+            ("port_on", &port_on),
+            ("port_off", &port_off),
+        ] {
+            assert!(
+                !script.contains("{{") && !script.contains("}}"),
+                "{label} contains unescaped double braces that break PowerShell parsing:\n{script}"
+            );
+        }
+        assert!(msi_on.contains("${env:ProgramFiles(x86)}"));
+
+        #[cfg(target_os = "windows")]
+        {
+            // Actually parse every generated script with PowerShell's AST parser
+            // so syntax errors are caught deterministically at test time.
+            for (label, script) in [
+                ("msi_on", &msi_on),
+                ("msi_off", &msi_off),
+                ("port_on", &port_on),
+                ("port_off", &port_off),
+            ] {
+                let encoded = encode_windows_powershell_script(script);
+                let check_cmd = format!(
+                    "$src = [System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String('{encoded}')); \
+                     $errs = $null; \
+                     [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$errs) | Out-Null; \
+                     if ($errs.Count -gt 0) {{ $errs | ForEach-Object {{ Write-Error $_.Message }}; exit 1 }}"
+                );
+                let out = std::process::Command::new("powershell.exe")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &check_cmd])
+                    .output()
+                    .expect("powershell.exe should run parser check");
+                assert!(
+                    out.status.success(),
+                    "{label} failed PowerShell AST parse: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+        }
+
+        // #896 — outcome log parsing surfaces failure/cancel/success to the UI.
+        let failed = parse_update_outcome(
+            "[2026-12-17 10:00:00] update helper started (pid=1, msi=C:\\Users\\张三\\AppData\\Local\\Temp\\SoloMD_5.6.1_x64_en-US.msi)\r\n[2026-12-17 10:00:05] msiexec finished with exit code 1603 (log: C:\\Temp\\msi.log)\r\n[2026-12-17 10:00:05] result=1603\r\n",
+        )
+        .unwrap();
+        assert_eq!(failed.status, "failed");
+        assert_eq!(failed.exit_code, 1603);
+        assert_eq!(failed.version.as_deref(), Some("5.6.1"));
+        assert!(failed.detail.unwrap().contains("exit code 1603"));
+        let cancelled = parse_update_outcome("result=1223\n").unwrap();
+        assert_eq!(cancelled.status, "cancelled");
+        let success = parse_update_outcome("result=3010\n").unwrap();
+        assert_eq!(success.status, "success");
+        assert!(parse_update_outcome("update helper started\n").is_none());
+        let tmp = tempfile::tempdir().unwrap();
+        let log_path = tmp.path().join("solomd-update.log");
+        std::fs::write(&log_path, "result=1603\n").unwrap();
+        assert_eq!(take_update_outcome_at(&log_path).unwrap().status, "failed");
+        assert!(!log_path.exists(), "consumed outcome log must be removed");
 
         // Curly apostrophe in path falls back to Base64 UTF-8 expression safely
         let curly = ps_string_expr("D:\\User\u{2019}s Notes\\SoloMD.exe");
@@ -6531,28 +7089,42 @@ mod v523_regression_tests {
             "custom-path MSI install without portable markers must NOT be treated as portable"
         );
 
-        // 2. Registered MSI InstallDir still wins even if an earlier buggy portable update dropped README.txt
-        let poisoned_msi = dir.path().join("CustomMsiWithStrayReadme");
-        fs::create_dir_all(&poisoned_msi).unwrap();
-        let poisoned_exe = poisoned_msi.join("SoloMD.exe");
-        fs::write(&poisoned_exe, b"exe").unwrap();
+        // 2. #896 — A portable README (official portable ZIP unpacked into a
+        // folder that still has a stale registered InstallDir from an older
+        // MSI) must be classified as portable, so the in-app updater swaps the
+        // portable files in place instead of running msiexec.
+        let portable_with_stale_registry = dir.path().join("CustomDirWithPortableReadme");
+        fs::create_dir_all(&portable_with_stale_registry).unwrap();
+        let stale_reg_exe = portable_with_stale_registry.join("SoloMD.exe");
+        fs::write(&stale_reg_exe, b"exe").unwrap();
         fs::write(
-            poisoned_msi.join("README.txt"),
-            "SoloMD 5.5.2 — portable build (x64)",
+            portable_with_stale_registry.join("README.txt"),
+            "SoloMD 5.5.3 — portable build (x64)",
         )
         .unwrap();
         assert!(
-            !is_windows_portable_install_with_registry(
-                &poisoned_exe,
+            is_windows_portable_install_with_registry(
+                &stale_reg_exe,
                 Some(r"C:\Program Files"),
                 Some(r"C:\Program Files (x86)"),
                 Some(r"C:\Users\u\AppData\Local"),
-                &[poisoned_msi.to_string_lossy().into_owned()],
+                &[portable_with_stale_registry.to_string_lossy().into_owned()],
             ),
-            "registered MSI InstallDir must override stray portable README.txt"
+            "portable README must win over a stale registered InstallDir (#896)"
+        );
+        // 2b. An installed MSI directory without portable markers stays MSI.
+        assert!(
+            !is_windows_portable_install_with_registry(
+                &custom_exe,
+                Some(r"C:\Program Files"),
+                Some(r"C:\Program Files (x86)"),
+                Some(r"C:\Users\u\AppData\Local"),
+                &[custom_msi.to_string_lossy().into_owned()],
+            ),
+            "registered MSI InstallDir without portable markers must remain non-portable"
         );
 
-        // 3. MSI bundled resources (`resources/dicts` or `icons/file_icon.ico`) also override stray README.txt
+        // 3. MSI bundled resources (`resources/dicts` or `icons/file_icon.ico`) override README.txt
         let msi_resources = dir.path().join("CustomMsiWithResources");
         fs::create_dir_all(msi_resources.join("resources").join("dicts")).unwrap();
         let res_exe = msi_resources.join("SoloMD.exe");
@@ -6563,11 +7135,12 @@ mod v523_regression_tests {
         )
         .unwrap();
         assert!(
-            !is_windows_portable_install(
+            !is_windows_portable_install_with_registry(
                 &res_exe,
                 Some(r"C:\Program Files"),
                 Some(r"C:\Program Files (x86)"),
                 Some(r"C:\Users\u\AppData\Local"),
+                &[msi_resources.to_string_lossy().into_owned()],
             ),
             "MSI bundled resources must prevent false portable classification"
         );
@@ -6798,5 +7371,50 @@ mod v523_regression_tests {
 
         // Missing file skipped gracefully
         assert!(results[2].skipped_missing);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn issue_943_atomic_write_falls_back_when_parent_dir_denies_temp_file_creation() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sandboxed-note.md");
+        fs::write(&file, b"original content longer than replacement").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        let before_ino = fs::metadata(&file).unwrap().ino();
+
+        // Simulate macOS App Sandbox single-file grant: parent dir forbids creating
+        // new sibling `.solomd-save-*.tmp` files, while the target file itself is writable.
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o555)).unwrap();
+
+        // Verify the OS actually enforces 0o555 (root/CAP_DAC_OVERRIDE bypasses it).
+        let probe = dir.path().join(".probe-ro");
+        let dir_is_enforced = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+            .is_err();
+        let _ = fs::remove_file(&probe);
+
+        let write_shorter = atomic_write_bytes(&file, b"updated shorter");
+        let mid_bytes = fs::read(&file).unwrap();
+        let mid_ino = fs::metadata(&file).unwrap().ino();
+        let write_empty = atomic_write_bytes(&file, b"");
+        let end_bytes = fs::read(&file).unwrap();
+
+        // Always restore directory permissions so tempfile cleanup succeeds.
+        let _ = fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755));
+
+        write_shorter.expect("overwrite must succeed when parent dir denies sibling temp creation");
+        assert_eq!(mid_bytes, b"updated shorter");
+        if dir_is_enforced {
+            assert_eq!(
+                before_ino, mid_ino,
+                "in-place sandbox fallback must preserve the existing file inode"
+            );
+        }
+        write_empty.expect("empty overwrite must truncate file via set_len(0)");
+        assert_eq!(end_bytes, b"");
     }
 }

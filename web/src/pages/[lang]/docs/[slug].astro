@@ -1,0 +1,25 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import DocsShell from '../../../components/DocsShell.astro';
+import { DOC_SLUGS, OTHER_LANGS, getDocsLocale, type DocSlug } from '../../../data/docs';
+import { EN_DOC_CONTENT } from '../../../data/docs-content';
+import type { Lang } from '../../../i18n/translations';
+
+export function getStaticPaths() {
+  return OTHER_LANGS.flatMap((lang) =>
+    DOC_SLUGS.map((slug) => ({ params: { lang, slug } }))
+  );
+}
+
+const lang = Astro.params.lang as Lang;
+const slug = Astro.params.slug as DocSlug;
+const msg = getDocsLocale(lang);
+const meta = msg.docs[slug];
+const Content = EN_DOC_CONTENT[slug];
+---
+
+<Layout title={`${meta.title} — SoloMD`} description={meta.lead} lang={lang}>
+  <DocsShell lang={lang} slug={slug}>
+    <Content lang={lang} />
+  </DocsShell>
+</Layout>

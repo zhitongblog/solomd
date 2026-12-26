@@ -1,0 +1,6 @@
+SoloMD v5.7.1 introduce la gestione personalizzata delle icone nelle mappe mentali, l'ereditarietà degli elenchi, il supporto automatico a OpenAI /v1/responses e un fix per la chiusura delle presentazioni su macOS:
+
+• Fallback automatico su OpenAI /v1/responses: I modelli di ragionamento più recenti (es. gpt-6.2-sol, gpt-6.3-astra) che rifiutano gli strumenti su /v1/chat/completions passano automaticamente a /v1/responses con streaming e chiamate multi-turno.
+• Gestore icone personalizzate: Nuova finestra «Manage Icons» per creare/eliminare categorie, aggiungere, riordinare o rimuovere icone e ripristinare i valori predefiniti.
+• Miglioramenti mappe mentali: Tab e Invio ereditano elenchi attività (- [ ]) ed elenchi numerati (1. / N+1.); il layout Organigramma mantiene uno zoom leggibile con radice centrata in alto; rimosso lo scorrimento orizzontale nel pannello icone.
+• Fix presentazione macOS: La chiusura unificata attende la fine della transizione a schermo intero prima di chiudere la finestra e riportare il focus sulla finestra principale, con pulsante Esci e scorciatoia Cmd/Ctrl+W.

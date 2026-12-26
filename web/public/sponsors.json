@@ -302,6 +302,51 @@
         "en": "Detailed feedback on Mermaid bold syntax rendering (#600) and Windows 11 taskbar icon behavior (#633).",
         "zh": "细致反馈了 Mermaid 图表粗体语法渲染（#600）与 Windows 11 任务栏图标显示问题（#633）。"
       }
+    },
+    {
+      "name": "stonerockone",
+      "github": "stonerockone",
+      "since": "2026-12",
+      "contribution": {
+        "en": "Pinpointed root causes for Windows in-app MSI silent update failure (#896), live-mode English word wrapping (#781), and wide table .cm-content flex-basis overflow (#780).",
+        "zh": "精准定位 Windows 应用内更新 MSI 静默安装失败（#896）、实时模式英文断词换行（#781）与宽表格布局溢出（#780）等底层根因。"
+      }
+    },
+    {
+      "name": "ja-plus",
+      "github": "ja-plus",
+      "since": "2026-12",
+      "contribution": {
+        "en": "Detailed cross-platform testing covering Linux startup SIGSEGV crash (#828), minimized window restore on file open (#842), window size persistence (#799), and sidebar state memory (#778).",
+        "zh": "细致测试并反馈了 Linux 启动闪退（#828）、最小化窗口双击打开文件唤醒（#842）、窗口尺寸记忆（#799）及侧边栏展开收起记忆（#778）。"
+      }
+    },
+    {
+      "name": "lduperval",
+      "github": "lduperval",
+      "since": "2026-12",
+      "contribution": {
+        "en": "Systematic editor UX testing covering Ctrl-B formatting inside tables (#912), clipboard paste behavior (#913), keyboard binding customization (#914), and mouse scrolling (#915).",
+        "zh": "系统反馈了表格内 Ctrl-B 快捷键（#912）、剪贴板粘贴行为（#913）、快捷键自定义体验（#914）与鼠标滚轮滚动（#915）等核心编辑体验问题。"
+      }
+    },
+    {
+      "name": "SupremeIdol",
+      "github": "SupremeIdol",
+      "since": "2026-12",
+      "contribution": {
+        "en": "High-signal feedback on MCP partial edit_note tooling (#854), PDF export layout (#823), and virtual workspace label overlap (#815).",
+        "zh": "提出了 MCP 局部替换工具 edit_note 需求（#854），并细致反馈了 PDF 导出排版（#823）与虚拟工作空间列表排版问题（#815）。"
+      }
+    },
+    {
+      "name": "0xGenesi",
+      "github": "0xGenesi",
+      "since": "2026-12",
+      "contribution": {
+        "en": "Security research and responsible disclosure of Windows trailing-dot opener deny-list bypass (#881) and image path command injection (#858).",
+        "zh": "负责任地披露并协助修复了 Windows 末尾点号绕过打开器黑名单（#881）与图片路径命令注入（#858）等安全漏洞。"
+      }
     }
   ],
   "contributors": [
@@ -376,10 +421,10 @@
       "github": "octo-patch",
       "since": "2026-08",
       "kind": "code",
-      "prs": ["#176", "#305", "#445"],
+      "prs": ["#176", "#305", "#445", "#838"],
       "contribution": {
-        "en": "Added MiniMax as a built-in BYOK AI provider (#176), added MiniMax token cost estimation (#305), and upgraded the default MiniMax model to M3.1-Flash (#445).",
-        "zh": "新增了 MiniMax 内置 BYOK AI 服务商支持（#176）、补充了 MiniMax Token 用量预估（#305），并将默认模型升级为 M3.1-Flash（#445）。"
+        "en": "Added MiniMax as a built-in BYOK AI provider (#176), added MiniMax token cost estimation (#305), upgraded the default MiniMax model to M3.1-Flash (#445), and added MiniMax-M4 support (#838).",
+        "zh": "新增了 MiniMax 内置 BYOK AI 服务商支持（#176）、补充了 MiniMax Token 用量预估（#305）、将默认模型升级为 M3.1-Flash（#445）并新增 MiniMax-M4 识别与计费支持（#838）。"
       }
     },
     {
@@ -612,6 +657,39 @@
         "en": "Preserved surrounding prose content when pasting rich text containing HTML tables (#538).",
         "zh": "修复了粘贴包含 HTML 表格的富文本时保留表格前后正文段落的解析逻辑（#538）。"
       }
+    },
+    {
+      "name": "Andrea Jaramillo (eandreaja)",
+      "github": "eandreaja",
+      "since": "2026-11",
+      "kind": "theme",
+      "prs": ["#540"],
+      "contribution": {
+        "en": "Created and contributed the Pure Black (OLED) Soft community dark theme (#540).",
+        "zh": "创作并贡献了 Pure Black (OLED) Soft 社区暗色主题（#540）。"
+      }
+    },
+    {
+      "name": "link2005-lab",
+      "github": "link2005-lab",
+      "since": "2026-12",
+      "kind": "code",
+      "prs": ["#840"],
+      "contribution": {
+        "en": "Made every AI HTTP client honour the Windows system proxy (#840) and contributed detailed editor & AI workflow suggestions.",
+        "zh": "修复了所有 AI HTTP 客户端遵循 Windows 系统代理的逻辑（#840），并提出了多项实用的编辑器与 AI 助手改进建议。"
+      }
+    },
+    {
+      "name": "HanShuo Zhang (pingshengyanyuren-a11y)",
+      "github": "pingshengyanyuren-a11y",
+      "since": "2026-12",
+      "kind": "code",
+      "prs": ["#867"],
+      "contribution": {
+        "en": "Filtered historyKeymap so Mod-U underline is not shadowed by undoSelection (#855 / #867).",
+        "zh": "修复了 historyKeymap 拦截 Mod-U 下划线快捷键被 undoSelection 覆盖的问题（#855 / #867）。"
+      }
     }
   ],
   "communityReporters": [
@@ -817,6 +895,33 @@
     "18954354671",
     "patrickstar007",
     "Howard-Zhou-77",
+    "sifan077",
+    "lduperval",
+    "Alsnne",
+    "EigenBeaver",
+    "stonerockone",
+    "0xGenesi",
+    "xmha97",
+    "AceOfThumbs",
+    "majornian",
+    "zhou-zhenming",
+    "Fannnnn-jy",
+    "SupremeIdol",
+    "winddriver",
+    "link2005-lab",
+    "jaysen365",
+    "ja-plus",
+    "kylemwhite",
+    "Jinxueyuan",
+    "ZhangKuixun",
+    "DylanYuan12",
+    "atauzki",
+    "RayneSun",
+    "cppbear",
+    "gaoxingliang",
+    "arix00",
+    "fh265",
+    "pingshengyanyuren-a11y",
     {
       "name": "暗石绿 (qxwxxm)",
       "gitee": "qxwxxm"

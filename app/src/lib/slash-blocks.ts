@@ -24,6 +24,33 @@
 
 import { newBoardId } from './tldraw-markdown';
 
+export type SlashCategory =
+  | 'heading'
+  | 'list'
+  | 'callout'
+  | 'block'
+  | 'diagram'
+  | 'inline';
+
+export function slashCategoryTitle(cat: SlashCategory | undefined, isZh = false): string {
+  switch (cat) {
+    case 'heading':
+      return isZh ? '标题层级' : 'Headings';
+    case 'list':
+      return isZh ? '列表' : 'Lists';
+    case 'callout':
+      return isZh ? '提示框' : 'Callouts';
+    case 'block':
+      return isZh ? '结构与组件' : 'Blocks';
+    case 'diagram':
+      return isZh ? '公式与图表' : 'Math & Diagrams';
+    case 'inline':
+      return isZh ? '媒体与行内' : 'Media & Inline';
+    default:
+      return isZh ? '自定义' : 'Custom';
+  }
+}
+
 export interface SlashBlock {
   /** Stable id, e.g. `h1`, `code`, `table`. Used for i18n keys + tests. */
   id: string;
@@ -39,6 +66,8 @@ export interface SlashBlock {
    * Keep snippets *single-string* — the renderer interpolates literally.
    */
   snippet: string;
+  /** Optional compact section grouping in the slash popup (#851). */
+  category?: SlashCategory;
   /**
    * Lookup keywords used by the fuzzy-filter scoring layer. Adding
    * synonyms (`bullet` → `list`, `code` → `pre`) keeps the popup useful
@@ -55,6 +84,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Heading 1',
     hint: '# Title',
     snippet: '# ${cursor}',
+    category: 'heading',
     keywords: ['h1', 'heading', 'title', 'header'],
   },
   {
@@ -63,6 +93,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Heading 2',
     hint: '## Title',
     snippet: '## ${cursor}',
+    category: 'heading',
     keywords: ['h2', 'heading', 'subtitle', 'header'],
   },
   {
@@ -71,7 +102,17 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Heading 3',
     hint: '### Title',
     snippet: '### ${cursor}',
+    category: 'heading',
     keywords: ['h3', 'heading', 'header'],
+  },
+  {
+    id: 'h4',
+    icon: 'H4',
+    label: 'Heading 4',
+    hint: '#### Title',
+    snippet: '#### ${cursor}',
+    category: 'heading',
+    keywords: ['h4', 'heading', 'header'],
   },
 
   // -------- Lists --------
@@ -81,6 +122,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Bullet list',
     hint: '- item',
     snippet: '- ${cursor}',
+    category: 'list',
     keywords: ['bullet', 'list', 'unordered', 'ul'],
   },
   {
@@ -89,6 +131,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Numbered list',
     hint: '1. item',
     snippet: '1. ${cursor}',
+    category: 'list',
     keywords: ['numbered', 'ordered', 'list', 'ol'],
   },
   {
@@ -97,7 +140,55 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Todo',
     hint: '- [ ] task',
     snippet: '- [ ] ${cursor}',
+    category: 'list',
     keywords: ['todo', 'task', 'checkbox', 'check'],
+  },
+
+  // -------- Callouts (#851) --------
+  {
+    id: 'callout_tip',
+    icon: '💡',
+    label: 'Tip callout',
+    hint: '> [!TIP]',
+    snippet: '> [!TIP]\n> ${cursor}',
+    category: 'callout',
+    keywords: ['callout', 'tip', 'admonition', 'alert', '提示'],
+  },
+  {
+    id: 'callout_note',
+    icon: 'ℹ',
+    label: 'Note callout',
+    hint: '> [!NOTE]',
+    snippet: '> [!NOTE]\n> ${cursor}',
+    category: 'callout',
+    keywords: ['callout', 'note', 'info', 'admonition', '说明'],
+  },
+  {
+    id: 'callout_important',
+    icon: '❗',
+    label: 'Important callout',
+    hint: '> [!IMPORTANT]',
+    snippet: '> [!IMPORTANT]\n> ${cursor}',
+    category: 'callout',
+    keywords: ['callout', 'important', 'admonition', '重要'],
+  },
+  {
+    id: 'callout_warning',
+    icon: '⚠',
+    label: 'Warning callout',
+    hint: '> [!WARNING]',
+    snippet: '> [!WARNING]\n> ${cursor}',
+    category: 'callout',
+    keywords: ['callout', 'warning', 'warn', 'admonition', '警告'],
+  },
+  {
+    id: 'callout_caution',
+    icon: '🛑',
+    label: 'Caution callout',
+    hint: '> [!CAUTION]',
+    snippet: '> [!CAUTION]\n> ${cursor}',
+    category: 'callout',
+    keywords: ['callout', 'caution', 'danger', 'admonition', '危险'],
   },
 
   // -------- Blocks --------
@@ -106,10 +197,8 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     icon: '</>',
     label: 'Code block',
     hint: '```lang',
-    // Triple-backtick fence with cursor on the inner blank line. The
-    // outer triple-backticks of THIS template literal are not present —
-    // we build the snippet by string concat so the file itself parses.
     snippet: '```\n${cursor}\n```',
+    category: 'block',
     keywords: ['code', 'block', 'fence', 'pre'],
   },
   {
@@ -118,6 +207,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Quote',
     hint: '> text',
     snippet: '> ${cursor}',
+    category: 'block',
     keywords: ['quote', 'blockquote', 'callout'],
   },
   {
@@ -126,7 +216,17 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Divider',
     hint: '---',
     snippet: '---\n${cursor}',
+    category: 'block',
     keywords: ['divider', 'hr', 'rule', 'separator', 'horizontal'],
+  },
+  {
+    id: 'toc',
+    icon: '☰',
+    label: 'Table of contents',
+    hint: '[TOC]',
+    snippet: '[TOC]\n${cursor}',
+    category: 'block',
+    keywords: ['toc', 'table of contents', 'contents', 'outline', '目录'],
   },
   {
     id: 'table',
@@ -138,7 +238,17 @@ export const SLASH_BLOCKS: SlashBlock[] = [
       '| --- | --- | --- |\n' +
       '| Cell | Cell | Cell |\n' +
       '| Cell | Cell | Cell |',
+    category: 'block',
     keywords: ['table', 'grid', 'rows', 'columns'],
+  },
+  {
+    id: 'frontmatter',
+    icon: '⊟',
+    label: 'Front matter',
+    hint: '--- yaml ---',
+    snippet: '---\ntitle: ${cursor}\n---\n',
+    category: 'block',
+    keywords: ['frontmatter', 'yaml', 'meta', 'header'],
   },
 
   // -------- Math + diagrams --------
@@ -148,6 +258,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Math block',
     hint: '$$ … $$',
     snippet: '$$\n${cursor}\n$$',
+    category: 'diagram',
     keywords: ['math', 'latex', 'equation', 'tex', 'block'],
   },
   {
@@ -156,6 +267,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Inline math',
     hint: '$x$',
     snippet: '$${cursor}$',
+    category: 'diagram',
     keywords: ['math', 'latex', 'inline', 'equation', 'tex'],
   },
   {
@@ -165,27 +277,36 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     hint: 'flowchart',
     snippet:
       '```mermaid\nflowchart TD\n  A[${cursor:Start}] --> B[End]\n```',
+    category: 'diagram',
     keywords: ['mermaid', 'diagram', 'flowchart', 'graph'],
+  },
+  {
+    id: 'excalidraw',
+    icon: '✎',
+    label: 'Excalidraw',
+    hint: 'hand-drawn canvas',
+    snippet: '```excalidraw id="${uuid}"\n{}\n```\n${cursor}',
+    category: 'diagram',
+    keywords: ['excalidraw', 'draw', 'diagram', 'sketch', 'flowchart', 'handdrawn', 'canvas'],
   },
   {
     id: 'whiteboard',
     icon: '🖊',
     label: 'Whiteboard',
     hint: 'tldraw board',
-    // An empty ```tldraw fence with a fresh uuid. `${uuid}` is expanded to a
-    // new board id at insert time (see expandSnippet); the body is `{}` (a
-    // fresh empty board). The cursor lands on the blank line after the fence.
     snippet: '```tldraw id="${uuid}" height="520" width=""\n{}\n```\n${cursor}',
+    category: 'diagram',
     keywords: ['whiteboard', 'tldraw', 'board', 'draw', 'canvas', 'sketch', 'diagram'],
   },
 
-  // -------- Links + media --------
+  // -------- Links + media + inline --------
   {
     id: 'link',
     icon: '🔗',
     label: 'Link',
     hint: '[text](url)',
     snippet: '[${selection}](url)',
+    category: 'inline',
     keywords: ['link', 'url', 'href', 'anchor'],
   },
   {
@@ -194,16 +315,16 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Image',
     hint: '![alt](src)',
     snippet: '![${selection}](src)',
+    category: 'inline',
     keywords: ['image', 'img', 'picture', 'media'],
   },
-
-  // -------- Inline styles --------
   {
     id: 'bold',
     icon: 'B',
     label: 'Bold',
     hint: '**text**',
     snippet: '**${selection}**',
+    category: 'inline',
     keywords: ['bold', 'strong', 'emphasis'],
   },
   {
@@ -212,6 +333,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Italic',
     hint: '*text*',
     snippet: '*${selection}*',
+    category: 'inline',
     keywords: ['italic', 'em', 'emphasis'],
   },
   {
@@ -220,6 +342,7 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Strikethrough',
     hint: '~~text~~',
     snippet: '~~${selection}~~',
+    category: 'inline',
     keywords: ['strikethrough', 'strike', 'del'],
   },
   {
@@ -228,17 +351,8 @@ export const SLASH_BLOCKS: SlashBlock[] = [
     label: 'Inline code',
     hint: '`code`',
     snippet: '`${selection}`',
+    category: 'inline',
     keywords: ['inline', 'code', 'mono', 'tt'],
-  },
-
-  // -------- Frontmatter --------
-  {
-    id: 'frontmatter',
-    icon: '⊟',
-    label: 'Front matter',
-    hint: '--- yaml ---',
-    snippet: '---\ntitle: ${cursor}\n---\n',
-    keywords: ['frontmatter', 'yaml', 'meta', 'header'],
   },
 ];
 

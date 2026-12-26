@@ -1,0 +1,6 @@
+SoloMD v5.7.1 brings custom Mindmap icon management, list-trait inheritance while editing mindmaps, automatic OpenAI /v1/responses API support for next-gen reasoning models, and a macOS slideshow exit fix:
+
+• OpenAI Agent /v1/responses Fallback: Models such as gpt-6.2-sol, gpt-6.3-astra, and Responses-only reasoning models that reject function tools on /v1/chat/completions now seamlessly fall back to OpenAI's /v1/responses API with full streaming and multi-turn tool calling.
+• Custom Mindmap Icon Manager: Added a "Manage Icons" modal to the Mindmap emoji panel to add/delete custom categories, add/remove/reorder icons and custom symbols, persist locally, and reset to defaults.
+• Mindmap Editing & Layout Polish: Pressing Tab (add child) and Enter (add sibling) now inherits task-list (- [ ]) and ordered-list (1. / N+1.) traits with CommonMark-compliant nesting; switching to Org Chart layout preserves readable zoom with top-centered root; eliminated horizontal overflow in the icon panel.
+• macOS Slideshow Exit Fix: Unified slideshow teardown waits for macOS native fullscreen transitions to finish before destroying the window and refocusing the main window, plus added a HUD Exit button and Cmd/Ctrl+W shortcut.

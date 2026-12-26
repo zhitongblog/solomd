@@ -22,11 +22,19 @@
 
 import { EditorView } from '@codemirror/view';
 import { EditorSelection } from '@codemirror/state';
+import { isPointInCmSelection } from './cm-text-drag.ts';
 
 const DRAG_THRESHOLD_PX = 4;
 
 export function stableClickSelection() {
   return EditorView.mouseSelectionStyle.of((view, event) => {
+    if (
+      typeof Element !== 'undefined' &&
+      event.target instanceof Element &&
+      event.target.closest('.cm-live-block--note-embed')
+    ) {
+      return null;
+    }
     if (event.button !== 0 || event.detail > 1) return null;
     if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return null;
     const startX = event.clientX;
@@ -34,9 +42,11 @@ export function stableClickSelection() {
     let startPos = view.posAtCoords({ x: startX, y: startY }, false);
     if (startPos == null) return null;
     // A press inside the current selection may be the start of a text
-    // drag-and-drop — let the default style decide.
+    // drag-and-drop — let native text drag decide.
     const sel = view.state.selection.main;
-    if (!sel.empty && startPos >= sel.from && startPos <= sel.to) return null;
+    if (!sel.empty && ((startPos >= sel.from && startPos <= sel.to) || isPointInCmSelection(view, startX, startY))) {
+      return null;
+    }
     let dragging = false;
     let lastHead = startPos;
     return {

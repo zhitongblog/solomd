@@ -9,7 +9,14 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { documentDir } from '@tauri-apps/api/path';
 import { openPath, openUrl } from '@tauri-apps/plugin-opener';
-import { recordDay, shouldPrompt, type StarPromptState } from './lib/star-prompt';
+import {
+  markPromptDismissed,
+  parseStarPromptState,
+  recordDay,
+  recordPromptImpression,
+  shouldPrompt,
+  type StarPromptState,
+} from './lib/star-prompt';
 import { readText as readClipboardText } from '@tauri-apps/plugin-clipboard-manager';
 import { setMarkdownHardBreaks, setMarkdownAutoNumberHeadings, setMarkdownSmartQuotes } from './lib/markdown';
 import { openNewWindow } from './lib/new-window';
@@ -19,6 +26,7 @@ import { getActiveTableCellSession } from './lib/cm-live-blocks';
 import { clampContextMenuPosition } from './lib/context-menu-position';
 import Toolbar from './components/Toolbar.vue';
 import TelemetryBanner from './components/TelemetryBanner.vue';
+import StarPromptBanner from './components/StarPromptBanner.vue';
 import TileRoot from './components/TileRoot.vue';
 import StatsPill from './components/StatsPill.vue';
 import Outline from './components/Outline.vue';
@@ -40,14 +48,19 @@ const SyncConflictModal = defineAsyncComponent(() => import('./components/SyncCo
 import SyncConflictGuardModal from './components/SyncConflictGuardModal.vue';
 import { isAbsoluteLocalPath, parseWikilinkTarget } from './lib/obsidian-wikilinks';
 const UnusedAssetsModal = defineAsyncComponent(() => import('./components/UnusedAssetsModal.vue'));
+const PublishModal = defineAsyncComponent(() => import('./components/PublishModal.vue'));
 import { useAutoCommit } from './composables/useAutoCommit';
 import { useGithubSync } from './composables/useGithubSync';
 import { useSessionRestore } from './composables/useSessionRestore';
 import SessionRestoreDialog from './components/SessionRestoreDialog.vue';
 import WhiteboardOverlay from './components/WhiteboardOverlay.vue';
+import ExcalidrawOverlay from './components/ExcalidrawOverlay.vue';
+import MindmapEditorOverlay from './components/MindmapEditorOverlay.vue';
+import CreateTypeDialog from './components/CreateTypeDialog.vue';
+import { createTypeRequested } from './lib/create-type-request';
 import AIRewriteOverlay from './components/AIRewriteOverlay.vue';
 const BasesView = defineAsyncComponent(() => import('./components/BasesView.vue'));
-import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT } from './composables/useBasesView';
+import { BASES_OPEN_EVENT, BASES_CLOSE_EVENT, BASES_TOGGLE_EVENT } from './composables/useBasesView';
 const InboxView = defineAsyncComponent(() => import('./components/InboxView.vue'));
 import { INBOX_OPEN_EVENT, INBOX_CLOSE_EVENT } from './composables/useInboxView';
 // v4.6.1 F2 — Type lens (center-pane filtered view of one type's members).
@@ -83,6 +96,7 @@ import { ensureCustomFontLoaded } from './lib/custom-font';
 import { isIOS, isMacOS, isAndroid, isMobile, isWindowsDesktop } from './lib/platform';
 import { useViewport, useTabletOverlay } from './composables/useViewport';
 import { toNativeSpec } from './lib/app-menu';
+import { parseAiRewriteCommandId } from './lib/ai-rewrite-shortcuts';
 import { themeFamily } from './lib/themes';
 import type { Theme, ViewMode } from './types';
 import { useAppMenu } from './composables/useAppMenu';
@@ -186,16 +200,29 @@ const cursorCol = ref(1);
 // block at the top of the focused pane's preview) instead of the editor
 // cursor, which doesn't move while reading. Null until the preview reports.
 const previewTopLine = ref<number | null>(null);
+const mindmapSelectLine = ref<number | null>(null);
 window.addEventListener('solomd:preview-topline', (e: Event) => {
   const { line, paneId } = (e as CustomEvent).detail || {};
   if (paneId && paneId !== tiles.focusedPaneId) return;
   if (typeof line === 'number' && line > 0) previewTopLine.value = line;
 });
-const outlineLine = computed(() =>
-  settings.viewMode === 'preview' && previewTopLine.value != null
-    ? previewTopLine.value
-    : cursorLine.value,
-);
+window.addEventListener('solomd:mindmap-select-line', (e: Event) => {
+  const { line, paneId } = (e as CustomEvent).detail || {};
+  if (paneId && paneId !== tiles.focusedPaneId) return;
+  if (typeof line === 'number' && line >= 0) mindmapSelectLine.value = line;
+});
+watch([() => tabs.activeId, () => tiles.focusedPaneId], () => {
+  mindmapSelectLine.value = null;
+});
+const outlineLine = computed(() => {
+  if (settings.viewMode === 'preview' && previewTopLine.value != null) {
+    return previewTopLine.value;
+  }
+  if (settings.viewMode === 'mindmap' && mindmapSelectLine.value != null) {
+    return mindmapSelectLine.value;
+  }
+  return cursorLine.value;
+});
 // v4.3.0 issue #70: selection text from the editor, surfaced in StatusBar
 // as "selected: N words / M chars". Empty string when nothing is selected.
 const selectionText = ref('');
@@ -221,6 +248,19 @@ function onImageUrlConfirm(url: string, alt: string) {
 const insertTableDialogOpen = ref(false);
 function onOpenInsertTableDialog() {
   insertTableDialogOpen.value = true;
+}
+// Hand-drawn / shape image dialog (Insert menu / command palette).
+const drawingDialogOpen = ref(false);
+function onOpenDrawingDialog() {
+  drawingDialogOpen.value = true;
+}
+function onDrawingInsert(bytes: Uint8Array) {
+  drawingDialogOpen.value = false;
+  window.dispatchEvent(
+    new CustomEvent('solomd:insert-image-bytes', {
+      detail: { bytes, paneId: tiles.focusedPaneId },
+    }),
+  );
 }
 // #535 & #359 & #572 — "Custom / Batch Export" dialog
 const customExportDialogOpen = ref(false);
@@ -317,6 +357,7 @@ function rsPaneSnapshot() {
     showRelationships: settings.showRelationships,
     showTagsPanel: settings.showTagsPanel,
     showTasksPanel: settings.showTasksPanel,
+    showSnippetsPanel: settings.showSnippetsPanel,
     showNeighborhood: settings.showNeighborhood,
     showTypesPanel: settings.showTypesPanel,
     showHistoryPanel: settings.showHistoryPanel,
@@ -338,6 +379,7 @@ function ctxToggle(toggleFn: () => void) {
     !settings.showRelationships &&
     !settings.showTagsPanel &&
     !settings.showTasksPanel &&
+    !settings.showSnippetsPanel &&
     !showNeighborhoodPane.value &&
     !settings.showTypesPanel &&
     !showHistoryPane.value &&
@@ -400,6 +442,17 @@ function openGlobalSearchPane() {
   });
 }
 
+/** #868 — Show and focus the right-sidebar Search Panel (used by Ctrl+Shift+F,
+ *  menu "Search in Folder", and command palette so search entry points converge
+ *  on the persistent right-sidebar panel rather than popping up a modal). */
+function openAndFocusGlobalSearchPane() {
+  searchPrefill.value = undefined;
+  openGlobalSearchPane();
+  void nextTick(() => {
+    window.dispatchEvent(new CustomEvent('solomd:focus-global-search'));
+  });
+}
+
 const ragSearchOpen = ref(false);
 const cjkProofreadOpen = ref(false);
 const aboutOpen = ref(false);
@@ -429,6 +482,8 @@ const { component: ImageUrlDialogC, open: imageUrlLazyOpen } = useLazyComponent(
   () => import('./components/ImageUrlDialog.vue'), () => imageUrlDialogOpen.value);
 const { component: InsertTableDialogC, open: insertTableLazyOpen } = useLazyComponent(
   () => import('./components/InsertTableDialog.vue'), () => insertTableDialogOpen.value);
+const { component: DrawingCanvasC, open: drawingLazyOpen } = useLazyComponent(
+  () => import('./components/DrawingCanvas.vue'), () => drawingDialogOpen.value);
 const { component: CustomExportDialogC, open: customExportLazyOpen } = useLazyComponent(
   () => import('./components/CustomExportDialog.vue'), () => customExportDialogOpen.value);
 const { component: AndroidFolderPickerC, open: androidPickerLazyOpen } = useLazyComponent(
@@ -517,8 +572,8 @@ const shortcuts = useShortcuts({
   openPalette: () => (paletteOpen.value = true),
   openSettings: () => (settingsOpen.value = true),
   openHelp: () => openHelpAt('syntax'),
-  openGlobalSearch: () => toggleGlobalSearch(),
-  openRagSearch: () => (ragSearchOpen.value = true),
+  openGlobalSearch: () => openAndFocusGlobalSearchPane(),
+  openRagSearch: () => openAndFocusGlobalSearchPane(),
   openQuickSwitcher: () => (quickSwitcherOpen.value = true),
   openCjkProofread: () => (cjkProofreadOpen.value = true),
 });
@@ -542,6 +597,9 @@ let wheelZoomAccum = 0;
 function onWheelZoom(e: WheelEvent): void {
   if (!(e.ctrlKey || e.metaKey)) return;
   if (!settings.wheelZoomEnabled) return; // #215 — gesture switched off entirely
+  if ((e.target as Element | null)?.closest?.('.wb-overlay, .excalidraw-overlay, .excalidraw-file-view, .cm-live-block--tldraw')) {
+    return;
+  }
   e.preventDefault();
   if (e.deltaY === 0) return;
 
@@ -591,7 +649,6 @@ function onEsc(e: KeyboardEvent) {
   else if (cjkProofreadOpen.value) cjkProofreadOpen.value = false;
   else if (ragSearchOpen.value) ragSearchOpen.value = false;
   else if (fileChangedOpen.value) fileChangedOpen.value = false;
-  else if (searchOpen.value) searchOpen.value = false;
   else if (helpOpen.value) helpOpen.value = false;
   else if (quickSwitcherOpen.value) quickSwitcherOpen.value = false;
   else if (paletteOpen.value) paletteOpen.value = false;
@@ -611,6 +668,10 @@ function onSelection(text: string) {
 }
 
 function onOutlineGoto(line: number) {
+  // #951 — Immediately update outline highlight when jumping inside Mindmap view.
+  if (settings.viewMode === 'mindmap') {
+    mindmapSelectLine.value = line;
+  }
   // Dispatch a custom event that PaneContent listens for
   window.dispatchEvent(new CustomEvent('solomd:outline-goto', {
     detail: { line, paneId: tiles.focusedPaneId },
@@ -619,12 +680,48 @@ function onOutlineGoto(line: number) {
 
 import { dataThemeFor } from './lib/themes';
 
-// Auto-persist tabs and tiles on every change.
-watch(
-  () => [tabs.tabs.map((t) => [t.id, t.fileName, t.filePath, t.content, t.savedContent, t.language].join('|')).join(';'), tabs.activeId],
-  () => {
-    tabs.persist();
+// #910 — Debounce session persistence and avoid concatenating 2× full document
+// content across all open tabs on every reactive flush/tab switch (which caused
+// O(N²) synchronous JSON.stringify + localStorage stalls when opening/switching tabs).
+let persistSessionTimer: ReturnType<typeof setTimeout> | null = null;
+function flushSessionPersist() {
+  if (persistSessionTimer) {
+    clearTimeout(persistSessionTimer);
+    persistSessionTimer = null;
+  }
+  tabs.persist();
+  try {
+    if (getCurrentWindow().label === 'main') {
+      tiles.persist();
+    }
+  } catch {
     tiles.persist();
+  }
+}
+function scheduleSessionPersist() {
+  if (persistSessionTimer) clearTimeout(persistSessionTimer);
+  persistSessionTimer = setTimeout(flushSessionPersist, 400);
+}
+function onBeforeUnload() {
+  flushPendingEdits();
+  flushSessionPersist();
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', onBeforeUnload);
+}
+
+watch(
+  () => [
+    tabs.activeId,
+    tabs.tabs.length,
+    tabs.contentRevision,
+    ...tabs.tabs.map(
+      (t) =>
+        `${t.id}|${t.fileName}|${t.filePath ?? ''}|${t.language}|${t.content === t.savedContent ? '0' : '1'}`,
+    ),
+  ],
+  () => {
+    scheduleSessionPersist();
   },
   { deep: false },
 );
@@ -824,6 +921,10 @@ watchEffect(() => {
     '--paragraph-spacing',
     `${settings.paragraphSpacing ?? 0.9}em`,
   );
+  document.documentElement.style.setProperty(
+    '--editor-letter-spacing',
+    `${settings.letterSpacing ?? 0.02}em`,
+  );
   // #684 — Unified alignment CSS variables for images, diagrams, and display math
   // across Live Edit, Preview, and Reading modes.
   const ma = settings.editorMediaAlign || 'left';
@@ -930,7 +1031,7 @@ watchEffect(() => {
   const customCodeBg = (dark ? settings.customCodeBgDark : settings.customCodeBgLight)?.trim() || '';
   const customQuoteBg = (dark ? settings.customQuoteBgDark : settings.customQuoteBgLight)?.trim() || '';
   const rootStyle = document.documentElement.style;
-  if (customBg && !settings.customCssPath) {
+  if (customBg) {
     rootStyle.setProperty('--bg', customBg);
     rootStyle.setProperty('--custom-bg', customBg);
     rootStyle.setProperty('--bg-elev', `color-mix(in srgb, ${customBg} 94%, ${dark ? '#ffffff' : '#000000'})`);
@@ -941,7 +1042,7 @@ watchEffect(() => {
     rootStyle.removeProperty('--bg-elev');
     rootStyle.removeProperty('--bg-sidebar');
   }
-  if (customText && !settings.customCssPath) {
+  if (customText) {
     rootStyle.setProperty('--text', customText);
     rootStyle.setProperty('--custom-text', customText);
   } else {
@@ -962,15 +1063,46 @@ watchEffect(() => {
     rootStyle.removeProperty('--custom-active-line');
     rootStyle.removeProperty('--active-line-bg');
   }
-  if (customCodeBg && !settings.customCssPath) {
+  if (customCodeBg) {
     rootStyle.setProperty('--md-code-bg', customCodeBg);
   } else {
     rootStyle.removeProperty('--md-code-bg');
   }
-  if (customQuoteBg && !settings.customCssPath) {
+  if (customQuoteBg) {
     rootStyle.setProperty('--md-quote-bg', customQuoteBg);
   } else {
     rootStyle.removeProperty('--md-quote-bg');
+  }
+  // Ensure explicit UI color picker choices win even if a custom CSS file
+  // hard-coded `blockquote { background: ... }` or `pre { background: ... }`
+  // instead of reading `--md-quote-bg` / `--md-code-bg`.
+  if (typeof document !== 'undefined') {
+    const OVERRIDE_STYLE_ID = 'solomd-ui-color-overrides';
+    const rules: string[] = [];
+    if (customQuoteBg) {
+      rules.push(
+        `.cm-editor .cm-md-quote-line:not(.cm-md-callout-line), .md-preview blockquote:not(.md-callout), .plain-block--quote { background-color: ${customQuoteBg} !important; background: ${customQuoteBg} !important; }`,
+      );
+    }
+    if (customCodeBg) {
+      rules.push(
+        `.cm-editor .cm-md-fenced-line, .md-preview pre, .plain-block--code { background-color: ${customCodeBg} !important; background: ${customCodeBg} !important; }`,
+      );
+    }
+    let overrideEl = document.getElementById(OVERRIDE_STYLE_ID) as HTMLStyleElement | null;
+    if (rules.length > 0) {
+      if (!overrideEl) {
+        overrideEl = document.createElement('style');
+        overrideEl.id = OVERRIDE_STYLE_ID;
+      }
+      overrideEl.textContent = rules.join('\n');
+      // Keep appended last in <head> so it stays after #solomd-custom-theme
+      if (document.head.lastElementChild !== overrideEl) {
+        document.head.appendChild(overrideEl);
+      }
+    } else if (overrideEl) {
+      overrideEl.remove();
+    }
   }
   if (isIOS()) {
     invoke('ios_set_appearance', { dark }).catch(() => {});
@@ -1020,6 +1152,35 @@ watchEffect(() => {
   void import('./lib/user-plugins').then(({ syncWorkspacePlugins }) => {
     syncWorkspacePlugins(folder).catch(() => {});
   });
+});
+
+// #850 — tidy legacy flat daily notes into the year/month folders the
+// configured format asks for, once per workspace AFTER the initial startup
+// cloud sync pull settles so we never race a live cloud pull and re-download
+// moved-away flat files back into `Daily/`.
+const dailyNotesOrganized = new Set<string>();
+watchEffect(() => {
+  const folder = workspace.currentFolder;
+  if (!folder || !settings.dailyNotesEnabled) return;
+  if (folder.startsWith('saf:') || folder.startsWith('content://')) return;
+  if (dailyNotesOrganized.has(folder)) return;
+  dailyNotesOrganized.add(folder);
+
+  let ran = false;
+  const runTidy = () => {
+    if (ran) return;
+    ran = true;
+    window.removeEventListener('solomd:startup-sync-settled', onSettled);
+    clearTimeout(fallbackTimer);
+    if (workspace.currentFolder !== folder || !settings.dailyNotesEnabled) return;
+    void import('./composables/useDailyNotes').then(({ useDailyNotes }) => {
+      useDailyNotes().organizeDailyNotes().catch(() => {});
+    });
+  };
+  const onSettled = () => runTidy();
+  window.addEventListener('solomd:startup-sync-settled', onSettled);
+  // Fallback if startup pull didn't run or is taking long on offline network.
+  const fallbackTimer = setTimeout(runTidy, 8000);
 });
 
 // v2.4: push the active folder into the capture endpoint's view of the
@@ -1085,10 +1246,43 @@ watchEffect(() => {
 // clean (we never blow away a user's unsaved edits, even from a sync).
 window.addEventListener('solomd:remote-pulled', () => {
   void workspaceIndex.rescan();
-  // gitHistory's own listener on `solomd://index-updated` rebuilds caches,
-  // but rescan() above doesn't re-emit that event. Bust the caches here.
-  // (Keep this scoped — we don't want to re-fetch every commit on every
-  // remote-pull; the panel will lazy-reload as the user opens it.)
+  // Reload clean open tabs from disk so remote cloud/Git pull updates are
+  // immediately reflected in the editor instead of staying stale and risking
+  // a silent overwrite on the next save.
+  void (async () => {
+    window.dispatchEvent(new Event('solomd:flush-content-sync'));
+    for (const snapshot of [...tabs.tabs]) {
+      const origPath = snapshot.filePath;
+      if (!origPath || snapshot.textpackPath) continue;
+      if (snapshot.content !== snapshot.savedContent) continue;
+      try {
+        const res = await invoke<{ content: string; encoding?: string; had_bom?: boolean }>('read_file', {
+          path: origPath,
+        });
+        // Re-check live tab state after the async read so concurrent typing
+        // or a rename during the await is never overwritten.
+        window.dispatchEvent(new Event('solomd:flush-content-sync'));
+        const liveTab = tabs.tabs.find((x) => x.id === snapshot.id);
+        if (!liveTab || liveTab.filePath !== origPath || liveTab.content !== liveTab.savedContent) {
+          continue;
+        }
+        tabs.applyDiskRead(liveTab.id, {
+          content: res.content || '',
+          encoding: res.encoding || 'UTF-8',
+          hadBom: Boolean(res.had_bom),
+        });
+      } catch {
+        /* file may have been removed remotely */
+      }
+    }
+  })();
+});
+
+// Wire SyncStatusPill's conflict-resolver click to open the History panel.
+window.addEventListener('solomd:open-history-panel', () => {
+  if (!settings.showHistoryPanel) {
+    settings.toggleHistoryPanel();
+  }
 });
 
 // Listen for the `solomd://index-updated` event the workspace_index
@@ -1130,8 +1324,10 @@ watch(
 function onOpenHelpEvent() {
   openHelpAt('syntax');
 }
-function onOpenSearchEvent() {
-  toggleGlobalSearch();
+function onOpenSearchEvent(e?: Event) {
+  const showOnly = Boolean((e as CustomEvent | undefined)?.detail?.showOnly);
+  if (showOnly) openAndFocusGlobalSearchPane();
+  else toggleGlobalSearch();
 }
 function onOpenCjkProofreadEvent() {
   cjkProofreadOpen.value = true;
@@ -1342,6 +1538,16 @@ function dispatchMenuAction(id: string) {
     case 'editor.aiRewrite':
       window.dispatchEvent(new CustomEvent('solomd:toolbar-ai-rewrite'));
       return;
+    // #884 — submenu commands of 编辑 → AI 改写选中文字. The toolbar owns
+    // selection capture and turns the detail into an overlay open event.
+    default:
+      if (parseAiRewriteCommandId(id)) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:toolbar-ai-rewrite', { detail: { commandId: id } }),
+        );
+        return;
+      }
+      break;
     // Same routing as the Ctrl+F shortcut: preview / reading has its own find,
     // every editor mode opens the editor's find/replace bar.
     case 'edit.find':
@@ -1507,43 +1713,86 @@ async function reconcileIosFolder() {
  * in the first minute of a session, when the user came to write.
  */
 const STAR_PROMPT_KEY = 'solomd.starPrompt';
+const starPromptBannerOpen = ref(false);
+let starPromptTimer: ReturnType<typeof setTimeout> | null = null;
+let starPromptState: StarPromptState | null = null;
+
+function persistStarPromptDismissed() {
+  const today = new Date().toISOString().slice(0, 10);
+  starPromptState = markPromptDismissed(starPromptState, today);
+  starPromptBannerOpen.value = false;
+  try {
+    localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify(starPromptState));
+  } catch {
+    /* ignore storage write error */
+  }
+}
+
+function onStarPromptClick() {
+  persistStarPromptDismissed();
+  void openUrl('https://github.com/zhitongblog/solomd').catch(() => {});
+}
+
+function onStarPromptDismiss() {
+  persistStarPromptDismissed();
+}
+
 function scheduleStarPrompt() {
+  try {
+    if (getCurrentWindow().label !== 'main') return;
+  } catch {
+    /* non-Tauri browser preview — allow harmlessly */
+  }
   const today = new Date().toISOString().slice(0, 10);
   let state: StarPromptState | null = null;
   try {
-    state = JSON.parse(localStorage.getItem(STAR_PROMPT_KEY) || 'null');
+    state = parseStarPromptState(localStorage.getItem(STAR_PROMPT_KEY));
   } catch {
     state = null;
   }
   const next = recordDay(state, today);
+  starPromptState = next;
   try {
     localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify(next));
   } catch {
     return; // no storage: we could never remember having asked
   }
   if (!shouldPrompt(next, today)) return;
-  setTimeout(() => {
+  if (starPromptTimer) clearTimeout(starPromptTimer);
+  starPromptTimer = setTimeout(() => {
+    starPromptTimer = null;
+    // Re-read storage after the 60s wait so a dismissal from another window or
+    // session never gets overridden or fires a duplicate review sheet.
+    const nowDay = new Date().toISOString().slice(0, 10);
     try {
-      localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify({ ...next, shown: true }));
+      const latest = parseStarPromptState(localStorage.getItem(STAR_PROMPT_KEY));
+      if (latest) {
+        starPromptState = latest;
+        if (!shouldPrompt(latest, nowDay)) return;
+      }
     } catch {
-      return;
+      /* ignore storage read error */
     }
     // App Store builds ask for an App Store rating instead, with Apple's own
     // sheet and no custom question in front of it (src-tauri/src/store_review.rs).
     // Ratings are what that channel's ranking and conversion run on.
     if (IS_APP_STORE_BUILD) {
+      persistStarPromptDismissed();
       void invoke('request_store_review').catch(() => {});
       return;
     }
-    void import('./stores/toasts').then(({ useToastsStore }) => {
-      useToastsStore().push(
-        t('starPrompt.message'),
-        'info',
-        20000,
-        () => void openUrl('https://github.com/zhitongblog/solomd').catch(() => {}),
-        { actionLabel: t('starPrompt.action') },
-      );
-    });
+    // Never stack with TelemetryBanner or consume an impression while it is up.
+    if (!settings.telemetryNoticeAck) return;
+    // Non-App-Store desktop builds show a quiet, persistent one-line banner
+    // (StarPromptBanner.vue) for at most STAR_PROMPT_MAX_IMPRESSIONS (3)
+    // sessions total, and retire permanently on any click or once the cap hits.
+    starPromptState = recordPromptImpression(starPromptState, nowDay);
+    try {
+      localStorage.setItem(STAR_PROMPT_KEY, JSON.stringify(starPromptState));
+    } catch {
+      return;
+    }
+    starPromptBannerOpen.value = true;
   }, 60_000);
 }
 
@@ -1829,6 +2078,7 @@ onMounted(async () => {
   window.addEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.addEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
   window.addEventListener('solomd:open-insert-table-dialog', onOpenInsertTableDialog);
+  window.addEventListener('solomd:open-drawing-dialog', onOpenDrawingDialog);
   window.addEventListener('solomd:open-custom-export', onOpenCustomExportDialog);
 
   // Initialize tile layout: validate persisted state or create default
@@ -1837,6 +2087,11 @@ onMounted(async () => {
     tiles.initDefault(tabs.tabs[0].id);
   }
   tiles.syncActiveTab();
+  // Desktop cold-start in a narrow window (< 600px): land straight on the active
+  // editor after session/initial tabs are ready so body text is immediately readable.
+  if (!isMobile() && isNarrow.value && tabs.activeTab) {
+    phone.show('editor');
+  }
 
   // Window close. Rust intercepts the close of every editor window and names
   // the one being closed in the payload — the event reaches every window, and
@@ -1845,6 +2100,9 @@ onMounted(async () => {
     unlistenCloseRequested = await listen<string>('solomd://close-requested', async (e) => {
       const me = getCurrentWindow().label;
       if (e.payload && e.payload !== me) return;
+      // Acknowledge receipt so Rust's 3s unresponsive-webview safety valve
+      // only triggers when IPC is genuinely dead, never bypassing UnsavedDialog.
+      void invoke('ack_close_requested').catch(() => {});
       if (tableEditor.session) {
         window.dispatchEvent(new Event('solomd:table-close-request'));
         return;
@@ -1852,10 +2110,12 @@ onMounted(async () => {
       // Editors sync their document into the store on a debounce; text typed
       // just before the close would otherwise miss the persist below.
       flushPendingEdits();
+      const persistedOk = me === 'main' ? (tabs.persist?.() ?? true) : true;
       const needsPrompt =
         me !== 'main' ||
         !settings.restoreSession ||
-        tabs.tabs.some((t) => t.content !== t.savedContent && (t as any).saveFailed);
+        !persistedOk ||
+        tabs.tabs.some((t) => tabs.isDirty(t.id) && (t as any).saveFailed);
       if (needsPrompt && !(await confirmCloseWithUnsavedTabs(me === 'main'))) return;
       if (me !== 'main') {
         if (isAuxLabel(me)) windowsStore.unregister(me);
@@ -1936,6 +2196,11 @@ onMounted(async () => {
     console.warn('drag-drop not available', e);
   }
 
+  // #896 — The Windows update helper logs the installer outcome and relaunches
+  // the app. Surface failure/cancel/success here so an update never appears as
+  // a silent restart.
+  if (!isIOS()) void notifyPreviousUpdateOutcome();
+
   // Auto-check for updates — once startup has settled; nobody waits on it,
   // and it shouldn't share the main thread with the first keystrokes.
   if (!isIOS() && settings.autoCheckUpdate) runWhenIdle(() => void checkForUpdatesNow());
@@ -1943,6 +2208,43 @@ onMounted(async () => {
   // #824 — Mark UI boot ready in the unified daily log.
   appendLocalLog('SoloMD启动就绪');
 });
+
+async function notifyPreviousUpdateOutcome(): Promise<void> {
+  try {
+    const { takeUpdateOutcome } = await import('./lib/check-update');
+    const outcome = await takeUpdateOutcome();
+    if (!outcome) return;
+    const { useToastsStore } = await import('./stores/toasts');
+    const { useI18n } = await import('./i18n');
+    const { lang } = useI18n();
+    const toastsStore = useToastsStore();
+    const isZh = lang.value === 'zh';
+    const ver = outcome.version ? ` v${outcome.version}` : '';
+    if (outcome.status === 'failed') {
+      const detail = outcome.detail ? ` (${outcome.detail})` : '';
+      toastsStore.error(
+        isZh
+          ? `更新${ver}失败：安装程序返回错误代码 ${outcome.exit_code}${detail}，当前仍为旧版本`
+          : `Update${ver} failed: installer exited with code ${outcome.exit_code}${detail}. You are still on the previous version.`,
+        12000,
+      );
+    } else if (outcome.status === 'cancelled') {
+      toastsStore.warning(
+        isZh
+          ? `更新${ver}已取消（代码 ${outcome.exit_code}），当前版本未变`
+          : `Update${ver} cancelled (code ${outcome.exit_code}); your current version is unchanged.`,
+        9000,
+      );
+    } else if (outcome.status === 'success') {
+      toastsStore.success(
+        isZh ? `已完成更新${ver}` : `Update${ver} completed`,
+        5000,
+      );
+    }
+  } catch {
+    /* non-Tauri host */
+  }
+}
 
 async function checkForUpdatesNow(): Promise<void> {
   try {
@@ -1973,7 +2275,13 @@ function onAIRewriteAccept(e: Event) {
   // existing insert-markdown channel — `cm-image-paste`'s insertMarkdown helper
   // replaces the current selection. We piggyback on the same convention.
   const ev = new CustomEvent('solomd:insert-markdown', {
-    detail: { snippet: replacement, paneId: tiles.focusedPaneId, replaceFrom: from, replaceTo: to },
+    detail: {
+      snippet: replacement,
+      paneId: tiles.focusedPaneId,
+      mode: 'replace-range',
+      replaceFrom: from,
+      replaceTo: to,
+    },
   });
   window.dispatchEvent(ev);
 }
@@ -1982,6 +2290,10 @@ function onAIRewriteCancel() {
 }
 function onOpenBases() { basesOpen.value = true; viewOpen.value = false; typeLensOpen.value = false; }
 function onCloseBases() { basesOpen.value = false; }
+function onToggleBases() {
+  if (basesOpen.value) onCloseBases();
+  else onOpenBases();
+}
 function onOpenInbox() { inboxViewOpen.value = true; typeLensOpen.value = false; }
 function onCloseInbox() { inboxViewOpen.value = false; }
 // v4.6.1 F2 — type lens content swap. Mutually exclusive with the other
@@ -2138,11 +2450,31 @@ function onLeaveCenterOverlay() {
   if (viewOpen.value) viewOpen.value = false;
 }
 
+// #856 — Alt+1…0 pick the Nth visible right-sidebar pane (tabbed layout
+// switches the active tab; stacked layout scrolls the pane into view).
+// An index past the visible panes does nothing.
+function onSwitchRsPane(e: Event) {
+  const index = Number((e as CustomEvent<{ index?: number }>).detail?.index);
+  if (!Number.isInteger(index) || index < 0) return;
+  const pane = visibleRsPanes.value[index];
+  if (!pane) return;
+  settings.ensureRightSidebarVisible();
+  settings.setActiveRightTab(pane.id);
+  if (settings.rightSidebarLayout !== 'tabs') {
+    void nextTick(() => {
+      document
+        .querySelector(`[data-rs-pane="${pane.id}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+}
+
 window.addEventListener('solomd:wiki-open', onWikiOpen as EventListener);
 window.addEventListener('solomd:ai-rewrite-accept', onAIRewriteAccept as EventListener);
 window.addEventListener('solomd:ai-rewrite-cancel', onAIRewriteCancel as EventListener);
 window.addEventListener(BASES_OPEN_EVENT, onOpenBases as EventListener);
 window.addEventListener(BASES_CLOSE_EVENT, onCloseBases as EventListener);
+window.addEventListener(BASES_TOGGLE_EVENT, onToggleBases as EventListener);
 window.addEventListener(INBOX_OPEN_EVENT, onOpenInbox as EventListener);
 window.addEventListener(INBOX_CLOSE_EVENT, onCloseInbox as EventListener);
 window.addEventListener(TYPE_LENS_OPEN_EVENT, onOpenTypeLens as EventListener);
@@ -2153,6 +2485,8 @@ window.addEventListener('solomd:leave-center-overlay', onLeaveCenterOverlay);
 window.addEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
 window.addEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
 window.addEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
+window.addEventListener('solomd:open-publish-modal', onOpenPublishModalEvent);
+window.addEventListener('solomd:switch-rs-pane', onSwitchRsPane);
 
 function onPageHide() {
   flushPendingEdits();
@@ -2162,6 +2496,15 @@ function onPageHide() {
 }
 
 onBeforeUnmount(() => {
+  if (starPromptTimer) {
+    clearTimeout(starPromptTimer);
+    starPromptTimer = null;
+  }
+  if (persistSessionTimer) {
+    clearTimeout(persistSessionTimer);
+    persistSessionTimer = null;
+  }
+  window.removeEventListener('beforeunload', onBeforeUnload);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('keydown', onEsc);
   document.removeEventListener('click', onStrayLinkClick);
@@ -2177,6 +2520,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:ai-rewrite-cancel', onAIRewriteCancel as EventListener);
   window.removeEventListener(BASES_OPEN_EVENT, onOpenBases as EventListener);
   window.removeEventListener(BASES_CLOSE_EVENT, onCloseBases as EventListener);
+  window.removeEventListener(BASES_TOGGLE_EVENT, onToggleBases as EventListener);
   window.removeEventListener('solomd:leave-center-overlay', onLeaveCenterOverlay);
   window.removeEventListener(INBOX_OPEN_EVENT, onOpenInbox as EventListener);
   window.removeEventListener(INBOX_CLOSE_EVENT, onCloseInbox as EventListener);
@@ -2187,9 +2531,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('solomd:open-settings', onOpenSettingsEvent as EventListener);
   window.removeEventListener('solomd:open-sync-conflicts', onOpenSyncConflictsEvent);
   window.removeEventListener('solomd:open-unused-assets', onOpenUnusedAssetsEvent);
+  window.removeEventListener('solomd:open-publish-modal', onOpenPublishModalEvent);
+  window.removeEventListener('solomd:switch-rs-pane', onSwitchRsPane);
   window.removeEventListener('solomd:open-agent-wizard', onOpenAgentWizard);
   window.removeEventListener('solomd:open-image-url-dialog', onOpenImageUrlDialog);
   window.removeEventListener('solomd:open-insert-table-dialog', onOpenInsertTableDialog);
+  window.removeEventListener('solomd:open-drawing-dialog', onOpenDrawingDialog);
   window.removeEventListener('solomd:open-custom-export', onOpenCustomExportDialog);
   if (unlistenOpened) {
     unlistenOpened();
@@ -2356,6 +2703,24 @@ watch(isNarrow, (narrow, wasNarrow) => {
     if (showRightSidebar.value) {
       settings.toggleRightSidebar();
     }
+  }
+});
+// Desktop narrow-window continuity: when a desktop user drags the window narrower
+// than 600px, keep the active document body visible in the editor instead of
+// flipping to the phone home list, and temporarily hide the right sidebar without
+// permanently erasing the user's preference once they widen the window back.
+let autoHidRightSidebarInNarrow = false;
+watch(isNarrow, (narrow, wasNarrow) => {
+  if (isMobile() || wasNarrow === undefined || narrow === wasNarrow) return;
+  if (!wasNarrow && narrow) {
+    if (tabs.activeTab) phone.show('editor');
+    if (showRightSidebar.value) {
+      autoHidRightSidebarInNarrow = true;
+      settings.toggleRightSidebar();
+    }
+  } else if (wasNarrow && !narrow && autoHidRightSidebarInNarrow) {
+    autoHidRightSidebarInNarrow = false;
+    if (!showRightSidebar.value) settings.toggleRightSidebar();
   }
 });
 // Opening or switching to a note is what moves a phone to the editor — but
@@ -2561,6 +2926,13 @@ const unusedAssetsOpen = ref(false);
 function onOpenUnusedAssetsEvent() {
   settingsOpen.value = false;
   unusedAssetsOpen.value = true;
+}
+
+// #932 — Plugin-powered Social Media / Blog Publish modal state.
+const publishModalOpen = ref(false);
+function onOpenPublishModalEvent() {
+  settingsOpen.value = false;
+  publishModalOpen.value = true;
 }
 
 // #647 — Right sidebar vertical multi-tab layout support.
@@ -2780,6 +3152,7 @@ const showFormatBar = computed(
     tabs.activeTab?.language === 'markdown' &&
     settings.viewMode !== 'preview' &&
     settings.viewMode !== 'reading' &&
+    settings.viewMode !== 'mindmap' &&
     !basesOpen.value &&
     !inboxViewOpen.value &&
     !typeLensOpen.value &&
@@ -2876,6 +3249,11 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       />
       <FormatBar v-if="showFormatBar" />
       <TelemetryBanner />
+      <StarPromptBanner
+        :open="starPromptBannerOpen"
+        @star="onStarPromptClick"
+        @dismiss="onStarPromptDismiss"
+      />
       <div class="workspace">
         <aside
           v-if="showRightSidebar && settings.outlineSide === 'left'"
@@ -3095,7 +3473,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
           :style="{ left: sidebarCtx.x + 'px', top: sidebarCtx.y + 'px' }"
           @click.stop
         >
-          <label class="sidebar-ctx__item" @click="ctxToggle(() => { searchOpen = !searchOpen })">
+          <label class="sidebar-ctx__item" @click="ctxToggle(() => { searchOpen = !searchOpen; if (searchOpen) settings.setActiveRightTab('search'); })">
             <span class="sidebar-ctx__check">{{ searchOpen ? '✓' : '' }}</span>
             {{ t('rsPane.search') }}
           </label>
@@ -3181,6 +3559,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <SyncConflictModal v-if="syncConflictOpen" v-model="syncConflictOpen" />
     <SyncConflictGuardModal />
     <UnusedAssetsModal v-if="unusedAssetsOpen" v-model="unusedAssetsOpen" />
+    <PublishModal v-if="publishModalOpen" v-model="publishModalOpen" />
     <UnsavedDialog
       :open="unsavedOpen"
       :mode="unsavedMode"
@@ -3205,6 +3584,13 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       @cancel="insertTableDialogOpen = false"
     />
     <component
+      :is="DrawingCanvasC"
+      v-if="DrawingCanvasC"
+      :open="drawingLazyOpen"
+      @insert="onDrawingInsert"
+      @cancel="drawingDialogOpen = false"
+    />
+    <component
       :is="CustomExportDialogC"
       v-if="CustomExportDialogC"
       :open="customExportLazyOpen"
@@ -3216,6 +3602,9 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
     <ViewEditorDialog />
     <TemplatePickerDialog />
     <WhiteboardOverlay />
+    <ExcalidrawOverlay />
+    <MindmapEditorOverlay />
+    <CreateTypeDialog :open="createTypeRequested" @close="createTypeRequested = false" />
     <FileChangedDialog
       :open="fileChangedOpen"
       :file-name="fileChangedFileName"

@@ -1,0 +1,6 @@
+Novità di SoloMD 5.6.5:
+- Correzioni critiche: risolto un errore di inizializzazione delle Impostazioni che bloccava l'apertura di Impostazioni, Info e Aiuto; corretto lo script di aggiornamento MSI su Windows; oscurati i token Baidu Netdisk nei log di sincronizzazione.
+- Mappa mentale globale delle attività: apri una mappa interattiva dal pannello Attività (Nota -> H1–H3 -> Attività -> Sottoattività) con layout bilanciato e a destra, zoom/pan, compressione rami, supporto schede non salvate e salto con clic.
+- Script snippet conformi a CSP ed editor CM6: gli script vengono eseguiti tramite moduli ES blob senza unsafe-eval; dialogo snippet trascinabile, ridimensionabile con memoria della dimensione ed editor CodeMirror 6.
+- Rinomina/spostamento lato server su Baidu Netdisk senza ricaricare i file invariati.
+- Miglioramenti scrittura e lavagna: popup riscrittura IA accanto alla selezione compatibile con IME; Esc esce dalla modifica tldraw inline; maggiore spazio per la barra tabella.

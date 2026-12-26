@@ -67,3 +67,23 @@ test('#546: preserves leading full-width ideographic spaces (U+3000) in paragrap
   assert.match(html, /<li[^>]*>　　列表项中的全角缩进<\/li>/);
 });
 
+test('#864: annotates inner block tags of multi-line HTML blocks with per-line data-source-line', () => {
+  const md = [
+    '# Heading',
+    '',
+    '<div style="padding:12px;">',
+    '  <ul>',
+    '    <li><b>第一条</b></li>',
+    '    <li><b>第二条</b></li>',
+    '  </ul>',
+    '</div>',
+  ].join('\n');
+
+  const html = renderMarkdown(md);
+  assert.match(html, /<div data-source-line="3">/);
+  assert.match(html, /<ul data-source-line="4">/);
+  assert.match(html, /<li data-source-line="5">/);
+  assert.match(html, /<li data-source-line="6">/);
+});
+
+

@@ -1,0 +1,119 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import CompareFaq from '../../components/CompareFaq.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'en' } = Astro.props;
+
+const FAQ = [
+  {
+    q: 'Which AI clients can connect to my vault?',
+    a: 'Claude Desktop, Codex CLI, Cursor — and any client that speaks the Model Context Protocol. The solomd-mcp sidecar binary ships with every SoloMD release and runs locally over stdio.',
+  },
+  {
+    q: 'Can the model modify my notes?',
+    a: 'Only if you let it. The server exposes read tools by default; the write tools are gated behind an explicit opt-in, so a connected model can list, search and read notes but not change anything until you allow writes.',
+  },
+  {
+    q: 'Does my vault content leave my machine?',
+    a: 'The MCP server itself is local — it reads files on disk and talks to your AI client over stdio, with no SoloMD server in the path. What the connected AI client does with the text it reads is governed by that client and the model provider you chose.',
+  },
+  {
+    q: 'How long does setup take?',
+    a: 'About a minute: Settings → Integrations → MCP server → Copy Claude Desktop config → paste into the Claude Desktop config file and restart. The copied block already embeds the binary path and your current workspace.',
+  },
+];
+---
+
+<article class="container docs-article">
+<h1>SoloMD MCP server</h1>
+      <p class="lead">
+        Every SoloMD release ships <code>solomd-mcp</code> — a sidecar binary that
+        speaks the <a href="https://modelcontextprotocol.io" rel="external">Model Context Protocol</a>.
+        Point Claude Desktop, Codex CLI, Cursor, or any MCP client at it and the
+        AI can list / search / read / write your notes from outside the app.
+      </p>
+
+      <h2>Why this matters</h2>
+      <p>
+        Most note apps treat AI as a feature inside the editor — paste in some
+        text, get a rewrite back. SoloMD inverts that: your AI client gets full
+        access to the vault, so you can ask <em>"summarise everything I wrote
+        about Q2 planning"</em> or <em>"draft a follow-up to last week's meeting
+        note"</em> and the model reads the actual files itself.
+      </p>
+
+      <h2>Quick start — Claude Desktop</h2>
+      <ol>
+        <li>Open SoloMD → <strong>Settings → Integrations → MCP server</strong>.</li>
+        <li>Click <strong>Copy Claude Desktop config</strong>. The block already
+          embeds the bundled binary path and your currently-open workspace.</li>
+        <li>Click <strong>Open Claude Desktop config file</strong>. Paste the
+          block under <code>"mcpServers"</code> and save.</li>
+        <li>Restart Claude Desktop. <code>solomd-vault</code> appears in the
+          tools menu — done.</li>
+      </ol>
+
+      <h2>Tools the model can call</h2>
+      <table class="kb-table">
+        <thead><tr><th>Tool</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><th><code>list_notes</code></th><td>Enumerate every Markdown file in the workspace.</td></tr>
+          <tr><th><code>read_note</code></th><td>Fetch a note by relative path. Returns content + front matter.</td></tr>
+          <tr><th><code>search</code></th><td>Full-text search across the vault. Returns ranked snippets.</td></tr>
+          <tr><th><code>get_backlinks</code></th><td>Every note that <code>[[wiki-links]]</code> to the target.</td></tr>
+          <tr><th><code>list_tags</code></th><td>All <code>#tags</code> in the vault, with usage count.</td></tr>
+          <tr><th><code>get_outline</code></th><td>Heading tree for a note — useful before a long edit.</td></tr>
+          <tr><th><code>write_note</code></th><td>Create or overwrite a file. <strong>Off by default</strong> — see below.</td></tr>
+          <tr><th><code>edit_note</code></th><td>Replace exact text in a note (unique match unless <code>replace_all</code>). <strong>Off by default.</strong></td></tr>
+          <tr><th><code>append_to_note</code></th><td>Append text to the end of an existing note. <strong>Off by default.</strong></td></tr>
+        </tbody>
+      </table>
+
+      <h2>Read-only by default</h2>
+      <p>
+        <code>solomd-mcp</code> exposes write tools only when launched with
+        <code>--allow-write</code>. The default config the Settings panel
+        copies is read-only. To enable writes, edit the args list:
+      </p>
+      <pre class="code"><code>{`{
+  "mcpServers": {
+    "solomd-vault": {
+      "command": "/path/to/solomd-mcp",
+      "args": ["--workspace", "/path/to/your/notes", "--allow-write"]
+    }
+  }
+}`}</code></pre>
+      <p>
+        We split this so a model can never accidentally rewrite a note as part
+        of a search request — you have to opt in by hand.
+      </p>
+
+      <h2>Other clients</h2>
+      <p>
+        Anything that speaks MCP works. Codex CLI, Cursor, Continue, Zed's MCP
+        client, and the open-source <code>mcp-cli</code> all share the same
+        config shape — point them at the same <code>command</code> +
+        <code>args</code> and they'll see the same tool set.
+      </p>
+
+      <h2>Where the binary lives</h2>
+      <p>
+        On macOS the bundled binary is inside the app bundle:
+        <code>SoloMD.app/Contents/MacOS/solomd-mcp</code>. On Windows + Linux
+        it's beside the main executable. The Settings panel always shows the
+        absolute path under <strong>Bundled at …</strong> so you don't have to
+        hunt for it.
+      </p>
+
+      <p class="docs-footer">
+        Bug or missing tool? Open an issue on
+        <a href="https://github.com/zhitongblog/solomd/issues" rel="external">GitHub</a>
+        — write-side surface area is intentionally small but we're happy to
+        grow it where the use case is clear.
+      </p>
+
+      <CompareFaq heading="Frequently asked questions" items={FAQ} />
+    </article>
+        <Giscus lang={lang} />

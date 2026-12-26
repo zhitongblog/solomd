@@ -1,0 +1,6 @@
+SoloMD v5.7.2 ulepsza menedżer ikon map myśli, dodaje test połączenia OpenAPI i wyrównuje pasek boczny:
+
+• Wspólny pasek akcji ikon: Zastąpiono osobne przyciski przy każdej ikonie jednym paskiem (W lewo / W prawo / Usuń) dla zaznaczonej ikony z zachowaniem zaznaczenia.
+• Potwierdzenie usunięcia ikony: Dodano okno potwierdzenia z Enter/Spacja, Escape, pułapką fokusu Tab oraz ochroną IME i zmian zewnętrznych.
+• Test połączenia OpenAPI: Nowy przycisk testu tylko do odczytu w Ustawienia → Wtyczki i publikacja z anulowaniem, ochroną współbieżności i maskowaniem sekretów w odpowiedziach HTTP.
+• Wyrównanie paska bocznego: Przycisk zwijania na Windows/Linux przeniesiony do wiersza wyszukiwania; wyrównano nagłówki Wirtualnego obszaru roboczego i Folderów.

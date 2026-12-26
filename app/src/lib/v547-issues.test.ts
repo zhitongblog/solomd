@@ -139,9 +139,9 @@ test('#745, #746, #747: SnippetsPanel uses real i18n keys across all 16 locales,
   assert.match(panel, /t\('snippets\.save'\)/);
   assert.match(panel, /tauriConfirm\(/);
   assert.match(panel, /t\('snippets\.confirmDelete'/);
-  assert.match(panel, /@pointerdown="onMaskPointerDown"/);
-  assert.match(panel, /@pointerup="onMaskPointerUp"/);
+  // #747 & #931: modal backdrop must never dismiss the snippet editor on outside click / drag-mouseup
   assert.doesNotMatch(panel, /@click\.self="editorOpen = false"/);
+  assert.doesNotMatch(panel, /@click="onMaskClick"/);
 
   const i18nDir = path.join(srcRoot, 'i18n');
   const localeFiles = fs.readdirSync(i18nDir).filter((f) => f.endsWith('.ts') && f !== 'index.ts');

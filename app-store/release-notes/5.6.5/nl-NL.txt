@@ -1,0 +1,6 @@
+Nieuw in SoloMD 5.6.5:
+- Kritieke fixes: verhelpt een initialisatiefout in Instellingen waardoor Instellingen, Over en Help niet openden; repareert het Windows MSI-updaterscript; verbergt Baidu Netdisk-tokens in synchronisatielogs.
+- Globale taken-mindmap: open een interactieve mindmap vanuit het Takenpaneel (Notitie -> H1–H3 -> Taken -> Subtaken) met Gebalanceerd/Rechts-indeling, zoomen/pannen, inklappen, ondersteuning voor niet-opgeslagen tabbladen en klik-om-te-springen.
+- CSP-veilige snippetscripts & CM6-editor: scripts draaien via blob ES-modules zonder unsafe-eval; het snippetvenster is versleepbaar, schaalbaar met onthouden grootte en gebruikt CodeMirror 6.
+- Server-side hernoemen/verplaatsen op Baidu Netdisk zonder ongewijzigde bestanden opnieuw te uploaden.
+- Schrijf- en whiteboardverbeteringen: AI-herschrijfpopup naast de selectie met IME-ondersteuning; Esc sluit inline tldraw-bewerking; betere ruimte boven de tabelwerkbalk.

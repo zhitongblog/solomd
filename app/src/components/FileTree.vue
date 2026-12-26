@@ -285,6 +285,9 @@ const sortMode = computed<TreeSortMode>(
 const sortOpen = ref(false);
 /** Folder path relative to the vault root ('' = root) → child names in order. */
 const manualOrder = ref<Record<string, string[]>>({});
+let orderLoadGen = 0;
+let manualOrderFolder: string | null = null;
+let treeUnmounted = false;
 
 function orderKey(folder: string): string {
   return folder === workspace.currentFolder ? '' : rootRelative(folder);
@@ -300,15 +303,24 @@ function sortMetaPath(): string | null {
   return joinPath(joinPath(rootPath, '.solomd'), 'sort.json');
 }
 async function loadManualOrder() {
-  manualOrder.value = {};
+  const gen = ++orderLoadGen;
+  const folder = workspace.currentFolder;
   const path = orderPath();
-  if (!path) return;
+  if (folder !== manualOrderFolder) {
+    manualOrder.value = {};
+    manualOrderFolder = folder ?? null;
+  }
+  if (!path || !folder) {
+    manualOrder.value = {};
+    return;
+  }
   // #675 / #720 — Restore vault-synced sort mode if present in `.solomd/sort.json`.
   let hasSortMeta = false;
   const sPath = sortMetaPath();
-  if (sPath && workspace.currentFolder) {
+  if (sPath) {
     try {
       const sfr = await invoke<{ content: string }>('read_file', { path: sPath });
+      if (treeUnmounted || gen !== orderLoadGen || workspace.currentFolder !== folder) return;
       const sp = JSON.parse(sfr.content);
       if (
         sp &&
@@ -316,8 +328,8 @@ async function loadManualOrder() {
         ['name-asc', 'name-desc', 'created-asc', 'created-desc', 'modified-desc', 'manual'].includes(sp.mode)
       ) {
         hasSortMeta = true;
-        if (settings.explorerSortByFolder[workspace.currentFolder] !== sp.mode) {
-          settings.setExplorerSort(workspace.currentFolder, sp.mode as TreeSortMode);
+        if (settings.explorerSortByFolder[folder] !== sp.mode) {
+          settings.setExplorerSort(folder, sp.mode as TreeSortMode);
         }
       }
     } catch {
@@ -326,6 +338,7 @@ async function loadManualOrder() {
   }
   try {
     const fr = await invoke<{ content: string }>('read_file', { path });
+    if (treeUnmounted || gen !== orderLoadGen || workspace.currentFolder !== folder) return;
     const parsed = JSON.parse(fr.content);
     if (parsed && typeof parsed === 'object') {
       const clean: Record<string, string[]> = {};
@@ -342,18 +355,22 @@ async function loadManualOrder() {
       // the synced file-tree order takes effect immediately.
       if (
         !hasSortMeta &&
-        workspace.currentFolder &&
-        !settings.explorerSortByFolder[workspace.currentFolder] &&
+        !settings.explorerSortByFolder[folder] &&
         Object.values(clean).some((arr) => arr.length > 0)
       ) {
-        settings.setExplorerSort(workspace.currentFolder, 'manual');
+        settings.setExplorerSort(folder, 'manual');
       }
+      return;
     }
   } catch {
     /* no order file yet — every folder falls back to creation order */
   }
+  if (!treeUnmounted && gen === orderLoadGen && workspace.currentFolder === folder) {
+    manualOrder.value = {};
+  }
 }
 async function saveManualOrder() {
+  orderLoadGen += 1; // #916: invalidate in-flight loadManualOrder()
   const path = orderPath();
   if (!path) return;
   try {
@@ -893,6 +910,18 @@ function onRemotePulled() {
   });
 }
 
+function onTreeOrderSynced(e: Event) {
+  // #916 — Cloud push snapshots `.solomd/order.json` on disk from Rust; reload it
+  // into memory so this device's tree UI and subsequent edits never diverge from
+  // the exact order uploaded to the cloud. Skip while dragging to prevent row jumps.
+  if (dragActive) return;
+  const targetWs = (e as CustomEvent<{ workspace?: string }>).detail?.workspace;
+  if (targetWs && workspace.currentFolder && targetWs !== workspace.currentFolder) return;
+  void loadManualOrder().then(() => {
+    if (!treeUnmounted && !dragActive) resortLoaded();
+  });
+}
+
 let unlistenIndex: UnlistenFn | null = null;
 let unlistenCapture: UnlistenFn | null = null;
 /** Closing the window while a delete is pending: run it. The user asked for
@@ -907,8 +936,10 @@ function onRefreshTreeEvent() {
 }
 
 onMounted(async () => {
+  treeUnmounted = false;
   window.addEventListener('solomd:saved', onSaved as EventListener);
   window.addEventListener('solomd:remote-pulled', onRemotePulled as EventListener);
+  window.addEventListener('solomd:tree-order-synced', onTreeOrderSynced as EventListener);
   window.addEventListener('solomd:refresh-tree', onRefreshTreeEvent);
   window.addEventListener('beforeunload', onBeforeUnload);
   try {
@@ -921,8 +952,10 @@ onMounted(async () => {
   } catch {}
 });
 onBeforeUnmount(() => {
+  treeUnmounted = true;
   window.removeEventListener('solomd:saved', onSaved as EventListener);
   window.removeEventListener('solomd:remote-pulled', onRemotePulled as EventListener);
+  window.removeEventListener('solomd:tree-order-synced', onTreeOrderSynced as EventListener);
   window.removeEventListener('solomd:refresh-tree', onRefreshTreeEvent);
   window.removeEventListener('beforeunload', onBeforeUnload);
   // Hiding the tree unmounts it; a selection left behind would keep aiming
@@ -1025,6 +1058,15 @@ provide(FTREE_EDIT, { editing, editInTree, renderEditRow });
 // would be torn down — and lose focus — on every keystroke.
 const EditRowAtRoot = () => renderEditRow(0);
 
+function onTreeBlankClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+  if (target.closest('.ftree__item, .ftree__section, .ftree__menu, .ftree__edit, button, input, select, textarea, a')) return;
+  selected.value = null;
+  multiSelected.value = new Set();
+  treeEl.value?.focus({ preventScroll: true });
+}
+
 function openCtx(e: MouseEvent, node: Node | null) {
   e.preventDefault();
   e.stopPropagation();
@@ -1034,14 +1076,17 @@ function openCtxAt(x: number, y: number, node: Node | null) {
   // #741 — Close any previously open main/context menu before opening ours.
   window.dispatchEvent(new CustomEvent('solomd:close-menus', { detail: { except: 'filetree-ctx' } }));
   // Right-clicking a row selects it (the usual desktop convention), so the
-  // menu's actions and "new file" agree about what "here" means. Empty-area
-  // clicks keep whatever was selected. Preserve multi-selection when right-clicking
-  // an item that is already part of it (#742).
+  // menu's actions and "new file" agree about what "here" means.
+  // #927 — Right-clicking blank space clears selection so the user clearly sees
+  // that "New File / New Folder" targets the vault root instead of a subfolder.
   if (node) {
     if (!(multiSelected.value.size > 1 && multiSelected.value.has(node.path))) {
       multiSelected.value = new Set();
     }
     selected.value = { path: node.path, isDir: !!node.is_dir };
+  } else {
+    selected.value = null;
+    multiSelected.value = new Set();
   }
   ctx.value = { x, y, node };
   // Keep it on screen: on a phone a press near the right or bottom edge
@@ -1296,8 +1341,9 @@ async function repointTab(
   tabs.markSaved(tab.id, next);
   try {
     const fr = await invoke<{ content: string }>('read_file', { path: next });
-    tabs.setContent(tab.id, fr.content);
-    tabs.markSaved(tab.id, next);
+    const norm = (fr.content || '').replace(/\r\n/g, '\n');
+    tabs.applyExternalSave(tab.id, norm);
+    tabs.renamePath(tab.id, next);
   } catch (err) {
     console.warn('[FileTree] tab reload after move failed', err);
   }
@@ -1353,16 +1399,27 @@ function rootLabel(): string {
  *  and always trigger a workspace index rescan so renamed paths stay fresh. */
 async function refreshRewrittenTabs(updatedPaths: string[], skipTarget: string) {
   if (updatedPaths?.length) {
+    window.dispatchEvent(new Event('solomd:flush-content-sync'));
     for (const p of updatedPaths) {
       if (samePath(p, skipTarget) || segmentsBelow(skipTarget, p) !== null) continue;
-      const tab = (tabs.tabs as { id: string; filePath?: string; content?: string; savedContent?: string }[]).find(
+      const snapshot = (tabs.tabs as { id: string; filePath?: string; content?: string; savedContent?: string }[]).find(
         (t) => t.filePath && samePath(t.filePath, p),
       );
-      if (!tab || tab.savedContent !== tab.content) continue;
+      if (!snapshot || snapshot.savedContent !== snapshot.content) continue;
       try {
-        const fr = await invoke<{ content: string }>('read_file', { path: p });
-        tabs.setContent(tab.id, fr.content);
-        tabs.markSaved(tab.id, p);
+        const fr = await invoke<{ content: string; encoding?: string; had_bom?: boolean }>('read_file', { path: p });
+        window.dispatchEvent(new Event('solomd:flush-content-sync'));
+        const live = (tabs.tabs as { id: string; filePath?: string; content?: string; savedContent?: string }[]).find(
+          (t) => t.id === snapshot.id,
+        );
+        if (!live || !live.filePath || !samePath(live.filePath, p) || live.savedContent !== live.content) {
+          continue;
+        }
+        tabs.applyDiskRead(live.id, {
+          content: fr.content || '',
+          encoding: fr.encoding || 'UTF-8',
+          hadBom: Boolean(fr.had_bom),
+        });
       } catch (err) {
         console.warn('[FileTree] rewritten tab reload failed', err);
       }
@@ -2028,13 +2085,153 @@ interface RemotePathFreshnessResult {
   message: string;
 }
 
+interface LocalUnsyncedCheckResult {
+  has_unsynced: boolean;
+  unsynced_files: string[];
+  has_pending_push: boolean;
+}
+
+function hasAnyCloudSyncConfigured(): boolean {
+  const hasApi =
+    settings.cloudApiProvider === 'r2'
+      ? Boolean(
+          settings.cloudR2Endpoint.trim() &&
+            settings.cloudR2Bucket.trim() &&
+            settings.cloudR2AccessKeyId.trim() &&
+            settings.cloudR2SecretAccessKey.trim(),
+        )
+      : Boolean(settings.cloudApiToken.trim());
+  return Boolean(
+    (settings.webdavEnabled && settings.webdavUrl.trim()) ||
+      (hasApi && settings.cloudApiSyncMode !== 'bundle') ||
+      settings.cloudVaultDir.trim(),
+  );
+}
+
 /**
- * #786 / #787 — Before renaming a file or directory in a cloud-synced workspace,
+ * #903 — Online pre-rename guard: when cloud sync is enabled and online,
+ * block renaming a file/folder that has unsaved open tabs or unsynced local
+ * edits underneath it, and prompt the user to save & sync first (so the
+ * subsequent rename can use server-side WebDAV MOVE without re-uploading).
+ * When offline (`navigator.onLine === false`), always allow local rename so
+ * the user can work offline and let push apply MOVE + delta upload on reconnect.
+ */
+async function checkLocalUnsyncedBeforeRename(
+  originalPath: string,
+  isDir: boolean,
+): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!hasAnyCloudSyncConfigured()) return true;
+
+  const folder = resolveSyncTargetFolder(
+    originalPath,
+    workspace.currentFolder,
+    settings.syncVaults,
+    settings.syncOnlyRegisteredVaults,
+  );
+  if (!folder || isSafPath(folder) || isSafPath(originalPath)) return true;
+
+  window.dispatchEvent(new Event('solomd:flush-content-sync'));
+  const dirtyTabs = tabs.tabs.filter((t) => {
+    const fp = t.textpackPath || t.filePath;
+    if (!fp || !tabs.isDirty(t.id)) return false;
+    return samePath(fp, originalPath) || (isDir && segmentsBelow(originalPath, fp) !== null);
+  });
+
+  const localCheck = await invoke<LocalUnsyncedCheckResult>('sync_check_local_unsynced_under_path', {
+    workspace: folder,
+    targetPath: originalPath,
+    isDir,
+  }).catch(() => ({ has_unsynced: false, unsynced_files: [], has_pending_push: false }));
+
+  if (dirtyTabs.length === 0 && !localCheck.has_unsynced) return true;
+
+  const isZh = settings.language === 'zh';
+  const lines: string[] = [];
+  if (dirtyTabs.length > 0) {
+    const names = dirtyTabs.slice(0, 6).map((t) => `• 冲突类型：本地未保存｜「${t.fileName}」`);
+    lines.push(...names);
+  }
+  if (localCheck.unsynced_files.length > 0) {
+    const names = localCheck.unsynced_files
+      .slice(0, 6)
+      .map((rel) => `• 冲突类型：本地未同步上传｜「${rel}」`);
+    lines.push(...names);
+  }
+  const headline = isZh
+    ? isDir
+      ? '在线状态下，该文件夹内存在未保存或未同步上传的笔记，暂不可直接改名。先同步后再改名可直接走云端目录改名（免重复上传）。'
+      : '在线状态下，该文件存在未保存或未同步上传的修改，暂不可直接改名。'
+    : isDir
+      ? 'This folder contains unsaved or unsynced notes while online. Sync first before renaming so cloud rename can skip re-uploading unchanged files.'
+      : 'This file has unsaved or unsynced changes while online. Sync first before renaming.';
+  const rawMessage = `${headline}\n${lines.join('\n')}`;
+  const question =
+    dirtyTabs.length > 0
+      ? isZh
+        ? '是否立即保存并同步上传？'
+        : 'Save and sync changes to cloud now?'
+      : isZh
+        ? '是否立即同步上传到云端？'
+        : 'Sync local changes to cloud now?';
+  const okLabel =
+    dirtyTabs.length > 0
+      ? isZh
+        ? '立即保存并同步'
+        : 'Save & Sync Now'
+      : isZh
+        ? '立即同步上传'
+        : 'Sync Now';
+  const cancelLabel = isZh ? '取消改名' : 'Cancel Rename';
+  const title = isZh ? '在线改名同步提示' : 'Sync Before Renaming';
+
+  const guarded = await requestSyncConflictGuard({
+    title,
+    rawMessage,
+    question,
+    okLabel,
+    cancelLabel,
+    isZh,
+    targetPath: originalPath,
+  });
+  const promptMsg = `${rawMessage}\n\n${question}`;
+  const shouldSync =
+    guarded !== null
+      ? guarded
+      : await tauriConfirm(promptMsg, {
+          title,
+          kind: 'warning',
+          okLabel,
+          cancelLabel,
+        }).catch(() => window.confirm(promptMsg));
+
+  if (shouldSync) {
+    for (const tab of dirtyTabs) {
+      await files.saveTab(tab, { silent: true }).catch(() => {});
+    }
+    window.dispatchEvent(
+      new CustomEvent('solomd:trigger-sync-push', {
+        detail: { workspace: folder, source: 'rename-guard' },
+      }),
+    );
+    toasts.info(
+      isZh
+        ? '已触发立即同步上传，同步完成后即可直接改名（免重复上传）。'
+        : 'Sync upload started. Once complete, rename again to use fast cloud rename.',
+    );
+  }
+  return false;
+}
+
+/**
+ * #786 / #787 — Pre-rename cloud freshness check: before renaming a file/folder,
  * check the cloud `manifest.json` to ensure no other device has newer updates or
  * an already-applied rename on this path. Returns `true` if safe to proceed,
  * `false` if blocked (keeping original filename/dir name intact and offering Pull).
  */
 async function checkRemoteBeforeRename(originalPath: string, isDir: boolean): Promise<boolean> {
+  // #903 — Offline mode allows local rename immediately without waiting on network timeout.
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
   const folder = resolveSyncTargetFolder(
     originalPath,
     workspace.currentFolder,
@@ -2197,6 +2394,12 @@ async function commitEdit() {
       const fromDisp = rootRelative(e.original) || e.original;
       const toDisp = rootRelative(target) || target;
       appendLocalLog(`${kindZh}改名准备：${fromDisp} ➜ ${toDisp}`);
+      // #903 — Online state: block rename when target has unsaved or unsynced edits and prompt to sync first.
+      const localCleanToRename = await checkLocalUnsyncedBeforeRename(e.original, Boolean(e.isDir));
+      if (!localCleanToRename) {
+        appendLocalLog(`${kindZh}改名已取消（在线状态存在未保存或未同步文件）：${fromDisp} ➜ ${toDisp}`);
+        return;
+      }
       // #786 / #787 — Verify cloud has no unpulled edits/renames on this file or folder first
       const safeToRename = await checkRemoteBeforeRename(e.original, Boolean(e.isDir));
       if (!safeToRename) {
@@ -2963,6 +3166,7 @@ onBeforeUnmount(() => {
     class="ftree"
     tabindex="-1"
     @keydown="onTreeKey"
+    @click="onTreeBlankClick"
     :class="{ 'ftree--fullnames': settings.explorerFullNames, 'ftree--embedded': props.embedded, 'ftree--editing': !!editing }"
     :style="props.embedded ? undefined : { '--file-tree-width': settings.fileTreeWidth + 'px' }"
     @contextmenu.prevent="openCtx($event, null)"
@@ -3309,13 +3513,13 @@ onBeforeUnmount(() => {
       @click.stop
     >
       <template v-if="!ctx.node || ctx.node.is_dir">
-        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="N" @click="startNewFile(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.newFile') || 'New File' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>N</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="B" @click="openBatchCreate(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.batchNewFiles') || 'Batch New Files...' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>B</u>)</span></span>
         </button>
-        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : newEntryParent())">
+        <button class="ftree__ctx-item" data-accesskey="F" @click="startNewFolder(ctx.node ? ctx.node.path : (root?.path ?? ''))">
           <span>{{ t('explorer.newFolder') || 'New Folder' }}<span v-if="!isMobile()" class="ftree__ctx-acc">(<u>F</u>)</span></span>
         </button>
       </template>
@@ -3932,12 +4136,14 @@ export const FileTreeNode = defineComponent({
 :deep(.ftree__item--insert-after)::after { bottom: -1px; }
 
 /* ── Section row: 文件夹 · <workspace> ▾ ……… [+][sort][filter][refresh] ── */
+/* #973 — Match Virtual Workspace heading alignment (8px margin + 8px padding = 16px),
+   uniform UI font size, vertical centering, and compact gap. */
 .ftree__section {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
   height: 28px;
-  margin: var(--sp-3) var(--sp-2) 2px;
+  margin: var(--sp-1) var(--sp-2) 2px;
   padding: 0 2px 0 0;
   border-radius: var(--r-sm);
 }
@@ -3951,12 +4157,12 @@ export const FileTreeNode = defineComponent({
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 6px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font: inherit;
   text-align: left;
   cursor: default;
@@ -3972,18 +4178,19 @@ export const FileTreeNode = defineComponent({
 }
 .ftree__section-label {
   flex: none;
-  font-size: 11px;
+  font-size: var(--ui-font-size, 13px);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  line-height: 1.2;
+  color: var(--text-2);
 }
 .ftree__ws-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11px;
+  font-size: calc(var(--ui-font-size, 13px) - 1px);
   font-weight: 500;
+  line-height: 1.2;
   color: var(--text-3);
 }
 .ftree__ws-name::before {

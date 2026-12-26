@@ -17,6 +17,14 @@ import { useI18n } from '../i18n';
 import { winTitleBar } from '../lib/chrome';
 import { quickCaptureError } from '../lib/quick-capture-status';
 import { previewGithubImagePath } from '../lib/image-upload';
+import {
+  CODE_FONT_PRESETS,
+  clearFontAvailabilityCache,
+  formatFontOptionLabel,
+  isFontStackInstalled,
+} from '../lib/font-availability';
+import PluginsV2Section from './PluginsV2Section.vue';
+import type { MermaidRenderStyle } from '../lib/mermaid-lazy';
 
 function openToolbarCustomize() {
   // #644 — Close Settings first so ToolbarCustomizeModal (same DsModal z-index,
@@ -52,6 +60,7 @@ import {
   normalizeCombo,
   interceptedBindings,
   filterKeyActions,
+  STANDARD_EDITING_CHORDS,
   WRITER_PRESET,
   writerPresetActive,
   VSCODE_PRESET,
@@ -61,12 +70,14 @@ import {
   KEY_CATEGORIES,
   planPreset,
   type KeyActionDef,
+  type KeyCombo,
 } from '../lib/keybindings';
 import { usesCommandKey } from '../lib/platform';
 import { isMasBuild } from '../lib/check-update';
 import { useUpdateCheck } from '../composables/useUpdateCheck';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
 import { useFiles } from '../composables/useFiles';
+import { useDailyNotes } from '../composables/useDailyNotes';
 import AISettings from './AISettings.vue';
 import CitationPickerSettings from './CitationPickerSettings.vue';
 import CaptureEndpointSettings from './CaptureEndpointSettings.vue';
@@ -106,6 +117,13 @@ import {
   type UserPluginManifest,
 } from '../lib/user-plugins';
 import type { Theme } from '../types';
+
+const props = defineProps<{
+  open: boolean;
+  initialSection?: string | null;
+  initialSyncBranch?: string | null;
+}>();
+const emit = defineEmits<{ (e: 'close'): void }>();
 
 const isMobilePlatform = isIOS();
 // Quick capture needs an OS-level hotkey and a second window — neither exists
@@ -214,7 +232,7 @@ function withChord(key: string, actionId: string): string {
 
 // v3.0 — left-side category nav. Settings was a 30+ item single scroll;
 // split into 6 groups so the user navigates by category, not by scroll.
-type SettingsCategory = 'basics' | 'writing' | 'sync' | 'integrations' | 'export' | 'keys' | 'advanced';
+type SettingsCategory = 'basics' | 'writing' | 'sync' | 'integrations' | 'plugins' | 'export' | 'keys' | 'advanced';
 type BasicsSubTab = 'appearance' | 'typography' | 'editor' | 'preview' | 'layout' | 'navigation';
 const activeCategory = ref<SettingsCategory>('basics');
 const activeBasicsBranch = ref<BasicsSubTab>('appearance');
@@ -263,6 +281,13 @@ watch([activeCategory, activeBasicsBranch, activeSyncBranch], () => {
 // ---------------------------------------------------------------------------
 const recordingAction = ref<string | null>(null);
 const recordError = ref<string | null>(null);
+const recordConflict = ref<{
+  combo: KeyCombo;
+  targetId: string;
+  ownerId: string;
+  ownerLabel: string;
+} | null>(null);
+const highlightedKeyId = ref<string | null>(null);
 const macKeys = usesCommandKey();
 
 /** Sixty rows is past what anyone scans — filter by name, id or chord. */
@@ -389,12 +414,56 @@ function undoTyporaPreset(): void {
 
 function startRecording(actionId: string): void {
   recordError.value = null;
+  recordConflict.value = null;
   recordingAction.value = actionId;
   window.addEventListener('keydown', onRecordKey, true);
 }
 function stopRecording(): void {
   recordingAction.value = null;
+  recordError.value = null;
+  recordConflict.value = null;
   window.removeEventListener('keydown', onRecordKey, true);
+}
+function replaceConflictingBinding(): void {
+  const c = recordConflict.value;
+  if (!c) return;
+  settings.setKeybinding(c.ownerId, null);
+  settings.setKeybinding(c.targetId, c.combo);
+  stopRecording();
+}
+function revealConflictingBinding(): void {
+  const c = recordConflict.value;
+  if (!c) return;
+  const ownerId = c.ownerId;
+  stopRecording();
+  keyQuery.value = '';
+  highlightedKeyId.value = ownerId;
+  void nextTick(() => {
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(ownerId) : ownerId.replace(/"/g, '\\"');
+    const row = bodyEl.value?.querySelector<HTMLElement>(`[data-kb-id="${escaped}"]`);
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  });
+  window.setTimeout(() => {
+    if (highlightedKeyId.value === ownerId) highlightedKeyId.value = null;
+  }, 2400);
+}
+function resetKeybindingSafe(action: KeyActionDef): void {
+  const defaults = action.defaults ?? [];
+  for (const def of defaults) {
+    const clash = conflictFor(def, action.id, settings.keybindings);
+    if (clash) {
+      const other = activeKeyActions().find((a) => a.id === clash);
+      const ownerLabel = other ? actionLabel(other) : clash;
+      toasts.warning(
+        t('settings.keysConflict', {
+          combo: formatCombo(def, macKeys),
+          action: ownerLabel,
+        }),
+      );
+      return;
+    }
+  }
+  settings.setKeybinding(action.id, undefined);
 }
 function onRecordKey(e: KeyboardEvent): void {
   const id = recordingAction.value;
@@ -408,18 +477,45 @@ function onRecordKey(e: KeyboardEvent): void {
   }
   const combo = eventToCombo(e);
   if (!combo) return; // a bare modifier — keep waiting for the real key
-  const clash = conflictFor(combo, id, settings.keybindings);
+  const norm = normalizeCombo(combo);
+  // #913 / #914 — Reject bare unmodified keys and Shift-only keys (except F1-F12)
+  // plus standard OS clipboard/undo chords so users cannot break typing or Paste.
+  const hasModifier = /\b(Mod|Ctrl|Alt|Meta)\+/.test(norm);
+  const isFnKey = /^(?:Shift\+)?F([1-9]|1[0-2])$/.test(norm);
+  if (!hasModifier && !isFnKey) {
+    recordConflict.value = null;
+    recordError.value = isZhLocale.value
+      ? `请搭配 Ctrl / Cmd / Alt 组合键（单键「${formatCombo(norm, macKeys)}」会干扰正常打字）`
+      : `Include Ctrl / Cmd / Alt ("${formatCombo(norm, macKeys)}" alone would block typing)`;
+    return;
+  }
+  if (STANDARD_EDITING_CHORDS.includes(norm)) {
+    recordConflict.value = null;
+    recordError.value = isZhLocale.value
+      ? `「${formatCombo(norm, macKeys)}」为系统标准编辑快捷键（复制/粘贴/撤销），不可覆盖`
+      : `"${formatCombo(norm, macKeys)}" is a reserved standard editing shortcut (Copy/Paste/Undo)`;
+    return;
+  }
+  const clash = conflictFor(norm, id, settings.keybindings);
   if (clash) {
     const other = activeKeyActions().find((a) => a.id === clash);
+    const ownerLabel = other ? actionLabel(other) : clash;
+    recordConflict.value = { combo: norm, targetId: id, ownerId: clash, ownerLabel };
     recordError.value = t('settings.keysConflict', {
-      combo: formatCombo(combo, macKeys),
-      action: other ? actionLabel(other) : clash,
+      combo: formatCombo(norm, macKeys),
+      action: ownerLabel,
     });
-    return; // stay armed so the next chord replaces this attempt
+    return; // stay armed so the next chord or Replace button resolves it
   }
-  settings.setKeybinding(id, combo);
+  settings.setKeybinding(id, norm);
   stopRecording();
 }
+watch(() => props.open, (isOpen) => {
+  if (!isOpen && recordingAction.value) stopRecording();
+});
+watch(activeCategory, () => {
+  if (recordingAction.value) stopRecording();
+});
 onUnmounted(stopRecording);
 
 const categories: { id: SettingsCategory; icon: string; labelKey: string }[] = [
@@ -427,6 +523,7 @@ const categories: { id: SettingsCategory; icon: string; labelKey: string }[] = [
   { id: 'writing', icon: 'pencil', labelKey: 'settings.catWriting' },
   { id: 'sync', icon: 'cloud', labelKey: 'settings.catSync' },
   { id: 'integrations', icon: 'plug', labelKey: 'settings.catIntegrations' },
+  { id: 'plugins', icon: 'sparkles', labelKey: 'settings.catPlugins' },
   { id: 'export', icon: 'export', labelKey: 'settings.catExport' },
   { id: 'keys', icon: 'keyboard', labelKey: 'settings.catKeys' },
   { id: 'advanced', icon: 'wrench', labelKey: 'settings.catAdvanced' },
@@ -448,13 +545,21 @@ onMounted(() => {
 async function copyAppVersion() {
   if (!appVersion.value) return;
   const text = `v${appVersion.value}`;
+  await copyWithToast(text, isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+}
+async function copyDeviceId() {
+  const id = settings.deviceId;
+  if (!id) return;
+  await copyWithToast(id, isZhLocale.value ? '已复制设备 ID' : 'Copied Device ID');
+}
+async function copyWithToast(text: string, okMessage: string) {
   try {
     await writeText(text);
-    toasts.success(isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+    toasts.success(okMessage);
   } catch {
     try {
       await navigator.clipboard?.writeText(text);
-      toasts.success(isZhLocale.value ? `已复制版本号 ${text}` : `Copied version ${text}`);
+      toasts.success(okMessage);
     } catch {
       /* ignore */
     }
@@ -475,18 +580,11 @@ async function setAsDefault() {
   }
 }
 
-const props = defineProps<{
-  open: boolean;
-  initialSection?: string | null;
-  initialSyncBranch?: string | null;
-}>();
-const emit = defineEmits<{ (e: 'close'): void }>();
-
 // Deep-link support: callers (toolbar AI button, RAG empty state, sync auth
 // expiry guide, etc.) pass `initial-section` (and optionally `initial-sync-branch`)
 // to land directly on the target category and Sync sub-tab.
 const VALID_CATEGORIES = new Set<SettingsCategory>([
-  'basics', 'writing', 'sync', 'integrations', 'export', 'keys', 'advanced',
+  'basics', 'writing', 'sync', 'integrations', 'plugins', 'export', 'keys', 'advanced',
 ]);
 const VALID_SYNC_BRANCHES = new Set<SyncSubTab>([
   'git', 'vaults', 'cloud_api', 'local_vault', 'webdav', 'history',
@@ -506,7 +604,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) return;
-    // #812 — Ensure the Settings header Device ID matches backend sync log UUID.
+    // #812 — Ensure the Settings Device ID matches backend sync log UUID.
     void useCloudSyncStore().ensureDeviceId().catch(() => {});
     applyInitialDeepLink();
   },
@@ -927,6 +1025,28 @@ async function openDictsFolder() {
 void refreshSpellDicts();
 const tabs = useTabsStore();
 const toasts = useToastsStore();
+const dailyNotes = useDailyNotes();
+const organizingDaily = ref(false);
+async function organizeDailyNotes() {
+  if (organizingDaily.value) return;
+  organizingDaily.value = true;
+  try {
+    const res = await dailyNotes.organizeDailyNotes();
+    if (res.moved > 0) {
+      toasts.success(t('settings.dailyNotesOrganizeDone', { count: res.moved }));
+    }
+    if (res.failed > 0) {
+      toasts.error(t('settings.dailyNotesOrganizeFailed', { count: res.failed }));
+    }
+    if (res.moved === 0 && res.failed === 0) {
+      toasts.info(t('settings.dailyNotesOrganizeNone'));
+    }
+  } catch (e) {
+    toasts.error(t('settings.dailyNotesOrganizeFailed', { count: 0, error: String(e) }));
+  } finally {
+    organizingDaily.value = false;
+  }
+}
 const workspace = useWorkspaceStore();
 const files = useFiles();
 const rag = useRagStore();
@@ -1046,39 +1166,114 @@ function openThemeMarketplace() {
   themeMarketplaceOpen.value = true;
 }
 
+const fontCheckTick = ref(0);
 const baseFontFamilies = [
+  // Common Chinese writing faces (cross-platform stacks so KaiTi/SongTi/FangSong/HeiTi work on Windows, macOS & Linux)
+  { label: '宋体 (SimSun / Songti)', value: '"Songti SC", "SimSun", "STSong", "Noto Serif CJK SC", serif' },
+  { label: '楷体 (KaiTi / Kaiti)', value: '"Kaiti SC", "KaiTi", "STKaiti", "LXGW WenKai", serif' },
+  { label: '仿宋 (FangSong)', value: '"STFangsong", "FangSong", "FangSong_GB2312", serif' },
+  { label: '黑体 (SimHei / Heiti)', value: '"Heiti SC", "SimHei", "PingFang SC", "Microsoft YaHei", sans-serif' },
+  { label: '幼圆 / 圆体 (YouYuan / Yuanti)', value: '"Yuanti SC", "YouYuan", "PingFang SC", sans-serif' },
+  { label: '华文中宋 (STZhongsong)', value: '"STZhongsong", "Songti SC", "SimSun", serif' },
+  { label: '苹方 (PingFang SC)', value: 'PingFang SC' },
+  { label: '微软雅黑 (Microsoft YaHei)', value: 'Microsoft YaHei' },
+  { label: 'Noto Sans CJK SC (思源黑体)', value: 'Noto Sans CJK SC' },
+  { label: 'Noto Serif CJK SC (思源宋体)', value: 'Noto Serif CJK SC' },
+  { label: 'HarmonyOS Sans SC (鸿蒙黑体)', value: 'HarmonyOS Sans SC' },
+  { label: 'MiSans (小米兰亭)', value: 'MiSans' },
+  { label: 'Source Han Sans (思源黑体)', value: 'Source Han Sans SC' },
+  { label: 'Source Han Serif (思源宋体)', value: 'Source Han Serif SC' },
+  // Writing-friendly CJK faces (open source, install separately if missing)
+  { label: 'LXGW WenKai 霞鹜文楷', value: 'LXGW WenKai' },
+  { label: 'LXGW Bright 霞鹜新晨宋', value: 'LXGW Bright' },
+  { label: 'TsangerJinKai 仓耳今楷', value: 'TsangerJinKai03 W04' },
+  // Proportional — for prose / long-form writing
+  { label: 'System Sans (系统默认无衬线)', value: '-apple-system, "Segoe UI", system-ui, sans-serif', alwaysAvailable: true },
+  { label: 'Georgia (Serif)', value: 'Georgia' },
+  { label: 'Times New Roman (Serif)', value: 'Times New Roman' },
+  { label: 'Roboto', value: 'Roboto' },
   // Monospace — for code-heavy editing
   { label: 'JetBrains Mono', value: 'JetBrains Mono' },
   { label: 'SF Mono', value: 'SF Mono' },
   { label: 'Menlo', value: 'Menlo' },
   { label: 'Consolas', value: 'Consolas' },
   { label: 'Fira Code', value: 'Fira Code' },
-  // Proportional — for prose / long-form writing
-  { label: 'System Sans', value: '-apple-system, "Segoe UI", system-ui, sans-serif' },
-  { label: 'Georgia (Serif)', value: 'Georgia' },
-  { label: 'Times New Roman (Serif)', value: 'Times New Roman' },
-  // Common CJK faces that already ship on the OS
-  { label: 'PingFang SC', value: 'PingFang SC' },
-  { label: 'Microsoft YaHei', value: 'Microsoft YaHei' },
-  { label: 'Noto Sans CJK SC (思源黑体)', value: 'Noto Sans CJK SC' },
-  { label: 'Noto Serif CJK SC (思源宋体)', value: 'Noto Serif CJK SC' },
-  { label: 'HarmonyOS Sans SC (鸿蒙黑体)', value: 'HarmonyOS Sans SC' },
-  { label: 'MiSans (小米兰亭)', value: 'MiSans' },
-  { label: 'Roboto', value: 'Roboto' },
-  { label: 'Source Han Sans', value: 'Source Han Sans SC' },
-  { label: 'Source Han Serif', value: 'Source Han Serif SC' },
-  // Writing-friendly CJK faces (open source, install separately if missing)
-  { label: 'LXGW WenKai 霞鹜文楷', value: 'LXGW WenKai' },
-  { label: 'LXGW Bright 霞鹜新晨宋', value: 'LXGW Bright' },
-  { label: 'TsangerJinKai 仓耳今楷', value: 'TsangerJinKai03 W04' },
 ];
-const localDiscoveredFonts = ref<Array<{ label: string; value: string }>>([]);
+const localDiscoveredFonts = ref<Array<{ label: string; value: string; alwaysAvailable?: boolean }>>([]);
 const fontFamilies = computed(() => {
+  void fontCheckTick.value;
+  const zh = isZhLocale.value;
+  const localSet = new Set(localDiscoveredFonts.value.map((f) => f.value.toLowerCase()));
   const existing = new Set(baseFontFamilies.map((f) => f.value.toLowerCase()));
-  const extras = localDiscoveredFonts.value.filter((f) => !existing.has(f.value.toLowerCase()));
-  return [...baseFontFamilies, ...extras];
+  const extras = localDiscoveredFonts.value
+    .filter((f) => !existing.has(f.value.toLowerCase()))
+    .map((f) => ({ ...f, alwaysAvailable: true }));
+  return [...baseFontFamilies, ...extras].map((f) => {
+    const installed =
+      Boolean(f.alwaysAvailable) ||
+      localSet.has(f.value.toLowerCase()) ||
+      isFontStackInstalled(f.value, false);
+    return {
+      ...f,
+      installed,
+      displayLabel: formatFontOptionLabel(f.label, installed, zh),
+    };
+  });
 });
 const fontFamilyPresetValues = computed(() => new Set(fontFamilies.value.map((f) => f.value)));
+
+// #956 — Code font preset dropdown with installed-status badge + custom fallback.
+const codeFontFamilies = computed(() => {
+  void fontCheckTick.value;
+  const zh = isZhLocale.value;
+  return CODE_FONT_PRESETS.map((f) => {
+    const installed = isFontStackInstalled(f.value, Boolean(f.alwaysAvailable));
+    const baseLabel =
+      f.value === ''
+        ? (zh ? '系统默认等宽 (System Mono)' : 'System Default Monospace')
+        : f.label;
+    return {
+      ...f,
+      installed,
+      displayLabel: formatFontOptionLabel(baseLabel, installed, zh),
+    };
+  });
+});
+const codeFontPresetValues = computed(() => new Set(codeFontFamilies.value.map((f) => f.value)));
+const inCustomCodeFontMode = ref(!codeFontPresetValues.value.has(settings.codeFontFamily));
+const customCodeFontFamily = ref(
+  inCustomCodeFontMode.value ? settings.codeFontFamily : '',
+);
+const codeFontSelectValue = computed(() =>
+  inCustomCodeFontMode.value ? '__custom__' : settings.codeFontFamily,
+);
+function onSelectCodeFontFamily(v: string) {
+  if (v === '__custom__') {
+    inCustomCodeFontMode.value = true;
+    return;
+  }
+  inCustomCodeFontMode.value = false;
+  customCodeFontFamily.value = '';
+  settings.setCodeFontFamily(v);
+}
+function onCustomCodeFontInput(v: string) {
+  customCodeFontFamily.value = v;
+  settings.setCodeFontFamily(v.trim());
+}
+watch(
+  () => settings.codeFontFamily,
+  (val) => {
+    if (codeFontPresetValues.value.has(val)) {
+      if (val !== '' || !inCustomCodeFontMode.value) {
+        inCustomCodeFontMode.value = false;
+        customCodeFontFamily.value = '';
+      }
+    } else {
+      inCustomCodeFontMode.value = true;
+      customCodeFontFamily.value = val;
+    }
+  },
+);
 // Track custom-mode independently of settings.fontFamily so selecting
 // "自定义…" reveals the input even before user types anything.
 const inCustomMode = ref(!fontFamilyPresetValues.value.has(settings.fontFamily));
@@ -1105,7 +1300,18 @@ void refreshLocalFonts(false);
 watch(
   () => props.open,
   (open) => {
-    if (open) void refreshLocalFonts(true);
+    if (open) {
+      clearFontAvailabilityCache();
+      fontCheckTick.value += 1;
+      if (codeFontPresetValues.value.has(settings.codeFontFamily)) {
+        inCustomCodeFontMode.value = false;
+        customCodeFontFamily.value = '';
+      } else {
+        inCustomCodeFontMode.value = true;
+        customCodeFontFamily.value = settings.codeFontFamily;
+      }
+      void refreshLocalFonts(true);
+    }
   },
 );
 function onSelectFontFamily(v: string) {
@@ -1133,6 +1339,8 @@ async function onFontFilePicked(e: Event) {
     const { persistPickedFontFile } = await import('../lib/custom-font');
     const buf = await file.arrayBuffer();
     const cleanFamily = await persistPickedFontFile(file.name, buf);
+    clearFontAvailabilityCache();
+    fontCheckTick.value += 1;
     await refreshLocalFonts(true);
     inCustomMode.value = !fontFamilyPresetValues.value.has(cleanFamily);
     customFontFamily.value = inCustomMode.value ? cleanFamily : '';
@@ -1210,18 +1418,6 @@ function onSelectPdfFont(v: string) {
     class="settings-modal"
     @update:model-value="emit('close')"
   >
-    <template #header>
-      <div class="settings-modal__title-wrap">
-        <h2 class="ds-modal__title">{{ t('settings.title') }}</h2>
-        <span
-          v-if="settings.deviceId"
-          class="settings-modal__device-id"
-          :title="settings.deviceId"
-        >
-          {{ settings.language === 'zh' ? '设备ID：' : 'Device ID: ' }}{{ settings.deviceId.slice(0, 8) }}
-        </span>
-      </div>
-    </template>
       <div class="settings__search">
         <input
           ref="searchInput"
@@ -1423,6 +1619,17 @@ function onSelectPdfFont(v: string) {
           >
             <option v-for="th in themeOptions(t)" :key="th.value" :value="th.value">{{ th.label }}</option>
           </select>
+          <div style="margin-top:10px;">
+            <label style="display:block;margin-bottom:4px;">{{ t('settings.mermaidStyle') }}</label>
+            <select
+              :value="settings.mermaidStyle"
+              @change="settings.setMermaidStyle(($event.target as HTMLSelectElement).value as MermaidRenderStyle)"
+            >
+              <option value="soft">{{ t('settings.mermaidStyleSoft') }}</option>
+              <option value="sharp">{{ t('settings.mermaidStyleSharp') }}</option>
+              <option value="native">{{ t('settings.mermaidStyleNative') }}</option>
+            </select>
+          </div>
           <div class="settings__custom-colors" style="display:flex;align-items:center;gap:12px;margin-top:8px;flex-wrap:wrap;font-size:12px;">
             <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
               <span>{{ settings.language === 'zh' ? '背景色' : 'Background' }}</span>
@@ -1455,7 +1662,7 @@ function onSelectPdfFont(v: string) {
               <span>{{ settings.language === 'zh' ? '当前行色' : 'Active line' }}</span>
               <input
                 type="color"
-                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#f48fb1') : (settings.customActiveLineLight || '#f48fb1')"
+                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#e07b39') : (settings.customActiveLineLight || '#e07b39')"
                 style="width:24px;height:24px;padding:0;border:1px solid var(--border);border-radius:4px;cursor:pointer;background:transparent;"
                 @input="settings.setCustomThemeColors(themeFamily(settings.theme) === 'dark' ? { customActiveLineDark: ($event.target as HTMLInputElement).value } : { customActiveLineLight: ($event.target as HTMLInputElement).value })"
               />
@@ -1581,7 +1788,14 @@ function onSelectPdfFont(v: string) {
               style="flex:1;min-width:180px;"
               @change="onSelectFontFamily(($event.target as HTMLSelectElement).value)"
             >
-              <option v-for="f in fontFamilies" :key="f.label" :value="f.value">{{ f.label }}</option>
+              <option
+                v-for="f in fontFamilies"
+                :key="f.label"
+                :value="f.value"
+                :style="f.installed ? undefined : 'color: var(--text-muted);'"
+              >
+                {{ f.displayLabel }}
+              </option>
               <option value="__custom__">{{ t('settings.customFont') }}</option>
             </select>
             <button type="button" class="hint-btn" @click="triggerFontFilePick">
@@ -1608,12 +1822,28 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="typography">
           <label>{{ t('settings.codeFontFamily') }}</label>
+          <select
+            :value="codeFontSelectValue"
+            class="settings__field"
+            @change="onSelectCodeFontFamily(($event.target as HTMLSelectElement).value)"
+          >
+            <option
+              v-for="f in codeFontFamilies"
+              :key="f.label"
+              :value="f.value"
+              :style="f.installed ? undefined : 'color: var(--text-muted);'"
+            >
+              {{ f.displayLabel }}
+            </option>
+            <option value="__custom__">{{ t('settings.customFont') }}</option>
+          </select>
           <input
+            v-if="codeFontSelectValue === '__custom__'"
             type="text"
             :placeholder="t('settings.codeFontFamilyPlaceholder')"
-            :value="settings.codeFontFamily"
-            @input="settings.setCodeFontFamily(($event.target as HTMLInputElement).value)"
-            class="settings__field"
+            :value="customCodeFontFamily"
+            @input="onCustomCodeFontInput(($event.target as HTMLInputElement).value)"
+            class="settings__field settings__field--sub"
           />
           <p class="setting-hint">{{ t('settings.codeFontFamilyHint') }}</p>
         </section>
@@ -1672,6 +1902,29 @@ function onSelectPdfFont(v: string) {
             step="0.05"
             :value="settings.paragraphSpacing ?? 0.9"
             @input="settings.setParagraphSpacing(+($event.target as HTMLInputElement).value)"
+          />
+        </section>
+
+        <section data-cat="basics" data-basics="typography">
+          <label>
+            {{ t('settings.letterSpacing') }}: {{ (settings.letterSpacing ?? 0.02).toFixed(2) }}em
+            <button
+              v-if="Math.abs((settings.letterSpacing ?? 0.02) - 0.02) > 0.001"
+              type="button"
+              class="link-button"
+              style="margin-left: 8px;"
+              @click="settings.resetLetterSpacing()"
+            >
+              {{ t('settings.globalZoomReset') }}
+            </button>
+          </label>
+          <input
+            type="range"
+            min="-0.02"
+            max="0.15"
+            step="0.01"
+            :value="settings.letterSpacing ?? 0.02"
+            @input="settings.setLetterSpacing(+($event.target as HTMLInputElement).value)"
           />
         </section>
 
@@ -1787,6 +2040,31 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="editor">
           <label>
+            <input type="checkbox" :checked="settings.showEditorMinimap" @change="settings.toggleEditorMinimap()" />
+            {{ isZhLocale ? '编辑器缩略图（Minimap）' : 'Editor minimap' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '在编辑区右侧显示全文缩略图，点击或拖动即可快速跳转，滚轮可直接滚动文档。默认桌面端开启。'
+              : 'Show a full-document overview on the right edge of the editor. Click or drag to jump, or scroll over it with the wheel. On by default on desktop.' }}
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>{{ isZhLocale ? '缩略图宽度' : 'Minimap width' }}: {{ settings.minimapWidth }}px</label>
+          <input
+            type="range"
+            min="48"
+            max="140"
+            step="4"
+            :value="settings.minimapWidth"
+            :disabled="!settings.showEditorMinimap && !settings.showPreviewMinimap"
+            @input="settings.setMinimapWidth(+($event.target as HTMLInputElement).value)"
+          />
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
             <input type="checkbox" :checked="settings.sourceLineNumbers" @change="settings.toggleSourceLineNumbers()" />
             {{ t('settings.sourceLineNumbers') }}
           </label>
@@ -1850,6 +2128,77 @@ function onSelectPdfFont(v: string) {
 
         <section data-cat="basics" data-basics="editor">
           <label>
+            <input
+              type="checkbox"
+              :checked="settings.tableToolbarFollowCell"
+              @change="settings.toggleTableToolbarFollowCell()"
+            />
+            {{ isZhLocale ? '表格工具栏跟随活动单元格' : 'Table toolbar follows the active cell' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '开启后，编辑表格时工具栏会悬浮在当前单元格上方（而不是固定在整个表格正上方），鼠标操作距离更短。默认关闭，避免快速移动时干扰写作。'
+              : 'When enabled, the floating table toolbar anchors to the cell you are editing instead of the center of the whole table, keeping it within easy mouse reach. Off by default so fast keyboard navigation stays calm.' }}
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
+              :checked="settings.chartClickToZoom"
+              @change="settings.toggleChartClickToZoom()"
+            />
+            {{ isZhLocale ? '点击图表弹出图片放大窗口' : 'Click a chart to open the zoom overlay' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '默认关闭：鼠标经过图表时不再显示放大图标，单击也不会弹出放大窗口。仍可右键图表选择「图片放大(Z)」或「复制为图片(G)」。开启后单击图表即可放大查看。'
+              : 'Off by default: hovering no longer shows a zoom icon and clicking a chart does not open the overlay. Use the chart right-click menu ("Zoom image" / "Copy as image") instead. Turn on to restore click-to-zoom.' }}
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
+              :checked="settings.punctuationAutoConvertOnType"
+              @change="settings.togglePunctuationAutoConvertOnType()"
+            />
+            {{ isZhLocale ? '输入时自动转换中英文标点' : 'Convert punctuation automatically while typing' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '默认关闭。开启后，在正文中打字输入标点会自动按下方目标风格转换，并自动跳过代码块、行内代码、数学公式、URL、小数与 Markdown 语法。'
+              : 'Off by default. When enabled, punctuation typed in prose is converted to the target style below while skipping code blocks, math, URLs, decimals, and Markdown syntax.' }}
+          </div>
+          <label style="margin-top:8px;">
+            <input
+              type="checkbox"
+              :checked="settings.punctuationAutoConvert"
+              @change="settings.togglePunctuationAutoConvert()"
+            />
+            {{ isZhLocale ? '粘贴时自动转换中英文标点' : 'Convert punctuation automatically when pasting' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '默认关闭。开启后，粘贴文本会自动转换为下方选择的标点风格（中文或英文）；也可选中文本后按 Ctrl+Alt+;（Mac 上 Cmd+Alt+;）手动转换。'
+              : 'Off by default. When enabled, pasted text is converted to the punctuation style selected below; you can also convert the selection manually with Ctrl+Alt+; (Cmd+Alt+; on macOS).' }}
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+            <span style="font-size:12px;">{{ isZhLocale ? '目标标点风格' : 'Target punctuation style' }}</span>
+            <select
+              :value="settings.punctuationTarget"
+              @change="settings.setPunctuationTarget(($event.target as HTMLSelectElement).value as 'zh' | 'en')"
+            >
+              <option value="zh">{{ isZhLocale ? '中文标点（，。；：？！""（）【】）' : 'Chinese punctuation' }}</option>
+              <option value="en">{{ isZhLocale ? '英文标点 (,.;:?!""()[])' : 'English punctuation' }}</option>
+            </select>
+          </div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
             <input type="checkbox" :checked="settings.collapseBlockSource" @change="settings.toggleCollapseBlockSource()" />
             {{ t('settings.collapseBlockSource') }}
           </label>
@@ -1869,7 +2218,7 @@ function onSelectPdfFont(v: string) {
               <span>{{ settings.language === 'zh' ? '自定义颜色' : 'Custom color' }}</span>
               <input
                 type="color"
-                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#f48fb1') : (settings.customActiveLineLight || '#f48fb1')"
+                :value="themeFamily(settings.theme) === 'dark' ? (settings.customActiveLineDark || '#e07b39') : (settings.customActiveLineLight || '#e07b39')"
                 style="width:22px;height:22px;padding:0;border:1px solid var(--border);border-radius:4px;cursor:pointer;background:transparent;"
                 @input="settings.setCustomThemeColors(themeFamily(settings.theme) === 'dark' ? { customActiveLineDark: ($event.target as HTMLInputElement).value } : { customActiveLineLight: ($event.target as HTMLInputElement).value })"
               />
@@ -1952,6 +2301,18 @@ function onSelectPdfFont(v: string) {
           <div class="hint">{{ t('settings.showPdfPageBreaksHint') }}</div>
         </section>
 
+        <section data-cat="basics" data-basics="preview">
+          <label>
+            <input type="checkbox" :checked="settings.showPreviewMinimap" @change="settings.togglePreviewMinimap()" />
+            {{ isZhLocale ? '预览/阅读缩略图（Minimap）' : 'Preview / reading minimap' }}
+          </label>
+          <div class="hint">
+            {{ isZhLocale
+              ? '在预览与阅读模式右侧显示文档块缩略图，点击或拖动即可跳转。默认关闭。'
+              : 'Show a block-level document overview on the right edge of Preview and Reading views. Click or drag to jump. Off by default.' }}
+          </div>
+        </section>
+
         <section data-cat="basics" data-basics="layout">
           <label>
             <input type="checkbox" :checked="settings.showOutline" @change="onToggleOutlineGlobal()" />
@@ -2032,6 +2393,19 @@ function onSelectPdfFont(v: string) {
             {{ t('settings.folding') }}
           </label>
           <p class="setting-hint">{{ t('settings.foldingHint') }}</p>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>
+            <input
+              type="checkbox"
+              :checked="settings.showPreviewHeadingFold"
+              :disabled="!settings.foldingEnabled"
+              @change="settings.togglePreviewHeadingFold()"
+            />
+            {{ t('settings.previewHeadingFold') }}
+          </label>
+          <p class="setting-hint">{{ t('settings.previewHeadingFoldHint') }}</p>
         </section>
 
         <section data-cat="basics" data-basics="editor">
@@ -2566,7 +2940,9 @@ function onSelectPdfFont(v: string) {
           </p>
         </section>
 
-        <section data-cat="integrations">
+        <PluginsV2Section v-if="!IS_APP_STORE_BUILD" />
+
+        <section data-cat="plugins">
           <h3 class="settings__group-title">
             {{ isZhLocale ? '轻量扩展与自定义脚本 (.solomd/plugins)' : 'User Extensions & Custom Scripts (.solomd/plugins)' }}
           </h3>
@@ -3270,43 +3646,61 @@ function onSelectPdfFont(v: string) {
           <p v-if="!keyGroups.length" class="setting-hint">{{ t('settings.keysNoMatch') }}</p>
           <div v-for="group in keyGroups" :key="group.key" class="kb-group">
             <h4 class="kb-group__title">{{ t('settings.keysCat' + group.key.charAt(0).toUpperCase() + group.key.slice(1)) }}</h4>
-            <div v-for="action in group.items" :key="action.id" class="kb-row">
-              <span class="kb-row__label">{{ actionLabel(action) }}</span>
-              <span class="kb-row__combos">
-                <template v-if="recordingAction === action.id">
-                  <kbd class="kb-chip kb-chip--recording">{{ t('settings.keysRecording') }}</kbd>
-                </template>
-                <template v-else-if="actionCombos(action).length">
-                  <kbd
-                    v-for="c in actionCombos(action)"
-                    :key="c"
-                    class="kb-chip"
-                    :class="{ 'kb-chip--intercepted': interceptedIds.has(action.id) }"
-                    :title="
-                      interceptedIds.has(action.id)
-                        ? t('settings.keysInterceptedBy', { source: interceptionFor(action)?.source || '' })
-                        : undefined
-                    "
-                  >{{ c }}<span v-if="interceptedIds.has(action.id)" class="kb-chip__warn">⚠</span></kbd>
-                </template>
-                <span v-else class="kb-row__unbound">{{ t('settings.keysUnbound') }}</span>
-              </span>
-              <span class="kb-row__actions">
-                <button
-                  class="kb-btn"
-                  :disabled="recordingAction !== null && recordingAction !== action.id"
-                  @click="recordingAction === action.id ? stopRecording() : startRecording(action.id)"
-                >{{ recordingAction === action.id ? t('settings.keysCancel') : t('settings.keysChange') }}</button>
-                <button class="kb-btn" @click="settings.setKeybinding(action.id, null)">{{ t('settings.keysUnbind') }}</button>
-                <button
-                  class="kb-btn"
-                  :disabled="!isCustomised(action)"
-                  @click="settings.setKeybinding(action.id, undefined)"
-                >{{ t('settings.keysReset') }}</button>
-              </span>
+            <div
+              v-for="action in group.items"
+              :key="action.id"
+              :data-kb-id="action.id"
+              class="kb-row-wrap"
+              :class="{ 'kb-row-wrap--flash': highlightedKeyId === action.id }"
+            >
+              <div class="kb-row">
+                <span class="kb-row__label">{{ actionLabel(action) }}</span>
+                <span class="kb-row__combos">
+                  <template v-if="recordingAction === action.id">
+                    <kbd class="kb-chip kb-chip--recording">{{ t('settings.keysRecording') }}</kbd>
+                  </template>
+                  <template v-else-if="actionCombos(action).length">
+                    <kbd
+                      v-for="c in actionCombos(action)"
+                      :key="c"
+                      class="kb-chip"
+                      :class="{ 'kb-chip--intercepted': interceptedIds.has(action.id) }"
+                      :title="
+                        interceptedIds.has(action.id)
+                          ? t('settings.keysInterceptedBy', { source: interceptionFor(action)?.source || '' })
+                          : undefined
+                      "
+                    >{{ c }}<span v-if="interceptedIds.has(action.id)" class="kb-chip__warn">⚠</span></kbd>
+                  </template>
+                  <span v-else class="kb-row__unbound">{{ t('settings.keysUnbound') }}</span>
+                </span>
+                <span class="kb-row__actions">
+                  <button
+                    class="kb-btn"
+                    :disabled="recordingAction !== null && recordingAction !== action.id"
+                    @click="recordingAction === action.id ? stopRecording() : startRecording(action.id)"
+                  >{{ recordingAction === action.id ? t('settings.keysCancel') : t('settings.keysChange') }}</button>
+                  <button class="kb-btn" @click="settings.setKeybinding(action.id, null); if (recordingAction === action.id) stopRecording()">{{ t('settings.keysUnbind') }}</button>
+                  <button
+                    class="kb-btn"
+                    :disabled="!isCustomised(action)"
+                    @click="resetKeybindingSafe(action)"
+                  >{{ t('settings.keysReset') }}</button>
+                </span>
+              </div>
+              <div v-if="recordingAction === action.id && recordError" class="kb-error-inline">
+                <span class="kb-error-inline__msg">{{ recordError }}</span>
+                <span v-if="recordConflict" class="kb-error-inline__actions">
+                  <button type="button" class="kb-btn kb-btn--primary" @click="replaceConflictingBinding">
+                    {{ isZhLocale ? '替换原绑定' : 'Replace' }}
+                  </button>
+                  <button type="button" class="kb-btn" @click="revealConflictingBinding">
+                    {{ isZhLocale ? '定位冲突项' : 'Reveal' }}
+                  </button>
+                </span>
+              </div>
             </div>
           </div>
-          <p v-if="recordError" class="kb-error">{{ recordError }}</p>
           <button class="kb-btn kb-btn--wide" @click="settings.resetKeybindings()">{{ t('settings.keysResetAll') }}</button>
         </section>
 
@@ -3356,6 +3750,17 @@ function onSelectPdfFont(v: string) {
               {{ lang === 'zh' ? '平铺目录（YYYY-MM-DD.md）' : 'Flat (YYYY-MM-DD.md)' }}
             </button>
           </div>
+          <div class="settings__preset-chips" style="margin-top: 8px;">
+            <button
+              type="button"
+              class="settings__preset-chip"
+              :disabled="organizingDaily"
+              @click="organizeDailyNotes"
+            >
+              {{ t('settings.dailyNotesOrganize') }}
+            </button>
+          </div>
+          <p class="setting-hint">{{ t('settings.dailyNotesOrganizeHint') }}</p>
         </section>
 
         <div data-cat="export"><CitationPickerSettings /></div>
@@ -3573,6 +3978,7 @@ function onSelectPdfFont(v: string) {
             <option value="liveEdit">{{ t('toolbar.viewLive') }}</option>
             <option value="split">{{ t('toolbar.viewSplit') }}</option>
             <option value="preview">{{ t('toolbar.viewPreview') }}</option>
+            <option value="mindmap">{{ t('toolbar.viewMindmap') }}</option>
             <option value="reading">{{ t('toolbar.viewReading') }}</option>
           </select>
           <p class="setting-hint">{{ t('settings.startupViewModeHint') }}</p>
@@ -3635,6 +4041,23 @@ function onSelectPdfFont(v: string) {
           </label>
           <div class="setting-hint">
             {{ t('settings.openLinkedFilesExternallyHint') }}
+          </div>
+        </section>
+
+        <section data-cat="advanced">
+          <label>{{ isZhLocale ? '设备 ID' : 'Device ID' }}</label>
+          <div class="settings__device-id-row">
+            <code class="settings__device-id">{{ settings.deviceId || '—' }}</code>
+            <button type="button" :disabled="!settings.deviceId" @click="copyDeviceId">
+              {{ isZhLocale ? '复制' : 'Copy' }}
+            </button>
+          </div>
+          <div class="setting-hint">
+            {{
+              isZhLocale
+                ? '用于同步日志排查与 ${deviceId} 片段变量，不包含个人信息。'
+                : 'Used for sync-log diagnostics and the ${deviceId} snippet variable. Contains no personal information.'
+            }}
           </div>
         </section>
 
@@ -3847,6 +4270,29 @@ function onSelectPdfFont(v: string) {
 }
 .kb-btn--wide:hover:not(:disabled) { background: var(--fill-2); }
 .kb-error { color: var(--danger); font-size: 12px; margin: 8px 0 0; }
+.kb-row-wrap { border-radius: 6px; transition: background 0.25s ease; }
+.kb-row-wrap--flash { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.kb-error-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg));
+  color: var(--danger);
+  font-size: 12px;
+}
+.kb-error-inline__actions { display: inline-flex; gap: 6px; }
+.kb-btn--primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.kb-btn--primary:hover:not(:disabled) { opacity: 0.9; color: #fff; }
 
 /* ── shell ───────────────────────────────────────────────────────────── */
 /* DsModal frame overrides live in the unscoped <style> block at the end of
@@ -3919,18 +4365,18 @@ function onSelectPdfFont(v: string) {
   height: 34px;
   min-height: 34px;
   padding: 0 10px;
-  background: color-mix(in srgb, #f59e0b 8%, var(--fill-1));
-  border: 1px solid color-mix(in srgb, #f59e0b 22%, var(--border, rgba(128, 128, 128, 0.16)));
+  background: color-mix(in srgb, var(--accent) 8%, var(--fill-1));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border, rgba(128, 128, 128, 0.16)));
   border-radius: 8px;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 .settings__nav-supporter:hover {
-  background: color-mix(in srgb, #f59e0b 14%, var(--fill-1));
-  border-color: color-mix(in srgb, #f59e0b 36%, var(--border, rgba(128, 128, 128, 0.25)));
+  background: color-mix(in srgb, var(--accent) 14%, var(--fill-1));
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border, rgba(128, 128, 128, 0.25)));
 }
 .settings__nav-supporter .settings__nav-supporter-icon {
-  color: #f43f5e;
+  color: var(--accent);
 }
 .settings__nav-supporter-pill {
   flex-shrink: 0;
@@ -3938,16 +4384,13 @@ function onSelectPdfFont(v: string) {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
-  color: #b45309;
-  background: color-mix(in srgb, #f59e0b 18%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
-}
-:root[data-theme="dark"] .settings__nav-supporter-pill {
-  color: #fbbf24;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .settings__nav-supporter--active {
-  background: color-mix(in srgb, #f59e0b 12%, var(--fill-1));
-  border-color: color-mix(in srgb, #f59e0b 35%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--fill-1));
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .settings__nav-version-row {
   display: flex;
@@ -4000,12 +4443,8 @@ function onSelectPdfFont(v: string) {
   margin: 12px 0;
   padding: 13px 16px;
   border-radius: 10px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #f59e0b 8%, var(--bg-elev, var(--fill-1))) 0%,
-    color-mix(in srgb, #f43f5e 6%, var(--bg-elev, var(--fill-1))) 100%
-  );
-  border: 1px solid color-mix(in srgb, #f59e0b 26%, var(--border, rgba(128, 128, 128, 0.18)));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev, var(--fill-1)));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border, rgba(128, 128, 128, 0.18)));
 }
 .settings__body[data-active-cat="basics"] > .settings__supporter-guide[data-cat="basics"] {
   display: flex;
@@ -4032,12 +4471,9 @@ function onSelectPdfFont(v: string) {
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 999px;
-  color: #b45309;
-  background: color-mix(in srgb, #f59e0b 18%, transparent);
-  border: 1px solid color-mix(in srgb, #f59e0b 32%, transparent);
-}
-:root[data-theme="dark"] .settings__supporter-guide-tag {
-  color: #fbbf24;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .settings__supporter-guide-desc {
   margin: 0;
@@ -4050,17 +4486,17 @@ function onSelectPdfFont(v: string) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 13px;
+  height: 34px;
+  padding: 0 14px;
   border-radius: 8px;
   font-family: inherit;
   font-size: 12.5px;
   font-weight: 600;
-  color: #fff !important;
-  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%) !important;
-  border: none !important;
-  box-shadow: 0 2px 6px rgba(225, 29, 72, 0.22);
-  cursor: pointer !important;
+  color: var(--accent-strong-fg);
+  background: var(--accent-strong);
+  border: none;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 25%, transparent);
+  cursor: pointer;
   transition: filter 0.15s ease, transform 0.12s ease;
 }
 .settings__supporter-guide-btn:hover {
@@ -4070,7 +4506,7 @@ function onSelectPdfFont(v: string) {
   transform: translateY(1px);
 }
 .settings__supporter-guide-heart {
-  color: #fff;
+  color: inherit;
   flex-shrink: 0;
 }
 @media (max-width: 640px) {
@@ -4176,6 +4612,7 @@ function onSelectPdfFont(v: string) {
 .settings__body[data-active-cat="writing"] > [data-cat="writing"],
 .settings__body[data-active-cat="sync"] > [data-cat="sync"],
 .settings__body[data-active-cat="integrations"] > [data-cat="integrations"],
+.settings__body[data-active-cat="plugins"] > [data-cat="plugins"],
 .settings__body[data-active-cat="export"] > [data-cat="export"],
 .settings__body[data-active-cat="keys"] > [data-cat="keys"],
 .settings__body[data-active-cat="advanced"] > [data-cat="advanced"] {
@@ -4185,6 +4622,7 @@ function onSelectPdfFont(v: string) {
 .settings__body[data-active-cat="writing"] > section[data-cat="writing"],
 .settings__body[data-active-cat="sync"] > section[data-cat="sync"],
 .settings__body[data-active-cat="integrations"] > section[data-cat="integrations"],
+.settings__body[data-active-cat="plugins"] > section[data-cat="plugins"],
 .settings__body[data-active-cat="export"] > section[data-cat="export"],
 .settings__body[data-active-cat="keys"] > section[data-cat="keys"],
 .settings__body[data-active-cat="advanced"] > section[data-cat="advanced"],
@@ -4899,21 +5337,44 @@ input[type='range']:disabled {
 .ds-modal.settings-modal .settings__body > div[data-cat] :is(h3, h4) {
   text-align: left;
 }
-.ds-modal.settings-modal .settings-modal__title-wrap {
+.ds-modal.settings-modal .settings__body > div[data-cat].settings__supporter-guide {
+  padding: 13px 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elev, var(--fill-1)));
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border, rgba(128, 128, 128, 0.18)));
+}
+.ds-modal.settings-modal .settings__body > div[data-cat] button.settings__supporter-guide-btn:not([class*='--link']):not([class*='close']) {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-strong-fg);
+  background: var(--accent-strong);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--accent) 25%, transparent);
+  cursor: pointer;
+}
+.ds-modal.settings-modal .settings__body > div[data-cat] button.settings__supporter-guide-btn:not([class*='--link']):not([class*='close']):hover:not(:disabled) {
+  background: var(--accent-strong);
+  filter: brightness(1.06);
+}
+.settings__device-id-row {
   display: flex;
-  align-items: baseline;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
-.ds-modal.settings-modal .settings-modal__device-id {
-  font-size: 11px;
-  font-weight: 400;
+.settings__device-id {
+  flex: 1 1 auto;
+  min-width: 0;
   font-family: var(--font-mono);
-  color: var(--text-3);
-  opacity: 0.72;
-  letter-spacing: 0.01em;
+  font-size: 12px;
+  color: var(--text-2);
   user-select: text;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ds-modal.settings-modal .settings__preset-chips {
   display: flex;

@@ -223,6 +223,54 @@ export function selectionBoxPx(el: HTMLTextAreaElement, text: string, from: numb
   }
 }
 
+/**
+ * Viewport client rects of each visual line fragment of `text[from, to)` inside
+ * `el`. Used to hit-test whether a pointer press genuinely lands on selected
+ * text (native drag-out) vs blank textarea padding/margin (cross-block drag).
+ */
+export function selectionClientRects(
+  el: HTMLTextAreaElement,
+  text: string,
+  from: number,
+  to: number,
+): Array<{ left: number; top: number; right: number; bottom: number; width: number; height: number }> {
+  const a = Math.max(0, Math.min(from, to, text.length));
+  const b = Math.max(a, Math.min(Math.max(from, to), text.length));
+  if (a === b) return [];
+  const elRect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const offsetX = elRect.left + el.clientLeft + parseFloat(cs.paddingLeft || '0') - el.scrollLeft;
+  const offsetY = elRect.top + el.clientTop + parseFloat(cs.paddingTop || '0') - el.scrollTop;
+  const mirror = createMirror(el);
+  try {
+    const before = document.createElement('span');
+    before.textContent = text.slice(0, a);
+    const mid = document.createElement('span');
+    mid.textContent = text.slice(a, b);
+    const after = document.createElement('span');
+    after.textContent = text.slice(b);
+    mirror.append(before, mid, after);
+    const base = mirror.getBoundingClientRect();
+    const out: Array<{ left: number; top: number; right: number; bottom: number; width: number; height: number }> = [];
+    for (const r of Array.from(mid.getClientRects())) {
+      if (r.width <= 0 || r.height <= 0) continue;
+      const left = offsetX + (r.left - base.left);
+      const top = offsetY + (r.top - base.top);
+      out.push({
+        left,
+        top,
+        right: left + r.width,
+        bottom: top + r.height,
+        width: r.width,
+        height: r.height,
+      });
+    }
+    return out;
+  } finally {
+    mirror.remove();
+  }
+}
+
 export interface CaretRowInfo {
   /** Caret is on the first *visual* row of the text. */
   firstRow: boolean;

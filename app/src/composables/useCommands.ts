@@ -102,9 +102,11 @@ export function useCommands(): Command[] {
     return true;
   }
 
-  /** Heading folding runs inside the editor component; the focused pane picks
-   *  the event up (same routing as find). */
-  function dispatchFold(action: 'toggle' | 'all' | 'none' | 'level', level?: number) {
+  /** Heading & code-block folding runs inside the focused pane (editor + preview). */
+  function dispatchFold(
+    action: 'toggle' | 'all' | 'none' | 'level' | 'codeBlocks' | 'unfoldCodeBlocks',
+    level?: number,
+  ) {
     window.dispatchEvent(
       new CustomEvent('solomd:fold', {
         detail: { action, level, paneId: tiles.focusedPaneId },
@@ -336,6 +338,8 @@ export function useCommands(): Command[] {
     { id: 'view.split', title: 'View: Split', run: () => settings.setViewMode('split') },
     { id: 'view.preview', title: 'View: Preview Only', run: () => settings.setViewMode('preview') },
     { id: 'view.togglePreview', title: 'View: Toggle Preview Mode', shortcut: kb('view.togglePreview'), run: () => settings.togglePreviewMode() },
+    { id: 'view.mindmap', title: 'View: Mindmap View', run: () => settings.setViewMode('mindmap') },
+    { id: 'view.toggleMindmap', title: 'View: Toggle Mindmap View', shortcut: kb('view.toggleMindmap'), run: () => settings.toggleMindmapMode() },
     { id: 'view.cycleView', title: 'View: Cycle Mode', shortcut: kb('view.cycleView'), run: () => settings.cycleViewMode() },
     { id: 'view.toggleLiveEdit', title: 'View: Toggle Live Edit / Edit Only', shortcut: kb('view.toggleLiveEdit'), run: () => settings.toggleLiveEditSource() },
     { id: 'view.toggleOutline', title: 'View: Toggle Outline', shortcut: kb('view.toggleOutline'), run: () => { const tabs = useTabsStore(); if (tabs.activeId) tabs.toggleOutline(tabs.activeId); } },
@@ -353,7 +357,7 @@ export function useCommands(): Command[] {
     },
     { id: 'view.toggleNeighborhood', title: 'View: Toggle Neighborhood Pane', hint: 'Per-note relationship explorer — frontmatter wikilink groups, inverse relationships, and backlinks; click to open, ⌘/Ctrl-click to pivot', run: () => settings.toggleNeighborhood() },
     { id: 'view.toggleTypesPanel', title: 'View: Toggle Types Pane', hint: 'Type-driven sidebar — notes with `type:<Name>` grouped into collapsible first-class sections (types-as-lenses)', run: () => settings.toggleTypesPanel() },
-    { id: 'type.create', title: 'Types: New Type…', hint: 'Create a type-definition note (`type: Type`) so its members get a first-class sidebar section', run: () => { settings.rightSidebarHidden = false; if (!settings.showTypesPanel) settings.toggleTypesPanel(); createTypeRequested.value = true; } },
+    { id: 'type.create', title: 'Types: New Type…', hint: 'Create a type-definition note (`type: Type`) so its members get a first-class sidebar section', run: () => { settings.rightSidebarHidden = false; if (!settings.showTypesPanel) { settings.toggleTypesPanel(); } else { settings.setActiveRightTab('types'); } createTypeRequested.value = true; } },
     { id: 'view.toggleHistoryPanel', title: 'View: Toggle History Pane', hint: 'Show / hide the per-note version history pane (does not disable Auto-Git)', run: () => settings.toggleHistoryPanel() },
     { id: 'view.toggleInspector', title: 'View: Toggle Properties Inspector', shortcut: kb('view.toggleInspector'), hint: 'Edit the active note’s YAML frontmatter as typed properties (text / number / date / status / tags / relation)', run: () => settings.toggleInspector() },
     { id: 'view.resetSidebarPanes', title: 'View: Reset Sidebar Pane Heights', hint: 'Clear stored per-pane heights so the right sidebar returns to even-share flex layout', run: () => settings.clearRightSidebarPaneHeights() },
@@ -407,7 +411,45 @@ export function useCommands(): Command[] {
       title: 'Search in Folder…',
       shortcut: kb('search.global'),
       hint: 'Search across all .md / .txt files in the open folder',
-      run: () => window.dispatchEvent(new CustomEvent('solomd:open-global-search')),
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-global-search', { detail: { showOnly: true } })),
+    },
+    {
+      id: 'editor.findNext',
+      title: 'Find Next',
+      shortcut: kb('editor.findNext'),
+      run: () => {
+        if (
+          (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+          tabs.activeTab?.language === 'markdown'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+          );
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+        );
+      },
+    },
+    {
+      id: 'editor.findPrev',
+      title: 'Find Previous',
+      shortcut: kb('editor.findPrev'),
+      run: () => {
+        if (
+          (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+          tabs.activeTab?.language === 'markdown'
+        ) {
+          window.dispatchEvent(
+            new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
+          );
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
+        );
+      },
     },
 
     {
@@ -576,6 +618,18 @@ export function useCommands(): Command[] {
           : `Keep headings H1–H${level} visible and fold everything under them`,
       run: () => dispatchFold('level', level),
     })),
+    {
+      id: 'fold.codeBlocks',
+      title: 'Fold: Collapse All Code Blocks',
+      hint: 'Collapse every fenced code block into a compact language + line-count summary',
+      run: () => dispatchFold('codeBlocks'),
+    },
+    {
+      id: 'fold.unfoldCodeBlocks',
+      title: 'Fold: Expand All Code Blocks',
+      hint: 'Expand all collapsed code blocks while preserving heading folds',
+      run: () => dispatchFold('unfoldCodeBlocks'),
+    },
 
     {
       id: 'editor.insertImage',
@@ -649,6 +703,13 @@ export function useCommands(): Command[] {
       shortcut: kb('editor.caseCycle'),
       run: () => window.dispatchEvent(new CustomEvent('solomd:transform-case', { detail: { mode: 'cycle' } })),
     },
+    {
+      id: 'editor.convertPunctuation',
+      title: 'Convert Punctuation of Selection',
+      hint: 'Convert selected text to the Chinese / English punctuation style configured in Settings',
+      shortcut: kb('editor.convertPunctuation'),
+      run: () => window.dispatchEvent(new CustomEvent('solomd:editor-command', { detail: { cmd: 'convertPunctuation' } })),
+    },
     // B4 — Typora-style selection and heading commands. Editor.vue applies
     // them on whichever of its three editors the active pane runs.
     ...(
@@ -696,6 +757,13 @@ export function useCommands(): Command[] {
       title: 'Image from URL…',
       hint: 'Insert a Markdown image link for an external image URL (image host / 图床)',
       run: () => window.dispatchEvent(new CustomEvent('solomd:open-image-url-dialog')),
+    },
+
+    {
+      id: 'editor.drawing',
+      title: 'Draw image…',
+      hint: 'Open a drawing canvas (freehand + rectangle / square / circle) and insert the result as an image',
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-drawing-dialog')),
     },
 
     {
@@ -799,6 +867,12 @@ export function useCommands(): Command[] {
       title: 'Clean Up Unused Images & Attachments…',
       hint: 'Scan attachment folders (_assets, *.assets, assets, attachments, images, custom) & loose images for unreferenced files — 清理未引用的图片与附件',
       run: () => window.dispatchEvent(new CustomEvent('solomd:open-unused-assets')),
+    },
+    {
+      id: 'publish.open',
+      title: 'Publish to Social / Blog…',
+      hint: 'Publish current note via installed plugins (CNBlogs, WeChat MP, Xiaohongshu, Toutiao, WordPress / Unzoo) — 一键发布到博客与社交平台',
+      run: () => window.dispatchEvent(new CustomEvent('solomd:open-publish-modal')),
     },
 
     {
@@ -946,6 +1020,8 @@ export function useCommands(): Command[] {
             triggerReason: '客户端手工执行同步上传',
           });
           clearSyncAuthIssue('webdav');
+          window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: ws.currentFolder } }));
+          window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(
             settings.language === 'zh'
               ? `WebDAV 上传完成（共上传 ${res.uploaded} 个文件）`
@@ -1060,6 +1136,7 @@ export function useCommands(): Command[] {
             triggerReason: '客户端手工执行同步上传',
           });
           clearSyncAuthIssue('cloud_api');
+          window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: ws.currentFolder } }));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
         } catch (e) {
@@ -1161,6 +1238,7 @@ export function useCommands(): Command[] {
             triggerReason: '客户端手工执行同步上传',
           });
           clearSyncAuthIssue('local_vault');
+          window.dispatchEvent(new CustomEvent('solomd:tree-order-synced', { detail: { workspace: ws.currentFolder } }));
           window.dispatchEvent(new CustomEvent('solomd:snapshot-saved'));
           toasts.success(res.message);
         } catch (e) {

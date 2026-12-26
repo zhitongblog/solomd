@@ -18,7 +18,7 @@
  * handles inline marker hiding.
  */
 
-import { RangeSetBuilder, StateField, StateEffect, Prec, EditorSelection, Transaction, EditorState } from '@codemirror/state';
+import { Annotation, RangeSetBuilder, StateField, StateEffect, Prec, EditorSelection, Transaction, EditorState } from '@codemirror/state';
 import yaml from 'js-yaml';
 import { keymap } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
@@ -26,6 +26,12 @@ import { SearchQuery, getSearchQuery, searchPanelOpen, setSearchQuery } from '@c
 import { syntaxTree } from '@codemirror/language';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { openImageOverlay } from './image-overlay';
+import {
+  copyDiagramSvgToClipboard,
+  findDiagramFenceRange,
+  openChartContextMenu,
+  openDiagramSourceDialog,
+} from './diagram-actions';
 import { frozenFieldDuringComposition, isImeSafeFlushTransaction } from './cm-ime-guard';
 import { applySearchMarksIn, clearSearchMarksIn, findPreviewHitsInText } from './preview-search-hits';
 import {
@@ -36,6 +42,24 @@ import {
 } from '@codemirror/view';
 
 export const setExternalSearchQueryEffect = StateEffect.define<string>();
+/** #879 — regex / case flags for the external search highlight. */
+export const setExternalSearchOptionsEffect = StateEffect.define<{
+  regex: boolean;
+  caseSensitive: boolean;
+}>();
+export const externalSearchOptionsField = StateField.define<{
+  regex: boolean;
+  caseSensitive: boolean;
+}>({
+  create: () => ({ regex: false, caseSensitive: false }),
+  update(value, tr) {
+    for (const e of tr.effects) {
+      if (e.is(setExternalSearchOptionsEffect)) return e.value;
+    }
+    if (tr.docChanged || searchPanelOpen(tr.state)) return { regex: false, caseSensitive: false };
+    return value;
+  },
+});
 
 // ---------------------------------------------------------------------------
 // #626 — Collapsible YAML Frontmatter Properties Widget for Live Edit.
@@ -243,6 +267,11 @@ class FrontmatterWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
@@ -275,10 +304,16 @@ export function externalSearchHighlightExtension() {
       update(update: ViewUpdate) {
         const prev = update.startState.field(externalSearchQueryField, false) ?? '';
         const next = update.state.field(externalSearchQueryField, false) ?? '';
+        const prevOpts = update.startState.field(externalSearchOptionsField, false);
+        const nextOpts = update.state.field(externalSearchOptionsField, false);
+        const optsChanged =
+          prevOpts?.regex !== nextOpts?.regex ||
+          prevOpts?.caseSensitive !== nextOpts?.caseSensitive;
         const prevPanel = searchPanelOpen(update.startState);
         const nextPanel = searchPanelOpen(update.state);
         if (
           prev !== next ||
+          optsChanged ||
           prevPanel !== nextPanel ||
           (next && (update.docChanged || update.selectionSet || update.viewportChanged))
         ) {
@@ -289,7 +324,22 @@ export function externalSearchHighlightExtension() {
         if (searchPanelOpen(view.state)) return Decoration.none;
         const ext = view.state.field(externalSearchQueryField, false) ?? '';
         if (!ext) return Decoration.none;
-        const sq = new SearchQuery({ search: ext });
+        const opts = view.state.field(externalSearchOptionsField, false) ?? {
+          regex: false,
+          caseSensitive: false,
+        };
+        if (opts.regex) {
+          try {
+            new RegExp(ext);
+          } catch {
+            return Decoration.none;
+          }
+        }
+        const sq = new SearchQuery({
+          search: ext,
+          regexp: opts.regex,
+          caseSensitive: opts.caseSensitive,
+        });
         if (!sq.valid) return Decoration.none;
         const builder = new RangeSetBuilder<Decoration>();
         const ranges = view.visibleRanges;
@@ -326,22 +376,27 @@ export function externalSearchHighlightExtension() {
     },
   ]);
 
-  return [externalSearchQueryField, Prec.low(highlighter), clearOnEscape];
+  return [externalSearchQueryField, externalSearchOptionsField, Prec.low(highlighter), clearOnEscape];
 }
 
 function activeEditorSearchSpec(
   state: EditorState,
-): { search: string; caseSensitive: boolean } | null {
+): { search: string; caseSensitive: boolean; regexp: boolean } | null {
   if (searchPanelOpen(state)) {
     const q = getSearchQuery(state);
     if (q.valid && q.search.trim()) {
-      return { search: q.search, caseSensitive: q.caseSensitive };
+      return { search: q.search, caseSensitive: q.caseSensitive, regexp: q.regexp };
     }
     return null;
   }
   const ext = state.field(externalSearchQueryField, false);
   if (ext && ext.trim()) {
-    return { search: ext.trim(), caseSensitive: false };
+    const opts = state.field(externalSearchOptionsField, false);
+    return {
+      search: ext.trim(),
+      caseSensitive: opts?.caseSensitive === true,
+      regexp: opts?.regex === true,
+    };
   }
   return null;
 }
@@ -379,7 +434,7 @@ const mermaidFoldState = StateField.define<ReadonlyMap<number, boolean>>({
           const oldPos = tr.startState.doc.line(oldLine).from;
           const newPos = tr.changes.mapPos(oldPos, 1);
           const newLine = tr.state.doc.lineAt(Math.min(newPos, tr.state.doc.length));
-          if (/^\s*(`{3,}|~{3,})\s*(mermaid|markmap|mm|excalidraw|plantuml|puml)\s*$/i.test(newLine.text)) {
+          if (/^\s*(`{3,}|~{3,})\s*(?:mermaid|markmap|mm|plantuml|puml|excalidraw(?:\b[^\n]*)?)\s*$/i.test(newLine.text)) {
             next.set(newLine.number, val);
           }
         }
@@ -459,6 +514,7 @@ import {
   applyCellEdit,
   applyCellEditAndAppendRow,
   cellText,
+  extractListTablePrefix,
   normalizeCellInput,
   stepCell,
   stepCellVertical,
@@ -473,14 +529,26 @@ import {
 } from './md-image-url';
 import { plantumlSvgUrl } from './plantuml';
 import { renderMarkmapSvg } from './markmap-render';
-import { renderExcalidrawSvg } from './excalidraw';
-import { bindMermaidInteractions, peekMermaidSvg, renderMermaidCached } from './mermaid-lazy';
+import { extractExcalidrawFenceId, renderExcalidrawSvg } from './excalidraw';
+import {
+  bindMermaidInteractions,
+  getMermaidRenderStyle,
+  peekMermaidSvg,
+  renderMermaidCached,
+  type MermaidRenderStyle,
+} from './mermaid-lazy';
 import { getKatex, onRenderDepsChange, renderDepsVersion } from './render-deps';
 import {
   parseTldrawFence,
   TLDRAW_DEFAULT_HEIGHT,
   type BoardThemeTokens,
 } from './tldraw-board';
+import { applyFormat, applyHighlightColor, applyTextColor, type FormatKind } from './md-format';
+import {
+  isEmptyClipboardEvent,
+  getPlainTextFromClipboardData,
+  readClipboardTextFallback,
+} from './cm-image-paste';
 
 // v4.3.0 issue #57a — live-render math + Mermaid blocks in the editor.
 // Mermaid is async; we render lazily into a counter-keyed cache so the
@@ -552,9 +620,22 @@ function hasUnescapedPipe(text: string): boolean {
   }
   return false;
 }
+const LIST_MARKER_PREFIX_RE = /^(\s*(?:[-+*]\s+|\d+[.)]\s+))/;
+
+function stripListPrefixIfTable(line: string): string {
+  const afterQuote = stripQuotePrefix(line);
+  const m = LIST_MARKER_PREFIX_RE.exec(afterQuote);
+  if (!m) return afterQuote;
+  const rest = afterQuote.slice(m[0].length);
+  if (rest.trimStart().startsWith('|') && hasUnescapedPipe(rest)) {
+    return rest;
+  }
+  return afterQuote;
+}
+
 function isPipeRow(line: string, expectedQuoteDepth?: number): boolean {
   if (expectedQuoteDepth !== undefined && quoteDepth(line) !== expectedQuoteDepth) return false;
-  const trimmed = stripQuotePrefix(line).trim();
+  const trimmed = stripListPrefixIfTable(line).trim();
   if (!trimmed || trimmed === '|') return false;
   if (/^(?:[-+*]\s|\d+[.)]\s|#{1,6}\s|```|~~~)/.test(trimmed)) return false;
   return hasUnescapedPipe(trimmed);
@@ -788,7 +869,9 @@ class ImageWidget extends WidgetType {
     if (cached && cached.w > 0 && cached.h > 0) {
       return Math.max(24, Math.round(cached.h * Math.min(1, 760 / cached.w)));
     }
-    return -1;
+    // #915 — Avoid returning -1 for uncached block images; a stable estimate
+    // reduces huge scroll jumps when lazy images enter the viewport.
+    return 220;
   }
 
   eq(other: ImageWidget): boolean {
@@ -877,6 +960,11 @@ class ImageWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
@@ -961,6 +1049,14 @@ export function findTableCellOffsetInLine(
 
 function dedentTableSource(source: string): string {
   const lines = source.split('\n');
+  // #911 — If line 0 starts with a list item marker (`- | a | b |`), strip the
+  // marker so the table parser sees the true columns without corrupting col 0.
+  if (lines.length > 0 && LIST_MARKER_PREFIX_RE.test(lines[0])) {
+    const m = LIST_MARKER_PREFIX_RE.exec(lines[0]);
+    if (m && lines[0].slice(m[0].length).trimStart().startsWith('|')) {
+      lines[0] = ' '.repeat(m[0].length) + lines[0].slice(m[0].length);
+    }
+  }
   let minIndent = Infinity;
   for (const line of lines) {
     if (!line.trim()) continue;
@@ -968,7 +1064,7 @@ function dedentTableSource(source: string): string {
     const indent = m ? m[0].length : 0;
     if (indent < minIndent) minIndent = indent;
   }
-  if (!Number.isFinite(minIndent) || minIndent <= 0) return source;
+  if (!Number.isFinite(minIndent) || minIndent <= 0) return lines.join('\n');
   return lines.map((line) => (line.length >= minIndent ? line.slice(minIndent) : line)).join('\n');
 }
 
@@ -1061,26 +1157,168 @@ function isCaretAtCellBoundary(cell: HTMLElement, boundary: 'start' | 'end'): bo
   return (testRange.toString() ?? '').length === 0;
 }
 
-function wrapCellSelectionWithMarkdown(cell: HTMLElement, marker: string): void {
+function unwrapEventElement(target: EventTarget | null): Element | null {
+  if (target instanceof Element) return target;
+  if (target instanceof Node) return target.parentElement;
+  return null;
+}
+
+function getCellTextSelectionOffsets(cell: HTMLElement): { text: string; from: number; to: number } | null {
   const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return;
+  if (!sel || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
-  if (!cell.contains(range.commonAncestorContainer)) return;
-  const selected = range.toString();
-  const replacement = `${marker}${selected}${marker}`;
-  range.deleteContents();
-  const textNode = document.createTextNode(replacement);
-  range.insertNode(textNode);
-  const nextRange = document.createRange();
-  if (selected.length > 0) {
-    nextRange.setStart(textNode, marker.length);
-    nextRange.setEnd(textNode, marker.length + selected.length);
-  } else {
-    nextRange.setStart(textNode, marker.length);
-    nextRange.collapse(true);
+  if (!cell.contains(range.commonAncestorContainer)) return null;
+  const text = cell.textContent ?? '';
+  const preRange = document.createRange();
+  preRange.selectNodeContents(cell);
+  preRange.setEnd(range.startContainer, range.startOffset);
+  const from = preRange.toString().length;
+  const to = from + range.toString().length;
+  return { text, from, to };
+}
+
+function setCellTextAndSelection(cell: HTMLElement, nextText: string, selFrom: number, selTo: number): void {
+  cell.textContent = nextText;
+  const sel = window.getSelection();
+  if (!sel) return;
+  let textNode = cell.firstChild;
+  if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
+    textNode = document.createTextNode(nextText);
+    cell.textContent = '';
+    cell.appendChild(textNode);
   }
+  const len = nextText.length;
+  const from = Math.max(0, Math.min(selFrom, len));
+  const to = Math.max(from, Math.min(selTo, len));
+  const nextRange = document.createRange();
+  nextRange.setStart(textNode, from);
+  nextRange.setEnd(textNode, to);
   sel.removeAllRanges();
   sel.addRange(nextRange);
+}
+
+const INLINE_TABLE_FORMATS: ReadonlySet<FormatKind> = new Set([
+  'bold',
+  'italic',
+  'strike',
+  'code',
+  'highlight',
+  'textColor',
+  'underline',
+  'link',
+]);
+
+/**
+ * #912 — Apply inline Markdown formatting (`bold`, `italic`, `strike`, `code`,
+ * `highlight`, `underline`, `link`) directly to the active DOM table cell so
+ * native menu accelerators (`CmdOrCtrl+B`), custom keybindings, and toolbar
+ * format buttons never jump to CodeMirror's stale selection outside the table.
+ * Block-level formats (`h1`..`h6`, `codeblock`, `quote`, lists) are swallowed
+ * cleanly as no-ops while inside a single-line table cell.
+ */
+export function applyFormatToActiveTableCell(
+  kind: FormatKind,
+  color?: string,
+  root?: HTMLElement | null,
+): boolean {
+  const session = getActiveTableCellSession(root);
+  if (!session) return false;
+  if (!INLINE_TABLE_FORMATS.has(kind)) return true;
+  const cell = session.cellEl;
+  const offsets = getCellTextSelectionOffsets(cell) ?? {
+    text: cell.textContent ?? '',
+    from: (cell.textContent ?? '').length,
+    to: (cell.textContent ?? '').length,
+  };
+  const edit =
+    kind === 'highlight' && color !== undefined
+      ? applyHighlightColor(offsets.text, offsets.from, offsets.to, color)
+      : kind === 'textColor' && color !== undefined
+        ? applyTextColor(offsets.text, offsets.from, offsets.to, color)
+        : applyFormat(offsets.text, offsets.from, offsets.to, kind);
+  const nextText = offsets.text.slice(0, edit.from) + edit.insert + offsets.text.slice(edit.to);
+  setCellTextAndSelection(cell, nextText, edit.selFrom, edit.selTo);
+  cell.focus();
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('solomd:table-cell-session'));
+  }
+  return true;
+}
+
+/**
+ * #913 — Execute context-menu / command clipboard actions directly inside the
+ * active DOM table cell instead of mutating CodeMirror's stale selection.
+ */
+export async function execClipboardActionInActiveTableCell(
+  action: 'selectAll' | 'copy' | 'cut' | 'paste',
+  readClipboard: () => Promise<string>,
+  writeClipboard: (text: string) => Promise<void>,
+  root?: HTMLElement | null,
+): Promise<boolean> {
+  const session = getActiveTableCellSession(root);
+  if (!session) return false;
+  const cell = session.cellEl;
+  if (action === 'selectAll') {
+    const sel = window.getSelection();
+    if (sel) {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    cell.focus();
+    return true;
+  }
+  const readOffsets = () =>
+    getCellTextSelectionOffsets(cell) ?? {
+      text: cell.textContent ?? '',
+      from: (cell.textContent ?? '').length,
+      to: (cell.textContent ?? '').length,
+    };
+  if (action === 'copy' || action === 'cut') {
+    const offsets = readOffsets();
+    if (offsets.to <= offsets.from) return true;
+    const selected = offsets.text.slice(offsets.from, offsets.to);
+    await writeClipboard(selected);
+    if (getActiveTableCellSession(root)?.cellEl !== cell) return true;
+    if (action === 'cut') {
+      const live = readOffsets();
+      if (live.to > live.from) {
+        const nextText = live.text.slice(0, live.from) + live.text.slice(live.to);
+        setCellTextAndSelection(cell, nextText, live.from, live.from);
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(new CustomEvent('solomd:table-cell-session'));
+        }
+      }
+    }
+    cell.focus();
+    return true;
+  }
+  if (action === 'paste') {
+    const raw = await readClipboard();
+    if (getActiveTableCellSession(root)?.cellEl !== cell) return true;
+    if (raw) {
+      const clean = normalizeCellInput(raw);
+      const live = readOffsets();
+      const nextText = live.text.slice(0, live.from) + clean + live.text.slice(live.to);
+      const pos = live.from + clean.length;
+      setCellTextAndSelection(cell, nextText, pos, pos);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('solomd:table-cell-session'));
+      }
+    }
+    cell.focus();
+    return true;
+  }
+  return false;
+}
+
+function wrapCellSelectionWithMarkdown(cell: HTMLElement, kind: FormatKind): void {
+  const offsets = getCellTextSelectionOffsets(cell);
+  if (!offsets) return;
+  const edit = applyFormat(offsets.text, offsets.from, offsets.to, kind);
+  const nextText = offsets.text.slice(0, edit.from) + edit.insert + offsets.text.slice(edit.to);
+  setCellTextAndSelection(cell, nextText, edit.selFrom, edit.selTo);
 }
 
 /**
@@ -1120,7 +1358,7 @@ export function bindDomTableCellEditor(
     listenerCleanups.push(() => wrap.removeEventListener(type, listener as EventListener, capture));
   };
 
-  const model = () => parseTable(adapter.source) ?? null;
+  const model = () => parseTable(extractListTablePrefix(adapter.source).cleanSource) ?? null;
 
   const getCurrentModel = (): TableModel | null => {
     const m = model();
@@ -1542,21 +1780,21 @@ export function bindDomTableCellEditor(
         if (lower === 'b' && !ev.shiftKey) {
           ev.preventDefault();
           ev.stopPropagation();
-          wrapCellSelectionWithMarkdown(active.cell, '**');
+          wrapCellSelectionWithMarkdown(active.cell, 'bold');
           notifySession();
           return;
         }
         if (lower === 'i' && !ev.shiftKey) {
           ev.preventDefault();
           ev.stopPropagation();
-          wrapCellSelectionWithMarkdown(active.cell, '*');
+          wrapCellSelectionWithMarkdown(active.cell, 'italic');
           notifySession();
           return;
         }
         if (lower === 'e' && !ev.shiftKey) {
           ev.preventDefault();
           ev.stopPropagation();
-          wrapCellSelectionWithMarkdown(active.cell, '`');
+          wrapCellSelectionWithMarkdown(active.cell, 'code');
           notifySession();
           return;
         }
@@ -1671,13 +1909,44 @@ export function bindDomTableCellEditor(
     'compositionstart',
     'compositionupdate',
     'compositionend',
-    'paste',
+    'copy',
     'cut',
   ] as const) {
     onWrap(evName, (ev: Event) => {
       if (active) ev.stopPropagation();
     });
   }
+  // #913 — Stop paste bubbling out of an active table cell, and handle Linux
+  // Wayland/WebKitGTK empty clipboardData offers via the OS clipboard fallback.
+  onWrap('paste', (ev: ClipboardEvent) => {
+    if (!active) return;
+    ev.stopPropagation();
+    const cd = ev.clipboardData;
+    const plain = getPlainTextFromClipboardData(cd);
+    if (!isEmptyClipboardEvent(cd) && cd?.getData?.('text/plain')) {
+      return;
+    }
+    ev.preventDefault();
+    const cell = active.cell;
+    const insertPlain = (raw: string) => {
+      if (!raw || !cell.isConnected || active?.cell !== cell) return;
+      const clean = normalizeCellInput(raw);
+      const offsets = getCellTextSelectionOffsets(cell) ?? {
+        text: cell.textContent ?? '',
+        from: (cell.textContent ?? '').length,
+        to: (cell.textContent ?? '').length,
+      };
+      const nextText = offsets.text.slice(0, offsets.from) + clean + offsets.text.slice(offsets.to);
+      const pos = offsets.from + clean.length;
+      setCellTextAndSelection(cell, nextText, pos, pos);
+      notifySession();
+    };
+    if (plain) {
+      insertPlain(plain);
+      return;
+    }
+    void readClipboardTextFallback().then(insertPlain);
+  });
 
   onWrap('focusout', (ev: FocusEvent) => {
     const next = ev.relatedTarget as Node | null;
@@ -1729,7 +1998,10 @@ function syncTableWidgetSearchMarks(wrap: HTMLElement, state: EditorState): HTML
     clearSearchMarksIn(wrap);
     return null;
   }
-  const marks = applySearchMarksIn(wrap, spec.search, { caseSensitive: spec.caseSensitive });
+  const marks = applySearchMarksIn(wrap, spec.search, {
+    caseSensitive: spec.caseSensitive,
+    regex: spec.regexp,
+  });
   if (marks.length === 0) return null;
   const from = Number(wrap.dataset.tableFrom ?? -1);
   const to = Number(wrap.dataset.tableTo ?? -1);
@@ -1765,7 +2037,13 @@ function syncTableWidgetSearchMarks(wrap: HTMLElement, state: EditorState): HTML
         const beforeInCell = beforeInLine.slice(lastPipe + 1);
         const ord = Math.min(
           cellMarks.length - 1,
-          findPreviewHitsInText(beforeInCell, spec.search, Infinity, spec.caseSensitive).hits.length,
+          findPreviewHitsInText(
+            beforeInCell,
+            spec.search,
+            Infinity,
+            spec.caseSensitive,
+            spec.regexp,
+          ).hits.length,
         );
         const chosen = cellMarks[ord] ?? cellMarks[0];
         chosen.classList.add('ps-mark--current');
@@ -1993,6 +2271,11 @@ class TableWidget extends WidgetType {
     }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
@@ -2047,10 +2330,10 @@ class TableWidget extends WidgetType {
 
   ignoreEvent(event: Event): boolean {
     if (event.type === 'selectionchange') return true;
-    const target = event.target as Element | null;
+    const target = unwrapEventElement(event.target);
     if (target?.closest?.('a')) return false;
     // When any table cell is actively being edited, ignore all typing/input/IME
-    // events so CodeMirror never intercepts keystrokes intended for the cell.
+    // and clipboard events so CodeMirror never intercepts them on its stale selection.
     if (
       activeTableCellSession &&
       (event.type === 'beforeinput' ||
@@ -2061,6 +2344,7 @@ class TableWidget extends WidgetType {
         event.type === 'compositionstart' ||
         event.type === 'compositionupdate' ||
         event.type === 'compositionend' ||
+        event.type === 'copy' ||
         event.type === 'paste' ||
         event.type === 'cut')
     ) {
@@ -2122,7 +2406,8 @@ class HtmlBlockWidget extends WidgetType {
   }
 
   get estimatedHeight(): number {
-    return getRememberedWidgetHeight(this.heightKey);
+    const remembered = getRememberedWidgetHeight(this.heightKey);
+    return remembered > 0 ? remembered : 120;
   }
 
   eq(other: HtmlBlockWidget): boolean {
@@ -2157,6 +2442,11 @@ class HtmlBlockWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
@@ -2266,7 +2556,8 @@ class TocBlockWidget extends WidgetType {
         const pos = view.state.doc.line(targetLine).from;
         view.dispatch({
           selection: { anchor: pos },
-          scrollIntoView: true,
+          // #861 — put the heading near the top instead of the window bottom.
+          effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 8 }),
         });
         view.focus();
       });
@@ -2281,6 +2572,11 @@ class TocBlockWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
@@ -2322,6 +2618,37 @@ function formatEmbedNotice(status: ResolvedNoteEmbed['status'], display: string)
   return `未找到嵌入笔记：${display}`;
 }
 
+const embedEditSourceAnnotation = Annotation.define<boolean>();
+let activeNoteEmbedPointerCount = 0;
+const noteEmbedCleanupFns = new WeakMap<HTMLElement, () => void>();
+
+function isDomSelectionInsideNoteEmbed(): boolean {
+  if (typeof document === 'undefined' || typeof document.getSelection !== 'function') {
+    return false;
+  }
+  const sel = document.getSelection();
+  if (!sel) return false;
+  const checkNode = (n: Node | null): boolean => {
+    const el = n instanceof Element ? n : n?.parentElement;
+    return Boolean(el?.closest('.cm-live-block--note-embed'));
+  };
+  return checkNode(sel.anchorNode) || checkNode(sel.focusNode);
+}
+
+function noteEmbedLineHasWidget(state: EditorState, field: StateField<DecorationSet>, pos: number): boolean {
+  const deco = state.field(field, false);
+  if (!deco) return false;
+  const line = state.doc.lineAt(Math.max(0, Math.min(pos, state.doc.length)));
+  let found = false;
+  deco.between(line.from, line.to, (_f, _t, d) => {
+    if ((d.spec as { widget?: unknown }).widget instanceof NoteEmbedWidget) {
+      found = true;
+      return false;
+    }
+  });
+  return found;
+}
+
 class NoteEmbedWidget extends WidgetType {
   private readonly deps = renderDepsVersion();
   private readonly raw: string;
@@ -2361,6 +2688,39 @@ class NoteEmbedWidget extends WidgetType {
     const card = document.createElement('div');
     card.className = 'cm-live-block cm-live-block--note-embed md-note-embed-card';
     card.contentEditable = 'false';
+    card.style.userSelect = 'text';
+    card.style.webkitUserSelect = 'text';
+
+    // #960 — Let users drag-select and copy arbitrary text inside the rendered
+    // embed card without CodeMirror stealing mousedown or collapsing to `![[...]]`.
+    let activeRelease: (() => void) | null = null;
+    const onCardPointerDown = (e: PointerEvent) => {
+      e.stopPropagation();
+      if (e.button !== 0) return;
+      if (activeRelease) activeRelease();
+      activeNoteEmbedPointerCount += 1;
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        activeNoteEmbedPointerCount = Math.max(0, activeNoteEmbedPointerCount - 1);
+        window.removeEventListener('pointerup', release);
+        window.removeEventListener('pointercancel', release);
+        window.removeEventListener('blur', release);
+        if (activeRelease === release) activeRelease = null;
+      };
+      activeRelease = release;
+      window.addEventListener('pointerup', release);
+      window.addEventListener('pointercancel', release);
+      window.addEventListener('blur', release);
+    };
+    card.addEventListener('pointerdown', onCardPointerDown);
+    card.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+    });
+    noteEmbedCleanupFns.set(card, () => {
+      if (activeRelease) activeRelease();
+    });
 
     const header = document.createElement('div');
     header.className = 'md-note-embed-card__header';
@@ -2387,10 +2747,84 @@ class NoteEmbedWidget extends WidgetType {
       }
     });
     header.appendChild(titleLink);
+
+    // #939 — Header actions: copy embedded block content directly in place,
+    // or explicitly jump into the raw `![[...]]` source line when desired.
+    const isZh = typeof document !== 'undefined' && document.documentElement.lang?.toLowerCase().startsWith('zh');
+    const copyLabel = isZh ? '复制' : 'Copy';
+    const copiedLabel = isZh ? '已复制 ✓' : 'Copied ✓';
+    const sourceLabel = isZh ? '源码' : 'Source';
+    let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const actions = document.createElement('span');
+    actions.className = 'md-note-embed-card__actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'md-note-embed-card__action';
+    copyBtn.textContent = copyLabel;
+    copyBtn.title = isZh ? '复制嵌入块内容' : 'Copy embedded content';
+    copyBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    copyBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = (body.innerText || body.textContent || '').trim();
+      if (!text) return;
+      void navigator.clipboard?.writeText(text).then(
+        () => {
+          copyBtn.textContent = copiedLabel;
+          if (copyResetTimer !== null) clearTimeout(copyResetTimer);
+          copyResetTimer = setTimeout(() => {
+            copyResetTimer = null;
+            if (copyBtn.isConnected) copyBtn.textContent = copyLabel;
+          }, 1400);
+        },
+        () => {
+          /* ignore clipboard errors */
+        },
+      );
+    });
+    actions.appendChild(copyBtn);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'md-note-embed-card__action';
+    editBtn.textContent = sourceLabel;
+    editBtn.title = isZh ? '编辑嵌入源码' : 'Edit embed source';
+    editBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    editBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        const pos = view.posAtDOM(card);
+        if (typeof pos === 'number' && pos >= 0 && pos <= view.state.doc.length) {
+          view.dispatch({
+            selection: { anchor: pos },
+            effects: EditorView.scrollIntoView(pos, { y: 'center' }),
+            annotations: embedEditSourceAnnotation.of(true),
+          });
+          view.focus();
+        }
+      } catch {
+        /* ignore if detached */
+      }
+    });
+    actions.appendChild(editBtn);
+
+    header.appendChild(actions);
     card.appendChild(header);
 
     const body = document.createElement('div');
     body.className = 'md-note-embed-card__body';
+    body.style.userSelect = 'text';
+    body.style.webkitUserSelect = 'text';
+    body.style.cursor = 'text';
     card.appendChild(body);
 
     let resolvedSourcePath: string | null = this.filePath ?? null;
@@ -2487,13 +2921,38 @@ class NoteEmbedWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(event: Event): boolean {
-    if (event.type === 'contextmenu') return true;
+    // #939 / #960 — Keep clicks, drag-selections, and clipboard copy inside the
+    // rendered embed card self-contained so CodeMirror never steals focus,
+    // collapses the card back into raw `![[...]]`, or jumps the viewport.
+    if (
+      event.type === 'mousedown' ||
+      event.type === 'mouseup' ||
+      event.type === 'mousemove' ||
+      event.type === 'click' ||
+      event.type === 'dblclick' ||
+      event.type === 'pointerdown' ||
+      event.type === 'pointermove' ||
+      event.type === 'pointerup' ||
+      event.type === 'pointercancel' ||
+      event.type === 'selectstart' ||
+      event.type === 'selectionchange' ||
+      event.type === 'dragstart' ||
+      event.type === 'contextmenu' ||
+      event.type === 'copy'
+    ) {
+      return true;
+    }
     if (event instanceof MouseEvent && event.button === 2) return true;
-    return event.target instanceof Element && event.target.closest('a') !== null;
+    return event.target instanceof Element && event.target.closest('a, button') !== null;
   }
 }
 
@@ -2556,6 +3015,11 @@ class MathWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
@@ -2571,37 +3035,40 @@ class MathWidget extends WidgetType {
 class InlineMathWidget extends WidgetType {
   private readonly deps = renderDepsVersion();
   private readonly tex: string;
+  private readonly displayMode: boolean;
 
-  constructor(tex: string) {
+  constructor(tex: string, displayMode = false) {
     super();
     this.tex = tex;
+    this.displayMode = displayMode;
   }
 
   eq(other: InlineMathWidget): boolean {
-    return other.tex === this.tex && other.deps === this.deps;
+    return (
+      other.tex === this.tex &&
+      other.displayMode === this.displayMode &&
+      other.deps === this.deps
+    );
   }
 
   toDOM(): HTMLElement {
     const span = document.createElement('span');
     span.className = 'cm-live-inline-math';
-    // Isolate KaTeX MathML / aria-hidden subtree from CodeMirror's contentEditable
-    // selection engine so caret placement never gets trapped inside an inline formula.
     span.contentEditable = 'false';
-    // KaTeX still loading (render-deps.ts): show the source, which is what
-    // the line reads without the widget; the load triggers a rebuild.
     const katex = getKatex();
     if (!katex) {
-      span.textContent = `$${this.tex}$`;
+      span.textContent = this.displayMode ? `\\[${this.tex}\\]` : `$${this.tex}$`;
       return span;
     }
     try {
       span.innerHTML = katex.renderToString(this.tex, {
         throwOnError: false,
-        displayMode: false,
+        strict: 'ignore',
+        displayMode: this.displayMode,
       });
     } catch {
       span.classList.add('cm-live-inline-math--broken');
-      span.textContent = `$${this.tex}$`;
+      span.textContent = this.displayMode ? `\\[${this.tex}\\]` : `$${this.tex}$`;
     }
     return span;
   }
@@ -2611,19 +3078,11 @@ class InlineMathWidget extends WidgetType {
   }
 }
 
-// Detect inline math `$…$` spans within a single line. Offsets are relative
-// to the line start. Guards against the common false positives so prose isn't
-// mangled:
-//   - `$$` block-math delimiters are skipped (handled as block widgets).
-//   - `$` inside inline code spans (`` `…$…` ``) is ignored.
-//   - escaped `\$` neither opens nor closes.
-//   - currency like `$5` / `$5 and $10`: an opening `$` can't be followed by
-//     whitespace, and a closing `$` followed by a digit is rejected.
-//   - empty or space-padded content (`$ $`, `$x $`) is rejected.
-export function inlineMathSpans(text: string): Array<{ start: number; end: number; tex: string }> {
-  const spans: Array<{ start: number; end: number; tex: string }> = [];
+export function inlineMathSpans(
+  text: string,
+): Array<{ start: number; end: number; tex: string; display?: boolean }> {
+  const spans: Array<{ start: number; end: number; tex: string; display?: boolean }> = [];
   const n = text.length;
-  // Mask out inline-code spans (matched backtick runs of equal length).
   const code = new Array<boolean>(n).fill(false);
   for (let p = 0; p < n; ) {
     if (text[p] === '`') {
@@ -2646,13 +3105,13 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
   let i = 0;
   while (i < n) {
     if (code[i]) { i++; continue; }
-    // #433 — LaTeX `\( ... \)` and inline `\[ ... \]` delimiters (DeepSeek / ChatGPT).
     if (
       text[i] === '\\' &&
       (i === 0 || text[i - 1] !== '\\') &&
       (text[i + 1] === '(' || text[i + 1] === '[')
     ) {
-      const closeChar = text[i + 1] === '[' ? ']' : ')';
+      const isDisplay = text[i + 1] === '[';
+      const closeChar = isDisplay ? ']' : ')';
       let j = i + 2;
       let close = -1;
       while (j < n - 1) {
@@ -2667,7 +3126,7 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
       if (close >= 0) {
         const content = text.slice(i + 2, close).trim();
         if (content) {
-          spans.push({ start: i, end: close + 2, tex: content });
+          spans.push({ start: i, end: close + 2, tex: content, ...(isDisplay ? { display: true } : {}) });
           i = close + 2;
           continue;
         }
@@ -2676,9 +3135,9 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
       continue;
     }
     if (text[i] !== '$') { i++; continue; }
-    if (i > 0 && text[i - 1] === '\\') { i++; continue; }          // escaped \$
-    if (text[i + 1] === '$') { i += 2; continue; }                  // $$ block delimiter
-    if (i + 1 >= n || /\s/.test(text[i + 1])) { i++; continue; }    // opening must hug content
+    if (i > 0 && text[i - 1] === '\\') { i++; continue; }
+    if (text[i + 1] === '$') { i += 2; continue; }
+    if (i + 1 >= n) { i++; continue; }
     let j = i + 1;
     let close = -1;
     while (j < n) {
@@ -2688,9 +3147,24 @@ export function inlineMathSpans(text: string): Array<{ start: number; end: numbe
     }
     if (close < 0) { i++; continue; }
     const content = text.slice(i + 1, close);
-    if (!content.trim() || /\s$/.test(content)) { i = close + 1; continue; }   // empty / space-padded
-    if (close + 1 < n && /\d/.test(text[close + 1])) { i = close + 1; continue; } // currency $5
-    spans.push({ start: i, end: close + 1, tex: content });
+    const trimmed = content.trim();
+    if (!trimmed) { i = close + 1; continue; }
+    const startsWithSpace = /^\s/.test(content);
+    const endsWithSpace = /\s$/.test(content);
+    // Allow space-padded math like `$ (x,y)$` or `$A=\{x \}$` ONLY when it
+    // looks like compact LaTeX/math (not multi-word English prose containing
+    // `$HOME/bin and $PATH/lib` or `Use $ (USD) or $ (EUR)`).
+    if (startsWithSpace || endsWithSpace) {
+      const looksLikeProse = /\b[a-zA-Z]{2,}\s+[a-zA-Z]{2,}\b/.test(trimmed);
+      const hasStrongMath =
+        /\\[a-zA-Z]+|[=^_{}]/.test(trimmed) || /^\([^()\s]+,[^()\s]+\)$/.test(trimmed);
+      if (looksLikeProse || !hasStrongMath) {
+        i++;
+        continue;
+      }
+    }
+    if (close + 1 < n && /\d/.test(text[close + 1])) { i = close + 1; continue; }
+    spans.push({ start: i, end: close + 1, tex: trimmed });
     i = close + 1;
   }
   return spans;
@@ -2841,10 +3315,10 @@ class TableFoldToggleWidget extends WidgetType {
   }
 }
 
-function openMermaidZoomOverlay(wrap: HTMLElement): void {
+function openMermaidZoomOverlay(wrap: HTMLElement, zhOverride?: boolean): void {
   const svg = wrap.querySelector('svg');
   if (!svg) return;
-  const zh = typeof document !== 'undefined' && document.documentElement.lang?.startsWith('zh');
+  const zh = zhOverride ?? (typeof document !== 'undefined' && document.documentElement.lang?.startsWith('zh'));
   openImageOverlay({
     source: svg,
     strings: {
@@ -2858,24 +3332,105 @@ function openMermaidZoomOverlay(wrap: HTMLElement): void {
   });
 }
 
+// #889 / #886 — shared chart interactions for live-editor diagram widgets:
+// setting-gated click-to-zoom plus a right-click menu (zoom / copy / edit).
+function chartWidgetZh(opts?: BlockOptions): boolean {
+  const locale =
+    opts?.getBoardTheme?.().locale ||
+    (typeof document !== 'undefined' ? document.documentElement.lang : '') ||
+    'en';
+  return locale.toLowerCase().startsWith('zh');
+}
+
+function chartClickToZoomEnabled(opts?: BlockOptions): boolean {
+  return opts?.chartClickToZoom?.() === true;
+}
+
+function openChartSourceEditor(wrap: HTMLElement, source: string, zh: boolean): void {
+  openDiagramSourceDialog({
+    source,
+    zh,
+    onSave: (next) => {
+      const view = EditorView.findFromDOM(wrap);
+      if (!view) return;
+      const current = view.state.doc.toString();
+      const range = findDiagramFenceRange(current, source);
+      if (!range) return;
+      view.dispatch({
+        changes: { from: range.bodyFrom, to: range.bodyTo, insert: next },
+      });
+    },
+  });
+}
+
+function bindChartWidgetInteractions(
+  wrap: HTMLElement,
+  source: string,
+  opts: BlockOptions | undefined,
+  zoom: () => void,
+  filePath?: string,
+  onEditMindmap?: () => void,
+): void {
+  wrap.addEventListener('mousedown', (ev) => {
+    if ((ev.target as Element | null)?.closest?.('a, button')) return;
+    if (ev.button === 0 || ev.button === 2) {
+      // #901 — Prevent both left and right mousedown from moving the native
+      // DOM caret into the fenced body (which otherwise expanded the code and
+      // made the diagram jump away before the right-click menu could open).
+      ev.preventDefault();
+      ev.stopPropagation();
+    }
+  });
+  wrap.addEventListener('click', (ev) => {
+    const anchor = (ev.target as Element | null)?.closest?.('a');
+    if (anchor) {
+      openRenderedLink(anchor, ev, filePath);
+      return;
+    }
+    if ((ev.target as Element | null)?.closest?.('button')) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (chartClickToZoomEnabled(opts)) zoom();
+  });
+  wrap.addEventListener('contextmenu', (ev) => {
+    if ((ev.target as Element | null)?.closest?.('a')) return;
+    const svg = wrap.querySelector('svg');
+    const zh = chartWidgetZh(opts);
+    openChartContextMenu(ev, {
+      zh,
+      hasSvg: !!svg,
+      onZoom: zoom,
+      onCopy: () => {
+        if (svg) void copyDiagramSvgToClipboard(svg, zh);
+      },
+      onEdit: () => openChartSourceEditor(wrap, source, zh),
+      ...(onEditMindmap ? { onEditMindmap } : {}),
+    });
+  });
+}
+
 class MermaidWidget extends WidgetType {
   /** Whether the cache held a finished result when this widget was built. */
   private readonly settled: boolean;
   private readonly source: string;
   private readonly theme: MermaidTheme;
+  private readonly style: MermaidRenderStyle;
   private readonly filePath?: string;
+  private readonly chartOpts?: BlockOptions;
 
-  constructor(source: string, theme: MermaidTheme, filePath?: string) {
+  constructor(source: string, theme: MermaidTheme, filePath?: string, chartOpts?: BlockOptions) {
     super();
     this.source = source;
     this.theme = theme;
+    this.style = getMermaidRenderStyle();
     this.filePath = filePath;
-    const cached = peekMermaidSvg(theme, source);
+    this.chartOpts = chartOpts;
+    const cached = peekMermaidSvg(theme, source, this.style);
     this.settled = !!(cached && (cached.svg || cached.error));
   }
 
   private get heightKey(): string {
-    return `mermaid:${this.theme}:${fastWidgetHash(this.source)}`;
+    return `mermaid:${this.style}:${this.theme}:${fastWidgetHash(this.source)}`;
   }
 
   get estimatedHeight(): number {
@@ -2884,12 +3439,11 @@ class MermaidWidget extends WidgetType {
   }
 
   eq(other: MermaidWidget): boolean {
-    // A theme change must remount the widget with the other theme's SVG. So
-    // must the render finishing: if the placeholder and the finished widget
-    // compared equal, CodeMirror would keep the "Rendering…" DOM.
+    // 主题或 Mermaid 风格切换时必须重建 widget，防止 CodeMirror 误复用旧风格 DOM
     return (
       other.source === this.source &&
       other.theme === this.theme &&
+      other.style === this.style &&
       other.filePath === this.filePath &&
       other.settled === this.settled
     );
@@ -2898,46 +3452,37 @@ class MermaidWidget extends WidgetType {
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid';
-    const cached = peekMermaidSvg(this.theme, this.source);
+    const clickZoom = chartClickToZoomEnabled(this.chartOpts);
+    if (clickZoom) wrap.classList.add('cm-live-block--chart-zoomable');
+    const cached = peekMermaidSvg(this.theme, this.source, this.style);
     if (cached?.svg) {
       wrap.innerHTML = cached.svg;
       bindMermaidInteractions(wrap, cached.bindFunctions);
-      const zoomBtn = document.createElement('button');
-      zoomBtn.type = 'button';
-      zoomBtn.className = 'cm-mermaid-zoom-btn';
-      zoomBtn.title = '放大查看 / Zoom';
-      zoomBtn.setAttribute('aria-label', 'Zoom diagram');
-      zoomBtn.textContent = '⤢';
-      zoomBtn.addEventListener('mousedown', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-      });
-      zoomBtn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        openMermaidZoomOverlay(wrap);
-      });
-      wrap.appendChild(zoomBtn);
-      wrap.addEventListener('mousedown', (ev) => {
-        if ((ev.target as Element | null)?.closest?.('a, button')) return;
-        // Prevent CodeMirror from moving the caret into the fenced body on click
-        // (unfolding is handled by the `+` / `−` button on the opening fence line).
-        if (ev.button === 0) {
+      if (clickZoom) {
+        const zoomBtn = document.createElement('button');
+        zoomBtn.type = 'button';
+        zoomBtn.className = 'cm-mermaid-zoom-btn';
+        zoomBtn.title = '放大查看 / Zoom';
+        zoomBtn.setAttribute('aria-label', 'Zoom diagram');
+        zoomBtn.textContent = '⤢';
+        zoomBtn.addEventListener('mousedown', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-        }
-      });
-      wrap.addEventListener('click', (ev) => {
-        const anchor = (ev.target as Element | null)?.closest?.('a');
-        if (anchor) {
-          openRenderedLink(anchor, ev, this.filePath);
-          return;
-        }
-        if ((ev.target as Element | null)?.closest?.('button')) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-        openMermaidZoomOverlay(wrap);
-      });
+        });
+        zoomBtn.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts));
+        });
+        wrap.appendChild(zoomBtn);
+      }
+      bindChartWidgetInteractions(
+        wrap,
+        this.source,
+        this.chartOpts,
+        () => openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts)),
+        this.filePath,
+      );
     } else if (cached?.error) {
       wrap.classList.add('cm-live-block--broken');
       wrap.textContent = `Mermaid: ${cached.error}`;
@@ -2947,7 +3492,7 @@ class MermaidWidget extends WidgetType {
       // the viewport gate: off-screen diagrams are never queued. `front`
       // keeps a freshly scrolled-into-view diagram ahead of any background
       // work from the preview pane.
-      void renderMermaidCached(this.theme, this.source, { front: true }).then(() => {
+      void renderMermaidCached(this.theme, this.source, { front: true, style: this.style }).then(() => {
         // Ask the field to recompute now that the SVG cache is filled. We
         // can't hold an EditorView here (block decorations live in a state
         // field, built without a view), so signal via a window event that
@@ -2962,13 +3507,21 @@ class MermaidWidget extends WidgetType {
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(ev: Event): boolean {
     const target = ev.target as Element | null;
     if (target?.closest?.('.cm-mermaid-zoom-btn')) return true;
-    if (this.settled && (ev.type === 'mousedown' || ev.type === 'click' || ev.type === 'dblclick')) {
+    if (
+      this.settled &&
+      (ev.type === 'mousedown' || ev.type === 'click' || ev.type === 'dblclick' || ev.type === 'contextmenu')
+    ) {
       return !target?.closest?.('a');
     }
     return false;
@@ -3018,26 +3571,42 @@ class PlantumlWidget extends WidgetType {
       scheduleMeasure();
     });
     wrap.appendChild(img);
+    // #901 — Only suppress right-mousedown so right-clicking never expands code,
+    // while keeping left-click able to focus/edit the PlantUML fence normally.
+    wrap.addEventListener('mousedown', (ev) => {
+      if (ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
     observeWidgetHeight(this.heightKey, wrap);
     return wrap;
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
-  ignoreEvent(): boolean {
-    return false;
+  ignoreEvent(ev: Event): boolean {
+    if (ev.type === 'contextmenu') return true;
+    return ev instanceof MouseEvent && ev.type === 'mousedown' && ev.button === 2;
   }
 }
 
 // #363 — ```markmap fenced mindmap rendered synchronously as a vector SVG tree.
 class MarkmapWidget extends WidgetType {
   readonly source: string;
+  readonly chartOpts?: BlockOptions;
 
-  constructor(source: string) {
+  constructor(source: string, chartOpts?: BlockOptions) {
     super();
     this.source = source;
+    this.chartOpts = chartOpts;
   }
 
   private get heightKey(): string {
@@ -3056,27 +3625,88 @@ class MarkmapWidget extends WidgetType {
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid cm-live-block--markmap';
+    if (chartClickToZoomEnabled(this.chartOpts)) {
+      wrap.classList.add('cm-live-block--chart-zoomable');
+    }
     wrap.innerHTML = renderMarkmapSvg(this.source);
+
+    // #887 — graphical mindmap editor entry (hover button, double-click, and
+    // the chart context menu's "Mindmap editor" item).
+    const zh = chartWidgetZh(this.chartOpts);
+    const openMindmapEditor = (ev?: Event) => {
+      ev?.preventDefault();
+      ev?.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent('solomd:mindmap-open', {
+          detail: {
+            tabId: this.chartOpts?.getTabId?.() ?? '',
+            source: this.source,
+          },
+        }),
+      );
+    };
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm-markmap-edit-btn';
+    editBtn.textContent = zh ? '✎ 编辑思维导图' : '✎ Edit Mindmap';
+    editBtn.title = zh ? '在图形化思维导图编辑器中打开' : 'Open in the graphical mindmap editor';
+    editBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    editBtn.addEventListener('click', openMindmapEditor);
+    wrap.appendChild(editBtn);
+    wrap.addEventListener('dblclick', (ev) => {
+      if ((ev.target as Element | null)?.closest?.('a, button')) return;
+      openMindmapEditor(ev);
+    });
+
+    bindChartWidgetInteractions(
+      wrap,
+      this.source,
+      this.chartOpts,
+      () => openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts)),
+      undefined,
+      () => openMindmapEditor(),
+    );
     observeWidgetHeight(this.heightKey, wrap);
     return wrap;
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
-  ignoreEvent(): boolean {
-    return false;
+  ignoreEvent(ev: Event): boolean {
+    const target = ev.target as Element | null;
+    if (target?.closest?.('a')) return false;
+    return (
+      ev.type === 'mousedown' ||
+      ev.type === 'click' ||
+      ev.type === 'dblclick' ||
+      ev.type === 'contextmenu'
+    );
   }
 }
 
 // Gitee #IK9BC3 — ```excalidraw fenced scene rendered synchronously as a vector SVG.
 class ExcalidrawWidget extends WidgetType {
   readonly source: string;
+  readonly fenceIndex: number;
+  readonly boardId: string;
+  readonly opts: BlockOptions;
 
-  constructor(source: string) {
+  constructor(source: string, fenceIndex: number, boardId: string, opts: BlockOptions) {
     super();
     this.source = source;
+    this.fenceIndex = fenceIndex;
+    this.boardId = boardId;
+    this.opts = opts;
   }
 
   private get heightKey(): string {
@@ -3089,23 +3719,91 @@ class ExcalidrawWidget extends WidgetType {
   }
 
   eq(other: ExcalidrawWidget): boolean {
-    return other.source === this.source;
+    return (
+      other.source === this.source &&
+      other.fenceIndex === this.fenceIndex &&
+      other.boardId === this.boardId
+    );
   }
 
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid cm-live-block--excalidraw';
     wrap.innerHTML = renderExcalidrawSvg(this.source);
+
+    const locale = this.opts.getBoardTheme?.().locale ?? 'en';
+    const isZh = locale.toLowerCase().startsWith('zh');
+    const editLabel = isZh ? '✎ 编辑画板' : '✎ Edit Excalidraw';
+
+    const openEditor = (ev: Event) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      window.dispatchEvent(
+        new CustomEvent('solomd:excalidraw-open', {
+          detail: {
+            tabId: this.opts.getTabId?.() ?? '',
+            fenceIndex: this.fenceIndex,
+            boardId: this.boardId,
+            sceneJson: this.source,
+          },
+        }),
+      );
+    };
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cm-excalidraw-edit-btn';
+    btn.textContent = editLabel;
+    btn.title = editLabel;
+    btn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    btn.addEventListener('click', openEditor);
+    wrap.appendChild(btn);
+
+    wrap.setAttribute('role', 'button');
+    wrap.setAttribute('tabindex', '0');
+    wrap.title = isZh ? '点击打开 Excalidraw 交互式画板' : 'Click to edit in Excalidraw';
+    wrap.addEventListener('mousedown', (ev) => {
+      if (ev.button === 0 || ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
+    wrap.addEventListener('click', openEditor);
+    wrap.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') openEditor(ev);
+    });
+    // #898 — Right-click context menu for Excalidraw (Zoom / Copy as Image / Edit).
+    wrap.addEventListener('contextmenu', (ev) => {
+      const svg = wrap.querySelector('svg');
+      openChartContextMenu(ev, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: () => openMermaidZoomOverlay(wrap, isZh),
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEdit: () => openEditor(ev),
+      });
+    });
+
     observeWidgetHeight(this.heightKey, wrap);
     return wrap;
   }
 
   destroy(dom: HTMLElement): void {
+    const cleanup = noteEmbedCleanupFns.get(dom);
+    if (cleanup) {
+      cleanup();
+      noteEmbedCleanupFns.delete(dom);
+    }
     unobserveWidgetHeight(dom);
   }
 
   ignoreEvent(): boolean {
-    return false;
+    return true;
   }
 }
 
@@ -3116,6 +3814,11 @@ class ExcalidrawWidget extends WidgetType {
 // without the dep. Edits debounce 350ms inside the adapter, then splice ONLY
 // the fence body back through the writeback callback (→ tabs.setContent),
 // exactly like Tolaria's onSnapshotChange → tldrawMarkdown round-trip.
+// Track boardIds currently open in inline edit mode so writebacks from user
+// strokes (`onSnapshotChange -> tabs.setContent -> CM rebuild`) reuse the live
+// mounted TldrawWidget instead of destroying it mid-stroke and reverting to preview.
+const activeEditingBoards = new Set<string>();
+
 class TldrawWidget extends WidgetType {
   private readonly boardId: string;
   private readonly height: string;
@@ -3138,56 +3841,217 @@ class TldrawWidget extends WidgetType {
     this.opts = opts;
   }
 
-  // Re-mount only when the board IDENTITY or stored snapshot changes — NOT on
-  // every keystroke elsewhere in the doc. This is what makes the always-render
-  // model viable: a relayout that doesn't touch this fence reuses the same
-  // widget DOM (eq → true) so the tldraw instance is never torn down (avoids
-  // the canvas remounting on every keystroke near it, per the plan's risks).
   eq(other: TldrawWidget): boolean {
-    return (
-      other.boardId === this.boardId &&
-      other.height === this.height &&
-      other.width === this.width &&
-      other.snapshot === this.snapshot
-    );
+    if (
+      other.boardId !== this.boardId ||
+      other.height !== this.height ||
+      other.width !== this.width
+    ) {
+      return false;
+    }
+    if (activeEditingBoards.has(this.boardId)) return true;
+    return other.snapshot === this.snapshot;
   }
 
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--tldraw';
     wrap.setAttribute('data-board-id', this.boardId);
-    // Bordered card lives one level down so the wrap's padding (the old
-    // inter-block margin, see #155) stays outside the border.
     const card = document.createElement('div');
     card.className = 'cm-tldraw-card';
     const h = parseInt(this.height, 10);
-    card.style.height = `${Number.isFinite(h) && h > 0 ? h : 520}px`;
+    card.style.minHeight = `${Math.min(260, Number.isFinite(h) && h > 0 ? h : 240)}px`;
     if (this.width) card.style.maxWidth = `${this.width}px`;
     wrap.appendChild(card);
 
-    // Overflow toolbar: a fullscreen toggle that pops the board into the
-    // WhiteboardOverlay (full-window editor). The board id + current snapshot
-    // are handed off so the overlay edits the SAME fence.
-    const toolbar = document.createElement('div');
-    toolbar.className = 'cm-tldraw-toolbar';
+    const theme: BoardThemeTokens = this.opts.getBoardTheme?.() ?? {
+      colorScheme: 'light',
+      locale: 'en',
+    };
+    const isZh = (theme.locale || '').toLowerCase().startsWith('zh');
     const strings = this.opts.getBoardStrings?.() ?? {
       loading: 'Loading whiteboard…',
       openFull: 'Open fullscreen',
       loadFailed: 'Whiteboard failed to load',
     };
+
+    const toolbar = document.createElement('div');
+    toolbar.className = 'cm-tldraw-toolbar';
+    const editBtn = document.createElement('button');
+    editBtn.className = 'cm-tldraw-fullscreen';
+    editBtn.type = 'button';
+    editBtn.textContent = isZh ? '✎ 编辑白板' : '✎ Edit';
+    editBtn.title = isZh ? '点击进入白板编辑状态' : 'Enter whiteboard edit mode';
+    editBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+
     const fullBtn = document.createElement('button');
     fullBtn.className = 'cm-tldraw-fullscreen';
     fullBtn.type = 'button';
     fullBtn.title = strings.openFull;
     fullBtn.setAttribute('aria-label', strings.openFull);
     fullBtn.textContent = '⛶';
-    fullBtn.addEventListener('mousedown', (ev) => ev.preventDefault());
+    fullBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+
+    toolbar.append(editBtn, fullBtn);
+    card.appendChild(toolbar);
+
+    const surface = document.createElement('div');
+    surface.className = 'cm-tldraw-surface cm-tldraw-surface--preview';
+    card.appendChild(surface);
+
+    const boardId = this.boardId;
+    let currentSnapshot = this.snapshot;
+    let destroyed = false;
+    let editing = false;
+
+    const destroyLiveHandle = () => {
+      const handle = (wrap as unknown as { __boardHandle?: { destroy(): void } }).__boardHandle;
+      if (handle) {
+        try {
+          handle.destroy();
+        } catch {
+          /* already gone */
+        }
+        (wrap as unknown as { __boardHandle?: unknown }).__boardHandle = undefined;
+      }
+      try {
+        (window as any).__solomdBoards?.delete(boardId);
+      } catch {
+        /* dev-only */
+      }
+    };
+
+    // #921 — Pressing Esc while a live whiteboard is in edit mode exits back to
+    // static preview (deferring when any modal dialog is open or the user is
+    // actively typing inside a shape label / unrelated input).
+    const onEditEscape = (ev: KeyboardEvent) => {
+      if (!editing || destroyed) return;
+      if (ev.key !== 'Escape' || ev.isComposing || ev.keyCode === 229) return;
+      if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body) {
+        const tag = active.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || active.isContentEditable) {
+          return;
+        }
+        if (!wrap.contains(active)) return;
+      }
+      ev.preventDefault();
+      ev.stopPropagation();
+      renderStaticPreview();
+    };
+
+    const renderStaticPreview = () => {
+      editing = false;
+      activeEditingBoards.delete(boardId);
+      window.removeEventListener('keydown', onEditEscape, true);
+      destroyLiveHandle();
+      card.style.height = '';
+      surface.className = 'cm-tldraw-surface cm-tldraw-surface--preview';
+      editBtn.textContent = isZh ? '✎ 编辑白板' : '✎ Edit';
+      editBtn.title = isZh ? '点击进入白板编辑状态' : 'Enter whiteboard edit mode';
+      surface.innerHTML = '';
+      const loading = document.createElement('div');
+      loading.className = 'cm-tldraw-loading';
+      loading.textContent = strings.loading;
+      surface.appendChild(loading);
+      void import('./tldraw-runtime')
+        .then(({ boardToSvg }) => boardToSvg(currentSnapshot, theme))
+        .then((svg) => {
+          if (destroyed || editing) return;
+          surface.innerHTML = '';
+          if (svg) {
+            surface.innerHTML = svg;
+          } else {
+            const empty = document.createElement('div');
+            empty.className = 'cm-tldraw-loading';
+            empty.textContent = isZh ? '空白画板 — 双击或点击「编辑白板」开始绘制' : 'Empty whiteboard — double-click or click Edit to draw';
+            surface.appendChild(empty);
+          }
+          scheduleMeasure();
+        })
+        .catch(() => {
+          if (destroyed || editing) return;
+          surface.innerHTML = '';
+          const fallback = document.createElement('div');
+          fallback.className = 'cm-tldraw-loading';
+          fallback.textContent = isZh ? '点击「编辑白板」开始绘制' : 'Click Edit to open whiteboard';
+          surface.appendChild(fallback);
+        });
+    };
+
+    const enterEditMode = () => {
+      if (editing || destroyed) return;
+      editing = true;
+      activeEditingBoards.add(boardId);
+      window.addEventListener('keydown', onEditEscape, true);
+      card.style.height = `${Number.isFinite(h) && h > 0 ? h : 520}px`;
+      surface.className = 'cm-tldraw-surface cm-tldraw-surface--editing';
+      editBtn.textContent = isZh ? '✓ 完成' : '✓ Done';
+      editBtn.title = isZh ? '退出白板编辑状态（Esc）' : 'Exit whiteboard edit mode (Esc)';
+      surface.innerHTML = '';
+
+      const placeholder = document.createElement('div');
+      placeholder.className = 'cm-tldraw-loading';
+      const spinner = document.createElement('span');
+      spinner.className = 'cm-tldraw-spinner';
+      spinner.setAttribute('aria-hidden', 'true');
+      const loadingLabel = document.createElement('span');
+      loadingLabel.textContent = strings.loading;
+      placeholder.append(spinner, loadingLabel);
+      surface.appendChild(placeholder);
+
+      void import('./tldraw-runtime')
+        .then(({ mountBoard }) =>
+          mountBoard(surface, {
+            snapshot: currentSnapshot,
+            theme,
+            onSnapshotChange: (snapshotJson) => {
+              currentSnapshot = snapshotJson;
+              this.opts.onBoardEdit?.(boardId, snapshotJson);
+            },
+          }),
+        )
+        .then((handle) => {
+          if (destroyed || !editing) {
+            handle.destroy();
+            return;
+          }
+          placeholder.remove();
+          (wrap as unknown as { __boardHandle?: unknown }).__boardHandle = handle;
+          try {
+            const reg = ((window as any).__solomdBoards ||= new Map<string, unknown>());
+            reg.set(boardId, handle);
+          } catch {
+            /* dev-only */
+          }
+        })
+        .catch((e) => {
+          placeholder.className = 'cm-tldraw-loading cm-live-block--broken';
+          placeholder.textContent = `${strings.loadFailed}: ${(e as Error).message}`;
+        });
+    };
+
+    editBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (editing) renderStaticPreview();
+      else enterEditMode();
+    });
+
     fullBtn.addEventListener('click', (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       const handle = (wrap as unknown as { __boardHandle?: { getSnapshotString(): string } })
         .__boardHandle;
-      const snap = handle?.getSnapshotString?.() ?? this.snapshot;
+      const snap = handle?.getSnapshotString?.() ?? currentSnapshot;
       window.dispatchEvent(
         new CustomEvent('solomd:whiteboard-open', {
           detail: {
@@ -3198,79 +4062,43 @@ class TldrawWidget extends WidgetType {
         }),
       );
     });
-    toolbar.appendChild(fullBtn);
-    card.appendChild(toolbar);
 
-    const surface = document.createElement('div');
-    surface.className = 'cm-tldraw-surface';
-    card.appendChild(surface);
-
-    const placeholder = document.createElement('div');
-    placeholder.className = 'cm-tldraw-loading';
-    const spinner = document.createElement('span');
-    spinner.className = 'cm-tldraw-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
-    const loadingLabel = document.createElement('span');
-    loadingLabel.textContent = strings.loading;
-    placeholder.append(spinner, loadingLabel);
-    surface.appendChild(placeholder);
-
-    // Mount asynchronously — the adapter dynamic-imports tldraw on first use.
-    const theme: BoardThemeTokens = this.opts.getBoardTheme?.() ?? {
-      colorScheme: 'light',
-      locale: 'en',
-    };
-    const boardId = this.boardId;
-    let destroyed = false;
-    void import('./tldraw-runtime')
-      .then(({ mountBoard }) =>
-        mountBoard(surface, {
-          snapshot: this.snapshot,
-          theme,
-          onSnapshotChange: (snapshotJson) => {
-            // Splice the new snapshot back into the note's Markdown. We resolve
-            // the fence by board id at write time (positions drift as the doc
-            // is edited), keeping height/width attributes intact.
-            this.opts.onBoardEdit?.(boardId, snapshotJson);
-          },
-        }),
-      )
-      .then((handle) => {
-        if (destroyed) {
-          handle.destroy();
-          return;
-        }
-        placeholder.remove();
-        (wrap as unknown as { __boardHandle?: unknown }).__boardHandle = handle;
-        // Expose the live board instance for the dev-bridge self-test.
-        try {
-          const reg =
-            ((window as any).__solomdBoards ||= new Map<string, unknown>());
-          reg.set(boardId, handle);
-        } catch {
-          /* dev-only */
-        }
-      })
-      .catch((e) => {
-        placeholder.className = 'cm-tldraw-loading cm-live-block--broken';
-        placeholder.textContent = `${strings.loadFailed}: ${(e as Error).message}`;
+    // #899 / #898 — In preview state, double-click enters edit mode, scroll
+    // wheel passes cleanly to the document, and right-click shows the chart menu.
+    surface.addEventListener('dblclick', (ev) => {
+      if (editing) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      enterEditMode();
+    });
+    wrap.addEventListener('mousedown', (ev) => {
+      if (editing) return;
+      if (ev.button === 2) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
+    wrap.addEventListener('contextmenu', (ev) => {
+      if (editing) return;
+      const svg = surface.querySelector('svg');
+      openChartContextMenu(ev, {
+        zh: isZh,
+        hasSvg: !!svg,
+        onZoom: () => openMermaidZoomOverlay(surface, isZh),
+        onCopy: () => {
+          if (svg) void copyDiagramSvgToClipboard(svg, isZh);
+        },
+        onEdit: () => enterEditMode(),
       });
+    });
 
-    // Stash a teardown hook the widget's destroy() path can call.
+    renderStaticPreview();
+
     (wrap as unknown as { __destroyBoard?: () => void }).__destroyBoard = () => {
       destroyed = true;
-      const handle = (wrap as unknown as { __boardHandle?: { destroy(): void } })
-        .__boardHandle;
-      try {
-        handle?.destroy();
-      } catch {
-        /* already gone */
-      }
-      try {
-        (window as any).__solomdBoards?.delete(boardId);
-      } catch {
-        /* dev-only */
-      }
+      activeEditingBoards.delete(boardId);
+      window.removeEventListener('keydown', onEditEscape, true);
+      destroyLiveHandle();
     };
 
     return wrap;
@@ -3331,6 +4159,11 @@ interface BlockOptions {
    * Markdown syntax or `</> 源码` buttons.
    */
   pureWysiwyg?: () => boolean;
+  /**
+   * #889 — Clicking a rendered chart opens the zoom overlay. Off by default;
+   * the right-click menu always offers zoom / copy / edit.
+   */
+  chartClickToZoom?: () => boolean;
 }
 
 function buildBlockDecorations(state: EditorState, opts: BlockOptions): DecorationSet {
@@ -3350,6 +4183,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
         // visible slice anyway, so this stays cheap.)
         const doc = state.doc;
         const lastLine = doc.lines;
+        let excalidrawFenceIndex = 0;
         const sourceLines = Array.from(
           { length: lastLine },
           (_, index) => doc.line(index + 1).text,
@@ -3799,7 +4633,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   bodyFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.()),
+                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.(), opts),
                     block: true,
                   }),
                 );
@@ -3811,7 +4645,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.()),
+                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.(), opts),
                     block: true,
                     side: 1,
                   }),
@@ -3868,7 +4702,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   bodyFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new MarkmapWidget(body),
+                    widget: new MarkmapWidget(body, opts),
                     block: true,
                   }),
                 );
@@ -3877,7 +4711,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new MarkmapWidget(body),
+                    widget: new MarkmapWidget(body, opts),
                     block: true,
                     side: 1,
                   }),
@@ -3889,14 +4723,19 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
           }
 
           // Gitee #IK9BC3 — ```excalidraw fenced drawing block.
-          if (/^\s*(`{3,}|~{3,})\s*excalidraw\s*$/i.test(line.text)) {
+          const excalidrawOpen = /^\s*(`{3,}|~{3,})\s*(excalidraw(?:\b[^\n]*)?)$/i.exec(line.text);
+          if (excalidrawOpen) {
+            const openTicks = excalidrawOpen[1];
+            const closeRe = new RegExp(`^\\s*\\${openTicks[0]}{${openTicks.length},}\\s*$`);
             let endI = i + 1;
             while (endI <= lastLine) {
               const next = doc.line(endI);
-              if (/^\s*(`{3,}|~{3,})\s*$/.test(next.text)) break;
+              if (closeRe.test(next.text)) break;
               endI += 1;
             }
             if (endI <= lastLine) {
+              const curExcalidrawIdx = excalidrawFenceIndex++;
+              const boardId = extractExcalidrawFenceId(excalidrawOpen[2]);
               let body = '';
               for (let k = i + 1; k < endI; k++) {
                 body += (k > i + 1 ? '\n' : '') + doc.line(k).text;
@@ -3905,18 +4744,12 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               const blockTo = doc.line(endI).to;
               const foldMap = state.field(mermaidFoldState, false);
               const foldOverride = foldMap?.get(i);
-              const cursorInsideBody =
-                !pureWysiwyg &&
-                ((cursorLine >= i + 1 && cursorLine < endI) ||
-                  (cursorLineEnd >= i + 1 && cursorLineEnd < endI));
               const defaultCollapsed = !keepSource;
               const collapsed = pureWysiwyg
                 ? true
-                : cursorInsideBody
-                  ? false
-                  : foldOverride !== undefined
-                    ? foldOverride
-                    : defaultCollapsed;
+                : foldOverride !== undefined
+                  ? foldOverride
+                  : defaultCollapsed;
               if (!pureWysiwyg) {
                 builder.add(
                   blockFrom,
@@ -3934,7 +4767,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   bodyFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new ExcalidrawWidget(body),
+                    widget: new ExcalidrawWidget(body, curExcalidrawIdx, boardId, opts),
                     block: true,
                   }),
                 );
@@ -3943,7 +4776,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new ExcalidrawWidget(body),
+                    widget: new ExcalidrawWidget(body, curExcalidrawIdx, boardId, opts),
                     block: true,
                     side: 1,
                   }),
@@ -4186,7 +5019,9 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                     inlineSpans.push({
                       start: mathSpan.start,
                       end: mathSpan.end,
-                      deco: Decoration.replace({ widget: new InlineMathWidget(mathSpan.tex) }),
+                      deco: Decoration.replace({
+                        widget: new InlineMathWidget(mathSpan.tex, !!mathSpan.display),
+                      }),
                     });
                   }
                 }
@@ -4523,6 +5358,48 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
     },
   );
 
+  // #960 — Block CodeMirror's DOMObserver from syncing native text selections
+  // inside `.cm-live-block--note-embed` onto the underlying `![[...]]` line
+  // (which would set `cursorInside = true` and collapse the rendered card back
+  // into raw `![[...]]` mid-drag). Explicit keyboard navigation and the card's
+  // "Source" button (`embedEditSourceAnnotation`) still reveal source as usual.
+  const noteEmbedSelectionShield = EditorState.transactionFilter.of((tr) => {
+    if (tr.docChanged || !tr.selection) return tr;
+    if (tr.annotation(embedEditSourceAnnotation) || tr.isUserEvent('select.keyboard')) {
+      return tr;
+    }
+    if (activeNoteEmbedPointerCount === 0 && !isDomSelectionInsideNoteEmbed()) {
+      return tr;
+    }
+    const nextSel = tr.newSelection.main;
+    if (
+      noteEmbedLineHasWidget(tr.startState, field, nextSel.from) ||
+      noteEmbedLineHasWidget(tr.startState, field, nextSel.to)
+    ) {
+      return [];
+    }
+    return tr;
+  });
+
+  // #960 — If the user has an active DOM selection inside a NoteEmbedWidget
+  // and presses Ctrl/Cmd+C while focus is still on `.cm-content`, let native
+  // copy handle the selected card text instead of CodeMirror copying `![[...]]`.
+  const noteEmbedCopyGuard = Prec.highest(
+    EditorView.domEventHandlers({
+      copy(event: ClipboardEvent) {
+        if (!isDomSelectionInsideNoteEmbed()) return false;
+        const selectedText = document.getSelection()?.toString() ?? '';
+        if (!selectedText) return false;
+        if (event.clipboardData) {
+          event.clipboardData.setData('text/plain', selectedText);
+          event.preventDefault();
+          return true;
+        }
+        return false;
+      },
+    }),
+  );
+
   return [
     mermaidFoldState,
     tableFoldState,
@@ -4531,6 +5408,8 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
     tableSearchHighlighter,
     blockArrowKeymap,
     vimBlockHop,
+    noteEmbedSelectionShield,
+    noteEmbedCopyGuard,
   ];
 }
 
@@ -4560,6 +5439,7 @@ export const liveBlocksTheme = EditorView.theme({
     verticalAlign: 'middle',
     maxWidth: '100%',
     padding: '0.25em 0',
+    textIndent: '0',
   },
   '.cm-live-block--html': {
     maxWidth: '100%',
@@ -4704,7 +5584,10 @@ export const liveBlocksTheme = EditorView.theme({
     position: 'absolute',
     top: '4px',
     right: '4px',
-    padding: '2px 6px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    minHeight: '24px',
+    padding: '3px 8px',
     border: '1px solid var(--border)',
     borderRadius: '4px',
     background: 'color-mix(in srgb, var(--bg-elev) 90%, transparent)',
@@ -4754,6 +5637,31 @@ export const liveBlocksTheme = EditorView.theme({
     background: 'var(--bg-elev)',
     fontWeight: '600',
   },
+  // #957 — Style inline `code` inside rendered live tables, note embeds, and
+  // HTML blocks to match Preview / Live Edit inline code pills (`--md-code` / `--md-code-bg`).
+  '.cm-live-block--table :not(pre) > code, .cm-live-block--note-embed :not(pre) > code, .cm-live-block--html :not(pre) > code': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.88em',
+    color: 'var(--md-code, var(--text))',
+    background: 'var(--md-code-bg, var(--bg-elev))',
+    padding: '0.12em 0.38em',
+    borderRadius: '4px',
+    wordBreak: 'break-word',
+  },
+  '.cm-live-block--table pre, .cm-live-block--note-embed pre': {
+    fontFamily: 'var(--font-mono)',
+    fontSize: '0.88em',
+    background: 'var(--md-code-bg, var(--bg-elev))',
+    padding: '0.5em 0.75em',
+    borderRadius: '6px',
+    overflowX: 'auto',
+  },
+  '.cm-live-block--table pre code, .cm-live-block--note-embed pre code': {
+    fontFamily: 'inherit',
+    background: 'transparent',
+    padding: '0',
+    color: 'inherit',
+  },
   '.cm-live-block--table .cm-live-table__cell--editing': {
     outline: '2px solid var(--accent)',
     outlineOffset: '-2px',
@@ -4785,13 +5693,19 @@ export const liveBlocksTheme = EditorView.theme({
   '.cm-live-block--math .katex-display, .cm-live-block--math .katex-display > .katex': {
     textAlign: 'var(--media-align, left)',
   },
-  // #573 — Inline \dfrac / \frac inside consecutive list items or lines
+  // #573 / #907 — Inline \dfrac / \frac inside consecutive list items or lines
   // overflows a `display: inline` (line-height: 1.2) span and collides
   // vertically. Promoting fraction-bearing inline math to `inline-block`
-  // with vertical margin makes the line box expand to fit the fraction.
+  // makes the line box expand, and resetting `textIndent: '0'` stops it from
+  // inheriting `.cm-md-list-line`'s negative hanging `text-indent` (which
+  // shifted the formula leftward onto the preceding list text).
+  '.cm-live-inline-math': {
+    textIndent: '0',
+  },
   '.cm-live-inline-math:has(.mfrac)': {
     display: 'inline-block',
     margin: '0.2em 0',
+    textIndent: '0',
   },
   // #530 — Left-align Mermaid diagrams like images (instead of centered), and
   // style the `+` / `−` fold toggle button on the opening ` ```mermaid ` line.
@@ -4802,6 +5716,9 @@ export const liveBlocksTheme = EditorView.theme({
     boxSizing: 'border-box',
     overflowX: 'auto',
     textAlign: 'var(--media-align, left)',
+  },
+  // #889 — Only show the zoom cursor when click-to-zoom is enabled.
+  '.cm-live-block--chart-zoomable': {
     cursor: 'zoom-in',
   },
   '.cm-live-block--mermaid svg': {
@@ -4913,6 +5830,69 @@ export const liveBlocksTheme = EditorView.theme({
   },
   '.cm-tldraw-fullscreen:hover': {
     opacity: '1',
+  },
+  '.cm-live-block--excalidraw': {
+    position: 'relative',
+    cursor: 'pointer',
+    border: '1px solid var(--border)',
+    borderRadius: '8px',
+    padding: '12px',
+    background: 'var(--bg)',
+    transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+  },
+  '.cm-live-block--excalidraw:hover': {
+    borderColor: 'var(--accent, #3b82f6)',
+    boxShadow: '0 0 0 1px var(--accent, #3b82f6)',
+  },
+  '.cm-excalidraw-edit-btn': {
+    position: 'absolute',
+    top: '8px',
+    right: '8px',
+    zIndex: '4',
+    appearance: 'none',
+    border: '1px solid var(--border)',
+    background: 'var(--bg)',
+    color: 'var(--text)',
+    borderRadius: '6px',
+    padding: '3px 9px',
+    fontSize: '12px',
+    fontWeight: '500',
+    lineHeight: '1.3',
+    cursor: 'pointer',
+    opacity: '0.88',
+    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+  },
+  '.cm-excalidraw-edit-btn:hover': {
+    opacity: '1',
+    borderColor: 'var(--accent, #3b82f6)',
+    color: 'var(--accent, #3b82f6)',
+  },
+  // #887 — markmap widget: hover edit button into the graphical editor.
+  '.cm-live-block--markmap': {
+    position: 'relative',
+  },
+  '.cm-markmap-edit-btn': {
+    position: 'absolute',
+    top: '8px',
+    right: '8px',
+    zIndex: '4',
+    appearance: 'none',
+    border: '1px solid var(--border)',
+    background: 'var(--bg)',
+    color: 'var(--text)',
+    borderRadius: '6px',
+    padding: '3px 9px',
+    fontSize: '12px',
+    fontWeight: '500',
+    lineHeight: '1.3',
+    cursor: 'pointer',
+    opacity: '0.88',
+    boxShadow: '0 1px 3px rgba(0, 0, 0, 0.08)',
+  },
+  '.cm-markmap-edit-btn:hover': {
+    opacity: '1',
+    borderColor: 'var(--accent, #2563eb)',
+    color: 'var(--accent, #2563eb)',
   },
 });
 

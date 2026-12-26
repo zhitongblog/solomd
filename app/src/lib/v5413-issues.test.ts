@@ -362,3 +362,31 @@ describe('#799 — Window size persistence & DPI-aware first-launch default sizi
     assert.match(labelsRs, /pub fn has_saved_main_window_state_in_json/);
   });
 });
+
+describe('FileTree — #927 blank-area context menu creates at vault root', () => {
+  it('targets root.path for new file / batch / folder on empty-area right-click and clears selection cleanly', () => {
+    const ftreeVue = readFileSync(resolve(appSrc, 'components/FileTree.vue'), 'utf8');
+
+    // Blank-area right-click passes null; the menu must resolve to the vault root
+    // (same rule as drag-drop destinationAt), not newEntryParent()'s selection.
+    assert.match(ftreeVue, /@contextmenu\.prevent="openCtx\(\$event, null\)"/);
+    assert.match(ftreeVue, /startNewFile\(ctx\.node \? ctx\.node\.path : \(root\?\.path \?\? ''\)\)/);
+    assert.match(ftreeVue, /openBatchCreate\(ctx\.node \? ctx\.node\.path : \(root\?\.path \?\? ''\)\)/);
+    assert.match(ftreeVue, /startNewFolder\(ctx\.node \? ctx\.node\.path : \(root\?\.path \?\? ''\)\)/);
+    assert.doesNotMatch(ftreeVue, /ctx\.node \? ctx\.node\.path : newEntryParent\(\)/);
+
+    // Blank-area right-click clears the row highlight so it doesn't look like
+    // the selected folder is still the destination.
+    assert.match(ftreeVue, /else \{\s*selected\.value = null;\s*multiSelected\.value = new Set\(\);\s*\}/);
+
+    // Left-click on empty tree space drops the selection and focuses the tree,
+    // while ignoring interactive controls and inline edit rows.
+    assert.match(ftreeVue, /@click="onTreeBlankClick"/);
+    assert.match(ftreeVue, /\.ftree__item, \.ftree__section, \.ftree__menu, \.ftree__edit, button, input, select, textarea, a/);
+    assert.match(ftreeVue, /treeEl\.value\?\.focus\(\{ preventScroll: true \}\)/);
+
+    // The section-row "+" and Ctrl+N still follow the selected folder.
+    assert.match(ftreeVue, /@click\.stop="startNewFile\(newEntryParent\(\)\)"/);
+    assert.match(ftreeVue, /void startNewFile\(newEntryParent\(\)\)/);
+  });
+});

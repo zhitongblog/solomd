@@ -1,0 +1,15 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import DocsShell from '../../../components/DocsShell.astro';
+import Content from '../../../docs-content/zh/feature-map.astro';
+import { DOC_SEO } from '../../../data/docs-seo';
+
+const lang = 'zh' as const;
+const seo = DOC_SEO[lang]['feature-map'];
+---
+
+<Layout title={seo.title} description={seo.description} lang={lang}>
+  <DocsShell lang={lang} slug="feature-map">
+    <Content lang={lang} />
+  </DocsShell>
+</Layout>

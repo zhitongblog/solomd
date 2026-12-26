@@ -13,21 +13,30 @@
  * task's context is the paragraph it sits in, and this list can't show that.
  */
 import { computed, ref } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import { useTasks, type WorkspaceTask } from '../composables/useTasks';
 import { useFiles } from '../composables/useFiles';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
 import { useSettingsStore } from '../stores/settings';
+import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useI18n } from '../i18n';
 import Icons from './Icons.vue';
 import PanelHeader from './panel/PanelHeader.vue';
 import SegControl from './panel/SegControl.vue';
+import GlobalTasksMindmapModal from './GlobalTasksMindmapModal.vue';
 import { isOverdue, localDateKey } from '../lib/tasks';
+import {
+  buildGlobalTasksMindmapTree,
+  type TaskMindmapFileInput,
+  type TaskMindmapNode,
+} from '../lib/tasks-mindmap';
 
 const { tasks, toggle } = useTasks();
 const files = useFiles();
 const idx = useWorkspaceIndexStore();
 const settings = useSettingsStore();
+const tabs = useTabsStore();
 const tiles = useTilesStore();
 const { t } = useI18n();
 
@@ -117,6 +126,75 @@ async function openTask(task: WorkspaceTask) {
     );
   }, 120);
 }
+
+// #917 — Global Tasks Mindmap modal state & loader
+const isZh = computed(() => settings.language?.startsWith('zh') ?? true);
+const mindmapOpen = ref(false);
+const mindmapLoading = ref(false);
+const mindmapTree = ref<TaskMindmapNode | null>(null);
+let mindmapReqSeq = 0;
+
+function sameNotePath(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const na = a.replace(/\\/g, '/');
+  const nb = b.replace(/\\/g, '/');
+  return na === nb || na.toLowerCase() === nb.toLowerCase();
+}
+
+async function openTasksMindmap() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('solomd:flush-content-sync'));
+  }
+  const currentGroups = groups.value;
+  mindmapOpen.value = true;
+  mindmapLoading.value = true;
+  const seq = ++mindmapReqSeq;
+  try {
+    const fileInputs = await Promise.all(
+      currentGroups.map(async (g): Promise<TaskMindmapFileInput> => {
+        const openTab = tabs.tabs.find((tb) => sameNotePath(tb.filePath, g.path));
+        const isDirtyOpenTab = openTab ? tabs.isDirty(openTab.id) : false;
+        // Do not filter unsaved live tab content by stale disk-indexed line numbers,
+        // otherwise inserting/deleting lines above tasks silently drops them.
+        const allowedLines = isDirtyOpenTab ? undefined : new Set(g.items.map((item) => item.line));
+        let content = openTab?.content ?? '';
+        if (!openTab) {
+          try {
+            const raw = await invoke<string | { content?: string }>('read_file', { path: g.path });
+            content = typeof raw === 'string' ? raw : (raw?.content ?? '');
+          } catch {
+            content = g.items.map((item) => `- [${item.done ? 'x' : ' '}] ${item.meta.title}`).join('\n');
+            return { path: g.path, fileName: g.fileName, content };
+          }
+        }
+        return { path: g.path, fileName: g.fileName, content, allowedLines };
+      }),
+    );
+    if (seq !== mindmapReqSeq || !mindmapOpen.value) return;
+    mindmapTree.value = buildGlobalTasksMindmapTree(
+      fileInputs,
+      isZh.value ? '全局任务' : 'Global Tasks',
+    );
+  } finally {
+    if (seq === mindmapReqSeq) {
+      mindmapLoading.value = false;
+    }
+  }
+}
+
+async function onMindmapJump(target: { path: string; line?: number }) {
+  mindmapOpen.value = false;
+  await files.openPath(target.path, { bypassNewWindow: true });
+  if (target.line) {
+    setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent('solomd:outline-goto', {
+          detail: { line: target.line, paneId: tiles.focusedPaneId },
+        }),
+      );
+    }, 120);
+  }
+}
 </script>
 
 <template>
@@ -150,6 +228,15 @@ async function openTask(task: WorkspaceTask) {
         @click="priorityOnly = !priorityOnly"
       >
         <span class="tasks-panel__bars tasks-panel__bars--high" aria-hidden="true"><i /><i /><i /></span>
+      </button>
+      <button
+        class="tasks-panel__mindmap-btn"
+        type="button"
+        :disabled="!hasFolder || groups.length === 0"
+        :title="isZh ? '以思维导图形式显示全局任务' : 'Show global tasks as mindmap'"
+        @click="openTasksMindmap"
+      >
+        {{ isZh ? '显示思维导图' : 'Mindmap' }}
       </button>
     </div>
 
@@ -193,6 +280,14 @@ async function openTask(task: WorkspaceTask) {
         </ul>
       </section>
     </div>
+
+    <GlobalTasksMindmapModal
+      :open="mindmapOpen"
+      :loading="mindmapLoading"
+      :tree="mindmapTree"
+      @close="mindmapOpen = false"
+      @jump="onMindmapJump"
+    />
   </div>
 </template>
 
@@ -201,6 +296,26 @@ async function openTask(task: WorkspaceTask) {
   flex: 1 1 90px;
   min-width: 72px;
   max-width: 150px;
+}
+.tasks-panel__mindmap-btn {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-soft, var(--fill-1));
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tasks-panel__mindmap-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.tasks-panel__mindmap-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .tasks-panel__search-input {
   width: 100%;

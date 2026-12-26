@@ -10,6 +10,18 @@ export interface SnippetItem {
   content: string;
   category?: string;
   updatedAt: number;
+  /** #888 — `script` snippets run their content as JavaScript instead of inserting text. */
+  type?: 'text' | 'script';
+  /** #857 — pinned snippets sit above the unpinned list and keep their order. */
+  pinned?: boolean;
+  /** When the item was pinned; the most recent pin sits highest. */
+  pinnedAt?: number;
+}
+
+export type SnippetType = 'text' | 'script';
+
+export function snippetTypeOf(item: Pick<SnippetItem, 'type'> | null | undefined): SnippetType {
+  return item?.type === 'script' ? 'script' : 'text';
 }
 
 export interface SnippetExpandContext {
@@ -20,6 +32,10 @@ export interface SnippetExpandContext {
   filebasenext: string;
   /** #811 — Current device ID (formatted as 8-char uppercase for `${uuid}`). */
   uuid?: string;
+  /** #890 — Running SoloMD version (e.g. `5.6.1`) for `${version}`. */
+  version?: string;
+  /** #890 — OS version string (e.g. `Microsoft Windows 10 专业版(10.0.19045)`) for `${winver}`. */
+  winver?: string;
   now?: Date;
 }
 
@@ -107,6 +123,8 @@ export const SNIPPET_VARIABLES: Array<{ token: string; descZh: string; descEn: s
   { token: '${weekday}', descZh: '英文星期', descEn: 'English weekday' },
   { token: '${weekdaycn}', descZh: '中文星期', descEn: 'Chinese weekday' },
   { token: '${uuid}', descZh: '当前设备 ID（8 位大写）', descEn: 'Current device ID (8-char uppercase)' },
+  { token: '${version}', descZh: 'SoloMD 版本号', descEn: 'SoloMD version' },
+  { token: '${winver}', descZh: '操作系统版本（Windows 为 Caption(Version)）', descEn: 'OS version (Caption(Version) on Windows)' },
 ];
 
 /**
@@ -175,6 +193,8 @@ export function expandSnippet(
     filebaseprev: ctx.filebaseprev,
     filebasenext: ctx.filebasenext,
     uuid: formatSnippetDeviceUuid(ctx.uuid),
+    version: ctx.version ?? '',
+    winver: ctx.winver ?? '',
   };
 
   // Replace `%%` (selection alias) and `${varName}` tokens.
@@ -207,7 +227,10 @@ export interface SnippetsExportEnvelope {
   snippets: SnippetItem[];
 }
 
-export function serializeSnippetsJson(items: SnippetItem[]): string {
+export function serializeSnippetsJson(
+  items: SnippetItem[],
+  opts: { includePins?: boolean } = {},
+): string {
   const payload: SnippetsExportEnvelope = {
     version: 1,
     exportedAt: new Date().toISOString(),
@@ -215,14 +238,24 @@ export function serializeSnippetsJson(items: SnippetItem[]): string {
       id: s.id,
       name: s.name,
       ...(s.category ? { category: s.category } : {}),
+      ...(s.type === 'script' ? { type: 'script' as const } : {}),
       content: s.content,
       updatedAt: s.updatedAt,
+      // #857 — pins are a local list preference; the export dialog omits
+      // them, while the snippets.json mirror keeps them for this device.
+      ...(opts.includePins && s.pinned
+        ? { pinned: true, ...(s.pinnedAt !== undefined ? { pinnedAt: s.pinnedAt } : {}) }
+        : {}),
     })),
   };
   return JSON.stringify(payload, null, 2) + '\n';
 }
 
-function normalizeSnippetCandidate(x: unknown, idx: number): SnippetItem | null {
+function normalizeSnippetCandidate(
+  x: unknown,
+  idx: number,
+  keepPins = false,
+): SnippetItem | null {
   if (!x || typeof x !== 'object') return null;
   const rec = x as Record<string, unknown>;
   const name = typeof rec.name === 'string' ? rec.name.trim() : '';
@@ -235,12 +268,18 @@ function normalizeSnippetCandidate(x: unknown, idx: number): SnippetItem | null 
     typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt)
       ? rec.updatedAt
       : Date.now();
+  const pinnedAt =
+    typeof rec.pinnedAt === 'number' && Number.isFinite(rec.pinnedAt)
+      ? rec.pinnedAt
+      : undefined;
   return {
     id,
     name,
     ...(rawCategory ? { category: rawCategory } : {}),
+    ...(rec.type === 'script' ? { type: 'script' as const } : {}),
     content,
     updatedAt,
+    ...(keepPins && rec.pinned === true ? { pinned: true, ...(pinnedAt !== undefined ? { pinnedAt } : {}) } : {}),
   };
 }
 
@@ -249,7 +288,10 @@ function normalizeSnippetCandidate(x: unknown, idx: number): SnippetItem | null 
  * envelope (`{ version: 1, snippets: [...] }`) or a bare `SnippetItem[]` array.
  * Returns `null` if the JSON is invalid or does not contain a snippets array.
  */
-export function parseImportedSnippetsJson(raw: string): SnippetItem[] | null {
+export function parseImportedSnippetsJson(
+  raw: string,
+  opts: { keepPins?: boolean } = {},
+): SnippetItem[] | null {
   try {
     const parsed = JSON.parse(raw);
     const list = Array.isArray(parsed)
@@ -260,7 +302,7 @@ export function parseImportedSnippetsJson(raw: string): SnippetItem[] | null {
     if (!list) return null;
     const out: SnippetItem[] = [];
     for (let i = 0; i < list.length; i++) {
-      const item = normalizeSnippetCandidate(list[i], i);
+      const item = normalizeSnippetCandidate(list[i], i, opts.keepPins === true);
       if (item) out.push(item);
     }
     return out;
@@ -300,11 +342,19 @@ export function mergeImportedSnippets(
       if (
         cur.name === item.name &&
         (cur.category || '') === (item.category || '') &&
+        snippetTypeOf(cur) === snippetTypeOf(item) &&
         cur.content === item.content
       ) {
         skipped += 1;
       } else {
-        next[hitIdx] = { ...item, updatedAt: Math.max(cur.updatedAt || 0, item.updatedAt || Date.now()) };
+        next[hitIdx] = {
+          ...item,
+          updatedAt: Math.max(cur.updatedAt || 0, item.updatedAt || Date.now()),
+          // #857 — an imported file must not silently drop this device's pins.
+          ...(cur.pinned
+            ? { pinned: true, ...(cur.pinnedAt !== undefined ? { pinnedAt: cur.pinnedAt } : {}) }
+            : {}),
+        };
         updated += 1;
       }
       continue;
@@ -314,6 +364,7 @@ export function mergeImportedSnippets(
       (s) =>
         s.name === item.name &&
         (s.category || '') === (item.category || '') &&
+        snippetTypeOf(s) === snippetTypeOf(item) &&
         s.content === item.content,
     );
     if (dup) {
@@ -344,7 +395,7 @@ export async function mirrorSnippetsToDisk(items: SnippetItem[]): Promise<string
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     return await invoke<string>('write_snippets_file', {
-      content: serializeSnippetsJson(items),
+      content: serializeSnippetsJson(items, { includePins: true }),
     });
   } catch {
     return null;
@@ -369,10 +420,11 @@ export async function syncSnippetsWithDisk(
     const { invoke } = await import('@tauri-apps/api/core');
     const res = await invoke<{ path: string; content: string | null }>('read_snippets_file');
     if (res.content !== null) {
-      const parsed = parseImportedSnippetsJson(res.content);
+      const parsed = parseImportedSnippetsJson(res.content, { keepPins: true });
       if (parsed) {
-        saveSnippetsLocalOnly(parsed);
-        return { items: parsed, filePath: res.path, loadedFromDisk: true };
+        const items = sortSnippets(parsed);
+        saveSnippetsLocalOnly(items);
+        return { items, filePath: res.path, loadedFromDisk: true };
       }
     }
     // First-time migration from localStorage → snippets.json
@@ -389,9 +441,11 @@ export function loadSnippets(): SnippetItem[] {
     if (!raw) return DEFAULT_SNIPPETS.map((s) => ({ ...s }));
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.filter(
-        (x): x is SnippetItem =>
-          x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.content === 'string',
+      return sortSnippets(
+        parsed.filter(
+          (x): x is SnippetItem =>
+            x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.content === 'string',
+        ),
       );
     }
   } catch {
@@ -405,12 +459,65 @@ export function saveSnippets(items: SnippetItem[]): void {
   void mirrorSnippetsToDisk(items);
 }
 
-/** Move the most recently used snippet to index 0 (auto-pin recent). */
-export function pinSnippetToTop(items: SnippetItem[], id: string): SnippetItem[] {
+/**
+ * #857 — pinned snippets first, most recently pinned on top; every other
+ * snippet keeps the order it already had (recently-used promotion is done
+ * separately by `promoteSnippetOnUse`).
+ */
+export function sortSnippets(items: SnippetItem[]): SnippetItem[] {
+  const pinned = items.filter((s) => s.pinned);
+  if (pinned.length === 0) return items.slice();
+  const order = new Map(items.map((s, i) => [s.id, i]));
+  pinned.sort(
+    (a, b) =>
+      (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) ||
+      (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+  );
+  return [...pinned, ...items.filter((s) => !s.pinned)];
+}
+
+/** #857 — move a snippet into the pinned block, above every earlier pin. */
+export function pinSnippet(items: SnippetItem[], id: string): SnippetItem[] {
   const idx = items.findIndex((s) => s.id === id);
-  if (idx <= 0) return items;
+  if (idx < 0) return items;
+  const maxPinnedAt = items.reduce(
+    (max, s) => (s.pinned && s.pinnedAt !== undefined ? Math.max(max, s.pinnedAt) : max),
+    0,
+  );
+  const next = items.slice();
+  next[idx] = { ...next[idx], pinned: true, pinnedAt: Math.max(Date.now(), maxPinnedAt + 1) };
+  return sortSnippets(next);
+}
+
+/** #857 — drop the pin and re-enter the unpinned list at its top. */
+export function unpinSnippet(items: SnippetItem[], id: string): SnippetItem[] {
+  const idx = items.findIndex((s) => s.id === id);
+  if (idx < 0) return items;
+  const { pinned: _pinned, pinnedAt: _pinnedAt, ...rest } = items[idx];
+  const others = items.slice(0, idx).concat(items.slice(idx + 1));
+  const firstUnpinned = others.findIndex((s) => !s.pinned);
+  const at = firstUnpinned < 0 ? others.length : firstUnpinned;
+  const next = others.slice();
+  next.splice(at, 0, { ...rest, updatedAt: Date.now() });
+  return next;
+}
+
+/**
+ * #857 — using a snippet in the editor promotes it to the top of the
+ * *unpinned* list; pinned snippets never move.
+ */
+export function promoteSnippetOnUse(items: SnippetItem[], id: string): SnippetItem[] {
+  const idx = items.findIndex((s) => s.id === id);
+  if (idx < 0 || items[idx].pinned) return items;
+  const firstUnpinned = items.findIndex((s) => !s.pinned);
+  if (idx === firstUnpinned) {
+    const next = items.slice();
+    next[idx] = { ...next[idx], updatedAt: Date.now() };
+    return next;
+  }
   const next = items.slice();
   const [item] = next.splice(idx, 1);
-  next.unshift({ ...item, updatedAt: Date.now() });
+  const at = next.findIndex((s) => !s.pinned);
+  next.splice(at < 0 ? next.length : at, 0, { ...item, updatedAt: Date.now() });
   return next;
 }

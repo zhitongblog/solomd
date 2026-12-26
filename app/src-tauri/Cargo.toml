@@ -1,6 +1,6 @@
 [package]
 name = "solomd"
-version = "5.5.6"
+version = "5.7.2"
 description = "SoloMD — a lightweight, cross-platform Markdown + plain text editor"
 authors = ["zhitong"]
 edition = "2021"
@@ -122,7 +122,7 @@ keyring = { version = "3", default-features = false, features = [
   "sync-secret-service",
   "crypto-rust",
 ] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls", "rustls-tls-native-roots", "multipart"] }
 futures-util = "0.3"           # for stream consumption in ai_proxy
 async-stream = "0.3"           # streaming responses to the frontend
 

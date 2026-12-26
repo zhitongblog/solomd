@@ -17,6 +17,7 @@ import { useWindowsStore } from '../stores/windows';
 import { openImageOverlay, type OverlayStrings } from '../lib/image-overlay';
 import { loadSafImageDataUrl, resolveImageFallbackPaths, resolveImagePath } from '../lib/image-resolve';
 import { openPath as openWithSystemDefault } from '@tauri-apps/plugin-opener';
+import { checkExternalOpenPath } from '../lib/external-open-safety';
 import { useI18n } from '../i18n';
 import type { FileReadResult, Tab } from '../types';
 import { isSafPath, toSafPath, fromSafPath, safList, safCreate, safRead, safWrite, safLaunchPicker } from '../lib/saf-fs';
@@ -458,11 +459,16 @@ export function useFiles() {
     // fixes it; desktop absolute paths (no scheme) pass through untouched, and
     // the deep-link channel that already strips is a harmless no-op here.
     if (path.startsWith('file://')) {
-      const stripped = path.replace(/^file:\/\/(localhost)?/, '');
+      const stripped = path.replace(/^file:\/\/(localhost)?/i, '');
       try {
         path = decodeURIComponent(stripped);
       } catch {
         path = stripped;
+      }
+      // On Windows, `file:///C:/note.md` decodes to `/C:/note.md`; strip the
+      // leading slash before a drive letter so Rust `std::fs::read` succeeds.
+      if (/^\/[A-Za-z]:[\\/]/.test(path)) {
+        path = path.slice(1);
       }
     }
 
@@ -791,9 +797,19 @@ export function useFiles() {
     path: string,
     opts: { bypassNewWindow?: boolean } = {},
   ) {
-    const ext = (path.split('.').pop() || '').toLowerCase();
+    // #881 — classify by the Windows-normalized path (trailing dots/spaces and
+    // `::$DATA` stripped) so `payload.bat.` can never slip past the opener
+    // deny list and execute via ShellExecute.
+    const check = checkExternalOpenPath(path);
+    if (check.blocked) {
+      console.warn('[link] refused to open unsafe link target:', path, check.reason);
+      toasts.error(t('toast.openFailed', { error: `${check.reason}: ${path}` }));
+      return;
+    }
+    const ext = check.ext;
+    const safePath = check.path;
     if (ext === 'textpack' || ext === 'textbundle' || ext === 'mdz') {
-      return openPath(path, opts);
+      return openPath(safePath, opts);
     }
     const isImage = IMAGE_EXTENSIONS.has(ext);
     const isTextLike = TEXT_LINK_EXTENSIONS.has(ext);
@@ -801,11 +817,11 @@ export function useFiles() {
       if (import.meta.env.DEV) {
         (window as unknown as { __lastLinkOpen?: unknown }).__lastLinkOpen = {
           mode: 'external',
-          path,
+          path: safePath,
         };
       }
       try {
-        await openWithSystemDefault(path);
+        await openWithSystemDefault(safePath);
       } catch (e) {
         console.error('openWithSystemDefault failed', e);
         toasts.error(t('toast.openFailed', { error: String(e) }));
@@ -815,10 +831,10 @@ export function useFiles() {
     if (import.meta.env.DEV) {
       (window as unknown as { __lastLinkOpen?: unknown }).__lastLinkOpen = {
         mode: isImage ? 'image' : isTextLike ? 'internal' : 'convert',
-        path,
+        path: safePath,
       };
     }
-    return openPath(path, opts);
+    return openPath(safePath, opts);
   }
 
   async function openAndConvert(path: string, ext: string) {
@@ -1399,6 +1415,17 @@ export function useFiles() {
           );
           return false;
         }
+        // #910 — Only classify as read-only / permission-denied when the OS or
+        // write_file error actually indicates a permission/read-only failure;
+        // do not mislabel IPC or unrelated I/O errors as "只读文件".
+        const isPermissionOrReadonly =
+          /read[- ]?only|只读|permission denied|access is denied|eacces|eperm|os error 5\b|os error 13\b/i.test(
+            errStr,
+          );
+        if (!isPermissionOrReadonly) {
+          toasts.error(t('toast.saveFailed', { error: errStr }), 6500);
+          return false;
+        }
         toasts.warning(
           settings.language === 'zh'
             ? `无法直接保存「${tab.fileName}」（可能为只读文件），请选择另存为位置`
@@ -1509,7 +1536,7 @@ export function useFiles() {
         encoding: tab.encoding || 'UTF-8',
       });
       tabs.markSaved(tab.id, notePath);
-      window.dispatchEvent(new CustomEvent('solomd:tree-reload'));
+      window.dispatchEvent(new CustomEvent('solomd:refresh-tree'));
       window.dispatchEvent(new CustomEvent('solomd:workspace-mutated'));
       toasts.success(
         t('imageConsolidate.doneToast', {
@@ -1735,10 +1762,10 @@ export function useFiles() {
       if (tab.filePath && tabs.isDirty(tab.id)) {
         if (!isSafPath(tab.filePath)) {
           try {
-            const exists = await invoke<boolean>('fs_exists', { path: tab.filePath });
+            const exists = await invoke<boolean>('fs_file_exists', { path: tab.filePath });
             if (!exists) continue;
           } catch {
-            // If fs_exists is unavailable, proceed with normal saveTab check.
+            // If fs_file_exists is unavailable, proceed with normal saveTab check.
           }
         }
         await saveTab(tab, { silent: true });

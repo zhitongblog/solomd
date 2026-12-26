@@ -1,0 +1,115 @@
+# Mirrors published GitHub Release binary assets to CNB Releases (cnb.cool)
+# so users inside mainland China get fast, reliable downloads without a proxy.
+#
+# Idempotent repair design (inspired by Motty's sync-cnb-release.yml):
+#   - Triggered automatically whenever a GitHub Release is published, AND
+#     manually runnable via workflow_dispatch for any historical tag.
+#   - Checks assets already present on the CNB release and skips them, so
+#     re-running only uploads missing files.
+#
+# Required repository secrets:
+#   CNB_TOKEN  — CNB personal access token with repo-contents:rw
+#   CNB_REPO   — Target CNB repo slug, e.g. `zhitongblog/solomd`
+
+name: Mirror Release Assets to CNB
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published release tag to mirror, e.g. v5.6.3"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Mirror GitHub Release assets to CNB
+    if: github.repository == 'zhitongblog/solomd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Sync release assets to CNB Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+          CNB_REPO: ${{ secrets.CNB_REPO }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CNB_TOKEN:-}" ] || [ -z "${CNB_REPO:-}" ]; then
+            echo "::notice::CNB_TOKEN or CNB_REPO secret is not configured; skipping CNB release asset mirror."
+            exit 0
+          fi
+
+          # Fetch release metadata from GitHub
+          REL_JSON="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,body,isDraft,assets)"
+          IS_DRAFT="$(printf '%s' "$REL_JSON" | jq -r '.isDraft')"
+          if [ "$IS_DRAFT" != "false" ]; then
+            echo "::error::Release $TAG is still a draft; publish it before mirroring."
+            exit 1
+          fi
+
+          REL_NAME="$(printf '%s' "$REL_JSON" | jq -r '.name // empty')"
+          REL_BODY="$(printf '%s' "$REL_JSON" | jq -r '.body // empty')"
+          [ -n "$REL_NAME" ] || REL_NAME="$TAG"
+
+          API="https://api.cnb.cool/${CNB_REPO}/-/releases"
+          AUTH=(-H "Authorization: Bearer ${CNB_TOKEN}" -H "Accept: application/vnd.cnb.api+json")
+
+          # Look up or create the CNB release for TAG
+          CNB_REL="$(curl -fsSL "${AUTH[@]}" "${API}/tags/${TAG}" 2>/dev/null || true)"
+          REL_ID="$(printf '%s' "$CNB_REL" | jq -r '.id // empty' 2>/dev/null || true)"
+          if [ -z "$REL_ID" ]; then
+            echo "Creating CNB release ${TAG} on ${CNB_REPO}…"
+            PAYLOAD="$(jq -nc --arg tag "$TAG" --arg name "$REL_NAME" --arg body "$REL_BODY" \
+              '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')"
+            CNB_REL="$(curl -fsSL -X POST "${AUTH[@]}" -H "Content-Type: application/json" -d "$PAYLOAD" "$API")"
+            REL_ID="$(printf '%s' "$CNB_REL" | jq -r '.id')"
+          fi
+          echo "CNB Release ID: ${REL_ID}"
+
+          EXISTING="$(printf '%s' "$CNB_REL" | jq -r '(.assets // [])[].name')"
+          mkdir -p /tmp/cnb-assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir /tmp/cnb-assets
+
+          UPLOADED=0
+          SKIPPED=0
+          for f in /tmp/cnb-assets/*; do
+            [ -f "$f" ] || continue
+            NAME="$(basename "$f")"
+            if printf '%s\n' "$EXISTING" | grep -Fxq "$NAME"; then
+              echo "Skipping already-mirrored asset: ${NAME}"
+              SKIPPED=$((SKIPPED + 1))
+              continue
+            fi
+            SIZE="$(stat -c%s "$f")"
+            echo "Uploading ${NAME} (${SIZE} bytes) to CNB…"
+            UP_PAYLOAD="$(jq -nc --arg name "$NAME" --argjson size "$SIZE" \
+              '{asset_name: $name, size: $size, overwrite: true}')"
+            UP_INFO="$(curl -fsSL -X POST "${AUTH[@]}" -H "Content-Type: application/json" \
+              -d "$UP_PAYLOAD" "${API}/${REL_ID}/asset-upload-url")"
+            UPLOAD_URL="$(printf '%s' "$UP_INFO" | jq -r '.upload_url')"
+            VERIFY_URL="$(printf '%s' "$UP_INFO" | jq -r '.verify_url // empty')"
+            curl -fsSL -X PUT -T "$f" "$UPLOAD_URL"
+            if [ -n "$VERIFY_URL" ]; then
+              curl -fsSL -X POST "${AUTH[@]}" "$VERIFY_URL" >/dev/null
+            fi
+            UPLOADED=$((UPLOADED + 1))
+          done
+          echo "CNB mirror complete: uploaded=${UPLOADED}, skipped=${SKIPPED}"

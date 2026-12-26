@@ -19,10 +19,35 @@ export function findPreviewHitsInText(
   query: string,
   remainingLimit = Infinity,
   caseSensitive = false,
+  regex = false,
 ): { hits: PreviewTextHit[]; truncated: boolean } {
   const q = query.trim();
   if (!q || !text || remainingLimit <= 0) {
     return { hits: [], truncated: false };
+  }
+  if (regex) {
+    // #879 — regex search results highlight in the target document too.
+    let re: RegExp;
+    try {
+      re = new RegExp(q, caseSensitive ? 'gu' : 'giu');
+    } catch {
+      return { hits: [], truncated: false };
+    }
+    const hits: PreviewTextHit[] = [];
+    let truncated = false;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0].length === 0) {
+        re.lastIndex += 1;
+        continue;
+      }
+      if (hits.length >= remainingLimit) {
+        truncated = true;
+        break;
+      }
+      hits.push({ start: m.index, end: m.index + m[0].length });
+    }
+    return { hits, truncated };
   }
   if (caseSensitive) {
     const step = Math.max(1, q.length);
@@ -82,7 +107,7 @@ export function findPreviewHitsInText(
 }
 
 const DEFAULT_SKIP_SELECTOR =
-  '.cm-live-table__cell--editing, .cm-table-source-btn, .plain-block-source-btn, button, script, style, textarea, input';
+  '.cm-live-table__cell--editing, .cm-table-source-btn, .plain-block-source-btn, .preview-fold-badge, .preview-fold-hidden, .code-fold-summary, button, script, style, textarea, input';
 
 /**
  * Unwrap any `<mark class="ps-mark">` elements inside `container` (except inside
@@ -114,6 +139,7 @@ export function applySearchMarksIn(
   query: string,
   opts?: {
     caseSensitive?: boolean;
+    regex?: boolean;
     limit?: number;
     skipSelector?: string;
   },
@@ -127,6 +153,14 @@ export function applySearchMarksIn(
   const skipSelector = opts?.skipSelector ?? DEFAULT_SKIP_SELECTOR;
   const maxMarks = opts?.limit ?? MAX_PREVIEW_MARKS;
   const caseSensitive = opts?.caseSensitive ?? false;
+  const regex = opts?.regex ?? false;
+  if (regex) {
+    try {
+      new RegExp(q);
+    } catch {
+      return [];
+    }
+  }
 
   const walker = doc.createTreeWalker(container, 4 /* NodeFilter.SHOW_TEXT */, null);
   const byNode = new Map<Text, PreviewTextHit[]>();
@@ -139,7 +173,7 @@ export function applySearchMarksIn(
     if (!text) continue;
     const remaining = maxMarks - total;
     if (remaining <= 0) break;
-    const res = findPreviewHitsInText(text, q, remaining, caseSensitive);
+    const res = findPreviewHitsInText(text, q, remaining, caseSensitive, regex);
     if (res.hits.length > 0) {
       byNode.set(node, res.hits);
       total += res.hits.length;

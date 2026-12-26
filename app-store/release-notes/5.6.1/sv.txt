@@ -1,0 +1,6 @@
+Nyheter i SoloMD 5.6.1:
+- Enhetlig sökning och semantisk matchning: global sökning och mappsökning samlade i höger sökpanel med 3 omfång, fällbara filgrupper och växlar för semantik, regex, skiftläge och hela ord.
+- GitHub-synk mellan Windows och iOS: initierar lokala grenar från icke-tom fjärr-HEAD, rensar ospårade krockar och visar grenväljare vid första anslutningen.
+- Tldraw-export överallt: renderar tldraw-whiteboards till fristående SVG/PNG för HTML, DOCX, PDF, PNG och utskrift.
+- Redigerare, dagliga anteckningar och teman: åtgärdad Mod+U-understrykning, rundad markering av aktiv rad, väntan på molnsynk före sortering av dagliga anteckningar och färgåsidosättning för alla 17 CSS-teman.
+- Snabbmenyer och sidofält: bokstavsgenvägar i flik- och kodsnuttsmenyer samt avmarkering av inaktiva paneler i höger sidofält.

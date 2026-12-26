@@ -21,8 +21,10 @@ import { inlineLocalImages, rewriteImageUrls, rewriteLinkUrls } from './image-re
 import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { blobToPng, loadImageBlob } from './image-clipboard';
 import { renderPlantumlForExport } from './plantuml';
+import { renderTldrawBlocksInContainer } from './diagram-export';
 import { buildPagedCanvas, searchWindowPx } from './pdf-paginate';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
+import { resolvePdfDocumentTitle } from './pdf-title';
 
 const EXPORT_TIMEOUT_MS = 30_000;
 
@@ -42,6 +44,29 @@ const PDF_CSS = `
     width: 100%;
     max-width: 760px;
     padding: 7.5% 8.5% 10%;
+    /* Pin light-paper tokens so raster PDF exports triggered while the app is
+       in any dark theme never inherit light-on-dark --text over white tables/margins. */
+    --bg: #ffffff;
+    --bg-elev: #f6f8fa;
+    --bg-hover: #f3f4f6;
+    --text: #1f2328;
+    --text-muted: #59636e;
+    --border: #d1d9e0;
+    --accent: #0969da;
+    --accent-text: #0969da;
+    --md-h1: #1f2328;
+    --md-h2: #1f2328;
+    --md-h3: #1f2328;
+    --md-h4: #1f2328;
+    --md-h5: #1f2328;
+    --md-h6: #59636e;
+    --md-quote: #59636e;
+    --md-quote-bg: #f6f8fa;
+    --md-quote-border: #d0d7de;
+    --md-code: #1f2328;
+    --md-code-bg: #f6f8fa;
+    --md-link: #0969da;
+    --md-url: #0969da;
     color: var(--text, #1f2328);
     background: var(--bg, #ffffff);
     font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto,
@@ -131,23 +156,29 @@ const PDF_CSS = `
   }
   :where(.pdf-page) h3 { font-size: 1.2em; color: var(--md-h3, var(--text, #1f2328)); }
   :where(.pdf-page) h4 { font-size: 1.05em; color: var(--md-h4, var(--text, #1f2328)); }
-  :where(.pdf-page) h5, :where(.pdf-page) h6 { font-size: 1em; color: var(--md-h5, #59636e); }
+  :where(.pdf-page) h5 { font-size: 1em; color: var(--md-h5, #59636e); }
+  :where(.pdf-page) h6 { font-size: 1em; color: var(--md-h6, #59636e); }
   :where(.pdf-page) p { margin: .85em 0; }
+  :where(.pdf-page) strong { color: var(--md-strong, var(--text, #1f2328)); }
+  :where(.pdf-page) em { color: var(--md-em, var(--text, #1f2328)); }
   :where(.pdf-page) a {
-    color: var(--accent-text, var(--md-link, #0b5cad));
+    color: var(--md-link, var(--accent-text, #0b5cad));
     text-decoration: none;
     border-bottom: 1px solid #c9dcf0;
+  }
+  :where(.pdf-page) a.md-url {
+    color: var(--md-url, var(--md-link, var(--accent-text, #0b5cad)));
   }
   :where(.pdf-page) code {
     font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
     font-size: .88em;
-    background: var(--fill-1, var(--md-code-bg, #f6f8fa));
+    background: var(--md-code-bg, var(--fill-1, #f6f8fa));
     padding: .15em .45em;
     border-radius: 4px;
     color: var(--md-code, #1f2328);
   }
   :where(.pdf-page) pre {
-    background: var(--fill-1, var(--md-code-bg, #f6f8fa));
+    background: var(--md-code-bg, var(--fill-1, #f6f8fa));
     padding: 14px 18px;
     border-radius: 8px;
     /* #211 — paper can't scroll, so long code lines MUST wrap or they get
@@ -231,12 +262,12 @@ const PDF_CSS = `
     -webkit-user-select: none;
   }
   :where(.pdf-page) blockquote {
-    border-left: 4px solid var(--accent, #3d444d);
+    border-left: 4px solid var(--md-quote-border, var(--accent, #3d444d));
     margin: 1.3em 0;
     padding: .5em 1.1em;
     color: var(--md-quote, #59636e);
     font-style: italic;
-    background: #f9fafb;
+    background: var(--md-quote-bg, #f9fafb);
     border-radius: 0 4px 4px 0;
     page-break-inside: avoid;
     break-inside: avoid;
@@ -262,6 +293,7 @@ const PDF_CSS = `
     vertical-align: middle;
   }
   :where(.pdf-page) li { margin: .3em 0; }
+  :where(.pdf-page) li::marker { color: var(--md-list, var(--text-muted, #59636e)); }
   :where(.pdf-page) table {
     border-collapse: collapse;
     margin: 1.3em 0;
@@ -295,7 +327,7 @@ const PDF_CSS = `
   .pdf-page tbody tr:nth-child(even) { background: #f9fafb; }
   .pdf-page hr {
     border: none;
-    border-top: 1px solid #e4e6e9;
+    border-top: 1px solid var(--md-hr, #e4e6e9);
     margin: 2.2em 0;
   }
   .pdf-page img {
@@ -315,6 +347,62 @@ const PDF_CSS = `
     break-inside: avoid;
   }
   .pdf-page .mermaid-block svg { max-width: 100%; height: auto; }
+  .pdf-page .excalidraw-block {
+    display: flex;
+    justify-content: center;
+    margin: 0.8em 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .pdf-page .excalidraw-block svg.solomd-excalidraw {
+    --excalidraw-render-max-w: min(100%, var(--excalidraw-pdf-w, 100%));
+    width: min(100%, var(--excalidraw-pdf-w, 100%)) !important;
+    max-width: 100% !important;
+    height: auto !important;
+    margin: 0 auto !important;
+  }
+  .pdf-page .markmap-block,
+  .pdf-page .whiteboard-block,
+  .pdf-page .plantuml-block {
+    display: flex;
+    justify-content: center;
+    margin: 1em 0;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .pdf-page .markmap-block svg,
+  .pdf-page .whiteboard-block svg,
+  .pdf-page .plantuml-block img { max-width: 100%; height: auto; }
+  .pdf-page blockquote.md-callout {
+    font-style: normal;
+    border-left: 3px solid #d0d7de;
+    border-radius: 6px;
+    padding: 10px 14px;
+    margin: 0.9em 0;
+    color: #1f2328;
+  }
+  .pdf-page blockquote.md-callout::before { display: block; font-weight: 600; font-size: 0.92em; margin-bottom: 4px; }
+  .pdf-page blockquote.md-callout--note { border-left-color: #316dca; background: #eef5fc; }
+  .pdf-page blockquote.md-callout--note::before { content: 'ℹ️ Note'; color: #316dca; }
+  .pdf-page blockquote.md-callout--tip { border-left-color: #347d39; background: #eef7f0; }
+  .pdf-page blockquote.md-callout--tip::before { content: '💡 Tip'; color: #347d39; }
+  .pdf-page blockquote.md-callout--important { border-left-color: #8256d0; background: #f4effc; }
+  .pdf-page blockquote.md-callout--important::before { content: '❗ Important'; color: #8256d0; }
+  .pdf-page blockquote.md-callout--warning { border-left-color: #a8750a; background: #fdf6e7; }
+  .pdf-page blockquote.md-callout--warning::before { content: '⚠️ Warning'; color: #a8750a; }
+  .pdf-page blockquote.md-callout--caution { border-left-color: #c93c37; background: #fcefee; }
+  .pdf-page blockquote.md-callout--caution::before { content: '🛑 Caution'; color: #c93c37; }
+  .pdf-page blockquote.md-callout--has-custom-title::before { display: none; }
+  .pdf-page .md-callout__custom-title { font-weight: 600; font-size: 0.92em; margin: 0 0 4px 0; }
+  .pdf-page mark { background: #fef08a; color: #1f2328; padding: 0.08em 0.25em; border-radius: 3px; }
+  .pdf-page kbd { font-family: monospace; font-size: 0.85em; padding: 1px 5px; border: 1px solid #d1d9e0; border-radius: 4px; background: #f6f8fa; }
+  .pdf-page dl { margin: 0.9em 0; }
+  .pdf-page dt { font-weight: 600; margin-top: 0.6em; }
+  .pdf-page dd { margin: 0.2em 0 0.5em 1.5em; color: #59636e; }
+  .pdf-page .footnotes { margin-top: 1.8em; padding-top: 0.8em; border-top: 1px solid #d1d9e0; font-size: 0.9em; color: #59636e; }
   .pdf-page .katex-display {
     overflow-x: auto;
     overflow-y: hidden;
@@ -328,6 +416,7 @@ const PDF_CSS = `
 `;
 
 async function processMermaidBlocks(container: HTMLElement) {
+  await renderTldrawBlocksInContainer(container, false);
   const blocks = container.querySelectorAll('pre > code.language-mermaid');
   if (!blocks.length) return;   // no diagrams: never pay for the renderer
   // #522 — share the preview's serial queue and theme+source cache. Export
@@ -443,6 +532,8 @@ export interface JsPdfLinkTargetOptions {
 export interface JsPdfLinkLike {
   setPage(page: number): unknown;
   link(x: number, y: number, w: number, h: number, options: JsPdfLinkTargetOptions): unknown;
+  setProperties?: (props: { title?: string }) => unknown;
+  setDocumentProperties?: (props: { title?: string }) => unknown;
   internal?: { getNumberOfPages?: () => number };
 }
 
@@ -938,6 +1029,8 @@ export interface PdfExportFlags {
   tocTitle?: string;
   /** #597 — Optional cover page title for merged folder books (rendered as a non-heading div so it never enters bookmarks/TOC). */
   coverTitle?: string;
+  /** #876 — PDF document-properties title (defaults to root folder → first H1 → file name). */
+  documentTitle?: string;
   /** #756 — Markdown rendering preset ('default' or 'github'). */
   renderStyle?: RenderStylePreset;
 }
@@ -954,6 +1047,9 @@ export async function capturePdfRaster(
   await loadRenderDeps(); // rendered once — no placeholder math / plain code
   const imageRoot = extractImageRoot(source || '');
   const stripped = (source || '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
+  const documentTitle =
+    exportFlags?.documentTitle?.trim() ||
+    resolvePdfDocumentTitle({ markdown: stripped, fileName: title });
   const wantToc =
     typeof exportFlags?.includeTocPage === 'boolean'
       ? exportFlags.includeTocPage
@@ -1318,6 +1414,17 @@ export async function capturePdfRaster(
       async finish(): Promise<Blob> {
         await worker.toPdf();
         const pdf = prop?.pdf;
+        if (pdf) {
+          try {
+            if (typeof pdf.setProperties === 'function') {
+              pdf.setProperties({ title: documentTitle });
+            } else if (typeof pdf.setDocumentProperties === 'function') {
+              pdf.setDocumentProperties({ title: documentTitle });
+            }
+          } catch (err) {
+            console.warn('[pdf] title metadata skipped', err);
+          }
+        }
         const totalPages =
           typeof pdf?.internal?.getNumberOfPages === 'function'
             ? pdf.internal.getNumberOfPages()
@@ -1527,7 +1634,7 @@ export function buildHtml2PdfOptions(title: string, pdfOpts?: ResolvedPdfOptions
       // can only ever be a hint — see `pdf-paginate.ts` for the pass that
       // actually guarantees no glyph is cut.
       avoid: [
-        'pre', '.mermaid-block', 'table', 'blockquote',
+        'pre', '.mermaid-block', '.excalidraw-block', '.whiteboard-block', '.markmap-block', '.plantuml-block', 'table', 'blockquote',
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
         'p', 'li:not(.md-toc__item)', '.md-toc__link', 'img',
       ],

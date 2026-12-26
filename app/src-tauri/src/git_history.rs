@@ -350,7 +350,11 @@ pub fn git_init_workspace_inner(
     }
     let repo = match Repository::open(path) {
         Ok(r) => r,
-        Err(_) => Repository::init(path).map_err(|e| format!("git init: {}", e))?,
+        Err(_) => {
+            let mut opts = git2::RepositoryInitOptions::new();
+            opts.initial_head("main");
+            Repository::init_opts(path, &opts).map_err(|e| format!("git init: {}", e))?
+        }
     };
 
     write_default_gitignore(path, exclude_assets.unwrap_or(false))

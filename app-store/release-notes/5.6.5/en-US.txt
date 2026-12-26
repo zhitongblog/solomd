@@ -1,0 +1,6 @@
+What is new in SoloMD 5.6.5:
+- Critical Fixes: fixed a Settings panel initialization bug that could block opening Settings, About, Help and other dialogs; fixed Windows MSI in-app updater script syntax; redacted Baidu Netdisk OAuth tokens from sync error logs.
+- Global Tasks Mindmap: open an interactive mindmap directly from the Tasks panel (Note -> H1-H3 -> Tasks -> Subtasks) with Balanced and Right layouts, zoom/pan/fit, branch folding, live unsaved-tab support and click-to-jump.
+- CSP-Safe Snippet Scripts & CM6 Snippet Editor: script snippets now run via CSP-compliant blob ES modules with zero unsafe-eval; the snippet editor dialog is now draggable, resizable with remembered size, and powered by CodeMirror 6 with JS/Markdown highlighting and Escape dismissal.
+- Baidu Netdisk Server-Side Rename/Move: folder and file renames now execute server-side on Baidu Netdisk without re-uploading unchanged files, with safe fallback and encryption guards.
+- Writing & Whiteboard Polish: AI rewrite popup anchors beside your selection with IME-safe access keys; press Esc to exit inline tldraw whiteboard edit mode; floating table toolbar leaves 1.5x row clearance in follow-cell mode.

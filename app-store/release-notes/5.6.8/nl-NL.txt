@@ -1,0 +1,6 @@
+Nieuw in SoloMD 5.6.8:
+- Mac App Store sandbox-opslaan opgelost (#943): Individuele bestanden in ~/Documents of ~/Downloads worden nu betrouwbaar opgeslagen via een veilige directe terugval wanneer een tijdelijk bestand wordt geweigerd.
+- Consistente mapvolgorde bij synchronisatie (#916): Verschillen in mapvolgorde tussen apparaten na verwijderen en opnieuw aanmaken bij versleutelde sync zijn opgelost.
+- Instelbare letterafstand & klassieke CJK-lettertypen: Nieuwe schuifregelaar voor letterafstand (standaard 0.02em; code/wiskunde blijft 0) en extra CJK-lettertypen.
+- Tekstkleur & heringedeelde opmaakbalk: Tekstkleurkiezer met licht/donker-paletten; Ongedaan maken/Opnieuw links en sub-/superscript rechts.
+- Smalle vensters: Compacte weergave-dropdown beschermt tabbladen en de editortekst blijft zichtbaar onder 600px.

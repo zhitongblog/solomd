@@ -74,6 +74,10 @@ function byTime(key: 'created' | 'modified', dir: 1 | -1) {
  * file appears at the end, which is what the reporter expected to happen.
  */
 function byManual(order: string[]) {
+  // #865 — When a folder has no explicit manual-order list in `order.json`
+  // (e.g. a newly synced subfolder whose files arrived in async HTTP completion
+  // order), sort deterministically by natural name rather than download birthtime.
+  if (order.length === 0) return byName;
   const rank = new Map(order.map((n, i) => [n, i]));
   const created = byTime('created', 1);
   return (a: SortableEntry, b: SortableEntry) => {
@@ -91,6 +95,20 @@ export function sortEntries<T extends SortableEntry>(
   mode: TreeSortMode,
   manualOrder: string[] = [],
 ): T[] {
+  const dirs = entries.filter((e) => e.is_dir);
+  const files = entries.filter((e) => !e.is_dir);
+  if (mode === 'manual') {
+    const rankSet = new Set(manualOrder);
+    const manualCmp = byManual(manualOrder);
+    // #916 + #865 — If a group (dirs or files) has zero overlap with `manualOrder`
+    // (e.g. unranked subfolder or ghost-only stale names after deleting & re-pasting
+    // renamed folders), sort deterministically by natural name instead of OS birthtime.
+    const sortGroup = (group: T[]) =>
+      manualOrder.length === 0 || !group.some((e) => rankSet.has(e.name))
+        ? group.sort(byName)
+        : group.sort(manualCmp);
+    return [...sortGroup(dirs), ...sortGroup(files)];
+  }
   const cmp =
     mode === 'name-desc'
       ? (a: T, b: T) => -byName(a, b)
@@ -100,12 +118,8 @@ export function sortEntries<T extends SortableEntry>(
           ? byTime('created', -1)
           : mode === 'modified-desc'
             ? byTime('modified', -1)
-            : mode === 'manual'
-              ? byManual(manualOrder)
-              : byName;
-  const dirs = entries.filter((e) => e.is_dir).sort(cmp);
-  const files = entries.filter((e) => !e.is_dir).sort(cmp);
-  return [...dirs, ...files];
+            : byName;
+  return [...dirs.sort(cmp), ...files.sort(cmp)];
 }
 
 /**

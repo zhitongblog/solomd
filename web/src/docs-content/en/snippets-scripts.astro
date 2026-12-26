@@ -1,0 +1,318 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>Snippets &amp; Script Snippets</h1>
+  <p class="lead">
+    Snippets save reusable text — templates with variables, alert callouts, navigation footers — and, as
+    script snippets, small JavaScript programs that can read and edit the active note, show dialogs, and
+    open custom HTML windows.
+  </p>
+
+  <h2>1. Open the Snippets panel</h2>
+  <p>The Snippets panel lives in the right sidebar. You can show it in any of three ways:</p>
+  <ul>
+    <li>Right-click the sidebar and enable <strong>Snippets</strong> in the panel checklist.</li>
+    <li>Turn on the Snippets panel option in <a href="/docs/settings/">Settings</a>.</li>
+    <li>Run <strong>View: Toggle Snippets Panel</strong> (<code>view.toggleSnippets</code>) from the Command Palette.</li>
+  </ul>
+  <p>
+    The panel has a search box, a <strong>New Snippet</strong> button, <strong>Export JSON</strong> /
+    <strong>Import JSON</strong> buttons, and a list of snippets. Double-click a text snippet to insert it
+    at the cursor; double-click a script snippet (or press <strong>Run Script</strong>) to execute it.
+    Each row also offers Insert, Edit, Duplicate, Pin to top / Unpin, and Delete.
+  </p>
+
+  <h2>2. Text snippets and variables</h2>
+  <p>
+    A text snippet has a name, an optional category, and its content. Categories group snippets in the
+    list and can be searched. When the snippet is inserted, the following placeholders are expanded:
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>Variable</th>
+        <th>Expands to</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>%%</code> or <code>{'${sel}'}</code></td>
+        <td>Currently selected text (both are equivalent; with no selection they expand to empty text).</td>
+      </tr>
+      <tr>
+        <td><code>@@</code></td>
+        <td>
+          Caret position after insertion. All <code>@@</code> markers are removed; the first one decides
+          where the editor caret lands (end of snippet if absent).
+        </td>
+      </tr>
+      <tr>
+        <td><code>{'${filebase}'}</code></td>
+        <td>Current note file name without extension.</td>
+      </tr>
+      <tr>
+        <td><code>{'${title}'}</code></td>
+        <td>First H1 heading in the current note.</td>
+      </tr>
+      <tr>
+        <td><code>{'${filebaseprev}'}</code>, <code>{'${filebasenext}'}</code></td>
+        <td>Previous / next note file name in the navigation tree — handy for prev/next wikilinks.</td>
+      </tr>
+      <tr>
+        <td><code>{'${date}'}</code>, <code>{'${time}'}</code>, <code>{'${ts}'}</code></td>
+        <td>
+          Current date <code>YYYY-MM-DD</code>, time <code>HH:MM:SS</code>, and 14-digit timestamp
+          <code>YYYYMMDDHHMMSS</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>{'${year}'}</code>, <code>{'${m}'}</code>/<code>{'${mm}'}</code>,
+          <code>{'${d}'}</code>/<code>{'${dd}'}</code>, <code>{'${H}'}</code>/<code>{'${HH}'}</code>,
+          <code>{'${M}'}</code>/<code>{'${MM}'}</code>, <code>{'${S}'}</code>/<code>{'${SS}'}</code>
+        </td>
+        <td>
+          Individual date and time parts. Lowercase single letters are unpadded (<code>9</code>),
+          doubled letters are zero-padded (<code>09</code>).
+        </td>
+      </tr>
+      <tr>
+        <td><code>{'${weekday}'}</code>, <code>{'${weekdaycn}'}</code></td>
+        <td>English weekday (Monday…) and Chinese weekday (星期一…).</td>
+      </tr>
+      <tr>
+        <td><code>{'${uuid}'}</code></td>
+        <td>Current device ID (first 8 characters, uppercase) — useful for watermarks.</td>
+      </tr>
+      <tr>
+        <td><code>{'${version}'}</code>, <code>{'${winver}'}</code></td>
+        <td>SoloMD version and OS version string.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    The editor toolbar above the content box has one-click variable chips, so you do not need to type
+    tokens from memory. Unknown <code>{'${...}'}</code> tokens are left untouched.
+  </p>
+  <p>Example — a date header that places the caret right before the body text:</p>
+  <pre><code>{`> \${date} \${weekdaycn} \${time} · \${filebase}
+
+%%@@`}</code></pre>
+  <p>SoloMD ships with a few starter snippets in the Alert, Navigation, and Meta categories:</p>
+  <ul>
+    <li><strong>Note</strong> — a styled HTML info callout; <strong>Warning</strong> and <strong>Danger</strong> — Markdown alert blocks (<code>:::alert-warning</code>, <code>:::alert-danger</code>).</li>
+    <li><strong>Prev/Next wikilink navigation</strong> — uses <code>{'${filebaseprev}'}</code> and <code>{'${filebasenext}'}</code>.</li>
+    <li><strong>Date timestamp header</strong> — date, weekday, time, and file name.</li>
+  </ul>
+
+  <h2>3. Organizing, pinning, and sharing snippets</h2>
+  <ul>
+    <li>
+      <strong>Pinning</strong> — pinned snippets sit in a block at the very top of the list, most recently
+      pinned first. Unpinning returns a snippet to the top of the unpinned list. Pins are a per-device
+      preference and are not included when you use <strong>Export JSON</strong>.
+    </li>
+    <li>
+      <strong>Recently used</strong> — using a snippet in the editor promotes it to the top of the
+      unpinned block, so the snippets you actually use stay within reach.
+    </li>
+    <li>
+      <strong>Export / Import JSON</strong> — exports a readable JSON file
+      (<code>{'{"version": 1, "snippets": [...]}'}</code>). Import also accepts a bare array of snippet
+      objects; items matched by id are updated, identical items are skipped, and new items are added.
+    </li>
+    <li>
+      <strong>snippets.json mirror</strong> — in the desktop app snippets are also mirrored to
+      <code>snippets.json</code> in the app configuration directory. Use <strong>Reveal snippets.json</strong>
+      to find it; copying that file to another machine and opening the panel brings your snippets along.
+    </li>
+  </ul>
+
+  <h2>4. Runnable script snippets</h2>
+  <p>
+    Set a snippet's type to <strong>Runnable Script</strong> and write JavaScript in the content box.
+    Script snippets run inside SoloMD with two injected objects: <code>api</code> (alias
+    <code>solomd</code>) and <code>ctx</code>. These names are reserved — do not shadow them.
+  </p>
+  <ul>
+    <li>You can write top-level statements, or define <code>function main(api, ctx)</code> or <code>async function main(api, ctx)</code>.</li>
+    <li>Both synchronous code and <code>await</code> work.</li>
+    <li>
+      If <code>main</code> returns a string and the script did not directly modify the document, the
+      returned string automatically replaces the current selection. Return nothing (or
+      <code>undefined</code>) when the script edits the note itself.
+    </li>
+    <li>Only one script runs at a time; starting a second one while the first is busy shows “A script is already running”. Errors are reported with the snippet name.</li>
+    <li>
+      <strong>CSP-safe execution &amp; CodeMirror 6 editor:</strong> script snippets execute via short-lived
+      <code>blob:</code> ES module dynamic imports (zero <code>unsafe-eval</code>). The New / Edit Snippet
+      dialog is powered by CodeMirror 6, can be dragged and resized with remembered bounds, won't dismiss
+      accidentally on backdrop clicks, and closes cleanly with IME-safe <kbd>Esc</kbd>.
+    </li>
+    <li>
+      The editor dialog includes <strong>Insert Example</strong>, <strong>View Full API Docs</strong>, and
+      <strong>Export Complete API Reference (.md)</strong> buttons — export saves a complete offline
+      Markdown reference guide directly to disk for quick lookup or AI-assisted script writing.
+    </li>
+  </ul>
+
+  <h2>5. The <code>ctx</code> snapshot</h2>
+  <p><code>ctx</code> is a read-only snapshot of the editor state when the script started:</p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>Field</th>
+        <th>Meaning</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>ctx.version</code></td><td>SoloMD version.</td></tr>
+      <tr><td><code>ctx.platform</code></td><td><code>Windows</code> / <code>macOS</code> / <code>Linux</code> / <code>Android</code> / <code>iOS</code>.</td></tr>
+      <tr><td><code>ctx.os</code></td><td>OS version string.</td></tr>
+      <tr><td><code>ctx.fileName</code>, <code>ctx.fileNameBase</code></td><td>Active note file name with and without extension.</td></tr>
+      <tr><td><code>ctx.title</code></td><td>First H1 heading in the active note.</td></tr>
+      <tr><td><code>ctx.prevFile</code>, <code>ctx.nextFile</code></td><td>Previous / next note file name in the navigation tree.</td></tr>
+      <tr><td><code>ctx.deviceId</code></td><td>Current Device ID.</td></tr>
+      <tr><td><code>ctx.path</code></td><td>Full path of the active note.</td></tr>
+      <tr><td><code>ctx.vaultName</code></td><td>Current vault (workspace) name.</td></tr>
+      <tr><td><code>ctx.selection</code></td><td>Text selected when the script started.</td></tr>
+      <tr><td><code>ctx.language</code></td><td>Active file language (for example <code>markdown</code>).</td></tr>
+    </tbody>
+  </table>
+
+  <h2>6. Running commands and editing the note</h2>
+  <p>
+    <strong><code>api.commands.run(id)</code></strong> (alias <code>api.runCommand(id)</code>) triggers any
+    atomic menu action by its command ID and returns <code>Promise&lt;true&gt;</code>. Common IDs include
+    <code>file.save</code>, <code>file.saveAll</code>, <code>edit.find</code>, <code>edit.replace</code>,
+    <code>view.toggleSnippets</code>, <code>view.mode:edit</code>, <code>view.mode:preview</code>,
+    <code>theme.set:dark</code>, and <code>editor.aiRewrite</code>.
+  </p>
+  <p>
+    <code>api.editor</code> reads and changes the active note. Except for <code>getState()</code>, every
+    method returns a Promise — <code>await</code> the call when you need its result.
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>Method</th>
+        <th>What it does</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>getState()</code></td><td>Returns <code>{'{ text, cursor, selection, lineCount, line, paragraph }'}</code> synchronously.</td></tr>
+      <tr><td><code>getCursor()</code></td><td>Returns <code>{'{ pos, line, column }'}</code> (line and column are 1-based).</td></tr>
+      <tr><td><code>getSelection()</code></td><td>Returns <code>{'{ anchor, head, from, to, text }'}</code>.</td></tr>
+      <tr><td><code>getSelectedText()</code></td><td>Selected text.</td></tr>
+      <tr><td><code>getText(range?)</code></td><td>Whole document text, or the text inside <code>{'{ from, to }'}</code>.</td></tr>
+      <tr><td><code>getDocument()</code></td><td>Whole document text.</td></tr>
+      <tr><td><code>getLineCount()</code></td><td>Number of lines.</td></tr>
+      <tr><td><code>getLineText(line)</code></td><td>Text of a 1-based line.</td></tr>
+      <tr><td><code>getCurrentLine()</code></td><td>Text of the line containing the cursor.</td></tr>
+      <tr><td><code>getParagraph()</code></td><td>Text of the paragraph containing the cursor.</td></tr>
+      <tr><td><code>insertText(text)</code></td><td>Insert at the cursor without deleting the selection.</td></tr>
+      <tr><td><code>replaceSelection(text)</code></td><td>Replace the selection (insert at the cursor when nothing is selected).</td></tr>
+      <tr><td><code>replaceRange(from, to, text)</code></td><td>Replace the absolute range <code>[from, to)</code>.</td></tr>
+      <tr><td><code>replaceAll(text)</code></td><td>Replace the whole document.</td></tr>
+      <tr><td><code>selectRange(from, to?)</code></td><td>Select <code>[from, to)</code>.</td></tr>
+      <tr><td><code>selectLine(line?)</code></td><td>Select a line (default: the current line).</td></tr>
+      <tr><td><code>selectParagraph()</code></td><td>Select the current paragraph.</td></tr>
+      <tr><td><code>setCursor(pos)</code></td><td>Move the cursor to the absolute offset <code>pos</code>.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>7. Dialogs, logs, and progress</h2>
+  <ul>
+    <li>
+      <strong><code>api.dialog</code></strong> — <code>msgBox(message, options?)</code> or
+      <code>msgBox(options)</code> shows a dialog with optional <code>title</code>, <code>type</code>
+      (<code>info</code> | <code>warning</code> | <code>error</code> | <code>question</code> |
+      <code>success</code>), <code>buttons</code>, and <code>defaultId</code>. It resolves to
+      <code>{'{ ok, buttonIndex, button, cancelled }'}</code>; the first button sets <code>ok</code> to true
+      and <kbd>Esc</kbd> cancels. Convenience helpers: <code>alert</code>, <code>confirm</code> (resolves
+      to a boolean), <code>prompt</code> (resolves to a string or <code>null</code>), <code>info</code>,
+      <code>success</code>, <code>warning</code>, <code>error</code>, and <code>notify(message, {'{ type?, duration? }'})</code>
+      for a corner toast.
+    </li>
+    <li>
+      <strong><code>api.log</code></strong> — <code>api.log(...args)</code> plus
+      <code>.info</code>, <code>.warn</code>, <code>.error</code>, <code>.debug</code> write to the log
+      window. <code>api.log.file(...args)</code> also appends to
+      <code>logs/snippet-scripts.log</code> inside the app configuration directory.
+    </li>
+    <li>
+      <strong><code>api.progress</code></strong> — <code>const bar = api.progress.start(title?, max?)</code>
+      shows a progress bar; <code>bar.update(value, message?)</code> advances it and
+      <code>bar.done(message?)</code> hides it.
+    </li>
+  </ul>
+
+  <h2>8. Custom HTML windows</h2>
+  <p>
+    <code>api.window.open(options)</code> opens a window rendered from your HTML. It has no OS title bar
+    or border, so your HTML draws its own UI. Options: <code>title</code>, <code>html</code>,
+    <code>width</code>, <code>height</code>, <code>x</code>, <code>y</code>, <code>data</code>, and
+    <code>onMessage(message, reply)</code>.
+  </p>
+  <ul>
+    <li>
+      The returned handle has <code>handle.postMessage(data)</code> to send messages into the window, and
+      is awaitable: <code>await handle</code> (or <code>handle.closed</code>) resolves when the window
+      closes with <code>{'{ ok, data, reason }'}</code>.
+    </li>
+    <li>
+      Close reasons: <code>submit</code> (<code>ok: true</code>), <code>cancel</code>,
+      <code>close</code>, or <code>escape</code> (all <code>ok: false</code>).
+    </li>
+    <li>
+      Inside the window HTML, use <code>window.solomdWindow</code>: <code>postMessage(data)</code> /
+      <code>send(data)</code> sends to <code>onMessage</code>; <code>onMessage(cb)</code> receives messages
+      from <code>handle.postMessage()</code>; <code>submit(data)</code>, <code>cancel(data)</code>, and
+      <code>close(data)</code> close with the corresponding result.
+    </li>
+    <li>
+      <code>options.data</code> is delivered as the first <code>onMessage</code> message after the window
+      loads.
+    </li>
+  </ul>
+
+  <h2>9. Example: convert the selection to uppercase</h2>
+  <pre><code>{`// Upper-case the selection. Returning a string replaces the selection
+// automatically when the script makes no direct edits.
+async function main(api, ctx) {
+  const text = await api.editor.getSelectedText();
+  if (!text) {
+    api.dialog.notify('Select some text first', { type: 'warning' });
+    return;
+  }
+  return text.toUpperCase();
+}`}</code></pre>
+  <p>To edit the note directly instead, call <code>api.editor</code> methods and return nothing:</p>
+  <pre><code>{`async function main(api, ctx) {
+  const doc = await api.editor.getDocument();
+  await api.editor.replaceAll(doc.replace(/[ \\t]+$/gm, ''));
+  api.log('Trailing whitespace removed');
+}`}</code></pre>
+
+  <h2>10. Good to know</h2>
+  <ul>
+    <li>Script snippets run locally inside SoloMD. They can change the active note, trigger commands, and open windows — only run scripts you trust.</li>
+    <li>Use the Snippets panel search to filter by name or category, and <code>%%</code> / <code>@@</code> to control selection wrapping and final caret position.</li>
+    <li>
+      Related reading: <a href="/docs/editor/">The Editor</a>,
+      <a href="/docs/shortcuts/">Keyboard Shortcuts</a>,
+      <a href="/docs/mcp/">MCP Server</a>, and <a href="/docs/cli/">Command-Line Tool</a>.
+    </li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>

@@ -216,6 +216,12 @@ pub struct RewriteRequest {
     /// stuck on "Rewriting…" with no visible feedback.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// #849 — Optional custom keychain slot for multi-profile configurations.
+    #[serde(default)]
+    pub key_slot: Option<String>,
+    /// #849 — Optional reasoning effort (`"default"` | `"low"` | `"medium"` | `"high"`).
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
 }
 
 /// v4.0 pillar 1 — Inline Agent Panel chat message.
@@ -274,6 +280,52 @@ pub struct ChatRequest {
     /// "streaming…" with no visible feedback.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// #849 — Optional custom keychain slot for multi-profile configurations.
+    #[serde(default)]
+    pub key_slot: Option<String>,
+    /// #849 — Optional reasoning effort (`"default"` | `"low"` | `"medium"` | `"high"`).
+    #[serde(default)]
+    pub thinking_effort: Option<String>,
+}
+
+fn normalize_thinking_effort(raw: Option<&str>) -> Option<&'static str> {
+    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("low") => Some("low"),
+        Some("medium") => Some("medium"),
+        Some("high") => Some("high"),
+        _ => None,
+    }
+}
+
+fn anthropic_thinking_budget(raw: Option<&str>) -> Option<(u64, u64)> {
+    match normalize_thinking_effort(raw) {
+        Some("low") => Some((1024, 5120)),
+        Some("medium") => Some((4096, 8192)),
+        Some("high") => Some((12000, 16384)),
+        _ => None,
+    }
+}
+
+fn resolve_request_api_key(
+    format: &str,
+    provider: &str,
+    key_slot: Option<&str>,
+) -> Result<String, String> {
+    if format == "ollama" {
+        return Ok(String::new());
+    }
+    if let Some(slot) = key_slot.map(str::trim).filter(|s| !s.is_empty() && *s != provider) {
+        if let Ok(k) = read_key(slot) {
+            if !k.is_empty() {
+                return Ok(k);
+            }
+        }
+    }
+    if is_keyless_provider(provider) {
+        Ok(read_key(provider).unwrap_or_default())
+    } else {
+        read_key(provider)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -361,6 +413,43 @@ fn mark_stream_options_unsupported(key: &str) {
         .lock()
     {
         s.insert(key.to_string());
+    }
+}
+
+/// #959 — Models (such as OpenAI `gpt-6.2-sol`, `gpt-6.3-astra`) that reject
+/// function tools on `/v1/chat/completions` even with `"reasoning_effort": "none"`
+/// and require the `/v1/responses` endpoint. Cached per `(provider, base_url, model)`
+/// so multi-turn Agent loops skip the failing `/chat/completions` probe on later turns.
+static RESPONSES_API_PREFERRED: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn responses_api_cache_key(provider: &str, base_url: &str, model: &str) -> String {
+    format!("{provider}|{base_url}|{model}")
+}
+
+fn uses_responses_api(key: &str) -> bool {
+    RESPONSES_API_PREFERRED
+        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+        .lock()
+        .map(|s| s.contains(key))
+        .unwrap_or(false)
+}
+
+fn mark_uses_responses_api(key: &str) {
+    if let Ok(mut s) = RESPONSES_API_PREFERRED
+        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+        .lock()
+    {
+        s.insert(key.to_string());
+    }
+}
+
+fn clear_uses_responses_api(key: &str) {
+    if let Ok(mut s) = RESPONSES_API_PREFERRED
+        .get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+        .lock()
+    {
+        s.remove(key);
     }
 }
 
@@ -1032,9 +1121,22 @@ pub async fn ai_set_key(app: AppHandle, provider: String, key: String) -> Result
 }
 
 #[tauri::command]
-pub async fn ai_has_key(app: AppHandle, provider: String) -> Result<bool, String> {
+pub async fn ai_has_key(
+    app: AppHandle,
+    provider: String,
+    key_slot: Option<String>,
+) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ai_keystore::prime_config_dir(&app);
+        if let Some(slot) = key_slot
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if ai_keystore::has_key(slot).unwrap_or(false) {
+                return Ok(true);
+            }
+        }
         ai_keystore::has_key(&provider)
     })
     .await
@@ -1122,17 +1224,11 @@ pub async fn ai_chat(app: AppHandle, request: ChatRequest) -> Result<String, Str
 
     // Ollama and self-hosted OpenAI-compatible servers have no account
     // behind them: an absent key is the normal case, not a failure.
-    let api_key = if format == "ollama" {
-        String::new()
-    } else if is_keyless_provider(&request.provider) {
-        read_key(&request.provider).unwrap_or_default()
-    } else {
-        match read_key(&request.provider) {
-            Ok(k) => k,
-            Err(e) => {
-                drop_cancel_flag(&request_id);
-                return Err(e);
-            }
+    let api_key = match resolve_request_api_key(&format, &request.provider, request.key_slot.as_deref()) {
+        Ok(k) => k,
+        Err(e) => {
+            drop_cancel_flag(&request_id);
+            return Err(e);
         }
     };
 
@@ -1312,17 +1408,11 @@ pub async fn ai_rewrite(app: AppHandle, request: RewriteRequest) -> Result<Strin
 
     // Ollama and self-hosted OpenAI-compatible servers don't need a key —
     // every hosted provider does.
-    let api_key = if format == "ollama" {
-        String::new()
-    } else if is_keyless_provider(&request.provider) {
-        read_key(&request.provider).unwrap_or_default()
-    } else {
-        match read_key(&request.provider) {
-            Ok(k) => k,
-            Err(e) => {
-                drop_cancel_flag(&request_id);
-                return Err(e);
-            }
+    let api_key = match resolve_request_api_key(&format, &request.provider, request.key_slot.as_deref()) {
+        Ok(k) => k,
+        Err(e) => {
+            drop_cancel_flag(&request_id);
+            return Err(e);
         }
     };
 
@@ -1427,17 +1517,18 @@ fn windows_system_proxy() -> Option<(String, Option<String>)> {
     Some((url, bypass))
 }
 
+/// Cached HTTP clients keyed by `(timeout_secs, chosen_proxy, bypass)` so
+/// macOS doesn't pay a ~3-4s Keychain root-cert scan on every AI request when
+/// `rustls-tls-native-roots` is enabled (#866), while still picking up any
+/// runtime proxy change immediately.
+static AI_HTTP_CLIENT_CACHE: Lazy<
+    Mutex<HashMap<(u64, Option<String>, Option<String>), reqwest::Client>>,
+> = Lazy::new(|| Mutex::new(HashMap::new()));
+
 /// HTTP client that honours the environment proxies and, on Windows, the
 /// system proxy as well. Environment variables win; localhost always stays
 /// direct, and the system bypass list is merged into the no-proxy set.
 fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder()
-        .timeout(timeout)
-        .connect_timeout(Duration::from_secs(20))
-        // Disable reqwest's implicit env-proxy so it is added exactly once
-        // below (otherwise env + explicit proxy stack into two hops).
-        .no_proxy();
-
     let mut env_proxy: Option<String> = None;
     for var in [
         "HTTPS_PROXY",
@@ -1461,11 +1552,26 @@ fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
     let sys: Option<(String, Option<String>)> = None;
 
     let chosen = env_proxy.or_else(|| sys.as_ref().map(|(u, _)| u.clone()));
+    let bypass = sys.as_ref().and_then(|(_, b)| b.clone());
+    let cache_key = (timeout.as_secs(), chosen.clone(), bypass.clone());
+    if let Ok(guard) = AI_HTTP_CLIENT_CACHE.lock() {
+        if let Some(cached) = guard.get(&cache_key) {
+            return Ok(cached.clone());
+        }
+    }
+
+    let mut builder = reqwest::Client::builder()
+        .timeout(timeout)
+        .connect_timeout(Duration::from_secs(20))
+        // Disable reqwest's implicit env-proxy so it is added exactly once
+        // below (otherwise env + explicit proxy stack into two hops).
+        .no_proxy();
+
     if let Some(p) = chosen {
         let mut proxy = reqwest::Proxy::all(&p).map_err(|e| format!("bad proxy {p}: {e}"))?;
         let mut no = String::from("localhost,127.0.0.1,[::1],0.0.0.0");
-        if let Some((_, Some(bypass))) = sys.as_ref() {
-            for item in bypass.split(';') {
+        if let Some(bypass_str) = bypass.as_ref() {
+            for item in bypass_str.split(';') {
                 let item = item.trim();
                 if item.is_empty() || item == "<local>" {
                     continue;
@@ -1479,9 +1585,13 @@ fn ai_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
         }
         builder = builder.proxy(proxy);
     }
-    builder
+    let client = builder
         .build()
-        .map_err(|e| format!("http client init failed: {e}"))
+        .map_err(|e| format!("http client init failed: {e}"))?;
+    if let Ok(mut guard) = AI_HTTP_CLIENT_CACHE.lock() {
+        guard.insert(cache_key, client.clone());
+    }
+    Ok(client)
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
@@ -1521,22 +1631,43 @@ async fn run_openai(
     // The Rust side just appends `/chat/completions`.
     let url = format!("{base}/chat/completions");
 
-    let body = serde_json::json!({
-        "model": req.model,
-        "stream": true,
-        "messages": [
-            {"role": "system", "content": req.system},
-            {"role": "user", "content": build_user_message(req)},
-        ],
-    });
+    let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
+    let build_rewrite_body = |with_effort: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "stream": true,
+            "messages": [
+                {"role": "system", "content": req.system},
+                {"role": "user", "content": build_user_message(req)},
+            ],
+        });
+        if with_effort {
+            if let Some(eff) = effort {
+                b["reasoning_effort"] = Value::String(eff.to_string());
+            }
+        }
+        b
+    };
 
     let client = http_client()?;
-    let resp = with_provider_headers(with_optional_bearer(client.post(&url), api_key), &req.provider, &base, request_id)
+    let mut resp = with_provider_headers(with_optional_bearer(client.post(&url), api_key), &req.provider, &base, request_id)
         .header("content-type", "application/json")
-        .json(&body)
+        .json(&build_rewrite_body(effort.is_some()))
         .send()
         .await
         .map_err(|e| format!("openai request failed: {e}"))?;
+
+    if !resp.status().is_success() && effort.is_some() {
+        let status = resp.status();
+        if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            resp = with_provider_headers(with_optional_bearer(client.post(&url), api_key), &req.provider, &base, request_id)
+                .header("content-type", "application/json")
+                .json(&build_rewrite_body(false))
+                .send()
+                .await
+                .map_err(|e| format!("openai request failed: {e}"))?;
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -1700,26 +1831,54 @@ async fn run_anthropic(
         .unwrap_or_else(|| "https://api.anthropic.com".to_string());
     let url = format!("{base}/v1/messages");
 
-    let body = serde_json::json!({
-        "model": req.model,
-        "system": req.system,
-        "messages": [
-            {"role": "user", "content": build_user_message(req)},
-        ],
-        "stream": true,
-        "max_tokens": 4096,
-    });
+    let thinking_cfg = anthropic_thinking_budget(req.thinking_effort.as_deref());
+    let build_anth_body = |with_thinking: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "system": req.system,
+            "messages": [
+                {"role": "user", "content": build_user_message(req)},
+            ],
+            "stream": true,
+            "max_tokens": 4096,
+        });
+        if with_thinking {
+            if let Some((budget, max_tok)) = thinking_cfg {
+                b["max_tokens"] = serde_json::json!(max_tok);
+                b["thinking"] = serde_json::json!({
+                    "type": "enabled",
+                    "budget_tokens": budget,
+                });
+            }
+        }
+        b
+    };
 
     let client = http_client()?;
-    let resp = client
+    let mut resp = client
         .post(&url)
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json")
-        .json(&body)
+        .json(&build_anth_body(thinking_cfg.is_some()))
         .send()
         .await
         .map_err(|e| format!("anthropic request failed: {e}"))?;
+
+    if !resp.status().is_success() && thinking_cfg.is_some() {
+        let status = resp.status();
+        if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            resp = client
+                .post(&url)
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&build_anth_body(false))
+                .send()
+                .await
+                .map_err(|e| format!("anthropic request failed: {e}"))?;
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -2434,27 +2593,55 @@ async fn anthropic_one_turn(
         .unwrap_or_else(|| "https://api.anthropic.com".to_string());
     let url = format!("{base}/v1/messages");
 
-    let mut body = serde_json::json!({
-        "model": req.model,
-        "system": system_str,
-        "messages": history,
-        "stream": true,
-        "max_tokens": 4096,
-    });
-    if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-        body["tools"] = tools.clone();
-    }
+    let thinking_cfg = anthropic_thinking_budget(req.thinking_effort.as_deref());
+    let build_turn_body = |with_thinking: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "system": system_str,
+            "messages": history,
+            "stream": true,
+            "max_tokens": 4096,
+        });
+        if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+            b["tools"] = tools.clone();
+        }
+        if with_thinking {
+            if let Some((budget, max_tok)) = thinking_cfg {
+                b["max_tokens"] = serde_json::json!(max_tok);
+                b["thinking"] = serde_json::json!({
+                    "type": "enabled",
+                    "budget_tokens": budget,
+                });
+            }
+        }
+        b
+    };
 
     let client = http_client()?;
-    let resp = client
+    let mut resp = client
         .post(&url)
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json")
-        .json(&body)
+        .json(&build_turn_body(thinking_cfg.is_some()))
         .send()
         .await
         .map_err(|e| format!("anthropic request failed: {e}"))?;
+
+    if !resp.status().is_success() && thinking_cfg.is_some() {
+        let status = resp.status();
+        if status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+            resp = client
+                .post(&url)
+                .header("x-api-key", api_key)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .json(&build_turn_body(false))
+                .send()
+                .await
+                .map_err(|e| format!("anthropic request failed: {e}"))?;
+        }
+    }
 
     if !resp.status().is_success() {
         let status = resp.status();
@@ -2892,12 +3079,48 @@ async fn openai_one_turn(
     let base = openai_base(req.base_url.as_deref());
     let url = format!("{base}/chat/completions");
 
-    // Bug O: build the body, omitting `stream_options` if a previous
-    // request to this (provider, base_url) returned 400 because the
-    // server didn't recognise the field. See STREAM_OPTIONS_UNSUPPORTED.
+    // Bug O + #959: build the body, omitting `stream_options` if a previous
+    // request to this (provider, base_url) returned 400 because the server
+    // didn't recognise the field, and auto-recovering when newer OpenAI models
+    // reject Chat Completions `tools` under their default or requested
+    // `reasoning_effort` (requiring `"reasoning_effort": "none"`).
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum EffortMode {
+        Requested,
+        ExplicitNone,
+        Omitted,
+    }
+
     let cache_key = stream_options_cache_key(&req.provider, &base);
+    let resp_cache_key = responses_api_cache_key(&req.provider, &base, &req.model);
     let include_stream_options = !stream_options_unsupported(&cache_key);
-    let build_body = |with_options: bool| -> Value {
+    let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
+    let has_tools = tools.as_array().map(|a| !a.is_empty()).unwrap_or(false);
+
+    // #959 — If a previous turn proved this model requires `/v1/responses` for
+    // function tools, go straight to `/v1/responses` without wasting a 400 turn.
+    if has_tools && uses_responses_api(&resp_cache_key) {
+        match openai_one_turn_responses(
+            app,
+            request_id,
+            req,
+            api_key,
+            history,
+            tools,
+            cancel.clone(),
+        )
+        .await
+        {
+            Ok(outcome) => return Ok(outcome),
+            Err(e) if e.endpoint_missing => {
+                // Local proxy or gateway swapped underneath the same base_url —
+                // evict stale cache entry and fall through to /chat/completions.
+                clear_uses_responses_api(&resp_cache_key);
+            }
+            Err(e) => return Err(e.message),
+        }
+    }
+    let build_body = |with_options: bool, effort_mode: EffortMode| -> Value {
         let mut b = serde_json::json!({
             "model": req.model,
             "stream": true,
@@ -2911,8 +3134,19 @@ async fn openai_one_turn(
             // tiers) reject it with a 400 — handled below.
             b["stream_options"] = serde_json::json!({"include_usage": true});
         }
-        if tools.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
+        if has_tools {
             b["tools"] = tools.clone();
+        }
+        match effort_mode {
+            EffortMode::Requested => {
+                if let Some(eff) = effort {
+                    b["reasoning_effort"] = Value::String(eff.to_string());
+                }
+            }
+            EffortMode::ExplicitNone => {
+                b["reasoning_effort"] = Value::String("none".to_string());
+            }
+            EffortMode::Omitted => {}
         }
         b
     };
@@ -2943,37 +3177,137 @@ async fn openai_one_turn(
         }
     };
 
-    let mut resp = send_once(build_body(include_stream_options)).await?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        // Retry once without `stream_options` if the server complained
-        // about it — single substring match keeps detection cheap and
-        // robust across "unknown body param", "unknown field",
-        // "include_usage not supported", etc. Cache the result so we
-        // skip the bad first request next time.
-        if status == reqwest::StatusCode::BAD_REQUEST && include_stream_options {
-            let txt = resp.text().await.unwrap_or_default();
-            let lower = txt.to_lowercase();
-            if lower.contains("stream_options")
-                || lower.contains("include_usage")
-                || lower.contains("unknown")
-            {
-                mark_stream_options_unsupported(&cache_key);
-                resp = send_once(build_body(false)).await?;
-                if !resp.status().is_success() {
-                    let s = resp.status();
-                    let t = resp.text().await.unwrap_or_default();
-                    return Err(format!("openai {s}: {t}"));
-                }
-            } else {
-                return Err(format!("openai {status}: {txt}"));
-            }
-        } else {
-            let txt = resp.text().await.unwrap_or_default();
-            return Err(format!("openai {status}: {txt}"));
+    let mut cur_with_options = include_stream_options;
+    let mut cur_effort_mode = if effort.is_some() {
+        EffortMode::Requested
+    } else {
+        EffortMode::Omitted
+    };
+    let mut tried_explicit_none = false;
+    let mut tried_omitted = cur_effort_mode == EffortMode::Omitted;
+    let mut saw_responses_conflict = false;
+    let mut first_conflict_err: Option<String> = None;
+    let resp = loop {
+        let candidate = send_once(build_body(cur_with_options, cur_effort_mode)).await?;
+        if candidate.status().is_success() {
+            break candidate;
         }
-    }
+        let status = candidate.status();
+        let txt = candidate.text().await.unwrap_or_default();
+        let lower = txt.to_lowercase();
+        let is_bad_req = status == reqwest::StatusCode::BAD_REQUEST
+            || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
+
+        // #959 — Some OpenAI models (e.g. o3-pro / gpt-5-pro / codex variants)
+        // are Responses-only and reject `/v1/chat/completions` outright without
+        // mentioning `reasoning_effort`. Jump straight to `/v1/responses`.
+        let is_responses_only_model = is_bad_req
+            && (lower.contains("only supported in v1/responses")
+                || lower.contains("only supported in /v1/responses")
+                || (lower.contains("v1/responses") && lower.contains("not supported")));
+        if is_responses_only_model {
+            match openai_one_turn_responses(
+                app,
+                request_id,
+                req,
+                api_key,
+                history,
+                tools,
+                cancel.clone(),
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    mark_uses_responses_api(&resp_cache_key);
+                    return Ok(outcome);
+                }
+                Err(resp_err) if resp_err.endpoint_missing => {
+                    return Err(format!("openai {status}: {txt}"));
+                }
+                Err(resp_err) => {
+                    return Err(resp_err.message);
+                }
+            }
+        }
+
+        // #959 — Newer OpenAI reasoning models (e.g. gpt-5.6 / gpt-6.2-sol /
+        // gpt-6.3-astra) default to reasoning enabled even when `reasoning_effort`
+        // is omitted, and reject Chat Completions `tools` with:
+        // "On this model, function tools conflict with the default 'reasoning_effort'..."
+        // First try `"reasoning_effort": "none"` (fixes gpt-5.6); if the model
+        // also rejects `"none"` or still conflicts (e.g. gpt-6.2-sol / gpt-6.3-astra),
+        // automatically fall back to OpenAI's `/v1/responses` API.
+        let is_tools_reasoning_conflict = is_bad_req
+            && has_tools
+            && lower.contains("reasoning_effort")
+            && (lower.contains("conflict")
+                || lower.contains("function tools")
+                || lower.contains("default 'reasoning_effort'")
+                || lower.contains("/v1/responses"));
+
+        if is_tools_reasoning_conflict {
+            saw_responses_conflict = true;
+            if first_conflict_err.is_none() {
+                first_conflict_err = Some(format!("openai {status}: {txt}"));
+            }
+            if !tried_explicit_none {
+                tried_explicit_none = true;
+                cur_effort_mode = EffortMode::ExplicitNone;
+                continue;
+            }
+        }
+
+        if is_bad_req && saw_responses_conflict && tried_explicit_none {
+            match openai_one_turn_responses(
+                app,
+                request_id,
+                req,
+                api_key,
+                history,
+                tools,
+                cancel.clone(),
+            )
+            .await
+            {
+                Ok(outcome) => {
+                    mark_uses_responses_api(&resp_cache_key);
+                    return Ok(outcome);
+                }
+                Err(resp_err) if resp_err.endpoint_missing => {
+                    return Err(first_conflict_err.unwrap_or_else(|| format!("openai {status}: {txt}")));
+                }
+                Err(resp_err) => {
+                    return Err(resp_err.message);
+                }
+            }
+        }
+
+        if is_bad_req
+            && cur_effort_mode != EffortMode::Omitted
+            && !tried_omitted
+            && (lower.contains("reasoning_effort")
+                || lower.contains("reasoning")
+                || lower.contains("unknown")
+                || lower.contains("unsupported")
+                || lower.contains("unrecognized")
+                || lower.contains("extra_forbidden"))
+        {
+            tried_omitted = true;
+            cur_effort_mode = EffortMode::Omitted;
+            continue;
+        }
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && cur_with_options
+            && (lower.contains("stream_options")
+                || lower.contains("include_usage")
+                || lower.contains("unknown"))
+        {
+            mark_stream_options_unsupported(&cache_key);
+            cur_with_options = false;
+            continue;
+        }
+        return Err(format!("openai {status}: {txt}"));
+    };
 
     // DEBUG (gemini thought_signature hunt): if the env var is set, dump
     // every raw SSE line to that file so we can see what fields Gemini's
@@ -3164,6 +3498,554 @@ async fn openai_one_turn(
     Ok(outcome)
 }
 
+struct ResponsesFallbackError {
+    message: String,
+    endpoint_missing: bool,
+}
+
+fn convert_chat_content_to_responses_user_content(content: &Value) -> Value {
+    let Some(arr) = content.as_array() else {
+        return content.clone();
+    };
+    let parts: Vec<Value> = arr
+        .iter()
+        .map(|part| match part.get("type").and_then(|v| v.as_str()) {
+            Some("text") => serde_json::json!({
+                "type": "input_text",
+                "text": part.get("text").and_then(|v| v.as_str()).unwrap_or(""),
+            }),
+            Some("image_url") => {
+                let url = part
+                    .get("image_url")
+                    .and_then(|u| u.get("url").or(Some(u)))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                serde_json::json!({
+                    "type": "input_image",
+                    "image_url": url,
+                })
+            }
+            _ => part.clone(),
+        })
+        .collect();
+    Value::Array(parts)
+}
+
+fn convert_chat_history_to_responses_input(history: &[Value]) -> Vec<Value> {
+    let mut input: Vec<Value> = Vec::new();
+    for msg in history {
+        let role = msg.get("role").and_then(|v| v.as_str()).unwrap_or("");
+        match role {
+            "system" | "developer" => {
+                if let Some(content) = msg.get("content") {
+                    if !content.is_null() {
+                        input.push(serde_json::json!({
+                            "role": "developer",
+                            "content": content.clone(),
+                        }));
+                    }
+                }
+            }
+            "user" => {
+                let content = msg
+                    .get("content")
+                    .map(convert_chat_content_to_responses_user_content)
+                    .unwrap_or_else(|| Value::String(String::new()));
+                input.push(serde_json::json!({
+                    "role": "user",
+                    "content": content,
+                }));
+            }
+            "assistant" => {
+                if let Some(content) = msg.get("content") {
+                    let non_empty = content
+                        .as_str()
+                        .map(|s| !s.is_empty())
+                        .unwrap_or(!content.is_null());
+                    if non_empty {
+                        input.push(serde_json::json!({
+                            "role": "assistant",
+                            "content": content.clone(),
+                        }));
+                    }
+                }
+                if let Some(tcs) = msg.get("tool_calls").and_then(|v| v.as_array()) {
+                    for tc in tcs {
+                        let call_id = tc.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                        let func = tc.get("function");
+                        let name = func
+                            .and_then(|f| f.get("name"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let args_str = match func.and_then(|f| f.get("arguments")) {
+                            Some(Value::String(s)) => s.clone(),
+                            Some(v) => serde_json::to_string(v).unwrap_or_else(|_| "{}".to_string()),
+                            None => "{}".to_string(),
+                        };
+                        if !call_id.is_empty() && !name.is_empty() {
+                            input.push(serde_json::json!({
+                                "type": "function_call",
+                                "call_id": call_id,
+                                "name": name,
+                                "arguments": args_str,
+                            }));
+                        }
+                    }
+                }
+            }
+            "tool" => {
+                let call_id = msg
+                    .get("tool_call_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let output = match msg.get("content") {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(v) => serde_json::to_string(v).unwrap_or_default(),
+                    None => String::new(),
+                };
+                if !call_id.is_empty() {
+                    input.push(serde_json::json!({
+                        "type": "function_call_output",
+                        "call_id": call_id,
+                        "output": output,
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
+    input
+}
+
+fn convert_chat_tools_to_responses_tools(tools: &Value) -> Vec<Value> {
+    let Some(arr) = tools.as_array() else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter_map(|tool| {
+            let ty = tool.get("type").and_then(|v| v.as_str()).unwrap_or("function");
+            if ty == "function" {
+                if let Some(func) = tool.get("function").and_then(|v| v.as_object()) {
+                    let mut flat = serde_json::Map::new();
+                    flat.insert("type".to_string(), Value::String("function".to_string()));
+                    for key in ["name", "description", "parameters", "strict"] {
+                        if let Some(val) = func.get(key) {
+                            flat.insert(key.to_string(), val.clone());
+                        }
+                    }
+                    // Unlike `/v1/chat/completions`, OpenAI `/v1/responses` defaults
+                    // `strict` to `true` when omitted, rejecting schemas without
+                    // `additionalProperties: false` or with optional properties.
+                    flat.entry("strict".to_string()).or_insert(Value::Bool(false));
+                    return Some(Value::Object(flat));
+                }
+            }
+            Some(tool.clone())
+        })
+        .collect()
+}
+
+/// #959 — OpenAI Responses API (`/v1/responses`) single-turn streaming runner.
+/// Used automatically when newer OpenAI reasoning models (e.g. `gpt-6.2-sol`,
+/// `gpt-6.3-astra`) reject function tools on `/v1/chat/completions`.
+async fn openai_one_turn_responses(
+    app: Option<&AppHandle>,
+    request_id: &str,
+    req: &ChatRequest,
+    api_key: &str,
+    history: &[Value],
+    tools: &Value,
+    cancel: Arc<AtomicBool>,
+) -> Result<TurnOutcome, ResponsesFallbackError> {
+    let base = openai_base(req.base_url.as_deref());
+    let url = format!("{base}/responses");
+    let effort = normalize_thinking_effort(req.thinking_effort.as_deref());
+    let input = convert_chat_history_to_responses_input(history);
+    let flat_tools = convert_chat_tools_to_responses_tools(tools);
+
+    let build_body = |with_reasoning: bool| -> Value {
+        let mut b = serde_json::json!({
+            "model": req.model,
+            "stream": true,
+            "store": false,
+            "input": input,
+        });
+        if !flat_tools.is_empty() {
+            b["tools"] = Value::Array(flat_tools.clone());
+        }
+        if with_reasoning {
+            if let Some(eff) = effort {
+                b["reasoning"] = serde_json::json!({ "effort": eff });
+            }
+        }
+        b
+    };
+
+    let client = http_client().map_err(|message| ResponsesFallbackError {
+        message,
+        endpoint_missing: false,
+    })?;
+    let send_once = |body: Value| {
+        let url = url.clone();
+        let api_key = api_key.to_string();
+        let client = client.clone();
+        let provider_name = req.provider.clone();
+        let base_for_req = base.clone();
+        let req_id_for_req = request_id.to_string();
+        async move {
+            with_provider_headers(
+                with_optional_bearer(client.post(&url), &api_key),
+                &provider_name,
+                &base_for_req,
+                &req_id_for_req,
+            )
+            .header("content-type", "application/json")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| ResponsesFallbackError {
+                message: format!("openai responses request failed: {e}"),
+                endpoint_missing: false,
+            })
+        }
+    };
+
+    let mut with_reasoning = effort.is_some();
+    let resp = loop {
+        let candidate = send_once(build_body(with_reasoning)).await?;
+        if candidate.status().is_success() {
+            break candidate;
+        }
+        let status = candidate.status();
+        let txt = candidate.text().await.unwrap_or_default();
+        let lower = txt.to_lowercase();
+        let is_bad_req = status == reqwest::StatusCode::BAD_REQUEST
+            || status == reqwest::StatusCode::UNPROCESSABLE_ENTITY;
+        if is_bad_req
+            && with_reasoning
+            && (lower.contains("reasoning") || lower.contains("effort") || lower.contains("unsupported"))
+        {
+            with_reasoning = false;
+            continue;
+        }
+        let endpoint_missing = status == reqwest::StatusCode::NOT_FOUND
+            || status == reqwest::StatusCode::METHOD_NOT_ALLOWED
+            || status == reqwest::StatusCode::NOT_IMPLEMENTED;
+        return Err(ResponsesFallbackError {
+            message: format!("openai {status}: {txt}"),
+            endpoint_missing,
+        });
+    };
+
+    use std::collections::{BTreeMap, HashMap};
+    #[derive(Default)]
+    struct RespToolAccum {
+        call_id: String,
+        name: String,
+        arguments: String,
+    }
+
+    let mut text = String::new();
+    let mut reasoning_content = String::new();
+    let mut tools_acc: BTreeMap<u64, RespToolAccum> = BTreeMap::new();
+    let mut item_id_to_index: HashMap<String, u64> = HashMap::new();
+    let mut next_fallback_idx: u64 = 10_000;
+    let mut finish_reason = String::new();
+    let mut tokens_in: u64 = 0;
+    let mut tokens_out: u64 = 0;
+
+    let process_event = |event: &str,
+                         text: &mut String,
+                         reasoning_content: &mut String,
+                         tools_acc: &mut BTreeMap<u64, RespToolAccum>,
+                         item_id_to_index: &mut HashMap<String, u64>,
+                         next_fallback_idx: &mut u64,
+                         finish_reason: &mut String,
+                         tokens_in: &mut u64,
+                         tokens_out: &mut u64|
+     -> Result<bool, ResponsesFallbackError> {
+        let mut data_lines: Vec<&str> = Vec::new();
+        for line in event.lines() {
+            let line = line.trim_start();
+            if let Some(p) = line.strip_prefix("data:") {
+                data_lines.push(p.trim());
+            }
+        }
+        if data_lines.is_empty() {
+            return Ok(false);
+        }
+        let payload = data_lines.join("\n");
+        if payload == "[DONE]" {
+            return Ok(true);
+        }
+        let json: Value = match serde_json::from_str(&payload) {
+            Ok(v) => v,
+            Err(_) => return Ok(false),
+        };
+        let ev_type = json.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        match ev_type {
+            "response.output_text.delta" => {
+                if let Some(delta) = json.get("delta").and_then(|v| v.as_str()) {
+                    if !delta.is_empty() {
+                        text.push_str(delta);
+                        if let Some(app) = app {
+                            emit_chunk(app, request_id, delta);
+                        }
+                    }
+                }
+            }
+            "response.reasoning_summary_text.delta" | "response.reasoning_text.delta" => {
+                if let Some(delta) = json.get("delta").and_then(|v| v.as_str()) {
+                    reasoning_content.push_str(delta);
+                }
+            }
+            "response.output_item.added" | "response.output_item.done" => {
+                let Some(item) = json.get("item") else {
+                    return Ok(false);
+                };
+                let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if item_type == "function_call" {
+                    let item_id = item
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    let out_idx = json
+                        .get("output_index")
+                        .and_then(|v| v.as_u64())
+                        .or_else(|| item_id.and_then(|id| item_id_to_index.get(id).copied()))
+                        .unwrap_or_else(|| {
+                            let i = *next_fallback_idx;
+                            *next_fallback_idx += 1;
+                            i
+                        });
+                    if let Some(id) = item_id {
+                        item_id_to_index.insert(id.to_string(), out_idx);
+                    }
+                    let entry = tools_acc.entry(out_idx).or_default();
+                    if let Some(cid) = item
+                        .get("call_id")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| item.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+                    {
+                        entry.call_id = cid.to_string();
+                    }
+                    if let Some(name) = item.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                        entry.name = name.to_string();
+                    }
+                    if let Some(args) = item.get("arguments").and_then(|v| v.as_str()) {
+                        if ev_type == "response.output_item.done" && !args.is_empty() {
+                            entry.arguments = args.to_string();
+                        } else if entry.arguments.is_empty() && !args.is_empty() {
+                            entry.arguments = args.to_string();
+                        }
+                    }
+                }
+            }
+            "response.function_call_arguments.delta" => {
+                let idx = json
+                    .get("output_index")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| {
+                        json.get("item_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|id| item_id_to_index.get(id).copied())
+                    })
+                    .unwrap_or(0);
+                if let Some(delta) = json.get("delta").and_then(|v| v.as_str()) {
+                    tools_acc.entry(idx).or_default().arguments.push_str(delta);
+                }
+            }
+            "response.function_call_arguments.done" => {
+                let idx = json
+                    .get("output_index")
+                    .and_then(|v| v.as_u64())
+                    .or_else(|| {
+                        json.get("item_id")
+                            .and_then(|v| v.as_str())
+                            .and_then(|id| item_id_to_index.get(id).copied())
+                    })
+                    .unwrap_or(0);
+                let entry = tools_acc.entry(idx).or_default();
+                if let Some(name) = json.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                    entry.name = name.to_string();
+                }
+                if let Some(args) = json.get("arguments").and_then(|v| v.as_str()) {
+                    if !args.is_empty() {
+                        entry.arguments = args.to_string();
+                    }
+                }
+            }
+            "response.completed" | "response.incomplete" => {
+                if let Some(resp_obj) = json.get("response") {
+                    if let Some(usage) = resp_obj.get("usage") {
+                        if let Some(n) = usage.get("input_tokens").and_then(|v| v.as_u64()) {
+                            if n > *tokens_in {
+                                *tokens_in = n;
+                            }
+                        }
+                        if let Some(n) = usage.get("output_tokens").and_then(|v| v.as_u64()) {
+                            if n > *tokens_out {
+                                *tokens_out = n;
+                            }
+                        }
+                    }
+                    if let Some(status) = resp_obj.get("status").and_then(|v| v.as_str()) {
+                        *finish_reason = if status == "completed" {
+                            "stop".to_string()
+                        } else {
+                            status.to_string()
+                        };
+                    }
+                    // Fallback: capture output items if the server skipped incremental deltas.
+                    // Snapshot emptiness flags before iterating so 2+ parallel tool calls or
+                    // multiple message blocks are all preserved.
+                    if let Some(output) = resp_obj.get("output").and_then(|v| v.as_array()) {
+                        let need_tools_fallback = tools_acc.is_empty();
+                        let need_text_fallback = text.is_empty();
+                        for (i, item) in output.iter().enumerate() {
+                            let item_type = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                            if item_type == "function_call" && need_tools_fallback {
+                                let cid = item
+                                    .get("call_id")
+                                    .and_then(|v| v.as_str())
+                                    .or_else(|| item.get("id").and_then(|v| v.as_str()))
+                                    .unwrap_or("");
+                                let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                                let args = item.get("arguments").and_then(|v| v.as_str()).unwrap_or("");
+                                if !cid.is_empty() && !name.is_empty() {
+                                    tools_acc.insert(
+                                        i as u64,
+                                        RespToolAccum {
+                                            call_id: cid.to_string(),
+                                            name: name.to_string(),
+                                            arguments: args.to_string(),
+                                        },
+                                    );
+                                }
+                            } else if item_type == "message" && need_text_fallback {
+                                if let Some(contents) = item.get("content").and_then(|v| v.as_array()) {
+                                    for c in contents {
+                                        if let Some(t) = c.get("text").and_then(|v| v.as_str()) {
+                                            if !t.is_empty() {
+                                                text.push_str(t);
+                                                if let Some(app) = app {
+                                                    emit_chunk(app, request_id, t);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return Ok(true);
+            }
+            "response.failed" | "error" => {
+                let err_msg = json
+                    .pointer("/response/error/message")
+                    .or_else(|| json.pointer("/error/message"))
+                    .or_else(|| json.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("openai responses stream error");
+                return Err(ResponsesFallbackError {
+                    message: format!("openai responses error: {err_msg}"),
+                    endpoint_missing: false,
+                });
+            }
+            _ => {}
+        }
+        Ok(false)
+    };
+
+    let mut buf = String::new();
+    let mut stream = resp.bytes_stream();
+    let mut finished = false;
+    while let Some(chunk) = stream.next().await {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(ResponsesFallbackError {
+                message: cancelled(),
+                endpoint_missing: false,
+            });
+        }
+        let bytes = chunk.map_err(|e| ResponsesFallbackError {
+            message: format!("openai responses stream error: {e}"),
+            endpoint_missing: false,
+        })?;
+        buf.push_str(&String::from_utf8_lossy(&bytes));
+        while let Some(idx) = find_event_boundary(&buf) {
+            let event = buf[..idx].to_string();
+            let after = if buf[idx..].starts_with("\r\n\r\n") {
+                idx + 4
+            } else {
+                idx + 2
+            };
+            buf = buf[after..].to_string();
+            if process_event(
+                &event,
+                &mut text,
+                &mut reasoning_content,
+                &mut tools_acc,
+                &mut item_id_to_index,
+                &mut next_fallback_idx,
+                &mut finish_reason,
+                &mut tokens_in,
+                &mut tokens_out,
+            )? {
+                finished = true;
+                break;
+            }
+        }
+        if finished {
+            break;
+        }
+    }
+    if !finished && !buf.trim().is_empty() {
+        let _ = process_event(
+            &buf,
+            &mut text,
+            &mut reasoning_content,
+            &mut tools_acc,
+            &mut item_id_to_index,
+            &mut next_fallback_idx,
+            &mut finish_reason,
+            &mut tokens_in,
+            &mut tokens_out,
+        )?;
+    }
+
+    let mut outcome = TurnOutcome::default();
+    outcome.text = text;
+    outcome.reasoning_content = reasoning_content;
+    outcome.tokens_in = tokens_in;
+    outcome.tokens_out = tokens_out;
+    for (idx, t) in tools_acc {
+        if t.name.is_empty() {
+            continue;
+        }
+        let call_id = if t.call_id.is_empty() {
+            format!("call_resp_{idx}")
+        } else {
+            t.call_id
+        };
+        let args: Value = if t.arguments.trim().is_empty() {
+            Value::Object(Default::default())
+        } else {
+            serde_json::from_str(&t.arguments).unwrap_or(Value::String(t.arguments.clone()))
+        };
+        outcome.tool_uses.push((call_id, t.name, args));
+    }
+    outcome.finish_reason = if !outcome.tool_uses.is_empty() {
+        "tool_calls".to_string()
+    } else if !finish_reason.is_empty() {
+        finish_reason
+    } else {
+        "stop".to_string()
+    };
+    Ok(outcome)
+}
+
 // ---------------------------------------------------------------------------
 // SSE helpers
 // ---------------------------------------------------------------------------
@@ -3202,6 +4084,8 @@ mod tests {
             workspace: None,
             tool_loop_cap: None,
             request_id: None,
+            key_slot: None,
+            thinking_effort: None,
         }
     }
 
@@ -3344,6 +4228,8 @@ mod tests {
             selection: "sel".to_string(),
             base_url: None,
             request_id: Some("xyz".to_string()),
+            key_slot: None,
+            thinking_effort: None,
         };
         assert_eq!(pick(&with_id), "xyz");
 
@@ -3375,6 +4261,17 @@ mod tests {
         assert!(!stream_options_unsupported(&key));
         mark_stream_options_unsupported(&key);
         assert!(stream_options_unsupported(&key));
+    }
+
+    #[test]
+    fn issue_849_thinking_effort_mapping() {
+        assert_eq!(super::normalize_thinking_effort(None), None);
+        assert_eq!(super::normalize_thinking_effort(Some("default")), None);
+        assert_eq!(super::normalize_thinking_effort(Some("LOW")), Some("low"));
+        assert_eq!(super::normalize_thinking_effort(Some("medium")), Some("medium"));
+        assert_eq!(super::normalize_thinking_effort(Some("high")), Some("high"));
+        assert_eq!(super::anthropic_thinking_budget(Some("low")), Some((1024, 5120)));
+        assert_eq!(super::anthropic_thinking_budget(Some("high")), Some((12000, 16384)));
     }
 
     // ---- #261: verifying an endpoint with no GET /models -----------------

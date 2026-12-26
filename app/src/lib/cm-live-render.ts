@@ -36,7 +36,7 @@
  * just works. We don't post-filter on character classes.
  */
 
-import { syntaxTree, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { foldState, syntaxTree, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
 import { inlineMathSpans } from './cm-live-blocks';
@@ -80,6 +80,7 @@ import {
   type CodeRunOptions,
   type CodeRunResult,
 } from './code-copy';
+import { toggleCodeBlockFoldAtLine } from './cm-heading-fold';
 import { isStandaloneImageLine } from './md-image-url';
 
 // ---------------------------------------------------------------------------
@@ -113,6 +114,7 @@ const emMark = Decoration.mark({ class: 'cm-md-em' });
 const strikeMark = Decoration.mark({ class: 'cm-md-strike' });
 const codeMark = Decoration.mark({ class: 'cm-md-code' });
 const linkMark = Decoration.mark({ class: 'cm-md-link' });
+const urlMark = Decoration.mark({ class: 'cm-md-url' });
 const htmlUnderlineMark = Decoration.mark({ class: 'cm-md-html-u' });
 const htmlMarkMark = Decoration.mark({ class: 'cm-md-html-mark' });
 const htmlSubMark = Decoration.mark({ class: 'cm-md-html-sub' });
@@ -137,6 +139,15 @@ function inlineHtmlMark(kind: LiveInlineHtmlKind, bgColor?: string, textColor?: 
       }
       return htmlMarkMark;
     }
+    case 'span': {
+      const styles: string[] = [];
+      if (textColor) styles.push(`color: ${textColor}`);
+      if (bgColor) styles.push(`background-color: ${bgColor}`);
+      return Decoration.mark({
+        class: 'cm-md-html-span',
+        attributes: { style: styles.join('; ') },
+      });
+    }
     case 'sub': return htmlSubMark;
     case 'sup': return htmlSupMark;
     case 'code': return codeMark;
@@ -155,8 +166,20 @@ const calloutLine = (kind: CalloutKind) =>
 // `> [!WARNING]`, `> [!CAUTION]`) rendered in Live Edit with the same visual
 // language as Preview's `.md-callout--*` and Typora.
 type CalloutKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
+const CALLOUT_KIND_ALIAS: Record<string, CalloutKind> = {
+  note: 'note',
+  info: 'note',
+  tip: 'tip',
+  success: 'tip',
+  important: 'important',
+  warning: 'warning',
+  danger: 'caution',
+  caution: 'caution',
+};
 const CALLOUT_HEADER_RE =
-  /^(\s*(?:>\s*)+)(\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\])(?:[ \t]+.*)?[ \t]*$/i;
+  /^(\s*(?:>\s*)+)(\[!(NOTE|INFO|TIP|SUCCESS|IMPORTANT|WARNING|DANGER|CAUTION)\])(?:[ \t]+.*)?[ \t]*$/i;
+const FENCED_CALLOUT_OPEN_RE =
+  /^(\s*)(:{3,})\s*(?:alert-)?(info|note|tip|success|important|warning|danger|caution)\b(.*)$/i;
 const CALLOUT_META: Record<CalloutKind, { icon: string; label: string }> = {
   note: { icon: 'ℹ️', label: 'Note' },
   tip: { icon: '💡', label: 'Tip' },
@@ -167,18 +190,20 @@ const CALLOUT_META: Record<CalloutKind, { icon: string; label: string }> = {
 
 class CalloutLabelWidget extends WidgetType {
   readonly kind: CalloutKind;
-  constructor(kind: CalloutKind) {
+  readonly customTitle: string;
+  constructor(kind: CalloutKind, customTitle = '') {
     super();
     this.kind = kind;
+    this.customTitle = customTitle;
   }
   eq(other: CalloutLabelWidget) {
-    return other.kind === this.kind;
+    return other.kind === this.kind && other.customTitle === this.customTitle;
   }
   toDOM() {
     const span = document.createElement('span');
     span.className = `cm-md-callout-label cm-md-callout-label--${this.kind}`;
     const meta = CALLOUT_META[this.kind];
-    span.textContent = `${meta.icon} ${meta.label}`;
+    span.textContent = this.customTitle ? `${meta.icon} ${this.customTitle}` : `${meta.icon} ${meta.label}`;
     return span;
   }
 }
@@ -230,7 +255,7 @@ class BulletWidget extends WidgetType {
     span.className = this.widthEm > 0 ? 'cm-md-bullet cm-md-list-prefix' : 'cm-md-bullet';
     const symbol = BULLET_SYMBOLS[Math.max(0, this.depth) % BULLET_SYMBOLS.length];
     span.textContent = symbol;
-    span.style.color = 'var(--md-list)';
+    span.style.color = 'var(--md-list, var(--text-3))';
     span.style.fontWeight = '700';
     if (this.widthEm > 0) {
       span.style.display = 'inline-block';
@@ -258,7 +283,7 @@ class HrWidget extends WidgetType {
     hr.style.height = '0';
     hr.style.margin = '0.2em 0';
     hr.style.border = 'none';
-    hr.style.borderTop = '1px solid var(--border)';
+    hr.style.borderTop = '1px solid var(--md-hr, var(--border))';
     hr.style.verticalAlign = 'middle';
     return hr;
   }
@@ -501,12 +526,14 @@ class CodeCopyWidget extends WidgetType {
   readonly startLine: number;
   readonly endLine: number;
   readonly runnableLang: string | null;
+  readonly canFold: boolean;
   constructor(
     doc: { line(n: number): { text: string } },
     isFenced: boolean,
     startLine: number,
     endLine: number,
     runnableLang: string | null = null,
+    canFold = false,
   ) {
     super();
     this.doc = doc;
@@ -514,6 +541,7 @@ class CodeCopyWidget extends WidgetType {
     this.startLine = startLine;
     this.endLine = endLine;
     this.runnableLang = runnableLang;
+    this.canFold = canFold;
   }
 
   eq(other: CodeCopyWidget) {
@@ -522,7 +550,8 @@ class CodeCopyWidget extends WidgetType {
       other.isFenced === this.isFenced &&
       other.startLine === this.startLine &&
       other.endLine === this.endLine &&
-      other.runnableLang === this.runnableLang
+      other.runnableLang === this.runnableLang &&
+      other.canFold === this.canFold
     );
   }
 
@@ -564,13 +593,12 @@ class CodeCopyWidget extends WidgetType {
     });
 
     const runOpts = this.runnableLang ? codeRunConfigGetter() : null;
-    if (!this.runnableLang || !runOpts?.enabled) {
+    const canFold = this.canFold;
+    const hasRun = !!(this.runnableLang && runOpts?.enabled);
+    if (!canFold && !hasRun) {
       return copyBtn;
     }
 
-    // #751 — When opt-in local code execution is enabled and the fence language
-    // is supported, show a ▶ Run button right next to Copy in Live Edit mode.
-    const lang = this.runnableLang;
     const actions = document.createElement('span');
     actions.className = 'cm-md-code-actions';
     actions.contentEditable = 'false';
@@ -578,6 +606,35 @@ class CodeCopyWidget extends WidgetType {
       ev.preventDefault();
       ev.stopPropagation();
     });
+
+    if (canFold) {
+      const foldBtn = document.createElement('button');
+      foldBtn.type = 'button';
+      foldBtn.className = 'cm-md-code-fold';
+      foldBtn.textContent = '▾';
+      foldBtn.title = 'Fold / unfold code block';
+      foldBtn.setAttribute('aria-label', 'Fold / unfold code block');
+      foldBtn.contentEditable = 'false';
+      foldBtn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      foldBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleCodeBlockFoldAtLine(view, this.startLine);
+      });
+      actions.appendChild(foldBtn);
+    }
+
+    if (!hasRun || !this.runnableLang || !runOpts) {
+      actions.appendChild(copyBtn);
+      return actions;
+    }
+
+    // #751 — When opt-in local code execution is enabled and the fence language
+    // is supported, show a ▶ Run button right next to Copy in Live Edit mode.
+    const lang = this.runnableLang;
 
     const runBtn = document.createElement('button');
     runBtn.type = 'button';
@@ -804,7 +861,7 @@ export function buildDecorations(
     return list;
   };
   const overlapsInlineMath = (startPos: number, endPos: number, startLine: number, endLine: number): boolean => {
-    if (showMarkers || endPos <= startPos) return false;
+    if (endPos <= startPos) return false;
     for (let ln = startLine; ln <= endLine; ln += 1) {
       // InlineMathWidget is suppressed while caret is on the line (unless Pure WYSIWYG)
       if (!hideActiveLineMarkers && ln >= fromLine && ln <= toLine) continue;
@@ -814,6 +871,24 @@ export function buildDecorations(
       }
     }
     return false;
+  };
+  const containsInlineMathStrictly = (startPos: number, endPos: number, startLine: number, endLine: number): boolean => {
+    if (endPos <= startPos) return false;
+    let hasEnclosed = false;
+    for (let ln = startLine; ln <= endLine; ln += 1) {
+      if (!hideActiveLineMarkers && ln >= fromLine && ln <= toLine) continue;
+      const spans = getLineInlineMath(ln);
+      for (const s of spans) {
+        if (startPos < s.to && endPos > s.from) {
+          // If the container only encloses the math span (startPos <= s.from && endPos >= s.to),
+          // keep formatting the outer container (`**加法 \(a+b\)**`); only reject if it crosses
+          // inside a math span boundary (`$x_1$ and $x_2$`).
+          if (startPos > s.from || endPos < s.to) return false;
+          hasEnclosed = true;
+        }
+      }
+    }
+    return hasEnclosed;
   };
   const INLINE_CONTAINERS = new Set([
     'Emphasis',
@@ -871,12 +946,18 @@ export function buildDecorations(
         }
         // Skip inline Markdown nodes / marks that overlap an active `InlineMathWidget`
         // (e.g. `\{`, `\_`, `$x_1$ and $x_2$` emphasis, `$a * b * c$`), preventing
-        // conflicting `Decoration.replace` sets that corrupt CM6 line layout & caret.
+        // conflicting decorations on top of InlineMathWidget. Keep outer wrapper
+        // containers that strictly enclose a math span (e.g. `**加法 \(a+b\)**`).
         if (
           (INLINE_CONTAINERS.has(name) || HIDDEN_MARK_NODES.has(name) || name === 'Escape' || name === 'URL') &&
           overlapsInlineMath(nFrom, nTo, lineAtNode, lineEndAtNode)
         ) {
-          return false;
+          if (INLINE_CONTAINERS.has(name) && containsInlineMathStrictly(nFrom, nTo, lineAtNode, lineEndAtNode)) {
+            // Let the outer container style apply; inner marks inside the math span
+            // will still be skipped individually when visited.
+          } else {
+            return false;
+          }
         }
         const caretTouches = lineEndAtNode >= fromLine && lineAtNode <= toLine;
         const nodeLineText =
@@ -907,7 +988,7 @@ export function buildDecorations(
           const isMermaidHeaderMark =
             !hideActiveLineMarkers &&
             (name === 'CodeMark' || name === 'CodeInfo') &&
-            /^\s*(`{3,}|~{3,})\s*mermaid\s*$/i.test(
+            /^\s*(`{3,}|~{3,})\s*(?:mermaid\s*|excalidraw(?:\b[^\n]*)?)$/i.test(
               view.state.doc.lineAt(nFrom).text,
             );
           if (showMarkers || isMermaidHeaderMark || onStandaloneImage) {
@@ -955,10 +1036,11 @@ export function buildDecorations(
             if (!showMarkers && !onStandaloneImage && !caretTouches && nTo > nFrom) {
               ranges.push(hideDeco.range(nFrom, nTo));
             } else if (nTo > nFrom) {
-              ranges.push(markerMark.range(nFrom, nTo));
+              ranges.push(urlMark.range(nFrom, nTo));
             }
           } else if (nTo > nFrom) {
             ranges.push(linkMark.range(nFrom, nTo));
+            ranges.push(urlMark.range(nFrom, nTo));
           }
           return;
         }
@@ -1033,7 +1115,7 @@ export function buildDecorations(
           const firstLineObj = view.state.doc.line(startLine);
           const calloutMatch = CALLOUT_HEADER_RE.exec(firstLineObj.text);
           const calloutKind = calloutMatch
-            ? (calloutMatch[3].toLowerCase() as CalloutKind)
+            ? CALLOUT_KIND_ALIAS[calloutMatch[3].toLowerCase()] ?? null
             : null;
           if (calloutMatch && calloutKind) {
             const markerFrom = firstLineObj.from + calloutMatch[1].length;
@@ -1206,6 +1288,7 @@ export function buildDecorations(
                 isFenced && runCfg?.enabled
                   ? extractRunnableFenceLanguage(firstLine.text)
                   : null;
+              const foldingActive = Boolean(view.state.field(foldState, false));
               ranges.push(
                 Decoration.widget({
                   widget: new CodeCopyWidget(
@@ -1214,6 +1297,7 @@ export function buildDecorations(
                     startLine,
                     endLine,
                     runnableLang,
+                    foldingActive && isFenced && endLine > startLine,
                   ),
                   side: -1,
                 }).range(firstLine.from),
@@ -1344,6 +1428,13 @@ export function buildDecorations(
                   },
                 }).range(nFrom, prefixTo),
               );
+            } else if (isTask && (showMarkers || caretTouches) && (after === ' ' || after === '\t')) {
+              // #897 — task-list dash stays raw while markers are visible (the
+              // checkbox widget only mounts when markers are hidden); colour it
+              // like any other list marker without changing its layout.
+              ranges.push(
+                Decoration.mark({ class: 'cm-md-list-prefix' }).range(nFrom, prefixTo),
+              );
             }
           }
           if (showMarkers || caretTouches || nTo <= nFrom) return;
@@ -1408,8 +1499,9 @@ export function buildDecorations(
       let scanText = rawText.includes('`') ? maskInlineCode(rawText) : rawText;
       // Mask out inline math spans (`$...$`, `\(...\)`, `\[...\]`) so `<...>`
       // (`$a < b$ and $c > d$`), `^...^` (`$x^2$`), `~...~`, and `==` inside LaTeX
-      // never emit conflicting `hideDeco` replacements on top of InlineMathWidget.
-      if (!showMarkers && (rawText.includes('$') || rawText.includes('\\(') || rawText.includes('\\['))) {
+      // never emit conflicting decorations on top of InlineMathWidget (including
+      // when `alwaysShowMarkers` is enabled).
+      if (rawText.includes('$') || rawText.includes('\\(') || rawText.includes('\\[')) {
         const mathSpans = getLineInlineMath(lineNo);
         if (mathSpans.length > 0) {
           const chars = scanText.split('');
@@ -1458,6 +1550,88 @@ export function buildDecorations(
           }
           ranges.push(tagDeco.range(base + span.closeFrom, base + span.closeTo));
         }
+      }
+    }
+
+    // #904 — Fenced container callouts (`:::alert-xxx` / `:::xxx` ... `:::`) in Live Edit.
+    {
+      const doc = view.state.doc;
+      const isInsideCodeBlock = (pos: number): boolean => {
+        for (let node: { name: string; parent: any } | null = tree.resolveInner(pos, 1); node; node = node.parent) {
+          if (node.name === 'FencedCode' || node.name === 'CodeBlock') return true;
+        }
+        return false;
+      };
+      const scanStart = Math.max(1, firstVisibleLine - 60);
+      const scanEnd = Math.min(doc.lines, lastVisibleLine + 60);
+      for (let ln = scanStart; ln <= scanEnd; ln += 1) {
+        const openLine = doc.line(ln);
+        if (seenFencedLines.has(openLine.from) || isInsideCodeBlock(openLine.from)) continue;
+        const m = FENCED_CALLOUT_OPEN_RE.exec(openLine.text);
+        if (!m) continue;
+        const fenceLen = m[2].length;
+        const kind = CALLOUT_KIND_ALIAS[m[3].toLowerCase()] ?? 'note';
+        const customTitle = (m[4] || '').trim();
+        const closeRe = new RegExp(`^\\s*:{${fenceLen},}\\s*$`);
+        let closeLn = -1;
+        let innerFenceChar = '';
+        let innerFenceLen = 0;
+        for (let k = ln + 1; k <= Math.min(doc.lines, ln + 200); k += 1) {
+          const t = doc.line(k).text;
+          const fm = /^\s*(`{3,}|~{3,})/.exec(t);
+          if (!innerFenceChar && fm) {
+            innerFenceChar = fm[1][0];
+            innerFenceLen = fm[1].length;
+            continue;
+          }
+          if (innerFenceChar) {
+            const fc = new RegExp(`^\\s*\\${innerFenceChar}{${innerFenceLen},}\\s*$`);
+            if (fc.test(t)) {
+              innerFenceChar = '';
+              innerFenceLen = 0;
+            }
+            continue;
+          }
+          if (closeRe.test(t)) {
+            closeLn = k;
+            break;
+          }
+        }
+        if (closeLn < 0) continue;
+        const lineDeco = calloutLine(kind);
+        const loopStart = Math.max(ln, firstVisibleLine);
+        const loopEnd = Math.min(closeLn, lastVisibleLine);
+        for (let k = loopStart; k <= loopEnd; k += 1) {
+          const lineObj = doc.line(k);
+          if (!seenQuoteLines.has(lineObj.from)) {
+            seenQuoteLines.add(lineObj.from);
+            ranges.push(lineDeco.range(lineObj.from));
+            if (k === ln) ranges.push(blockFirstLine.range(lineObj.from));
+            if (k === closeLn) ranges.push(blockLastLine.range(lineObj.from));
+          }
+        }
+        if (ln >= firstVisibleLine && ln <= lastVisibleLine) {
+          const caretOnOpen = !hideActiveLineMarkers && ln >= fromLine && ln <= toLine;
+          if (!showMarkers && !caretOnOpen) {
+            ranges.push(
+              Decoration.replace({
+                widget: new CalloutLabelWidget(kind, customTitle),
+              }).range(openLine.from + m[1].length, openLine.to),
+            );
+          } else if (showMarkers) {
+            ranges.push(markerMark.range(openLine.from + m[1].length, openLine.from + m[1].length + fenceLen));
+          }
+        }
+        if (closeLn >= firstVisibleLine && closeLn <= lastVisibleLine) {
+          const closeLineObj = doc.line(closeLn);
+          const caretOnClose = !hideActiveLineMarkers && closeLn >= fromLine && closeLn <= toLine;
+          if (!showMarkers && !caretOnClose) {
+            ranges.push(hideDeco.range(closeLineObj.from, closeLineObj.to));
+          } else if (showMarkers && closeLineObj.to > closeLineObj.from) {
+            ranges.push(markerMark.range(closeLineObj.from, closeLineObj.to));
+          }
+        }
+        ln = closeLn;
       }
     }
 
@@ -1573,11 +1747,11 @@ const liveEditHighlightStyle = HighlightStyle.define([
   { tag: t.strong, fontWeight: '700', color: 'var(--md-strong)' },
   { tag: t.emphasis, fontStyle: 'italic', color: 'var(--md-em)' },
   { tag: t.strikethrough, textDecoration: 'line-through', color: 'var(--text-muted)' },
-  { tag: t.link, color: 'var(--accent-text)' },
-  { tag: t.url, color: 'var(--accent-text)' },
+  { tag: t.link, color: 'var(--md-link, var(--accent-text))' },
+  { tag: t.url, color: 'var(--md-url, var(--accent-text))' },
   { tag: t.monospace, fontFamily: 'var(--font-mono)', color: 'var(--text)' },
   { tag: t.quote, color: 'var(--md-quote, var(--text-2))' },
-  { tag: t.contentSeparator, color: 'var(--text-3)' },
+  { tag: t.contentSeparator, color: 'var(--md-hr, var(--text-3))' },
   { tag: t.processingInstruction, color: 'var(--text-3)' },
   // Code-block syntax (nested Lezer languages)
   { tag: [t.keyword, t.controlKeyword, t.operatorKeyword, t.definitionKeyword, t.moduleKeyword, t.modifier, t.self], color: 'var(--syn-keyword)' },
@@ -1659,6 +1833,7 @@ const liveEditTheme = EditorView.theme({
 
   '.cm-md-strong': { fontWeight: '700', color: 'var(--md-strong)' },
   '.cm-md-em': { fontStyle: 'italic', color: 'var(--md-em)' },
+  '.cm-md-html-span .cm-md-strong, .cm-md-html-span .cm-md-em': { color: 'inherit' },
   '.cm-md-strike': { textDecoration: 'line-through', color: 'var(--text-muted)' },
   '.cm-md-html-u': { textDecoration: 'underline' },
   '.cm-md-html-mark': {
@@ -1677,31 +1852,43 @@ const liveEditTheme = EditorView.theme({
     padding: '0.05em 0.3em',
   },
 
-  // 5.0 §5 — inline code: --fill-1 chip, body colour (not red).
+  // 5.0 §5 — inline code: --fill-1 chip, --md-code text (falls back to body colour).
   '.cm-md-code': {
     fontFamily: 'var(--font-mono)',
     fontSize: '0.875em',
-    color: 'var(--text)',
+    color: 'var(--md-code, var(--text))',
     backgroundColor: 'var(--fill-1)',
     padding: '0.12em 0.35em',
     borderRadius: 'var(--r-xs)',
   },
+  // The highlighter paints the inner monospace token span with `--text`;
+  // re-assert `--md-code` on it (markers keep their dimmed .cm-md-marker colour).
+  '.cm-md-code span:not(.cm-md-marker)': {
+    color: 'var(--md-code, var(--text))',
+  },
 
   '.cm-md-link': {
-    color: 'var(--accent-text)',
+    color: 'var(--md-link, var(--accent-text))',
     textDecoration: 'underline',
-    textDecorationColor: 'color-mix(in srgb, var(--accent-text) 35%, transparent)',
+    textDecorationColor: 'color-mix(in srgb, var(--md-link, var(--accent-text)) 35%, transparent)',
     textUnderlineOffset: '3px',
     cursor: 'pointer',
+  },
+  // #897 — bare URLs, autolinks and the visible `(url)` part of `[label](url)`
+  // use `--md-url`; listed after .cm-md-link so it wins inside the link mark.
+  '.cm-md-url': {
+    color: 'var(--md-url, var(--accent-text))',
+    textDecorationColor: 'color-mix(in srgb, var(--md-url, var(--accent-text)) 35%, transparent)',
   },
 
   // v4.7.1 — bullet glyph that replaces a `-`/`*`/`+` list marker off-line.
   '.cm-md-bullet': {
-    color: 'var(--text-3)',
+    color: 'var(--md-list, var(--text-3))',
     fontWeight: '700',
   },
   '.cm-md-list-prefix': {
     whiteSpace: 'pre',
+    color: 'var(--md-list, var(--text-3))',
   },
 
   // v4.7.1 — `---` / `***` / `___` rendered as a real rule off-line. The
@@ -1712,7 +1899,7 @@ const liveEditTheme = EditorView.theme({
     height: '0',
     margin: '0.2em 0',
     border: 'none',
-    borderTop: '1px solid var(--hairline)',
+    borderTop: '1px solid var(--md-hr, var(--border))',
     verticalAlign: 'middle',
   },
 

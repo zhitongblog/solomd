@@ -31,7 +31,9 @@ import {
   LineRuleType,
   Bookmark,
 } from 'docx';
-import { mermaidToPng } from './diagram-export';
+import { mermaidToPng, svgStringToPng, tldrawToPng } from './diagram-export';
+import { renderMarkmapSvg } from './markmap-render';
+import { renderExcalidrawSvg } from './excalidraw';
 import { md, extractImageRoot, preprocessMarkdown } from './markdown';
 import { parseImageAltSize } from './md-image-url';
 import {
@@ -662,18 +664,33 @@ async function buildBody(
           i += 1;
           break;
         }
-        if (tok.type === 'fence' && (tok.info || '').trim().split(/\s+/)[0].toLowerCase() === 'mermaid') {
-          const png = await mermaidToPng(tok.content || '');
-          if (png) {
-            const dim = scaleDimensions(png.width, png.height);
+        if (tok.type === 'fence') {
+          const fenceLang = (tok.info || '').trim().split(/\s+/)[0].toLowerCase();
+          let diagramPng: Awaited<ReturnType<typeof mermaidToPng>> = null;
+          let diagramAlt = 'Diagram';
+          if (fenceLang === 'mermaid') {
+            diagramPng = await mermaidToPng(tok.content || '');
+            diagramAlt = 'Mermaid diagram';
+          } else if (fenceLang === 'tldraw') {
+            diagramPng = await tldrawToPng(tok.content || '');
+            diagramAlt = 'Whiteboard diagram';
+          } else if (fenceLang === 'markmap' || fenceLang === 'mm') {
+            diagramPng = await svgStringToPng(renderMarkmapSvg(tok.content || ''));
+            diagramAlt = 'Markmap mindmap';
+          } else if (fenceLang === 'excalidraw') {
+            diagramPng = await svgStringToPng(renderExcalidrawSvg(tok.content || ''));
+            diagramAlt = 'Excalidraw diagram';
+          }
+          if (diagramPng) {
+            const dim = scaleDimensions(diagramPng.width, diagramPng.height);
             out.push(
               new Paragraph({
                 children: [
                   new ImageRun({
                     type: 'png',
-                    data: png.data,
+                    data: diagramPng.data,
                     transformation: { width: dim.width, height: dim.height },
-                    altText: { name: 'Mermaid diagram', description: 'Mermaid diagram' },
+                    altText: { name: diagramAlt, description: diagramAlt },
                   }),
                 ],
                 alignment: mediaAlignmentForRun,

@@ -26,6 +26,13 @@ export function focusCodeMirrorWithoutScroll(view: Pick<EditorView, 'focus' | 's
  */
 export function preservePointerFocusScroll() {
   return EditorView.mouseSelectionStyle.of((view, event) => {
+    if (
+      typeof Element !== 'undefined' &&
+      event.target instanceof Element &&
+      event.target.closest('.cm-live-block--note-embed')
+    ) {
+      return null;
+    }
     if (event.button === 0 && !view.hasFocus) focusCodeMirrorWithoutScroll(view);
     return null;
   });

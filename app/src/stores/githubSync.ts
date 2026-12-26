@@ -31,6 +31,11 @@ const GIT_BACKED_COMMAND = /^(github_|gitea_|gitee_|proxy_)/;
 
 export const SYNC_UNSUPPORTED = 'sync-unsupported-platform';
 
+/** #877 — Normalize a folder path into a stable map key for per-target status cache. */
+export function syncFolderKey(folder: string): string {
+  return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!hasGitBackend() && GIT_BACKED_COMMAND.test(cmd)) {
     return Promise.reject(new Error(SYNC_UNSUPPORTED));
@@ -94,6 +99,9 @@ interface State {
   repos: GitHubRepo[];
   folder: string | null;
   status: SyncStatus | null;
+  /** #877 — Cached status for registered per-folder Git sync targets, keyed by
+   *  `syncFolderKey(localPath)`. The active workspace status stays in `status`. */
+  targetStatuses: Record<string, SyncStatus | null>;
   loading: boolean;
   pushing: boolean;
   pulling: boolean;
@@ -159,6 +167,7 @@ export const useGithubSyncStore = defineStore('githubSync', {
     repos: [],
     folder: null,
     status: null,
+    targetStatuses: {},
     loading: false,
     pushing: false,
     pulling: false,
@@ -349,12 +358,94 @@ export const useGithubSyncStore = defineStore('githubSync', {
       this.folder = folder;
       try {
         this.status = await invoke<SyncStatus>('github_sync_status', { folder });
+        this.targetStatuses[syncFolderKey(folder)] = this.status;
       } catch (e) {
         this.lastError = String(e);
         // Don't null the status on error — keep the last known good so the
         // UI doesn't flicker between "linked" and "not linked" on a flaky
         // network probe.
       }
+    },
+
+    /** #877 — Refresh status for a registered per-folder target without
+     *  hijacking the active workspace status shown in the main sync card. */
+    async refreshTargetStatus(folder: string): Promise<SyncStatus | null> {
+      const key = syncFolderKey(folder);
+      if (!hasGitBackend()) {
+        this.targetStatuses[key] = null;
+        return null;
+      }
+      try {
+        const st = await invoke<SyncStatus>('github_sync_status', { folder });
+        this.targetStatuses[key] = st;
+        if (this.folder && syncFolderKey(this.folder) === key) {
+          this.status = st;
+        }
+        return st;
+      } catch (e) {
+        this.lastError = String(e);
+        return this.targetStatuses[key] ?? null;
+      }
+    },
+
+    async linkTarget(
+      folder: string,
+      remoteUrl: string,
+      opts: { encrypted?: boolean; provider?: string } = {},
+    ): Promise<void> {
+      await invoke<SyncConfig>('github_link_workspace', {
+        folder,
+        remoteUrl,
+        encrypted: opts.encrypted ?? false,
+        provider: opts.provider ?? 'github',
+      });
+      await this.refreshTargetStatus(folder);
+    },
+
+    async setTargetConfig(
+      folder: string,
+      autoPush: boolean,
+      autoPullMinutes: number,
+    ): Promise<void> {
+      await invoke<SyncConfig>('github_set_config', {
+        folder,
+        autoPush,
+        autoPullMinutes,
+      });
+      await this.refreshTargetStatus(folder);
+    },
+
+    async unlinkTarget(folder: string): Promise<void> {
+      await invoke('github_unlink_workspace', { folder });
+      await this.refreshTargetStatus(folder);
+    },
+
+    async pushTarget(folder: string, commitMessage?: string): Promise<void> {
+      try {
+        await invoke('github_push', { folder, commitMessage: commitMessage ?? null });
+        await this.refreshTargetStatus(folder);
+      } catch (e) {
+        this.lastError = String(e);
+        this.pushErrorType = classifyPushError(e);
+        throw e;
+      }
+    },
+
+    async pullTarget(folder: string): Promise<PullResult> {
+      try {
+        const r = await invoke<PullResult>('github_pull', { folder });
+        await this.refreshTargetStatus(folder);
+        return r;
+      } catch (e) {
+        this.lastError = String(e);
+        this.pullErrorType = classifyPullError(e);
+        throw e;
+      }
+    },
+
+    async enableEncryptionTarget(folder: string, passphrase: string): Promise<void> {
+      await invoke('github_enable_encryption', { folder, passphrase });
+      await this.refreshTargetStatus(folder);
     },
 
     async push(folder: string, commitMessage?: string): Promise<void> {

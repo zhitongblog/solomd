@@ -74,7 +74,7 @@ function shortCwd(): string {
 </script>
 
 <template>
-  <div v-if="open" class="afp-backdrop" @click.self="emit('close')">
+  <div v-if="open" class="afp-backdrop">
     <div class="afp">
       <div class="afp__head">
         <span class="afp__title">{{ t('folderPicker.title') }}</span>

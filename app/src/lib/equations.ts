@@ -231,6 +231,13 @@ export function findMathSpanAt(text: string, offset: number): MathSpan | null {
     const isBlock = text[i + 1] === '$';
     const delim = isBlock ? '$$' : '$';
     const start = i;
+    // Check whether `$$` sits at the start of its line (only whitespace/quote before it).
+    // An inline stray empty `$$` mid-sentence (e.g. `以$$为底`) must NEVER pair with
+    // a real block `$$` hundreds of lines later and flip parity for the rest of the doc.
+    let lineStart = start;
+    while (lineStart > 0 && text[lineStart - 1] !== '\n') lineStart--;
+    const atLineStart = /^\s*(?:>\s*)*$/.test(text.slice(lineStart, start));
+
     let j = i + delim.length;
     let close = -1;
     while (j < text.length) {
@@ -238,19 +245,32 @@ export function findMathSpanAt(text: string, offset: number): MathSpan | null {
         j += 2;
         continue;
       }
+      if (!isBlock && text[j] === '\n' && text[j + 1] === '\n') {
+        break;
+      }
+      if (isBlock && !atLineStart && text[j] === '\n') {
+        break;
+      }
       if (text.startsWith(delim, j)) {
-        // For inline math, `$$` here means the span was empty — not a match.
         close = j;
         break;
       }
       j++;
     }
-    if (close < 0) break;
+    if (close < 0) {
+      i += delim.length;
+      continue;
+    }
+    const body = text.slice(start + delim.length, close).trim();
+    if (isBlock && !atLineStart && !body) {
+      i += delim.length;
+      continue;
+    }
     const end = close + delim.length;
     spans.push({
       from: start,
       to: end,
-      body: text.slice(start + delim.length, close).trim(),
+      body,
       display: isBlock,
     });
     i = end;

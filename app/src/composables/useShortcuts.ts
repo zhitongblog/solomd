@@ -7,7 +7,7 @@ import { useTilesStore } from '../stores/tiles';
 import { useCommands } from './useCommands';
 import { useInbox } from './useInbox';
 import { usePomodoroStore, getLastPreset } from '../stores/pomodoro';
-import { appRunsAfterEditor, eventToCombo, normalizeCombo, resolveBindings } from '../lib/keybindings';
+import { STANDARD_EDITING_CHORDS, appRunsAfterEditor, eventToCombo, normalizeCombo, resolveBindings } from '../lib/keybindings';
 import { isWindowsDesktop } from '../lib/platform';
 import { FORMAT_KINDS, type FormatKind } from '../lib/md-format';
 import { MARKDOWN_ONLY_COMMANDS, type EditorCommand } from '../lib/editor-commands';
@@ -58,7 +58,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     const inEditor = !!el?.closest('.cm-content, textarea.plain-editor, textarea.plain-block__textarea');
     const inField = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     if (inField && !inEditor) return false;
-    if (settings.viewMode === 'preview' || settings.viewMode === 'reading') return false;
+    if (settings.viewMode === 'preview' || settings.viewMode === 'reading' || settings.viewMode === 'mindmap') return false;
     window.dispatchEvent(new CustomEvent('solomd:format-markdown', { detail: { kind } }));
   }
 
@@ -77,7 +77,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     const inEditor = !!el?.closest('.cm-content, textarea.plain-editor, textarea.plain-block__textarea');
     const inField = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
     if (inField && !inEditor) return false;
-    if (settings.viewMode === 'preview' || settings.viewMode === 'reading') return false;
+    if (settings.viewMode === 'preview' || settings.viewMode === 'reading' || settings.viewMode === 'mindmap') return false;
     window.dispatchEvent(new CustomEvent('solomd:editor-command', { detail: { cmd } }));
   }
 
@@ -159,6 +159,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     'heading.demote': () => editorCommand('headingDemote'),
     'heading.paragraph': () => editorCommand('headingParagraph'),
     'heading.autoNumber': () => editorCommand('headingAutoNumber'),
+    'editor.convertPunctuation': () => editorCommand('convertPunctuation'),
     // #296 — one entry per kind, generated: the ids are `fmt.<kind>` on both
     // sides, so a kind added to FORMAT_KINDS cannot be bound but unhandled.
     ...Object.fromEntries(
@@ -180,6 +181,7 @@ export function useShortcuts(hooks: Hooks = {}) {
     'view.cycleView': () => settings.cycleViewMode(),
     'view.toggleLiveEdit': () => settings.toggleLiveEditSource(),
     'view.togglePreview': () => settings.togglePreviewMode(),
+    'view.toggleMindmap': () => settings.toggleMindmapMode(),
     // Pressing the same combo while already in reading mode restores the
     // previous mode.
     'view.toggleReading': () => settings.toggleReadingMode(),
@@ -187,6 +189,18 @@ export function useShortcuts(hooks: Hooks = {}) {
     // Mirrors the file-tree toggle on the right: hides / shows the Outline /
     // Backlinks / Tags / History / Agent strip wholesale.
     'view.toggleRightSidebar': () => settings.toggleRightSidebar(),
+    // #856 — Alt+1…0 pick the Nth visible right-sidebar pane. App.vue owns
+    // the visible order and the actual switch; out-of-range indices no-op.
+    ...Object.fromEntries(
+      Array.from({ length: 10 }, (_, i) => [
+        `rs.pane${i + 1}`,
+        () => {
+          window.dispatchEvent(
+            new CustomEvent('solomd:switch-rs-pane', { detail: { index: i } }),
+          );
+        },
+      ]),
+    ),
     'view.toggleOutline': () => runById('view.toggleOutline'),
     'view.toggleInspector': () => settings.toggleInspector(),
     'view.toggleToolbar': () => settings.toggleToolbarHidden(),
@@ -207,11 +221,11 @@ export function useShortcuts(hooks: Hooks = {}) {
 
     'palette.open': () => hooks.openPalette?.(),
     'quickSwitcher.open': () => hooks.openQuickSwitcher?.(),
-    // Prefers semantic search when the user has opted in; otherwise keeps the
-    // keyword search so muscle memory carries over.
+    // #868 — Converge all workspace/folder search entry points onto the
+    // persistent right-sidebar Search Panel (which now integrates Semantic,
+    // Regex, Match Case, Whole Word, and Scope selection).
     'search.global': () => {
-      if (settings.ragEnabled) hooks.openRagSearch?.();
-      else hooks.openGlobalSearch?.();
+      hooks.openGlobalSearch?.();
     },
     // Only the preview / reading pane needs our own find; anywhere else the
     // event must fall through to CodeMirror's (or the Windows plain editor's).
@@ -224,6 +238,36 @@ export function useShortcuts(hooks: Hooks = {}) {
       }
       window.dispatchEvent(
         new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId } }),
+      );
+    },
+    // #868 — F3 / Shift+F3 step to next / previous match in the active note
+    // across CodeMirror, Windows Plain Editor, and Preview/Reading modes.
+    'editor.findNext': () => {
+      if (
+        (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+        tabs.activeTab?.language === 'markdown'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+        );
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: 1 } }),
+      );
+    },
+    'editor.findPrev': () => {
+      if (
+        (settings.viewMode === 'preview' || settings.viewMode === 'reading') &&
+        tabs.activeTab?.language === 'markdown'
+      ) {
+        window.dispatchEvent(
+          new CustomEvent('solomd:preview-search', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
+        );
+        return;
+      }
+      window.dispatchEvent(
+        new CustomEvent('solomd:editor-find', { detail: { paneId: tiles.focusedPaneId, step: -1 } }),
       );
     },
     // Opens the same find bar with the caret in the replace field. The
@@ -335,11 +379,29 @@ export function useShortcuts(hooks: Hooks = {}) {
       }
       return;
     }
+    if (
+      document.querySelector('.excalidraw-overlay, .wb-overlay, .mm-overlay, .fx-backdrop') ||
+      (e.target instanceof Element && !!e.target.closest('.excalidraw'))
+    ) {
+      if (actionId !== 'file.save') return;
+    }
     // A chord CodeMirror's own keymap already handled (it calls
     // preventDefault) belongs to the editor: ⌘⇧Z redoing *and* starting a
     // Pomodoro session, AI rewrite opening its overlay twice. Only file /
     // window / navigation commands still run on top of it.
     const inEditor = e.target instanceof Element && !!e.target.closest('.cm-editor');
+    const inEditableField =
+      inEditor ||
+      (e.target instanceof HTMLElement &&
+        (e.target.tagName === 'TEXTAREA' ||
+          e.target.tagName === 'INPUT' ||
+          e.target.isContentEditable));
+    // #913 — Never let a custom app keybinding hijack standard OS editing
+    // chords (Mod+C/V/X/A/Z/Y) inside an editable field even when CodeMirror
+    // leaves `e.defaultPrevented === false` so native paste/copy/cut can run.
+    if (inEditableField && STANDARD_EDITING_CHORDS.includes(combo)) {
+      return;
+    }
     if (
       e.defaultPrevented &&
       inEditor &&

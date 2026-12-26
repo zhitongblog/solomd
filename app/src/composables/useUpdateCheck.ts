@@ -71,7 +71,11 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
   );
 
   toasts.resolve(toastId);
-  if (ok) {
+  if (ok === 'cancelled') {
+    appendLocalLog(`已取消下载新版本 v${cleanVer}`);
+    clearUpgradeRestorePending();
+    toasts.info(isZh ? `已取消下载 v${cleanVer} 更新` : `Cancelled downloading v${cleanVer}`, 4000);
+  } else if (ok) {
     appendLocalLog(`新版本 v${cleanVer} 下载完成`);
     // Re-flush in case the user typed while the installer was downloading.
     flushAndPersistUpgradeSession(cleanVer);
@@ -126,6 +130,14 @@ async function startDownloadAndInstall(cleanVer: string, isZh: boolean): Promise
   } else {
     appendLocalLog(`新版本 v${cleanVer} 下载未完成或已取消`);
     clearUpgradeRestorePending();
+    // #896 — never fail silently: report that the installer couldn't start
+    // and that the release page was opened for a manual download.
+    toasts.error(
+      isZh
+        ? `v${cleanVer} 更新未完成：下载或启动安装程序失败，已打开发布页面，可手动下载安装`
+        : `Update v${cleanVer} did not start: download or installer launch failed. Opened the release page for manual installation.`,
+      8000,
+    );
   }
 }
 

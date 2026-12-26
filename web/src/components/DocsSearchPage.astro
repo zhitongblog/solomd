@@ -1,0 +1,115 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Header from './Header.astro';
+import Footer from './Footer.astro';
+import '../styles/docs.css';
+import {
+  DOC_CATEGORIES,
+  docsHomeHref,
+  docsSearchHref,
+  docsSearchIndexUrl,
+  getDocsLocale,
+} from '../data/docs';
+import type { Lang } from '../i18n/translations';
+
+interface Props {
+  lang: Lang;
+}
+
+const { lang } = Astro.props;
+const msg = getDocsLocale(lang);
+const ui = msg.ui;
+const homeHref = lang === 'en' ? '/' : `/${lang}/`;
+const docsHome = docsHomeHref(lang);
+const searchAction = docsSearchHref(lang);
+const issuesUrl = 'https://github.com/zhitongblog/solomd/issues/new';
+const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
+const searchConfig = JSON.stringify({
+  indexUrl: docsSearchIndexUrl(lang),
+  categories: DOC_CATEGORIES.map((cat) => ({
+    id: cat.id,
+    label: msg.categories[cat.id],
+    icon: cat.icon,
+  })),
+  ui: {
+    resultsFor: ui.resultsFor,
+    resultsCount: ui.resultsCount,
+    noResults: ui.noResults,
+    noResultsHint: ui.noResultsHint,
+    searchEmpty: ui.searchEmpty,
+    searchEmptyHint: ui.searchEmptyHint,
+    searchLoading: ui.searchLoading,
+    searchError: ui.searchError,
+    clear: ui.clear,
+    newBadge: ui.newBadge,
+    updatedBadge: ui.updatedBadge,
+    readGuide: ui.readGuide,
+  },
+}).replace(/</g, '\\u003c');
+---
+
+<Layout title={`${ui.searchTitle} — SoloMD`} description={ui.searchLead} lang={lang}>
+  <Header lang={lang} />
+  <main id="main" class="docs-search-page container" data-docs-search-page>
+    <nav class="docs-breadcrumbs" aria-label="Breadcrumb">
+      <a href={homeHref}>{ui.home}</a>
+      <span class="sep" aria-hidden="true">/</span>
+      <a href={docsHome}>{ui.navDocs}</a>
+      <span class="sep" aria-hidden="true">/</span>
+      <span aria-current="page">{ui.searchTitle}</span>
+    </nav>
+
+    <h1>{ui.searchTitle}</h1>
+    <p class="docs-search-lead">{ui.searchLead}</p>
+
+    <form class="docs-search-form" role="search" action={searchAction} method="get" data-docs-search-form>
+      <input
+        type="search"
+        name="q"
+        placeholder={ui.searchPlaceholder}
+        aria-label={ui.searchLabel}
+        autocomplete="off"
+        data-docs-search-query
+      />
+      <button type="submit" class="docs-search-submit">{ui.searchButton}</button>
+      <button type="button" class="docs-search-reset" data-docs-search-reset hidden>{ui.clear}</button>
+    </form>
+    <p class="docs-search-hint">{ui.searchHint}</p>
+
+    <div class="docs-filter" role="group" aria-label={ui.filterCategory} data-docs-search-filters>
+      <button type="button" class="docs-chip is-active" data-docs-filter="all" aria-pressed="true">
+        {ui.allCategories}
+      </button>
+      {DOC_CATEGORIES.map((cat) => (
+        <button type="button" class="docs-chip" data-docs-filter={cat.id} aria-pressed="false">
+          <span aria-hidden="true">{cat.icon}</span>
+          <span>{msg.categories[cat.id]}</span>
+        </button>
+      ))}
+    </div>
+
+    <div class="docs-search-status" role="status" aria-live="polite" aria-atomic="true" data-docs-search-status></div>
+    <div class="docs-search-results" data-docs-search-results></div>
+    <div class="docs-search-state" data-docs-search-state>
+      <strong>{ui.searchEmpty}</strong>
+      <p>{ui.searchEmptyHint}</p>
+    </div>
+
+    <section class="docs-help-cta">
+      <div class="docs-help-cta__text">
+        <p class="docs-help-cta__title">{ui.stillNeedHelp}</p>
+        <p class="docs-help-cta__desc">{ui.stillNeedHelpText}</p>
+      </div>
+      <div class="docs-help-actions">
+        <a class="btn btn--primary" href={issuesUrl} target="_blank" rel="noopener">{ui.openIssue}</a>
+        <a class="btn btn--secondary" href={discussionsUrl} target="_blank" rel="noopener">{ui.askGithub}</a>
+      </div>
+    </section>
+  </main>
+  <Footer lang={lang} />
+  <script is:inline type="application/json" data-docs-search-config set:html={searchConfig}></script>
+  <script>
+    import { initDocsSearchPage } from '../scripts/docs-search';
+    initDocsSearchPage();
+  </script>
+</Layout>

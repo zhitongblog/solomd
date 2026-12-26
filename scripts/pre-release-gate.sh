@@ -11,7 +11,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> [1/5] Checking recent open GitHub issues..."
+echo "==> [1/6] Checking recent open GitHub issues..."
 if command -v gh >/dev/null 2>&1; then
   gh issue list --repo zhitongblog/solomd --state open --limit 10 || true
 else
@@ -19,19 +19,23 @@ else
 fi
 
 echo ""
-echo "==> [2/5] Running Rust unit tests (cargo test --lib)..."
+echo "==> [2/6] Running Static Invariant & Golden Corpus Watchdog..."
+(cd app && node scripts/quality-gate.mjs --static)
+
+echo ""
+echo "==> [3/6] Running Rust unit tests (cargo test --lib)..."
 (cd app/src-tauri && cargo test --lib)
 
 echo ""
-echo "==> [3/5] Checking Rust desktop binary (cargo check --bin SoloMD)..."
-(cd app/src-tauri && cargo check --bin SoloMD)
+echo "==> [4/6] Checking Rust desktop binary & tests (cargo check --bin SoloMD [--tests])..."
+(cd app/src-tauri && cargo check --bin SoloMD && cargo check --bin SoloMD --tests)
 
 echo ""
-echo "==> [4/5] Running full frontend test suite..."
+echo "==> [5/6] Running full frontend test suite..."
 (cd app && bash scripts/run-tests.sh)
 
 echo ""
-echo "==> [5/5] Running TypeScript typecheck & production build (npm run build)..."
+echo "==> [6/6] Running TypeScript typecheck & production build (npm run build)..."
 (cd app && npm run build)
 
 echo ""

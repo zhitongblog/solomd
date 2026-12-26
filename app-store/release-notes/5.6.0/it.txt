@@ -1,0 +1,6 @@
+Novità in SoloMD 5.6.0:
+- Lavagna interattiva Excalidraw: inserisci e modifica lavagne Excalidraw direttamente nelle note Markdown e nei file .excalidraw.
+- Assistente AI multi-modello: passa al volo tra i profili salvati nelle modalità Ask, Edit e Agent con menzioni @nota e schede di ragionamento comprimibili.
+- Selettore tipo di blocco e snippet fissati: converti ogni riga tra titoli, paragrafi, elenchi e callout e fissa in alto gli snippet preferiti.
+- Scorciatoie e sincronizzazione scorrimento: Mod+Alt+0 per paragrafo, /toc per indice, Alt+1..0 per la barra laterale destra e sincronizzazione più precisa tra modifica e anteprima.
+- Correzioni di sincronizzazione, TLS ed esportazione: recupero da rinomine offline interrotte, certificati radice di sistema, risorse CDN nell'anteprima HTML e link dell'indice PDF corretti.

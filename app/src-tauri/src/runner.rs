@@ -4,6 +4,17 @@ mod commands;
 #[path = "mdzip.rs"]
 mod mdzip;
 
+// #859 — isolated `solomd-html` protocol for standalone HTML previews.
+#[path = "html_preview.rs"]
+mod html_preview;
+
+// Plugin System v2 host & Unzoo Browser local gateway bridge.
+#[path = "plugin_host.rs"]
+mod plugin_host;
+
+#[path = "unzoo_bridge.rs"]
+mod unzoo_bridge;
+
 #[path = "image_upload.rs"]
 mod image_upload;
 
@@ -277,6 +288,61 @@ fn is_app_url(url: &tauri::Url) -> bool {
 /// window's confirmation wave through every other window's close, and stayed
 /// set for a main window re-created after a single-instance relaunch.
 static CLOSE_CONFIRMED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// #910 — Per-window timestamp of the last intercepted `CloseRequested`.
+/// If a window's frontend IPC becomes unresponsive (so `force_close_window`
+/// never arrives), a second close attempt within 3 seconds bypasses
+/// `api.prevent_close()` so the user is never forced to use Task Manager.
+static LAST_CLOSE_REQUEST: std::sync::OnceLock<
+    Mutex<std::collections::HashMap<String, std::time::Instant>>,
+> = std::sync::OnceLock::new();
+
+/// #966 — Single Rust-side coordinator for slideshow window teardown across
+/// Esc, HUD Exit, Cmd+W, and native close button. Prevents duplicate
+/// `set_fullscreen(false)` toggles and macOS 13 mid-transition zombie windows.
+static SLIDESHOW_EXITING: std::sync::OnceLock<Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn mark_slideshow_exiting(label: &str) -> bool {
+    let set = SLIDESHOW_EXITING.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    if let Ok(mut guard) = set.lock() {
+        return guard.insert(label.to_string());
+    }
+    false
+}
+
+fn clear_slideshow_exiting(label: &str) {
+    if let Some(set) = SLIDESHOW_EXITING.get() {
+        if let Ok(mut guard) = set.lock() {
+            guard.remove(label);
+        }
+    }
+}
+
+fn last_close_request_map(
+) -> &'static Mutex<std::collections::HashMap<String, std::time::Instant>> {
+    LAST_CLOSE_REQUEST.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn should_force_close_on_repeat(label: &str) -> bool {
+    let Ok(mut map) = last_close_request_map().lock() else {
+        return false;
+    };
+    let now = std::time::Instant::now();
+    if let Some(prev) = map.get(label) {
+        if now.duration_since(*prev) <= std::time::Duration::from_secs(3) {
+            map.remove(label);
+            return true;
+        }
+    }
+    map.insert(label.to_string(), now);
+    false
+}
+
+fn clear_last_close_request(label: &str) {
+    if let Ok(mut map) = last_close_request_map().lock() {
+        map.remove(label);
+    }
+}
 
 /// #799 — Shared StateFlags for `tauri-plugin-window-state`:
 /// - Excludes `DECORATIONS` so frameless Windows builds never resurrect a native titlebar.
@@ -303,6 +369,15 @@ fn has_saved_main_window_state(app: &tauri::AppHandle) -> bool {
     window_labels::has_saved_main_window_state_in_json(&raw)
 }
 
+/// Frontend calls this immediately upon receiving `solomd://close-requested`
+/// to prove its IPC bridge is alive. Clearing `LAST_CLOSE_REQUEST` ensures the
+/// 3-second repeat-close safety valve ONLY bypasses `UnsavedDialog` when the
+/// webview/IPC is genuinely hung or dead.
+#[tauri::command]
+fn ack_close_requested(window: tauri::Window) {
+    clear_last_close_request(window.label());
+}
+
 /// Frontend calls this once its close handling is done.
 #[tauri::command]
 fn force_close_window(window: tauri::Window) {
@@ -318,6 +393,7 @@ fn force_close_window(window: tauri::Window) {
     if let Ok(mut confirmed) = CLOSE_CONFIRMED.lock() {
         confirmed.push(window.label().to_string());
     }
+    clear_last_close_request(window.label());
     window.close().ok();
 }
 
@@ -455,11 +531,21 @@ async fn sync_macos_titlebar(window: tauri::WebviewWindow) -> tauri::Result<Opti
 
 pub struct PendingOpen(pub Mutex<Vec<String>>);
 
+/// True once the `"main"` webview has mounted its `solomd://opened-file`
+/// listener and called `drain_pending_opens`. Before that point, cold-start
+/// file-open events MUST queue into `PendingOpen` instead of `emit_to` (which
+/// would fire into an unmounted WKWebView/WebView2 and silently drop the file).
+static MAIN_OPENED_READY: AtomicBool = AtomicBool::new(false);
+
 /// Command: returns all paths queued by macOS Apple Events / CLI args
 /// and clears the buffer. Called by the frontend on mount — this prevents
 /// the race where the "opened" event fires before the JS listener exists.
 #[tauri::command]
-fn drain_pending_opens(state: tauri::State<PendingOpen>) -> Vec<String> {
+fn drain_pending_opens(window: tauri::Window, state: tauri::State<PendingOpen>) -> Vec<String> {
+    if window.label() != window_labels::MAIN_LABEL {
+        return Vec::new();
+    }
+    MAIN_OPENED_READY.store(true, Ordering::Release);
     let mut guard = state.0.lock().unwrap();
     std::mem::take(&mut *guard)
 }
@@ -766,8 +852,16 @@ pub fn run_with(initial_file: Option<String>) {
                 .collect();
             if app.get_webview_window(window_labels::MAIN_LABEL).is_some() {
                 restore_and_focus_main_window(app);
-                for f in files {
-                    let _ = app.emit("solomd://opened-file", f);
+                // #910 — Target only the main window instead of broadcasting
+                // `solomd://opened-file` to every secondary editor window.
+                // If main hasn't mounted its JS listener yet (cold start), queue
+                // in PendingOpen so files are never dropped.
+                if MAIN_OPENED_READY.load(Ordering::Acquire) {
+                    for f in files {
+                        let _ = app.emit_to(window_labels::MAIN_LABEL, "solomd://opened-file", f);
+                    }
+                } else if let Some(state) = app.try_state::<PendingOpen>() {
+                    state.0.lock().unwrap().extend(files);
                 }
                 return;
             }
@@ -844,6 +938,12 @@ pub fn run_with(initial_file: Option<String>) {
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
+    // #859 — Isolated origin for HTML previews: serves only in-memory content
+    // registered via `html_preview_register`, with its own CSP.
+    let builder = builder.register_uri_scheme_protocol("solomd-html", |_app, request| {
+        html_preview::respond(request.uri().path())
+    });
+
     let app = builder
         .manage(PendingOpen(Mutex::new(pending)))
         .manage(watcher::WatcherState::new())
@@ -858,6 +958,7 @@ pub fn run_with(initial_file: Option<String>) {
             commands::write_binary_file,
             commands::write_binary_file_chunk_raw,
             commands::get_temp_dir,
+            commands::get_os_version,
             commands::cleanup_temp_dir,
             commands::extract_textpack,
             commands::repack_textpack,
@@ -869,6 +970,7 @@ pub fn run_with(initial_file: Option<String>) {
             commands::copy_file,
             commands::download_and_install_update,
             commands::cancel_update_download,
+            commands::take_update_outcome,
             image_upload::upload_image,
             commands::list_dir,
             commands::fs_create_file,
@@ -887,6 +989,7 @@ pub fn run_with(initial_file: Option<String>) {
             commands::fs_dirs_with_extensions,
             search::search_in_dir,
             drain_pending_opens,
+            ack_close_requested,
             force_close_window,
             set_menu_spec,
             set_max_button_rect,
@@ -910,6 +1013,25 @@ pub fn run_with(initial_file: Option<String>) {
             commands::convert_image_format,
             commands::read_snippets_file,
             commands::write_snippets_file,
+            commands::append_script_log,
+            html_preview::html_preview_register,
+            html_preview::html_preview_release,
+            plugin_host::plugin_list_installed,
+            plugin_host::plugin_install_from_url,
+            plugin_host::plugin_install_from_file,
+            plugin_host::plugin_link_dev_dir,
+            plugin_host::plugin_unlink_dev_dir,
+            plugin_host::plugin_uninstall,
+            plugin_host::plugin_read_entry,
+            plugin_host::plugin_save_config,
+            plugin_host::plugin_set_secret,
+            plugin_host::plugin_delete_secret,
+            plugin_host::plugin_read_asset_base64,
+            plugin_host::plugin_http_request,
+            unzoo_bridge::unzoo_status,
+            unzoo_bridge::unzoo_launch,
+            unzoo_bridge::unzoo_run_plugin,
+            unzoo_bridge::unzoo_run_flow,
             spellcheck::spellcheck_init,
             spellcheck::spellcheck_check,
             spellcheck::spellcheck_suggest,
@@ -1016,7 +1138,10 @@ pub fn run_with(initial_file: Option<String>) {
             webdav_sync::cloud_api_push_workspace,
             webdav_sync::cloud_api_pull_workspace,
             webdav_sync::sync_check_remote_updates_for_path,
+            webdav_sync::sync_check_local_unsynced_under_path,
             webdav_sync::sync_get_workspace_shard_info,
+            webdav_sync::sync_mark_pending_push,
+            webdav_sync::sync_has_pending_push,
             commands::scan_unused_assets,
             commands::cleanup_unused_assets,
             commands::run_code_block,
@@ -1255,11 +1380,86 @@ pub fn run_with(initial_file: Option<String>) {
                 label,
                 ..
             } => {
+                // #966 — Unified slideshow window teardown coordinator.
+                // On macOS (especially Ventura 13.x), closing a fullscreen
+                // slideshow NSWindow mid-transition can leave a stuck/unfocusable
+                // zombie window. Funnel Esc, Cmd+W, HUD Exit, and red-button close
+                // through ONE coordinator: exit native fullscreen first, poll until
+                // AppKit's Space transition completes (with one mid-window retry if
+                // Esc was pressed mid-enter animation), settle, then destroy & refocus main.
+                if window_labels::is_slideshow_window(label) {
+                    api.prevent_close();
+                    if mark_slideshow_exiting(label) {
+                        let app_for_close = app_handle.clone();
+                        let label_owned = label.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let mut still_fs = app_for_close
+                                .get_webview_window(&label_owned)
+                                .and_then(|w| w.is_fullscreen().ok())
+                                .unwrap_or(false);
+                            if still_fs {
+                                if let Some(w) = app_for_close.get_webview_window(&label_owned) {
+                                    let _ = w.set_fullscreen(false);
+                                }
+                                let start = std::time::Instant::now();
+                                let deadline = start + std::time::Duration::from_millis(2000);
+                                let mut retried_exit = false;
+                                while std::time::Instant::now() < deadline {
+                                    still_fs = app_for_close
+                                        .get_webview_window(&label_owned)
+                                        .and_then(|w| w.is_fullscreen().ok())
+                                        .unwrap_or(false);
+                                    if !still_fs {
+                                        break;
+                                    }
+                                    if !retried_exit
+                                        && start.elapsed() >= std::time::Duration::from_millis(900)
+                                    {
+                                        retried_exit = true;
+                                        if let Some(w) =
+                                            app_for_close.get_webview_window(&label_owned)
+                                        {
+                                            let _ = w.set_fullscreen(false);
+                                        }
+                                    }
+                                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                                }
+                                if !still_fs {
+                                    tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                                }
+                            }
+                            if let Some(w) = app_for_close.get_webview_window(&label_owned) {
+                                // Avoid calling `hide()` (`orderOut:`) while still inside a
+                                // macOS fullscreen Space; go straight to `destroy()` on timeout.
+                                if !still_fs {
+                                    let _ = w.hide();
+                                }
+                                let _ = w.destroy();
+                            }
+                            clear_slideshow_exiting(&label_owned);
+                            if let Some(main) =
+                                app_for_close.get_webview_window(window_labels::MAIN_LABEL)
+                            {
+                                let _ = main.unminimize();
+                                let _ = main.set_focus();
+                            }
+                        });
+                    }
+                    return;
+                }
                 if !window_labels::is_editor_window(label) {
                     return;
                 }
                 if take_close_confirmation(label) {
+                    clear_last_close_request(label);
                     // Frontend confirmed — let the close proceed.
+                    return;
+                }
+                // #910 — Safety valve: if the frontend failed to respond to a
+                // close request (broken IPC / hung webview) and the user clicks
+                // close again within 3s, allow the OS close instead of trapping
+                // the window open indefinitely.
+                if should_force_close_on_repeat(label) {
                     return;
                 }
                 api.prevent_close();
@@ -1279,6 +1479,8 @@ pub fn run_with(initial_file: Option<String>) {
                 label,
                 ..
             } if label == window_labels::MAIN_LABEL => {
+                MAIN_OPENED_READY.store(false, Ordering::Release);
+                clear_last_close_request(label);
                 for (other, win) in app_handle.webview_windows() {
                     if window_labels::closes_with_main(&other) {
                         let _ = win.destroy();
@@ -1322,6 +1524,14 @@ pub fn run_with(initial_file: Option<String>) {
                 label,
                 ..
             } => {
+                clear_last_close_request(label);
+                clear_slideshow_exiting(label);
+                if window_labels::is_slideshow_window(label) {
+                    if let Some(main) = app_handle.get_webview_window(window_labels::MAIN_LABEL) {
+                        let _ = main.unminimize();
+                        let _ = main.set_focus();
+                    }
+                }
                 if label != "main" {
                     let _ = app_handle.emit("solomd://window-destroyed", label.clone());
                 }
@@ -1331,6 +1541,10 @@ pub fn run_with(initial_file: Option<String>) {
             #[cfg(target_os = "macos")]
             RunEvent::Opened { urls } => {
                 restore_and_focus_main_window(&app_handle);
+                let main_ready = app_handle
+                    .get_webview_window(window_labels::MAIN_LABEL)
+                    .is_some()
+                    && MAIN_OPENED_READY.load(Ordering::Acquire);
                 for url in urls {
                     let path = if url.scheme() == "file" {
                         url.to_file_path()
@@ -1340,10 +1554,15 @@ pub fn run_with(initial_file: Option<String>) {
                         Some(url.to_string())
                     };
                     if let Some(p) = path {
-                        if let Some(state) = app_handle.try_state::<PendingOpen>() {
-                            state.0.lock().unwrap().push(p.clone());
+                        if main_ready {
+                            let _ = app_handle.emit_to(
+                                window_labels::MAIN_LABEL,
+                                "solomd://opened-file",
+                                p,
+                            );
+                        } else if let Some(state) = app_handle.try_state::<PendingOpen>() {
+                            state.0.lock().unwrap().push(p);
                         }
-                        let _ = app_handle.emit("solomd://opened-file", p);
                     }
                 }
             }

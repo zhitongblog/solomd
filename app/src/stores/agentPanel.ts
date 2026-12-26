@@ -36,6 +36,23 @@ export interface AgentMessage {
   /** Populated when `role === 'tool'`. */
   tool?: AgentToolPayload;
   createdAt: number;
+  /** Optional captured selection range associated with this round (#849). */
+  selectionTarget?: {
+    tabId: string;
+    from: number;
+    to: number;
+    originalText: string;
+  };
+}
+
+export interface EditorSelectionSnapshot {
+  tabId: string;
+  fileName: string;
+  text: string;
+  from: number;
+  to: number;
+  lineCount: number;
+  updatedAt: number;
 }
 
 interface AgentPanelState {
@@ -50,6 +67,8 @@ interface AgentPanelState {
    *  `solomd://ai-run-started` fires so the UI can deep-link to
    *  `<workspace>/.solomd/agent-runs/<runId>/run.md`. */
   currentPersistRunId: string | null;
+  /** #849 — Last non-empty text selection in the active editor (persists across focus into chat box). */
+  lastEditorSelection: EditorSelectionSnapshot | null;
 }
 
 function newId(): string {
@@ -65,6 +84,7 @@ export const useAgentPanelStore = defineStore('agentPanel', {
     isStreaming: false,
     currentRunId: null,
     currentPersistRunId: null,
+    lastEditorSelection: null,
   }),
   actions: {
     addMessage(msg: Omit<AgentMessage, 'id' | 'createdAt'>): AgentMessage {
@@ -131,6 +151,17 @@ export const useAgentPanelStore = defineStore('agentPanel', {
       this.currentRunId = null;
       this.currentPersistRunId = null;
       this.isStreaming = false;
+    },
+    setEditorSelection(sel: Omit<EditorSelectionSnapshot, 'lineCount' | 'updatedAt'> | null) {
+      if (!sel || !sel.text || !sel.text.trim()) return;
+      this.lastEditorSelection = {
+        ...sel,
+        lineCount: sel.text.split(/\r?\n/).length,
+        updatedAt: Date.now(),
+      };
+    },
+    clearEditorSelection() {
+      this.lastEditorSelection = null;
     },
   },
 });

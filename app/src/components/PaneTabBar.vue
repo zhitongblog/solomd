@@ -10,7 +10,7 @@ import { useWorkspaceStore } from '../stores/workspace';
 import { useFiles } from '../composables/useFiles';
 import { requestRevealInTree } from '../composables/useFileTreeReveal';
 import { shortcutLabel } from '../lib/keybindings';
-import { revealLabelKey, usesCommandKey } from '../lib/platform';
+import { isMobile, revealLabelKey, usesCommandKey } from '../lib/platform';
 import { displayTabTitle, displayTabTooltip } from '../lib/tab-title';
 import { clampContextMenuPosition } from '../lib/context-menu-position';
 import { useI18n } from '../i18n';
@@ -40,6 +40,20 @@ const macChord = usesCommandKey();
 const newTabChord = shortcutLabel('file.new', settings.keybindings, macChord);
 
 const tabsEl = ref<HTMLElement | null>(null);
+const rootEl = ref<HTMLElement | null>(null);
+const rootWidth = ref(0);
+// Inside the window header the strip yields to the view-mode switch and the
+// action buttons. When that leaves under 250px for the tabs themselves,
+// collapse the strip to a single current-document switcher instead of
+// clipping the active file name to a few pixels. The ~90px reserve covers the
+// all-tabs + new-tab buttons (36px each on coarse pointers).
+const COMPACT_TAB_STRIP_WIDTH = 250;
+const TABBAR_ACTIONS_RESERVE = 90;
+const COMPACT_HEADER_WIDTH = COMPACT_TAB_STRIP_WIDTH + TABBAR_ACTIONS_RESERVE;
+const compactHeader = computed(
+  () => props.placement === 'header' && rootWidth.value > 0 && rootWidth.value < COMPACT_HEADER_WIDTH,
+);
+const activeTab = computed(() => tabs.tabs.find((x) => x.id === props.activeTabId));
 
 // #263 / #306 — dragging a tab onto the editor splits it, and the new pane
 // had no visible way to close: closing its tab just refills the pane with
@@ -85,6 +99,47 @@ function onContextMenu(e: MouseEvent, tabId: string) {
 function closeCtxMenu() {
   ctxMenu.value = null;
 }
+
+// #863 — Semantic single-letter mnemonic access keys (`关闭 (C)`, `关闭左侧标签 (L)`,
+// `关闭右侧标签 (R)`, `关闭其他标签 (O)`, `关闭所有已保存 (S)`, `关闭所有标签 (A)`, …)
+// displayed in parentheses right next to the menu label (matching FileTree.vue #796),
+// with `e.code` (`KeyC` -> `C`) fallback so Windows Chinese IME never blocks them.
+function resolveTabCtxAccessKey(e: KeyboardEvent): string | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (/^[a-zA-Z]$/.test(e.key)) return e.key.toUpperCase();
+  if (/^Key([A-Z])$/.test(e.code)) return e.code.slice(3);
+  return null;
+}
+
+function onCtxKeydown(e: KeyboardEvent) {
+  if (!ctxMenu.value || isMobile()) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
+    closeCtxMenu();
+    return;
+  }
+  const key = resolveTabCtxAccessKey(e);
+  if (!key) return;
+  const el = ctxMenuEl.value;
+  const btn = el?.querySelector<HTMLButtonElement>(
+    `button.ctx-item[data-accesskey="${key}"]:not(:disabled)`,
+  );
+  if (btn) {
+    e.preventDefault();
+    e.stopPropagation();
+    btn.click();
+  }
+}
+
+watch(ctxMenu, (v, old) => {
+  if (v && !old) {
+    window.addEventListener('keydown', onCtxKeydown, true);
+  } else if (!v && old) {
+    window.removeEventListener('keydown', onCtxKeydown, true);
+  }
+});
+onBeforeUnmount(() => window.removeEventListener('keydown', onCtxKeydown, true));
 
 function splitPane(direction: SplitDirection) {
   tiles.splitPane(props.paneId, direction);
@@ -440,6 +495,7 @@ function measureTabsOverflow() {
   tabsOverflow.value = !!el && el.scrollWidth > el.clientWidth + 1;
 }
 let tabsRO: ResizeObserver | null = null;
+let rootRO: ResizeObserver | null = null;
 // Startup: no synchronous scrollWidth read in onMounted — that forced a
 // layout of the whole app mid-mount. ResizeObserver's initial notification
 // arrives right after the first layout (before paint), and tab-list changes
@@ -459,9 +515,16 @@ onMounted(() => {
   } else {
     scheduleMeasureTabsOverflow();
   }
+  if (typeof ResizeObserver !== 'undefined' && rootEl.value) {
+    rootRO = new ResizeObserver((entries) => {
+      rootWidth.value = Math.round(entries[0]?.contentRect.width ?? 0);
+    });
+    rootRO.observe(rootEl.value);
+  }
 });
 onBeforeUnmount(() => {
   tabsRO?.disconnect();
+  rootRO?.disconnect();
   if (tabsMeasureRaf) cancelAnimationFrame(tabsMeasureRaf);
   tabsMeasureRaf = 0;
 });
@@ -507,6 +570,15 @@ function onTabClick(tabId: string) {
     return;
   }
   tiles.setActiveTab(props.paneId, tabId);
+}
+
+// #895 — Double-clicking a tab closes it, matching the middle-click /
+// close-button behavior every tabbed editor offers.
+function onTabDblClick(e: MouseEvent, tabId: string) {
+  if (suppressClick) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('.tab__close')) return;
+  files.closeTabSafe(tabId);
 }
 
 // ---- Horizontal scroll: mouse wheel over the tab strip (#106) ----
@@ -594,10 +666,25 @@ onBeforeUnmount(() => {
        shell inside the 52px window header, no chrome of its own; the empty
        part of the strip is a window drag region, the tabs are not. -->
   <div
+    ref="rootEl"
     class="pane-tabbar"
-    :class="`pane-tabbar--${placement}`"
+    :class="[`pane-tabbar--${placement}`, { 'pane-tabbar--compact': compactHeader }]"
   >
-    <div class="tabs" ref="tabsEl" @wheel.prevent="onTabsWheel">
+    <button
+      v-if="compactHeader && activeTab"
+      type="button"
+      class="tabbar__current"
+      :title="displayTabTooltip(activeTab, settings.tabTitleFromFirstLine)"
+      aria-haspopup="menu"
+      :aria-expanded="!!tabListPos"
+      @click.stop="toggleTabList"
+    >
+      <span v-if="activeTab.pinned" class="tab__pin" aria-hidden="true">📌</span>
+      <span class="tabbar__current-name">{{ displayTabTitle(activeTab, settings.tabTitleFromFirstLine) }}</span>
+      <span v-if="tabs.isDirty(activeTab.id)" class="tabbar__current-dot" aria-hidden="true" />
+      <Icon name="chevron-down" :size="14" class="tabbar__current-chevron" />
+    </button>
+    <div v-show="!compactHeader" class="tabs" ref="tabsEl" @wheel.prevent="onTabsWheel">
       <!-- #672 — Collapsible color-coded Tab Group chips -->
       <button
         v-for="grp in tabs.groups"
@@ -634,6 +721,7 @@ onBeforeUnmount(() => {
         role="tab"
         :aria-selected="tab.id === activeTabId"
         @click="onTabClick(tab.id)"
+        @dblclick="onTabDblClick($event, tab.id)"
         @pointerdown="onTabPointerDown($event, tab.id)"
         @mousedown.middle="onMiddlePointerDown($event, tab.id)"
         @contextmenu="onContextMenu($event, tab.id)"
@@ -659,7 +747,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="tabbar__actions">
       <button
-        v-if="tabsOverflow || tabs.tabs.length > 1"
+        v-if="!compactHeader && (tabsOverflow || tabs.tabs.length > 1)"
         class="tabbar__btn"
         :class="{ 'tabbar__btn--open': tabListPos }"
         :title="t('tabMenu.allTabs')"
@@ -746,11 +834,11 @@ onBeforeUnmount(() => {
         :style="{ left: ctxMenu.x + 'px', top: ctxMenu.y + 'px' }"
         @click.stop
       >
-        <button class="ctx-item" @click="onTogglePin">
-          {{ ctxFlags?.pinned ? (settings.language === 'zh' ? '取消固定标签页' : 'Unpin Tab') : (settings.language === 'zh' ? '固定标签页' : 'Pin Tab') }}
+        <button class="ctx-item" data-accesskey="I" @click="onTogglePin">
+          <span>{{ ctxFlags?.pinned ? (settings.language === 'zh' ? '取消固定标签页' : 'Unpin Tab') : (settings.language === 'zh' ? '固定标签页' : 'Pin Tab') }}<span v-if="!isMobile()" class="ctx-acc">(<u>I</u>)</span></span>
         </button>
-        <button class="ctx-item" @click="onCreateGroupFromCtxTab">
-          {{ settings.language === 'zh' ? '新建标签组并加入' : 'Add to New Tab Group' }}
+        <button class="ctx-item" data-accesskey="G" @click="onCreateGroupFromCtxTab">
+          <span>{{ settings.language === 'zh' ? '新建标签组并加入' : 'Add to New Tab Group' }}<span v-if="!isMobile()" class="ctx-acc">(<u>G</u>)</span></span>
         </button>
         <button
           v-for="grp in tabs.groups"
@@ -760,41 +848,69 @@ onBeforeUnmount(() => {
         >
           {{ settings.language === 'zh' ? `加入标签组：${grp.name}` : `Move to Group: ${grp.name}` }}
         </button>
-        <button v-if="ctxTabHasGroup" class="ctx-item" @click="onRemoveCtxTabFromGroup">
-          {{ settings.language === 'zh' ? '移出标签组' : 'Remove from Group' }}
+        <button v-if="ctxTabHasGroup" class="ctx-item" data-accesskey="M" @click="onRemoveCtxTabFromGroup">
+          <span>{{ settings.language === 'zh' ? '移出标签组' : 'Remove from Group' }}<span v-if="!isMobile()" class="ctx-acc">(<u>M</u>)</span></span>
         </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" @click="onTabAction('close')">{{ t('tabMenu.close') }}</button>
+        <button class="ctx-item" data-accesskey="C" @click="onTabAction('close')">
+          <span>{{ t('tabMenu.close') }}<span v-if="!isMobile()" class="ctx-acc">(<u>C</u>)</span></span>
+        </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" :disabled="!ctxFlags?.hasLeft"   @click="onTabAction('closeLeft')">{{ t('tabMenu.closeLeft') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasRight"  @click="onTabAction('closeRight')">{{ t('tabMenu.closeRight') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasOthers" @click="onTabAction('closeOthers')">{{ t('tabMenu.closeOthers') }}</button>
+        <button class="ctx-item" data-accesskey="L" :disabled="!ctxFlags?.hasLeft" @click="onTabAction('closeLeft')">
+          <span>{{ t('tabMenu.closeLeft') }}<span v-if="!isMobile()" class="ctx-acc">(<u>L</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="R" :disabled="!ctxFlags?.hasRight" @click="onTabAction('closeRight')">
+          <span>{{ t('tabMenu.closeRight') }}<span v-if="!isMobile()" class="ctx-acc">(<u>R</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="O" :disabled="!ctxFlags?.hasOthers" @click="onTabAction('closeOthers')">
+          <span>{{ t('tabMenu.closeOthers') }}<span v-if="!isMobile()" class="ctx-acc">(<u>O</u>)</span></span>
+        </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" :disabled="!ctxFlags?.hasSaved" @click="onTabAction('closeSaved')">{{ t('tabMenu.closeSaved') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasAny"   @click="onTabAction('closeAll')">{{ t('tabMenu.closeAll') }}</button>
+        <button class="ctx-item" data-accesskey="S" :disabled="!ctxFlags?.hasSaved" @click="onTabAction('closeSaved')">
+          <span>{{ t('tabMenu.closeSaved') }}<span v-if="!isMobile()" class="ctx-acc">(<u>S</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="A" :disabled="!ctxFlags?.hasAny" @click="onTabAction('closeAll')">
+          <span>{{ t('tabMenu.closeAll') }}<span v-if="!isMobile()" class="ctx-acc">(<u>A</u>)</span></span>
+        </button>
         <template v-if="ctxFlags?.isMarkdown">
           <div class="ctx-sep" />
           <!-- The per-tab outline toggle used to be a ≡ glyph on the tab
                itself; 5.0 keeps tabs to name + close, so it lives here. -->
-          <button class="ctx-item" data-tab-outline @click="onToggleOutline">
-            {{ ctxFlags.showOutline ? t('tabMenu.hideOutline') : t('tabMenu.showOutline') }}
+          <button class="ctx-item" data-tab-outline data-accesskey="U" @click="onToggleOutline">
+            <span>{{ ctxFlags.showOutline ? t('tabMenu.hideOutline') : t('tabMenu.showOutline') }}<span v-if="!isMobile()" class="ctx-acc">(<u>U</u>)</span></span>
           </button>
         </template>
         <div class="ctx-sep" />
-        <button class="ctx-item" data-tab-copy-name @click="onTabAction('copyFileName')">{{ t('tabMenu.copyFileName') }}</button>
-        <button class="ctx-item" data-tab-copy-path :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyFilePath')">{{ t('tabMenu.copyFilePath') }}</button>
-        <button class="ctx-item" data-tab-copy-rel-path :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyRelativePath')">
-          {{ settings.language === 'zh' ? '复制相对路径' : 'Copy Relative Path' }}
+        <button class="ctx-item" data-tab-copy-name data-accesskey="N" @click="onTabAction('copyFileName')">
+          <span>{{ t('tabMenu.copyFileName') }}<span v-if="!isMobile()" class="ctx-acc">(<u>N</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-tab-copy-path data-accesskey="P" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyFilePath')">
+          <span>{{ t('tabMenu.copyFilePath') }}<span v-if="!isMobile()" class="ctx-acc">(<u>P</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-tab-copy-rel-path data-accesskey="E" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('copyRelativePath')">
+          <span>{{ settings.language === 'zh' ? '复制相对路径' : 'Copy Relative Path' }}<span v-if="!isMobile()" class="ctx-acc">(<u>E</u>)</span></span>
         </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('openInNewWindow')">{{ t('tabMenu.openInNewWindow') }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFolder')">{{ t(revealLabelKey('tabMenu.revealInFolder')) }}</button>
-        <button class="ctx-item" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFileTree')">{{ t('tabMenu.revealInFileTree') }}</button>
+        <button class="ctx-item" data-accesskey="W" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('openInNewWindow')">
+          <span>{{ t('tabMenu.openInNewWindow') }}<span v-if="!isMobile()" class="ctx-acc">(<u>W</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="F" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFolder')">
+          <span>{{ t(revealLabelKey('tabMenu.revealInFolder')) }}<span v-if="!isMobile()" class="ctx-acc">(<u>F</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="T" :disabled="!ctxFlags?.hasFilePath" @click="onTabAction('revealInFileTree')">
+          <span>{{ t('tabMenu.revealInFileTree') }}<span v-if="!isMobile()" class="ctx-acc">(<u>T</u>)</span></span>
+        </button>
         <div class="ctx-sep" />
-        <button class="ctx-item" @click="splitPane('horizontal')">{{ t('cmd.tile.splitRight') }}</button>
-        <button class="ctx-item" @click="splitPane('vertical')">{{ t('cmd.tile.splitDown') }}</button>
+        <button class="ctx-item" data-accesskey="H" @click="splitPane('horizontal')">
+          <span>{{ t('cmd.tile.splitRight') }}<span v-if="!isMobile()" class="ctx-acc">(<u>H</u>)</span></span>
+        </button>
+        <button class="ctx-item" data-accesskey="D" @click="splitPane('vertical')">
+          <span>{{ t('cmd.tile.splitDown') }}<span v-if="!isMobile()" class="ctx-acc">(<u>D</u>)</span></span>
+        </button>
         <div class="ctx-sep" v-if="tiles.allLeaves.length > 1" />
-        <button class="ctx-item" v-if="tiles.allLeaves.length > 1" @click="closePane">{{ t('cmd.tile.closePane') }}</button>
+        <button class="ctx-item" data-accesskey="X" v-if="tiles.allLeaves.length > 1" @click="closePane">
+          <span>{{ t('cmd.tile.closePane') }}<span v-if="!isMobile()" class="ctx-acc">(<u>X</u>)</span></span>
+        </button>
       </div>
     </Teleport>
   </div>
@@ -855,7 +971,7 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
   max-width: 220px;
   height: 30px;
-  padding: 0 6px 0 12px;
+  padding: 0 4px 0 12px;
   border-radius: var(--r-md);
   cursor: default;
   font-size: 13px;
@@ -936,8 +1052,8 @@ onBeforeUnmount(() => {
 .tab__end {
   position: relative;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 24px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -956,7 +1072,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-3);
   cursor: default;
@@ -992,6 +1108,54 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 2px;
   flex: 0 0 auto;
+}
+.pane-tabbar--compact .tabs__filler {
+  display: none;
+}
+.tabbar__current {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.tabbar__current:hover,
+.tabbar__current[aria-expanded="true"] {
+  background: var(--fill-1);
+}
+.tabbar__current:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+.tabbar__current-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabbar__current-dot {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--text-3);
+}
+.tabbar__current-chevron {
+  flex: 0 0 auto;
+  color: var(--text-3);
 }
 .tabbar__btn {
   flex: 0 0 auto;
@@ -1048,6 +1212,16 @@ onBeforeUnmount(() => {
   border: none;
   border-radius: var(--r-sm);
   cursor: default;
+}
+.ctx-acc {
+  margin-left: 4px;
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.ctx-acc u {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .ctx-item:hover:not(:disabled) {
   background: var(--fill-1);
@@ -1117,5 +1291,21 @@ onBeforeUnmount(() => {
 .tab-group-chip__count {
   font-size: 10.5px;
   opacity: 0.75;
+}
+@media (pointer: coarse) {
+  .tab {
+    height: 36px;
+  }
+  .tab__end {
+    width: 36px;
+    height: 36px;
+  }
+  .tabbar__btn {
+    width: 36px;
+    height: 36px;
+  }
+  .tabbar__current {
+    height: 36px;
+  }
 }
 </style>

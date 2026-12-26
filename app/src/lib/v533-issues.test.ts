@@ -365,7 +365,7 @@ describe('v5.3.6 feedback: table drag-select, Mermaid zoom, non-MD highlighting 
   });
 
   it('v5.4.0 features (#651, #653, #665, #668, #671, #672, #673, #674, #675, #692): snippets, :::alert-*, VS Code preset, custom toolbar cmd:*, and settings sub-tabs', async () => {
-    const { expandSnippet, pinSnippetToTop, extractFirstH1Title } = await import('./snippets.ts');
+    const { expandSnippet, promoteSnippetOnUse, extractFirstH1Title } = await import('./snippets.ts');
     const { renderMarkdown } = await import('./markdown.ts');
     const { VSCODE_PRESET, vscodePresetActive } = await import('./keybindings.ts');
     const { normalizeToolbarItems, defaultIconForCommand, commandCategoryOf } = await import('./toolbar-items.ts');
@@ -389,14 +389,14 @@ describe('v5.3.6 feedback: table drag-select, Mermaid zoom, non-MD highlighting 
     );
     assert.equal(exp.cursorOffset, exp.text.indexOf('</div>'));
 
-    const pinned = pinSnippetToTop(
+    const promoted = promoteSnippetOnUse(
       [
         { id: 'a', name: 'A', content: '1', updatedAt: 1 },
         { id: 'b', name: 'B', content: '2', updatedAt: 1 },
       ],
       'b',
     );
-    assert.equal(pinned[0].id, 'b');
+    assert.equal(promoted[0].id, 'b');
 
     // #653: :::alert-danger / :::alert-info container blocks render as .md-callout
     const alertHtml = renderMarkdown(':::alert-danger 警告\n危险内容\n:::');
@@ -469,9 +469,10 @@ describe('v5.3.6 feedback: table drag-select, Mermaid zoom, non-MD highlighting 
     assert.equal(isCustomGlyphIcon('upload'), false);
     assert.equal(isCustomGlyphIcon('☁️'), true);
 
-    // #697: Settings modal header shows muted Device ID label instead of bold raw UUID in title
-    assert.match(settingsPanel, /settings-modal__device-id/);
-    assert.match(settingsPanel, /设备ID：/);
+    // #697 / UI polish — full Device ID + copy lives in Settings → Advanced, not the modal header
+    assert.match(settingsPanel, /settings__device-id/);
+    assert.match(settingsPanel, /copyDeviceId/);
+    assert.doesNotMatch(settingsPanel, /settings-modal__device-id/);
 
     // #701: Startup routine pull covers all enabled sync backends & StatsPill tracks live sync progress
     assert.match(ghSync, /function scheduleStartupPull/);

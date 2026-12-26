@@ -1,0 +1,6 @@
+SoloMD 5.6.0 Yenilikleri:
+- Etkileşimli Excalidraw Tuvali: Markdown notları ve .excalidraw dosyaları içinde doğrudan Excalidraw beyaz tahtaları ekleyin ve düzenleyin.
+- Çok Modelli Yapay Zeka Asistanı: Ask, Edit ve Agent modlarında kayıtlı model profilleri arasında hızla geçiş yapın, @not bahsetmeleri ve daraltılabilir akıl yürütme kartları kullanın.
+- Blok Türü Değiştirici ve Sabitlenen Parçacıklar: Satırları başlık, paragraf, liste ve bilgi kutuları arasında tek tıkla dönüştürün; sık kullanılan parçacıkları üste sabitleyin.
+- Kısayollar ve Kaydırma Eşitleme: Paragraf için Mod+Alt+0, içindekiler için /toc, sağ kenar çubuğu için Alt+1..0 ve geliştirilmiş Düzenleme-Önizleme kaydırma eşitlemesi.
+- Eşitleme, TLS ve Dışa Aktarma Düzeltmeleri: Kesilen çevrimdışı klasör yeniden adlandırma kurtarması, sistem kök sertifikaları, HTML önizlemede harici CDN desteği ve PDF içindekiler bağlantısı düzeltmeleri.

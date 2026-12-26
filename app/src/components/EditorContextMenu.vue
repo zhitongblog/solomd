@@ -18,7 +18,10 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from '../i18n';
+import { useSettingsStore } from '../stores/settings';
 import { usesCommandKey } from '../lib/platform';
+import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { aiRewriteCommandGroups, type AiRewriteCommand } from '../lib/ai-rewrite-shortcuts';
 
 export type EditorMenuAction = 'copyImage' | 'cut' | 'copy' | 'paste' | 'selectAll';
 
@@ -66,9 +69,31 @@ const emit = defineEmits<{
 const IMAGE_SIZE_PRESETS = ['25%', '50%', '75%', '100%'] as const;
 
 const { t } = useI18n();
+const settings = useSettingsStore();
 const root = ref<HTMLElement | null>(null);
 const pos = ref({ left: props.x, top: props.y });
 const mod = usesCommandKey() ? '⌘' : 'Ctrl+';
+
+// #884 — AI 改写 entry with a submenu of preset / quick / custom commands.
+const aiAvailable = computed(
+  () => props.hasSelection && !IS_APP_STORE_BUILD && settings.aiEnabled,
+);
+const aiGroups = computed(() => aiRewriteCommandGroups(t, settings.aiRewriteShortcuts));
+const aiOpen = ref(false);
+const aiFlyoutLeft = ref(false);
+function toggleAiSubmenu() {
+  aiOpen.value = !aiOpen.value;
+  if (aiOpen.value && root.value) {
+    const r = root.value.getBoundingClientRect();
+    aiFlyoutLeft.value = r.right + 200 > window.innerWidth;
+  }
+}
+function runAi(cmd: AiRewriteCommand) {
+  emit('close');
+  window.dispatchEvent(
+    new CustomEvent('solomd:toolbar-ai-rewrite', { detail: { commandId: cmd.commandId } }),
+  );
+}
 
 // #499 / #264 — Exact pixel width & height inputs with aspect-ratio lock.
 const pxWidth = ref<string>(props.imageDims?.width ? String(props.imageDims.width) : '');
@@ -346,6 +371,73 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </template>
+    <template v-if="aiAvailable">
+      <div class="editor-ctx__sep" />
+      <div class="editor-ctx__sub-anchor">
+        <button
+          type="button"
+          role="menuitem"
+          class="editor-ctx__item"
+          data-action="aiRewrite"
+          aria-haspopup="menu"
+          :aria-expanded="aiOpen"
+          @mousedown.prevent
+          @click="toggleAiSubmenu"
+        >
+          <span class="editor-ctx__label">{{ t('cmd.editor.aiRewrite') }}</span>
+          <span class="editor-ctx__key">▸</span>
+        </button>
+        <div
+          v-if="aiOpen"
+          class="editor-ctx__flyout"
+          :class="{ 'editor-ctx__flyout--left': aiFlyoutLeft }"
+          role="menu"
+        >
+          <button
+            v-for="c in aiGroups.presets"
+            :key="c.commandId"
+            type="button"
+            role="menuitem"
+            class="editor-ctx__item"
+            :data-ai="c.commandId"
+            @mousedown.prevent
+            @click="runAi(c)"
+          >
+            <span class="editor-ctx__label">{{ c.label }}</span>
+            <span class="editor-ctx__key">({{ c.mnemonic }})</span>
+          </button>
+          <template v-if="aiGroups.shortcuts.length">
+            <div class="editor-ctx__sep" />
+            <button
+              v-for="c in aiGroups.shortcuts"
+              :key="c.commandId"
+              type="button"
+              role="menuitem"
+              class="editor-ctx__item"
+              :data-ai="c.commandId"
+              :title="c.prompt"
+              @mousedown.prevent
+              @click="runAi(c)"
+            >
+              <span class="editor-ctx__label">{{ c.label }}</span>
+              <span v-if="c.mnemonic" class="editor-ctx__key">({{ c.mnemonic }})</span>
+            </button>
+          </template>
+          <div class="editor-ctx__sep" />
+          <button
+            type="button"
+            role="menuitem"
+            class="editor-ctx__item"
+            :data-ai="aiGroups.custom.commandId"
+            @mousedown.prevent
+            @click="runAi(aiGroups.custom)"
+          >
+            <span class="editor-ctx__label">{{ aiGroups.custom.label }}</span>
+            <span class="editor-ctx__key">({{ aiGroups.custom.mnemonic }})</span>
+          </button>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -393,6 +485,25 @@ onBeforeUnmount(() => {
 }
 .editor-ctx__item:disabled {
   color: var(--text-faint);
+}
+.editor-ctx__sub-anchor {
+  position: relative;
+}
+.editor-ctx__flyout {
+  position: absolute;
+  left: calc(100% + 2px);
+  top: -4px;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--bg-elev, var(--bg));
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 8px 8px 24px rgba(0, 0, 0, 0.18);
+  z-index: 1;
+}
+.editor-ctx__flyout--left {
+  left: auto;
+  right: calc(100% + 2px);
 }
 .editor-ctx__key {
   color: var(--text-faint);

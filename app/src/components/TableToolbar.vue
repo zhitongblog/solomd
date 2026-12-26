@@ -22,6 +22,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Icon from './Icons.vue';
 import { useI18n } from '../i18n';
+import { useSettingsStore } from '../stores/settings';
 import { isMobile } from '../lib/platform';
 import { isImeComposingActive } from '../lib/cm-ime-guard';
 import { placeBubble, type Box } from '../lib/selection-bubble';
@@ -38,6 +39,7 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'action', action: TableAction): void }>();
 
 const { t } = useI18n();
+const settings = useSettingsStore();
 const touchPlatform = isMobile();
 
 const visible = ref(false);
@@ -95,6 +97,12 @@ async function refresh(inPlace = false) {
   await nextTick();
   const el = barEl.value;
   if (!el) return;
+  // #894 — When following the active cell, offset the toolbar's bottom edge by
+  // 1.5 row heights above the current cell so the row immediately above stays
+  // uncovered (clamping single-row height so tall wrapped cells don't push the
+  // bar far away).
+  const rowHeight = Math.min(Math.max(r.bottom - r.top, 28), 44);
+  const verticalGap = settings.tableToolbarFollowCell ? Math.round(rowHeight * 1.5) : 12;
   const p = placeBubble(
     r,
     { width: el.offsetWidth, height: el.offsetHeight },
@@ -104,6 +112,7 @@ async function refresh(inPlace = false) {
       top: Math.max(bounds.top, 0),
       bottom: Math.min(bounds.bottom, window.innerHeight),
     },
+    verticalGap,
   );
   below.value = p.below;
   pos.value = { left: p.left, top: p.top };

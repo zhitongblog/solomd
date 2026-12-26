@@ -73,13 +73,66 @@ export function commonIndent(source: string): string {
  * uses that to skip the transaction, so clicking into a cell and back out
  * without typing does not push an empty undo step.
  */
+const LIST_TABLE_LINE0_RE = /^([ \t]*(?:[-+*]\s+|\d+[.)]\s+))(\|.*)$/;
+
+/**
+ * #911 — Extract a leading list marker prefix on line 0 of a table nested
+ * inside a list item (`  - | a | b |`), returning clean table source for
+ * `parseTable()` plus the prefixes needed to re-wrap serialized output cleanly.
+ */
+export function extractListTablePrefix(source: string): {
+  cleanSource: string;
+  firstLinePrefix: string;
+  continuationIndent: string;
+} {
+  const lines = source.split('\n');
+  if (lines.length === 0) {
+    return { cleanSource: source, firstLinePrefix: '', continuationIndent: '' };
+  }
+  const m = LIST_TABLE_LINE0_RE.exec(lines[0]);
+  if (!m) {
+    const indent = commonIndent(source);
+    return { cleanSource: source, firstLinePrefix: indent, continuationIndent: indent };
+  }
+  const firstLinePrefix = m[1];
+  const continuationIndent =
+    lines.length > 1
+      ? (/^[ \t]*/.exec(lines[1])?.[0] ?? ' '.repeat(firstLinePrefix.length))
+      : ' '.repeat(firstLinePrefix.length);
+  const cleanLines = lines.map((line, idx) => {
+    if (idx === 0) return m[2];
+    if (continuationIndent && line.startsWith(continuationIndent)) {
+      return line.slice(continuationIndent.length);
+    }
+    return line.trimStart();
+  });
+  return {
+    cleanSource: cleanLines.join('\n'),
+    firstLinePrefix,
+    continuationIndent,
+  };
+}
+
+function reapplyTablePrefix(
+  markdown: string,
+  firstLinePrefix: string,
+  continuationIndent: string,
+): string {
+  if (!firstLinePrefix && !continuationIndent) return markdown;
+  return markdown
+    .split('\n')
+    .map((line, idx) => (idx === 0 ? firstLinePrefix + line : continuationIndent + line))
+    .join('\n');
+}
+
 export function applyCellEdit(
   source: string,
   row: number,
   col: number,
   raw: string,
 ): string | null {
-  const model = parseTable(source);
+  const { cleanSource, firstLinePrefix, continuationIndent } = extractListTablePrefix(source);
+  const model = parseTable(cleanSource);
   if (!model) return null;
   if (col < 0 || col >= model.header.length) return null;
   if (row !== HEADER_ROW && (row < 0 || row >= model.rows.length)) return null;
@@ -88,8 +141,7 @@ export function applyCellEdit(
   if (next === normalizeCellInput(cellText(model, row, col))) return null;
 
   const markdown = serializeTable(setCell(model, row, col, next));
-  const indent = commonIndent(source);
-  return indent ? markdown.split('\n').map((line) => indent + line).join('\n') : markdown;
+  return reapplyTablePrefix(markdown, firstLinePrefix, continuationIndent);
 }
 
 /**
@@ -103,7 +155,8 @@ export function applyCellEditAndAppendRow(
   col: number,
   raw: string,
 ): { markdown: string; nextRow: number; nextCol: number } | null {
-  const model = parseTable(source);
+  const { cleanSource, firstLinePrefix, continuationIndent } = extractListTablePrefix(source);
+  const model = parseTable(cleanSource);
   if (!model) return null;
   const nextText = normalizeCellInput(raw);
   const updated =
@@ -115,9 +168,8 @@ export function applyCellEditAndAppendRow(
   const nextRow = updated.rows.length;
   const withRow = insertRow(updated, nextRow);
   const markdown = serializeTable(withRow);
-  const indent = commonIndent(source);
   return {
-    markdown: indent ? markdown.split('\n').map((line) => indent + line).join('\n') : markdown,
+    markdown: reapplyTablePrefix(markdown, firstLinePrefix, continuationIndent),
     nextRow,
     nextCol: 0,
   };

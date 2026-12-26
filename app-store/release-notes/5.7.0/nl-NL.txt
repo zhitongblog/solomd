@@ -1,0 +1,6 @@
+Nieuw in SoloMD 5.7.0:
+- Geünificeerde mindmaps op alle 3 weergaven: Notitie-mindmap, Globale taken-mindmap en Markmap-editor delen nu werkbalk, kaartknooppunten, scroll/Shift+scroll-pannen, 1–5 niveaus invouwmenu met zoombehoud en tweerichtings-overzichtsynchronisatie.
+- 6 nieuwe contrastrijke effen thema's (11 totaal): Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron en Vivid Rainbow met automatische WCAG-tekstcontrastberekening, ook bij SVG/PNG-export.
+- Zweefvoorbeeld & Emoji-paneel: Beweeg over een ingeklapte badge om verborgen subitems in een scrollbaar paneel te bekijken; nieuw gecategoriseerd Emoji-paneel en knop om alleen het voorloopicoon te verwijderen.
+- Moderne Pele Mermaid-stijlen: Nieuwe presets Soft Modern en Minimal Clean voor strakkere diagrammen.
+- Oplossingen: OpenAI-API Agent 400-fout verholpen, tekstselectie/kopiëren in ![[...]]-embeds, inline code in live tabellen, Unicode/Cyrillische spellingscontrole en lettertype-installatiestatus + codelettertype-presets.

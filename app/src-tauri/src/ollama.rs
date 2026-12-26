@@ -173,22 +173,58 @@ fn is_local(base: &str) -> bool {
 // detect()
 // ---------------------------------------------------------------------------
 
+// Cached HTTP clients for detect() so macOS doesn't pay a ~3-4s Keychain
+// root-cert scan on every probe when `rustls-tls-native-roots` is enabled.
+// Plain local `http://` probes skip loading root certs entirely; `https://`
+// and remote probes keep system root cert trust (#866) and reuse the client.
+static LOCAL_HTTP_DETECT_CLIENT: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(1))
+        .connect_timeout(Duration::from_secs(1))
+        .tls_built_in_root_certs(false)
+        .build()
+        .ok()
+});
+
+static LOCAL_HTTPS_DETECT_CLIENT: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(1))
+        .connect_timeout(Duration::from_secs(1))
+        .build()
+        .ok()
+});
+
+static REMOTE_DETECT_CLIENT: Lazy<Option<reqwest::Client>> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+        .ok()
+});
+
+fn detect_client(base: &str) -> Option<&'static reqwest::Client> {
+    // A LAN box may be a Wi-Fi hop or a VPN away; 1s is enough for
+    // localhost but wrongly reports a healthy remote server as missing.
+    if is_local(base) {
+        if base.starts_with("http://") {
+            LOCAL_HTTP_DETECT_CLIENT.as_ref()
+        } else {
+            LOCAL_HTTPS_DETECT_CLIENT.as_ref()
+        }
+    } else {
+        REMOTE_DETECT_CLIENT.as_ref()
+    }
+}
+
 /// Probe the local Ollama server. Always returns a `Detection`, never an
 /// error — connection refused, DNS failure, timeout, malformed JSON all
 /// collapse to `Detection { ok: false, .. }` so the UI can render a single
 /// "Not detected" branch.
 pub async fn detect(override_base: Option<&str>) -> Detection {
     let base = base_url(override_base);
-    // A LAN box may be a Wi-Fi hop or a VPN away; 1s is enough for
-    // localhost but wrongly reports a healthy remote server as missing.
-    let budget = if is_local(&base) { 1 } else { 5 };
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_secs(budget))
-        .connect_timeout(Duration::from_secs(budget))
-        .build()
-    {
-        Ok(c) => c,
-        Err(_) => return Detection::default(),
+    let client = match detect_client(&base) {
+        Some(c) => c,
+        None => return Detection::default(),
     };
 
     let url = format!("{base}/api/tags");

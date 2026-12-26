@@ -1,0 +1,6 @@
+Nowości w SoloMD 5.7.0:
+- Ujednolicone mapy myśli we wszystkich 3 widokach: Mapa notatki, Globalne zadania i edytor Markmap mają teraz wspólną listwę narzędzi, kafelkowe węzły, przesuwanie kółkiem/Shift+kółko, menu zwijania poziomów 1–5 bez zmiany powiększenia oraz dwukierunkową synchronizację ze spisem treści.
+- 6 nowych kontrastowych motywów jednolitych (łącznie 11): Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron i Vivid Rainbow z automatycznym kontrastem tekstu WCAG także w eksporcie SVG/PNG.
+- Podgląd po najechaniu i panel Emoji: Najedź na licznik zwiniętego węzła, aby zobaczyć ukryte elementy w przewijanym dymku; dodano panel ikon Emoji i przycisk usuwania wyłącznie początkowej ikony.
+- Nowoczesne style Mermaid (Pele): Nowe motywy Soft Modern i Minimal Clean.
+- Poprawki: Błąd 400 Agenta z oficjalnym API OpenAI, zaznaczanie/kopiowanie w blokach ![[...]], kod inline w tabelach na żywo, sprawdzanie pisowni Unicode/cyrylicy oraz status instalacji czcionek i presety czcionki kodu.

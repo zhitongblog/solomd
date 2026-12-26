@@ -1,0 +1,192 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>Feature Map: Which Guide Do I Need?</h1>
+  <p class="lead">
+    SoloMD has a lot of features, and you do not need to learn them all at once. Start from the result
+    you want, then jump straight to the guide that gets you there.
+  </p>
+  <p>
+    SoloMD is a local-first Markdown editor that grows with your workflow: live WYSIWYG rendering,
+    folder-based workspaces, encrypted sync, AI, drawing, snippets, and export. Reading every guide in
+    order is the slow way to learn it. Pick your goal below instead.
+  </p>
+
+  <h2>Start from your goal</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>What you want to do</th>
+        <th>Where it lives in SoloMD</th>
+        <th>Read this guide</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>Install SoloMD and write my first note</th>
+        <td>Installer, folder picker, view modes</td>
+        <td><a href="/docs/getting-started/">Getting Started</a></td>
+      </tr>
+      <tr>
+        <th>Check whether SoloMD runs on my Linux</th>
+        <td>.deb / .rpm / .AppImage choice</td>
+        <td><a href="/docs/linux/">Linux Requirements</a></td>
+      </tr>
+      <tr>
+        <th>Understand what the editor can do</th>
+        <td>Live Edit, content folding, minimap, code blocks, lists, proofreading</td>
+        <td><a href="/docs/editor/">The Editor</a></td>
+      </tr>
+      <tr>
+        <th>Look up Markdown syntax</th>
+        <td>Headings, highlights, tables, math, diagrams, callouts</td>
+        <td><a href="/docs/markdown-syntax/">Markdown Syntax Reference</a></td>
+      </tr>
+      <tr>
+        <th>Find or change a key combination</th>
+        <td>Keyboard shortcuts, Typora / Word preset</td>
+        <td><a href="/docs/shortcuts/">Keyboard Shortcuts</a></td>
+      </tr>
+      <tr>
+        <th>Turn a behavior on, off, or back to defaults</th>
+        <td>Settings search, auto punctuation, themes, updates</td>
+        <td><a href="/docs/settings/">Settings Reference</a></td>
+      </tr>
+      <tr>
+        <th>Organize notes into folders, tags, tasks, and backlinks</th>
+        <td>File tree, outline, unified search, Tasks &amp; Global Mindmap, Bases, daily notes</td>
+        <td><a href="/docs/workspace/">Workspace &amp; Organization</a></td>
+      </tr>
+      <tr>
+        <th>Paste screenshots, resize images, or upload to a host</th>
+        <td>_assets folders, width presets, PicGo / S3 / GitHub</td>
+        <td><a href="/docs/images/">Images, Sizing &amp; Image Hosting</a></td>
+      </tr>
+      <tr>
+        <th>Export to PDF, Word (.docx), HTML, or MDZip (.mdz)</th>
+        <td>Export center, MDZip/TextBundle, Copy as Word, rich HTML copy</td>
+        <td><a href="/docs/export/">Export &amp; Copy</a></td>
+      </tr>
+      <tr>
+        <th>Sync across devices or back up my notes</th>
+        <td>WebDAV/Baidu MOVE sync, per-folder Git targets, encrypted vaults, Git snapshots</td>
+        <td><a href="/docs/sync/">Sync, History &amp; Encrypted Cloud Backup</a></td>
+      </tr>
+      <tr>
+        <th>Sync Apple devices without an account</th>
+        <td>iCloud Drive folder setup</td>
+        <td><a href="/docs/icloud/">Sync with iCloud</a></td>
+      </tr>
+      <tr>
+        <th>Rewrite, summarize, or ask questions about my notes</th>
+        <td>AI panel, recipes, RAG semantic search, local Ollama</td>
+        <td><a href="/docs/ai/">AI Features</a></td>
+      </tr>
+      <tr>
+        <th>Let Claude, Codex, or Cursor read and write my vault</th>
+        <td>Bundled MCP server</td>
+        <td><a href="/docs/mcp/">MCP Server</a></td>
+      </tr>
+      <tr>
+        <th>Script notes from a terminal</th>
+        <td>solomd CLI: open, new, list, search, cat</td>
+        <td><a href="/docs/cli/">Command-Line Tool</a></td>
+      </tr>
+      <tr>
+        <th>Reuse templates or run JavaScript inside the editor</th>
+        <td>Text snippets with variables, runnable script snippets</td>
+        <td><a href="/docs/snippets-scripts/">Snippets &amp; Script Snippets</a></td>
+      </tr>
+      <tr>
+        <th>Draw shapes, whiteboards, or mind maps</th>
+        <td>Whole-Note Mindmap View, Global Tasks Mindmap, Drawing canvas, tldraw &amp; Excalidraw, Markmap, Mermaid</td>
+        <td><a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>Browse by category</h2>
+  <ul>
+    <li>
+      <strong>Getting started</strong> — <a href="/docs/getting-started/">Getting Started</a>,
+      <a href="/docs/feature-map/">Feature Map</a>, <a href="/docs/linux/">Linux Requirements</a>.
+    </li>
+    <li>
+      <strong>Writing &amp; editor</strong> — <a href="/docs/editor/">The Editor</a>,
+      <a href="/docs/markdown-syntax/">Markdown Syntax Reference</a>,
+      <a href="/docs/shortcuts/">Keyboard Shortcuts</a>, <a href="/docs/settings/">Settings Reference</a>.
+    </li>
+    <li>
+      <strong>Files, images &amp; export</strong> — <a href="/docs/workspace/">Workspace &amp; Organization</a>,
+      <a href="/docs/images/">Images, Sizing &amp; Image Hosting</a>, <a href="/docs/export/">Export &amp; Copy</a>.
+    </li>
+    <li>
+      <strong>Sync &amp; backup</strong> — <a href="/docs/sync/">Sync, History &amp; Encrypted Cloud Backup</a>,
+      <a href="/docs/icloud/">Sync with iCloud</a>.
+    </li>
+    <li>
+      <strong>AI &amp; automation</strong> — <a href="/docs/ai/">AI Features</a>,
+      <a href="/docs/mcp/">MCP Server</a>, <a href="/docs/cli/">Command-Line Tool</a>,
+      <a href="/docs/snippets-scripts/">Snippets &amp; Script Snippets</a>.
+    </li>
+    <li>
+      <strong>Drawing &amp; diagrams</strong> — <a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a>.
+    </li>
+  </ul>
+
+  <h2>A three-step path for new users</h2>
+  <ol>
+    <li>
+      <a href="/docs/getting-started/">Getting Started</a> — install SoloMD, open a folder, learn the four
+      view modes, and switch tabs.
+    </li>
+    <li>
+      <a href="/docs/editor/">The Editor</a> — live rendering, lists and code blocks, tables, formulas, and
+      writing helpers.
+    </li>
+    <li>
+      <a href="/docs/shortcuts/">Keyboard Shortcuts</a> or <a href="/docs/settings/">Settings Reference</a> —
+      pick the shortcuts and defaults that fit your habits, then forget about the rest until you need them.
+    </li>
+  </ol>
+
+  <h2>Newest guides in this release</h2>
+  <ul>
+    <li>
+      <a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a> — Whole-Note Mindmap View
+      (<code>⌘⌥⇧V</code> / <code>Ctrl+Alt+Shift+V</code>), Global Tasks Mindmap, Excalidraw &amp; tldraw
+      whiteboards, Markmap graphical editor, and drawing canvas.
+    </li>
+    <li>
+      <a href="/docs/editor/">The Editor</a> — content folding for headings and code blocks, Editor &amp;
+      Preview Minimap, typing-time &amp; paste punctuation conversion, and follow-cell table toolbar.
+    </li>
+    <li>
+      <a href="/docs/sync/">Sync, History &amp; Encrypted Cloud Backup</a> — server-side WebDAV &amp; Baidu
+      Netdisk <code>MOVE</code>/rename, per-folder Git sync targets, and Sharded Sync v2.
+    </li>
+    <li>
+      <a href="/docs/snippets-scripts/">Snippets &amp; Script Snippets</a> — CSP-safe JavaScript snippet
+      scripts with a resizable CodeMirror 6 dialog and built-in variables.
+    </li>
+  </ul>
+
+  <h2>Still unsure where to start?</h2>
+  <p>
+    Use the search on the <a href="/docs/">help center home</a>: type a feature name, a task such as
+    “export to PDF”, a shortcut, or an error message. If nothing matches,
+    <a href="https://github.com/zhitongblog/solomd/issues/new">open an issue on GitHub</a> and tell us what
+    you are trying to do.
+  </p>
+
+  <Giscus lang={lang} />
+</article>

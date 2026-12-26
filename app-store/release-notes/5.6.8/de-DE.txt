@@ -1,0 +1,6 @@
+Neu in SoloMD 5.6.8:
+- Mac App Store Sandbox-Speicherfix (#943): Das Speichern einzelner Dateien aus ~/Documents oder ~/Downloads funktioniert nun zuverlässig, indem bei verweigerter temporärer Datei im Elternordner sicher direkt in die freigegebene Datei geschrieben wird.
+- Konsistente Ordnerreihenfolge bei Cloud-Sync (#916): Behebt Abweichungen der Ordnerreihenfolge zwischen Geräten nach dem Löschen und Neuerstellen von Ordnern bei verschlüsseltem Sync.
+- Einstellbarer Zeichenabstand & klassische CJK-Schriften: Neuer Regler für Zeichenabstand (Standard 0.02em, Code/Formeln bleiben bei 0) sowie neue CJK-Schriftvorlagen.
+- Textfarbe & neu geordnete Formatleiste: Textfarben-Auswahl mit Hell/Dunkel-Paletten und benutzerdefinierter Farbe; Rückgängig/Wiederholen jetzt ganz links, Hoch-/Tiefstellen weiter rechts.
+- Schmale Fenster: Kompaktes Ansichts-Dropdown schützt Tabs, und der Editor-Text bleibt auch unter 600px Breite sichtbar.

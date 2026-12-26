@@ -2,14 +2,26 @@ import { isTreeSortMode, type TreeSortMode } from '../lib/tree-sort';
 import { cleanFontFamilyFromFilename } from '../lib/custom-font';
 import { defineStore } from 'pinia';
 import type { Theme, ViewMode } from '../types';
+import {
+  isMermaidRenderStyle,
+  setMermaidRenderStyle,
+  type MermaidRenderStyle,
+} from '../lib/mermaid-lazy';
 import type { WindowsEditorEngine } from '../lib/platform';
 import { isMobile } from '../lib/platform';
 import {
   QUICK_CAPTURE_DEFAULT_SHORTCUT,
   migrateQuickCaptureShortcut,
 } from '../lib/quick-capture-shortcut';
+import {
+  addAiRewriteShortcut,
+  normalizeAiRewriteShortcuts,
+  removeAiRewriteShortcut,
+  type AiRewriteShortcut,
+} from '../lib/ai-rewrite-shortcuts';
 
-const LS_KEY = 'solomd.settings.v1';
+export const SETTINGS_STORAGE_KEY = 'solomd.settings.v1';
+const LS_KEY = SETTINGS_STORAGE_KEY;
 const DEVICE_ID_KEY = 'solomd.deviceId.v1';
 
 /**
@@ -88,8 +100,65 @@ export interface SyncVaultEntry {
   enabled: boolean;
 }
 
+/** #877 — Per-folder Git sync targets inside one workspace root. Each entry
+ *  points at a main folder linked to its own Git remote (`.solomd/sync.json`
+ *  inside that folder stores the remote URL / provider / auto flags). */
+export interface GitSyncTarget {
+  id: string;
+  name: string;
+  localPath: string;
+  enabled: boolean;
+}
+
 function normalizeVaultPath(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/** #877 — Pick the most specific enabled Git sync target that contains
+ *  `fileOrFolderPath`. Returns the target's localPath or null when no
+ *  registered target owns the path. */
+export function resolveGitSyncTargetFolder(
+  fileOrFolderPath: string | null | undefined,
+  targets: GitSyncTarget[] = [],
+): string | null {
+  if (!fileOrFolderPath) return null;
+  const matches = (targets || [])
+    .filter(
+      (t) =>
+        t &&
+        t.enabled !== false &&
+        Boolean(t.localPath?.trim()) &&
+        isPathInsideFolder(fileOrFolderPath, t.localPath),
+    )
+    .sort((a, b) => normalizeVaultPath(b.localPath).length - normalizeVaultPath(a.localPath).length);
+  return matches.length > 0 ? matches[0].localPath : null;
+}
+
+function normalizeGitSyncTargets(raw: unknown): GitSyncTarget[] {
+  if (!Array.isArray(raw)) return [];
+  const out: GitSyncTarget[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Partial<GitSyncTarget>;
+    const localPath = typeof rec.localPath === 'string' ? rec.localPath.trim() : '';
+    if (!localPath) continue;
+    const norm = normalizeVaultPath(localPath);
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    const fallbackName =
+      localPath.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || localPath;
+    out.push({
+      id:
+        typeof rec.id === 'string' && rec.id.trim()
+          ? rec.id.trim()
+          : `git-target-${out.length + 1}-${Date.now()}`,
+      name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : fallbackName,
+      localPath,
+      enabled: rec.enabled !== false,
+    });
+  }
+  return out;
 }
 
 export function isPathInsideFolder(fileOrDirPath: string, folderPath: string): boolean {
@@ -152,8 +221,24 @@ export function resolveSyncTargetFolder(
 
 export type PastedImageFormat = 'png' | 'webp' | 'jpg';
 
+export type ThinkingEffort = 'default' | 'low' | 'medium' | 'high';
+export type AiAssistantMode = 'ask' | 'edit' | 'agent';
+
+export interface SavedAiModelProfile {
+  id: string;
+  name: string;
+  provider: string;
+  apiFormat?: 'openai' | 'anthropic' | 'ollama';
+  model: string;
+  baseUrl?: string;
+  keySlot?: string;
+  thinkingEffort?: ThinkingEffort;
+}
+
 interface Settings {
   theme: Theme;
+  /** Mermaid 图表渲染风格：'soft'（柔和现代卡片风）、'sharp'（极简线性风）、'native'（原生 Mermaid.js） */
+  mermaidStyle: MermaidRenderStyle;
   /** #604 — Keep the desktop window pinned above other windows. */
   alwaysOnTop: boolean;
   /** D6 — follow the OS light/dark appearance. While on, `theme` holds the
@@ -166,11 +251,19 @@ interface Settings {
   startupViewMode: ViewMode | null;
   fontSize: number;
   fontFamily: string;
-  // #612 — Configurable body line-height (1.2–2.6) and paragraph spacing (0–2.0em).
+  // #612 — Configurable body line-height (1.2–2.6), paragraph spacing (0–2.0em),
+  // and letter spacing (-0.02–0.15em, default 0.02em for breathable CJK prose).
   lineHeight: number;
   paragraphSpacing: number;
+  letterSpacing: number;
   wordWrap: boolean;
   showLineNumbers: boolean;
+  /** #892 — document minimap beside the editor (desktop default on). */
+  showEditorMinimap: boolean;
+  /** #892 — block minimap beside the preview pane (default off). */
+  showPreviewMinimap: boolean;
+  /** #892 — minimap width in CSS pixels (48–140). */
+  minimapWidth: number;
   // #753 — Show line numbers automatically in Source & Split modes so users
   // collaborating with AI agents can jump directly to reported line numbers
   // without cluttering Live/WYSIWYG writing views. Default ON.
@@ -371,6 +464,22 @@ interface Settings {
   // links only (file-tree double-click keeps converting). Default on — a
   // link click reads as "open this file". Turn off to convert instead.
   openLinkedFilesExternally: boolean;
+  // #894 — Float the table toolbar over the active cell instead of the table
+  // center, so editing cells at the edges doesn't require a long mouse trip.
+  // Default off because a bar that jumps with fast keyboard navigation can
+  // distract some writers.
+  tableToolbarFollowCell: boolean;
+  // #889 — Clicking a rendered chart opens the lightbox zoom overlay.
+  // Default off: accidental clicks were interrupting reading; zoom is still
+  // reachable from the chart context menu.
+  chartClickToZoom: boolean;
+  // 自动转换中英文标点 — when on, pasting text converts punctuation to the
+  // configured style (`punctuationTarget`). Default off.
+  punctuationAutoConvert: boolean;
+  // 打字时实时自动转换中英文标点 — when on, typing punctuation in prose
+  // converts to `punctuationTarget` (protecting code/math/URLs/Markdown syntax). Default off.
+  punctuationAutoConvertOnType: boolean;
+  punctuationTarget: 'zh' | 'en';
   // First-launch welcome tour: opened automatically once. Don't reopen.
   welcomeShown: boolean;
   // v4.0 first-run agent setup wizard. Shown once after the welcome tour to
@@ -388,6 +497,13 @@ interface Settings {
   dailyNotesFolder: string;
   dailyNotesFormat: string;
   dailyNotesTemplate: string;
+  // #850 — one-time upgrade of the pre-#830 flat default to `YYYY/MM/…` so
+  // existing installs start grouping new daily notes by year/month.
+  dailyNotesLayoutMigrated: boolean;
+  // #859 — per-document opt-in for scripts inside the sandboxed HTML preview
+  // (absolute file path -> enabled). Persisted so switching Preview/Reading
+  // no longer resets the toggle.
+  htmlPreviewAllowScripts: Record<string, boolean>;
   // #571 — automatically update workspace wikilinks and relative Markdown
   // links when renaming or moving files/folders inside the workspace.
   autoUpdateLinksOnRename: boolean;
@@ -429,6 +545,14 @@ interface Settings {
   aiModel: string;
   aiModels: Record<string, string>;
   aiBaseUrl: string;
+  aiBaseUrls: Record<string, string>;
+  aiSavedProfiles: SavedAiModelProfile[];
+  aiActiveProfileId: string;
+  aiThinkingEffort: ThinkingEffort;
+  aiAssistantMode: AiAssistantMode;
+  // #884 — user-added quick commands (命令标题 + 提示词) shown in the AI
+  // rewrite submenus and the custom-prompt dialog.
+  aiRewriteShortcuts: AiRewriteShortcut[];
   // #327: Optional custom background, text, highlight & active-line color overrides for light and dark theme families.
   customBgLight: string;
   customTextLight: string;
@@ -484,6 +608,8 @@ interface Settings {
   // #459: last view mode the user was in before entering preview mode, so
   // `view.togglePreview` flips back to their editing mode (`liveEdit`/`edit`/`split`).
   lastNonPreviewViewMode: ViewMode;
+  // #909: last view mode the user was in before entering whole-note mindmap mode.
+  lastNonMindmapViewMode: ViewMode;
   // #458: WebDAV workspace sync configuration (Nutstore / Nextcloud / AList / Synology).
   webdavEnabled: boolean;
   webdavUrl: string;
@@ -525,6 +651,9 @@ interface Settings {
   // designated vault folders and saving an external file never triggers sync.
   syncVaults: SyncVaultEntry[];
   syncOnlyRegisteredVaults: boolean;
+  /** #877 — Per-folder Git sync targets under the workspace root; each main
+   *  folder can be bound to a different Git remote/provider. */
+  gitSyncTargets: GitSyncTarget[];
   // #535 / #359 / #505 / #798 — Custom export dialog remembered directory & format.
   lastCustomExportDir: string;
   lastCustomExportFormat: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
@@ -629,6 +758,9 @@ interface Settings {
   // document is barely navigable without it — but it adds a gutter column, so
   // it can be switched off.
   foldingEnabled: boolean;
+  // #937 — Show heading fold toggles (`⌄` / `›`) in Preview / Reading mode.
+  // Can be switched off independently of editor folding for clean typography.
+  showPreviewHeadingFold: boolean;
   // #178: soft-wrap long lines inside fenced code blocks in the preview
   // instead of a horizontal scrollbar. Default off (scroll preserves exact
   // code layout); print/PDF always wraps regardless — paper can't scroll.
@@ -910,6 +1042,7 @@ function defaults(): Settings {
     window.matchMedia('(prefers-color-scheme: dark)').matches;
   return {
     theme: prefersDark ? 'dark' : 'light',
+    mermaidStyle: 'native',
     // New installs follow the OS; load() keeps it off for a stored blob that
     // predates the option, so an existing explicit choice is never undone.
     followSystemTheme: true,
@@ -922,8 +1055,12 @@ function defaults(): Settings {
     fontFamily: DEFAULT_EDITOR_FONT,
     lineHeight: 1.8,
     paragraphSpacing: 0.9,
+    letterSpacing: 0.02,
     wordWrap: true,
     showLineNumbers: false,
+    showEditorMinimap: !isMobile() && (typeof window === 'undefined' || window.innerWidth > 900),
+    showPreviewMinimap: false,
+    minimapWidth: 72,
     sourceLineNumbers: true,
     renderStyle: 'default',
     solidCursor: false,
@@ -1027,6 +1164,11 @@ function defaults(): Settings {
     openFileInNewWindow: false,
     revealInFileTreeOnOpen: false,
     openLinkedFilesExternally: true,
+    tableToolbarFollowCell: false,
+    chartClickToZoom: false,
+    punctuationAutoConvert: false,
+    punctuationAutoConvertOnType: false,
+    punctuationTarget: 'zh',
     welcomeShown: false,
     agentWizardSeen: false,
     showBacklinks: true,
@@ -1036,6 +1178,8 @@ function defaults(): Settings {
     dailyNotesFolder: 'Daily',
     dailyNotesFormat: 'YYYY/MM/YYYY-MM-DD.md',
     dailyNotesTemplate: '',
+    dailyNotesLayoutMigrated: true,
+    htmlPreviewAllowScripts: {},
     autoUpdateLinksOnRename: true,
     showTagsPanel: true,
     showTasksPanel: false,
@@ -1056,6 +1200,12 @@ function defaults(): Settings {
     aiModel: '',
     aiModels: {},
     aiBaseUrl: '',
+    aiBaseUrls: {},
+    aiSavedProfiles: [],
+    aiActiveProfileId: '',
+    aiThinkingEffort: 'default',
+    aiAssistantMode: 'agent',
+    aiRewriteShortcuts: [],
     customBgLight: '',
     customTextLight: '',
     customBgDark: '',
@@ -1085,6 +1235,7 @@ function defaults(): Settings {
     readingByDefaultOnMobile: false,
     lastNonReadingViewMode: 'liveEdit',
     lastNonPreviewViewMode: 'liveEdit',
+    lastNonMindmapViewMode: 'liveEdit',
     webdavEnabled: false,
     webdavUrl: '',
     webdavUsername: '',
@@ -1122,6 +1273,7 @@ function defaults(): Settings {
     autoSnapshotOnSave: true,
     syncVaults: [],
     syncOnlyRegisteredVaults: false,
+    gitSyncTargets: [],
     lastCustomExportDir: '',
     lastCustomExportFormat: 'pdf',
     showWritingStats: true,
@@ -1152,6 +1304,7 @@ function defaults(): Settings {
     docxReferenceDoc: '',
     printTheme: 'light',
     foldingEnabled: true,
+    showPreviewHeadingFold: true,
     codeBlockLineNumbers: false,
     codeBlockRunEnabled: false,
     codeBlockRunTimeoutSec: 10,
@@ -1307,7 +1460,63 @@ function load(): Settings {
       if (merged.aiProvider && merged.aiModel && !merged.aiModels[merged.aiProvider]) {
         merged.aiModels[merged.aiProvider] = merged.aiModel;
       }
+      merged.aiBaseUrls = {};
+      if (parsed.aiBaseUrls && typeof parsed.aiBaseUrls === 'object') {
+        for (const [k, v] of Object.entries(parsed.aiBaseUrls)) {
+          if (typeof v === 'string' && v.trim() !== '') merged.aiBaseUrls[k] = v.trim();
+        }
+      }
+      if (merged.aiProvider && merged.aiBaseUrl && !merged.aiBaseUrls[merged.aiProvider]) {
+        merged.aiBaseUrls[merged.aiProvider] = merged.aiBaseUrl.trim();
+      }
+      const validThinking: readonly ThinkingEffort[] = ['default', 'low', 'medium', 'high'];
+      if (!validThinking.includes(merged.aiThinkingEffort)) {
+        merged.aiThinkingEffort = 'default';
+      }
+      const validModes: readonly AiAssistantMode[] = ['ask', 'edit', 'agent'];
+      if (!validModes.includes(merged.aiAssistantMode)) {
+        merged.aiAssistantMode = 'agent';
+      }
+      merged.aiSavedProfiles = [];
+      if (Array.isArray(parsed.aiSavedProfiles)) {
+        for (const item of parsed.aiSavedProfiles) {
+          if (
+            item &&
+            typeof item === 'object' &&
+            typeof item.id === 'string' &&
+            item.id.trim() &&
+            typeof item.provider === 'string' &&
+            item.provider.trim() &&
+            typeof item.model === 'string' &&
+            item.model.trim()
+          ) {
+            merged.aiSavedProfiles.push({
+              id: item.id.trim(),
+              name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : `${item.provider} / ${item.model}`,
+              provider: item.provider.trim(),
+              apiFormat:
+                item.apiFormat === 'openai' || item.apiFormat === 'anthropic' || item.apiFormat === 'ollama'
+                  ? item.apiFormat
+                  : undefined,
+              model: item.model.trim(),
+              baseUrl: typeof item.baseUrl === 'string' ? item.baseUrl.trim() : undefined,
+              keySlot: typeof item.keySlot === 'string' && item.keySlot.trim() ? item.keySlot.trim() : undefined,
+              thinkingEffort: validThinking.includes(item.thinkingEffort as ThinkingEffort)
+                ? (item.thinkingEffort as ThinkingEffort)
+                : undefined,
+            });
+          }
+        }
+      }
+      if (typeof parsed.aiActiveProfileId !== 'string') {
+        merged.aiActiveProfileId = '';
+      }
+      merged.aiRewriteShortcuts = normalizeAiRewriteShortcuts(parsed.aiRewriteShortcuts);
       merged.splitRatio = clampSplitRatio(merged.splitRatio);
+      merged.minimapWidth = Number.isFinite(merged.minimapWidth)
+        ? Math.max(48, Math.min(140, Math.round(merged.minimapWidth)))
+        : 72;
+      merged.gitSyncTargets = normalizeGitSyncTargets(parsed.gitSyncTargets);
       if (!LT_MODES.includes(merged.ltMode)) merged.ltMode = 'off';
       if (merged.ltLevel !== 'picky') merged.ltLevel = 'default';
       merged.ltDisabledRules = stringList(parsed.ltDisabledRules);
@@ -1323,6 +1532,13 @@ function load(): Settings {
           else if (Array.isArray(v) && v.length && v.every((c) => typeof c === 'string')) {
             merged.keybindings[k] = v as string[];
           }
+        }
+      }
+      // #859 — per-file HTML preview script opt-ins; booleans only.
+      merged.htmlPreviewAllowScripts = {};
+      if (parsed.htmlPreviewAllowScripts && typeof parsed.htmlPreviewAllowScripts === 'object') {
+        for (const [k, v] of Object.entries(parsed.htmlPreviewAllowScripts)) {
+          if (typeof v === 'boolean') merged.htmlPreviewAllowScripts[k] = v;
         }
       }
       // One-time v4.0 upgrade: any saved settings blob written before
@@ -1403,6 +1619,17 @@ function load(): Settings {
         merged.highlightCurrentLine = true;
         merged.v507HighlightLineMigrated = true;
       }
+      // #850 — 5.5.4 changed the default format to `YYYY/MM/…`, but a saved
+      // blob from an earlier build still carries the old flat default and
+      // silently keeps creating flat notes. Move that stale value once; an
+      // explicitly chosen flat format in newer builds is left alone by the
+      // marker, and users can pick "Flat" again in Settings.
+      if (!parsed.dailyNotesLayoutMigrated) {
+        if ((parsed.dailyNotesFormat ?? '').trim() === 'YYYY-MM-DD.md') {
+          merged.dailyNotesFormat = 'YYYY/MM/YYYY-MM-DD.md';
+        }
+        merged.dailyNotesLayoutMigrated = true;
+      }
       if (!parsed.v535FormatBarDefaultOnMigrated) {
         merged.formatBar = true;
         merged.showFormattingBar = true;
@@ -1425,6 +1652,8 @@ function load(): Settings {
       if ((parsed.theme as string) === 'system') merged.followSystemTheme = true;
       if (!isTheme(merged.theme)) merged.theme = systemTheme();
       if (merged.followSystemTheme) merged.theme = systemTheme();
+      merged.mermaidStyle = isMermaidRenderStyle(parsed.mermaidStyle) ? parsed.mermaidStyle : 'native';
+      setMermaidRenderStyle(merged.mermaidStyle);
       merged.lineHeight =
         typeof parsed.lineHeight === 'number' && Number.isFinite(parsed.lineHeight)
           ? Math.max(1.2, Math.min(2.6, Math.round(parsed.lineHeight * 100) / 100))
@@ -1433,6 +1662,10 @@ function load(): Settings {
         typeof parsed.paragraphSpacing === 'number' && Number.isFinite(parsed.paragraphSpacing)
           ? Math.max(0, Math.min(2.0, Math.round(parsed.paragraphSpacing * 100) / 100))
           : 0.9;
+      merged.letterSpacing =
+        typeof parsed.letterSpacing === 'number' && Number.isFinite(parsed.letterSpacing)
+          ? Math.max(-0.02, Math.min(0.15, Math.round(parsed.letterSpacing * 100) / 100))
+          : 0.02;
       return merged;
     }
   } catch {}
@@ -1526,21 +1759,22 @@ export const useSettingsStore = defineStore('settings', {
       if (mode !== 'preview' && mode !== 'reading') {
         this.lastNonPreviewViewMode = mode;
       }
+      if (mode !== 'mindmap' && mode !== 'reading') {
+        this.lastNonMindmapViewMode = mode;
+      }
       this.viewMode = mode;
       this.persist();
     },
     cycleViewMode() {
       // `liveEdit` (v2.3) joins the cycle — order chosen so the WYSIWYG
       // mode lives between split (markup-visible) and preview (rendered).
-      // `reading` (v2.4) joins as the 5th cycle target — full-bleed serif
-      // preview, last in the cycle so the common edit/split toggle keeps
-      // its muscle memory at the top of the rotation.
-      const order: ViewMode[] = ['edit', 'split', 'liveEdit', 'preview', 'reading'];
+      // `mindmap` (#909) and `reading` (v2.4) follow preview at the end of the cycle.
+      const order: ViewMode[] = ['edit', 'split', 'liveEdit', 'preview', 'mindmap', 'reading'];
       const i = order.indexOf(this.viewMode);
       this.setViewMode(order[(i + 1) % order.length]);
     },
     /** #180 - flip between live edit (WYSIWYG) and edit only (source).
-     *  From any other view (split, preview, reading) it lands in live edit. */
+     *  From any other view (split, preview, reading, mindmap) it lands in live edit. */
     toggleLiveEditSource() {
       this.setViewMode(this.viewMode === 'liveEdit' ? 'edit' : 'liveEdit');
     },
@@ -1557,6 +1791,22 @@ export const useSettingsStore = defineStore('settings', {
           this.lastNonPreviewViewMode = this.viewMode;
         }
         this.viewMode = 'preview';
+        this.persist();
+      }
+    },
+    /** #909 - Toggle Whole-Note Mindmap mode on/off, restoring the previous editing mode. */
+    toggleMindmapMode() {
+      if (this.viewMode === 'mindmap') {
+        const next =
+          this.lastNonMindmapViewMode === 'mindmap' || this.lastNonMindmapViewMode === 'reading'
+            ? 'liveEdit'
+            : this.lastNonMindmapViewMode;
+        this.setViewMode(next);
+      } else {
+        if (this.viewMode !== 'reading') {
+          this.lastNonMindmapViewMode = this.viewMode;
+        }
+        this.viewMode = 'mindmap';
         this.persist();
       }
     },
@@ -1626,6 +1876,19 @@ export const useSettingsStore = defineStore('settings', {
     resetParagraphSpacing() {
       this.setParagraphSpacing(defaults().paragraphSpacing);
     },
+    setLetterSpacing(n: number) {
+      const clamped = Number.isFinite(n)
+        ? Math.max(-0.02, Math.min(0.15, Math.round(n * 100) / 100))
+        : 0.02;
+      this.letterSpacing = clamped;
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.setProperty('--editor-letter-spacing', `${clamped}em`);
+      }
+      this.persist();
+    },
+    resetLetterSpacing() {
+      this.setLetterSpacing(defaults().letterSpacing);
+    },
     toggleWordWrap() {
       this.wordWrap = !this.wordWrap;
       this.persist();
@@ -1646,12 +1909,31 @@ export const useSettingsStore = defineStore('settings', {
       this.showLineNumbers = !this.showLineNumbers;
       this.persist();
     },
+    toggleEditorMinimap() {
+      this.showEditorMinimap = !this.showEditorMinimap;
+      this.persist();
+    },
+    togglePreviewMinimap() {
+      this.showPreviewMinimap = !this.showPreviewMinimap;
+      this.persist();
+    },
+    setMinimapWidth(n: number) {
+      if (!Number.isFinite(n)) return;
+      this.minimapWidth = Math.max(48, Math.min(140, Math.round(n)));
+      this.persist();
+    },
     toggleSourceLineNumbers() {
       this.sourceLineNumbers = !this.sourceLineNumbers;
       this.persist();
     },
     setRenderStyle(style: 'default' | 'github') {
       this.renderStyle = style === 'github' ? 'github' : 'default';
+      this.persist();
+    },
+    setMermaidStyle(style: MermaidRenderStyle) {
+      const next: MermaidRenderStyle = isMermaidRenderStyle(style) ? style : 'native';
+      this.mermaidStyle = next;
+      setMermaidRenderStyle(next);
       this.persist();
     },
     toggleSolidCursor() {
@@ -1938,7 +2220,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleSnippetsPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showSnippetsPanel && !this.rightSidebarHidden && this.activeRightTab !== 'snippets') {
+      if (this.rightSidebarHidden && this.showSnippetsPanel) {
         this.activeRightTab = 'snippets';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2029,6 +2311,26 @@ export const useSettingsStore = defineStore('settings', {
       this.openLinkedFilesExternally = !this.openLinkedFilesExternally;
       this.persist();
     },
+    toggleTableToolbarFollowCell() {
+      this.tableToolbarFollowCell = !this.tableToolbarFollowCell;
+      this.persist();
+    },
+    toggleChartClickToZoom() {
+      this.chartClickToZoom = !this.chartClickToZoom;
+      this.persist();
+    },
+    togglePunctuationAutoConvert() {
+      this.punctuationAutoConvert = !this.punctuationAutoConvert;
+      this.persist();
+    },
+    togglePunctuationAutoConvertOnType() {
+      this.punctuationAutoConvertOnType = !this.punctuationAutoConvertOnType;
+      this.persist();
+    },
+    setPunctuationTarget(target: 'zh' | 'en') {
+      this.punctuationTarget = target === 'en' ? 'en' : 'zh';
+      this.persist();
+    },
     markWelcomeShown() {
       this.welcomeShown = true;
       this.persist();
@@ -2042,7 +2344,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleBacklinks() {
-      if (this.rightSidebarLayout === 'tabs' && this.showBacklinks && !this.rightSidebarHidden && this.activeRightTab !== 'backlinks') {
+      if (this.rightSidebarHidden && this.showBacklinks) {
         this.activeRightTab = 'backlinks';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2056,7 +2358,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleRelationships() {
-      if (this.rightSidebarLayout === 'tabs' && this.showRelationships && !this.rightSidebarHidden && this.activeRightTab !== 'relationships') {
+      if (this.rightSidebarHidden && this.showRelationships) {
         this.activeRightTab = 'relationships';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2074,7 +2376,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleTagsPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showTagsPanel && !this.rightSidebarHidden && this.activeRightTab !== 'tags') {
+      if (this.rightSidebarHidden && this.showTagsPanel) {
         this.activeRightTab = 'tags';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2088,7 +2390,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleTasksPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showTasksPanel && !this.rightSidebarHidden && this.activeRightTab !== 'tasks') {
+      if (this.rightSidebarHidden && this.showTasksPanel) {
         this.activeRightTab = 'tasks';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2102,7 +2404,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleNeighborhood() {
-      if (this.rightSidebarLayout === 'tabs' && this.showNeighborhood && !this.rightSidebarHidden && this.activeRightTab !== 'neighborhood') {
+      if (this.rightSidebarHidden && this.showNeighborhood) {
         this.activeRightTab = 'neighborhood';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2117,7 +2419,7 @@ export const useSettingsStore = defineStore('settings', {
     },
     // v4.6 F2 — toggle the Types (types-as-lenses) sidebar pane.
     toggleTypesPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showTypesPanel && !this.rightSidebarHidden && this.activeRightTab !== 'types') {
+      if (this.rightSidebarHidden && this.showTypesPanel) {
         this.activeRightTab = 'types';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2131,7 +2433,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleAgentPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showAgentPanel && !this.rightSidebarHidden && this.activeRightTab !== 'agent') {
+      if (this.rightSidebarHidden && this.showAgentPanel) {
         this.activeRightTab = 'agent';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2179,6 +2481,12 @@ export const useSettingsStore = defineStore('settings', {
       this.dailyNotesTemplate = t;
       this.persist();
     },
+    // #859 — persist the per-file script opt-in for HTML previews.
+    setHtmlPreviewAllowScripts(filePath: string, allow: boolean) {
+      if (!filePath) return;
+      this.htmlPreviewAllowScripts = { ...this.htmlPreviewAllowScripts, [filePath]: allow };
+      this.persist();
+    },
     toggleAiEnabled() {
       this.aiEnabled = !this.aiEnabled;
       this.persist();
@@ -2187,17 +2495,29 @@ export const useSettingsStore = defineStore('settings', {
       if (this.aiProvider && this.aiModel) {
         this.aiModels = { ...(this.aiModels || {}), [this.aiProvider]: this.aiModel };
       }
+      if (this.aiProvider && this.aiBaseUrl?.trim()) {
+        this.aiBaseUrls = { ...(this.aiBaseUrls || {}), [this.aiProvider]: this.aiBaseUrl.trim() };
+      }
       this.aiProvider = p;
+      this.aiActiveProfileId = '';
       const savedModel = this.aiModels?.[p];
       if (typeof savedModel === 'string' && savedModel.trim() !== '') {
         this.aiModel = savedModel;
       }
+      const savedUrl = this.aiBaseUrls?.[p];
+      this.aiBaseUrl = typeof savedUrl === 'string' ? savedUrl : '';
       this.persist();
     },
     setAiModel(m: string) {
       this.aiModel = m;
       if (this.aiProvider) {
         this.aiModels = { ...(this.aiModels || {}), [this.aiProvider]: m };
+      }
+      if (this.aiActiveProfileId) {
+        const active = this.aiSavedProfiles.find((x) => x.id === this.aiActiveProfileId);
+        if (active && active.model !== m) {
+          this.aiActiveProfileId = '';
+        }
       }
       this.persist();
     },
@@ -2261,7 +2581,7 @@ export const useSettingsStore = defineStore('settings', {
       const next = !(this.formatBar || this.showFormattingBar);
       this.formatBar = next;
       this.showFormattingBar = next;
-      if (next && this.viewMode === 'preview') {
+      if (next && (this.viewMode === 'preview' || this.viewMode === 'mindmap')) {
         this.viewMode = 'liveEdit';
       }
       this.persist();
@@ -2270,7 +2590,7 @@ export const useSettingsStore = defineStore('settings', {
       const next = !(this.formatBar || this.showFormattingBar);
       this.formatBar = next;
       this.showFormattingBar = next;
-      if (next && this.viewMode === 'preview') {
+      if (next && (this.viewMode === 'preview' || this.viewMode === 'mindmap')) {
         this.viewMode = 'liveEdit';
       }
       this.persist();
@@ -2281,6 +2601,80 @@ export const useSettingsStore = defineStore('settings', {
     },
     setAiBaseUrl(u: string) {
       this.aiBaseUrl = u;
+      if (this.aiProvider) {
+        const next = { ...(this.aiBaseUrls || {}) };
+        if (u.trim()) next[this.aiProvider] = u.trim();
+        else delete next[this.aiProvider];
+        this.aiBaseUrls = next;
+      }
+      this.persist();
+    },
+    setAiThinkingEffort(effort: ThinkingEffort) {
+      this.aiThinkingEffort = effort;
+      this.persist();
+    },
+    setAiAssistantMode(mode: AiAssistantMode) {
+      this.aiAssistantMode = mode;
+      this.persist();
+    },
+    addAiRewriteShortcut(title: string, prompt: string): AiRewriteShortcut | null {
+      const { list, added } = addAiRewriteShortcut(this.aiRewriteShortcuts || [], title, prompt);
+      this.aiRewriteShortcuts = list;
+      if (added) this.persist();
+      return added;
+    },
+    removeAiRewriteShortcut(id: string) {
+      this.aiRewriteShortcuts = removeAiRewriteShortcut(this.aiRewriteShortcuts || [], id);
+      this.persist();
+    },
+    upsertAiProfile(profile: Omit<SavedAiModelProfile, 'id'> & { id?: string }): SavedAiModelProfile {
+      const id =
+        profile.id?.trim() ||
+        `aip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const clean: SavedAiModelProfile = {
+        id,
+        name: profile.name.trim() || `${profile.provider} / ${profile.model}`,
+        provider: profile.provider.trim(),
+        apiFormat: profile.apiFormat,
+        model: profile.model.trim(),
+        baseUrl: profile.baseUrl?.trim() || undefined,
+        keySlot: profile.keySlot?.trim() || undefined,
+        thinkingEffort: profile.thinkingEffort,
+      };
+      const idx = this.aiSavedProfiles.findIndex((p) => p.id === id);
+      if (idx >= 0) {
+        const copy = [...this.aiSavedProfiles];
+        copy[idx] = clean;
+        this.aiSavedProfiles = copy;
+      } else {
+        this.aiSavedProfiles = [...this.aiSavedProfiles, clean];
+      }
+      this.aiActiveProfileId = clean.id;
+      this.persist();
+      return clean;
+    },
+    removeAiProfile(id: string) {
+      this.aiSavedProfiles = this.aiSavedProfiles.filter((p) => p.id !== id);
+      if (this.aiActiveProfileId === id) {
+        this.aiActiveProfileId = '';
+      }
+      this.persist();
+    },
+    activateAiProfile(id: string) {
+      const found = this.aiSavedProfiles.find((p) => p.id === id);
+      if (!found) return;
+      this.aiActiveProfileId = found.id;
+      this.aiProvider = found.provider;
+      this.aiModel = found.model;
+      this.aiModels = { ...(this.aiModels || {}), [found.provider]: found.model };
+      this.aiBaseUrl = found.baseUrl || '';
+      if (found.baseUrl) {
+        this.aiBaseUrls = { ...(this.aiBaseUrls || {}), [found.provider]: found.baseUrl };
+      }
+      if (found.thinkingEffort) {
+        this.aiThinkingEffort = found.thinkingEffort;
+      }
+      this.aiEnabled = true;
       this.persist();
     },
     setWorkspaceBibliography(p: string) {
@@ -2304,7 +2698,7 @@ export const useSettingsStore = defineStore('settings', {
       this.persist();
     },
     toggleHistoryPanel() {
-      if (this.rightSidebarLayout === 'tabs' && this.showHistoryPanel && !this.rightSidebarHidden && this.activeRightTab !== 'history') {
+      if (this.rightSidebarHidden && this.showHistoryPanel) {
         this.activeRightTab = 'history';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2319,7 +2713,7 @@ export const useSettingsStore = defineStore('settings', {
     },
     /** v4.6 F1 — toggle the Properties inspector pane (⌘⇧I). */
     toggleInspector() {
-      if (this.rightSidebarLayout === 'tabs' && this.showInspector && !this.rightSidebarHidden && this.activeRightTab !== 'inspector') {
+      if (this.rightSidebarHidden && this.showInspector) {
         this.activeRightTab = 'inspector';
         this.ensureRightSidebarVisible();
         this.persist();
@@ -2417,6 +2811,38 @@ export const useSettingsStore = defineStore('settings', {
     toggleSyncOnlyRegisteredVaults() {
       this.syncOnlyRegisteredVaults = !this.syncOnlyRegisteredVaults;
       this.persist();
+    },
+    addGitSyncTarget(localPath: string, name?: string) {
+      const trimmed = localPath.trim();
+      if (!trimmed) return;
+      const norm = normalizeVaultPath(trimmed);
+      const existing = this.gitSyncTargets.find((t) => normalizeVaultPath(t.localPath) === norm);
+      if (existing) {
+        existing.enabled = true;
+        if (name?.trim()) existing.name = name.trim();
+        this.persist();
+        return;
+      }
+      const fallbackName =
+        trimmed.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || trimmed;
+      this.gitSyncTargets.push({
+        id: `git-target-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: (name || fallbackName).trim(),
+        localPath: trimmed,
+        enabled: true,
+      });
+      this.persist();
+    },
+    removeGitSyncTarget(id: string) {
+      this.gitSyncTargets = this.gitSyncTargets.filter((t) => t.id !== id);
+      this.persist();
+    },
+    toggleGitSyncTarget(id: string) {
+      const target = this.gitSyncTargets.find((t) => t.id === id);
+      if (target) {
+        target.enabled = !target.enabled;
+        this.persist();
+      }
     },
     togglePreviewFitWidth() {
       this.previewFitWidth = !this.previewFitWidth;
@@ -2540,6 +2966,10 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleFolding() {
       this.foldingEnabled = !this.foldingEnabled;
+      this.persist();
+    },
+    togglePreviewHeadingFold() {
+      this.showPreviewHeadingFold = !this.showPreviewHeadingFold;
       this.persist();
     },
 

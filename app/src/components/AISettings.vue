@@ -69,12 +69,17 @@ const emit = defineEmits<{
 // Key-presence tracking (queried from the OS keychain).
 // ---------------------------------------------------------------------------
 
-const hasKey = ref<Partial<Record<ProviderId, boolean>>>({});
+const hasKey = ref<Record<string, boolean>>({});
 const keyInput = ref('');
+const profileNameInput = ref('');
 const saving = ref(false);
 const status = ref<{ kind: 'ok' | 'err'; msg: string } | null>(null);
 
 const currentProviderConfig = computed(() => providerById(props.provider));
+const activeSavedProfile = computed(() =>
+  settingsStore.aiSavedProfiles.find((p) => p.id === settingsStore.aiActiveProfileId) || null,
+);
+const activeKeySlot = computed(() => activeSavedProfile.value?.keySlot || props.provider);
 
 /**
  * Parse the provider's modelHint into a flat list of model ids for the
@@ -363,17 +368,22 @@ const ollamaModelOptions = computed(() => {
   return { presets, others };
 });
 
-async function refreshHasKey(p: ProviderId): Promise<void> {
+async function refreshHasKey(slot: string): Promise<void> {
+  if (!slot) return;
   try {
-    const v = await invoke<boolean>('ai_has_key', { provider: p });
-    hasKey.value[p] = v;
+    const v = await invoke<boolean>('ai_has_key', { provider: slot });
+    hasKey.value[slot] = v;
   } catch {
-    hasKey.value[p] = false;
+    hasKey.value[slot] = false;
   }
 }
 
 async function refreshAll(): Promise<void> {
-  await Promise.all(PROVIDERS.map((p) => refreshHasKey(p.id)));
+  const slots = new Set<string>(PROVIDERS.map((p) => p.id));
+  for (const prof of settingsStore.aiSavedProfiles) {
+    if (prof.keySlot) slots.add(prof.keySlot);
+  }
+  await Promise.all(Array.from(slots).map((s) => refreshHasKey(s)));
 }
 
 watch(
@@ -473,10 +483,18 @@ async function saveKey(): Promise<void> {
       };
       return;
     }
-    // Verification passed — now save to keychain.
-    await invoke('ai_set_key', { provider: props.provider, key });
+    // Verification passed — now save to keychain (scoped to activeKeySlot so
+    // custom multi-endpoint profiles can maintain independent API keys).
+    const slot = activeKeySlot.value;
+    await invoke('ai_set_key', { provider: slot, key });
+    if (slot !== props.provider && !hasKey.value[props.provider]) {
+      // Also populate the base provider slot if it didn't have a key yet so
+      // provider-level probing & quick switching work out of the box.
+      await invoke('ai_set_key', { provider: props.provider, key });
+      await refreshHasKey(props.provider);
+    }
     keyInput.value = '';
-    await refreshHasKey(props.provider);
+    await refreshHasKey(slot);
     status.value = { kind: 'ok', msg: t('ai.verified') + ' · ' + verifiedMsg };
     if (canProbeModels.value) scheduleCompatProbe(0);
   } catch (e) {
@@ -488,9 +506,9 @@ async function saveKey(): Promise<void> {
 
 /** Manual re-verify button — uses the key already in keychain. */
 async function verifyExisting(): Promise<void> {
-  // A keyless provider (local Ollama / self-hosted OpenAI-compatible
-  // server) verifies against the endpoint itself, no key involved.
-  if (needsKey.value && !hasKey.value[props.provider]) {
+  const slot = activeKeySlot.value;
+  const slotHasKey = Boolean(hasKey.value[slot] || hasKey.value[props.provider]);
+  if (needsKey.value && !slotHasKey) {
     status.value = { kind: 'err', msg: t('ai.noKey') };
     return;
   }
@@ -499,7 +517,7 @@ async function verifyExisting(): Promise<void> {
   try {
     const cfg = currentProviderConfig.value;
     const ok = await invoke<string>('ai_verify_key', {
-      provider: props.provider,
+      provider: hasKey.value[slot] ? slot : props.provider,
       key: null,
       apiFormat: cfg?.apiFormat || 'openai',
       baseUrl: props.baseUrl || cfg?.defaultBaseUrl || null,
@@ -637,8 +655,9 @@ async function clearKey(): Promise<void> {
   saving.value = true;
   status.value = null;
   try {
-    await invoke('ai_clear_key', { provider: props.provider });
-    await refreshHasKey(props.provider);
+    const slot = activeKeySlot.value;
+    await invoke('ai_clear_key', { provider: slot });
+    await refreshHasKey(slot);
     status.value = { kind: 'ok', msg: t('ai.keyCleared') };
   } catch (e) {
     status.value = { kind: 'err', msg: String(e) };
@@ -647,22 +666,66 @@ async function clearKey(): Promise<void> {
   }
 }
 
-/**
- * On provider change we ALWAYS reset model + baseUrl to the new provider's
- * defaults — leaving them stale was the source of a verify-against-wrong-
- * provider bug ("API key not valid" when an OpenAI base URL was carried
- * over after switching to Gemini). Power users who set a custom base URL
- * (e.g. self-hosted OpenAI-compat endpoint) just re-edit the field after
- * switching; that's the rare path.
- */
+function saveCurrentModelProfile(): void {
+  const cfg = currentProviderConfig.value;
+  const resolvedModel = (props.model || cfg?.defaultModel || '').trim();
+  if (!resolvedModel) return;
+  const resolvedBaseUrl = (props.baseUrl || cfg?.defaultBaseUrl || '').trim();
+  const shortProv = (cfg?.label || props.provider).split(' (')[0].split(' / ')[0].trim();
+  const customName = profileNameInput.value.trim() || `${shortProv} · ${resolvedModel}`;
+  // Reuse existing profile ID if user is updating an identical (provider, model, baseUrl) entry
+  const existing = settingsStore.aiSavedProfiles.find(
+    (p) =>
+      p.provider === props.provider &&
+      p.model === resolvedModel &&
+      (p.baseUrl || '') === resolvedBaseUrl,
+  );
+  // Give distinct custom endpoints their own keySlot so multiple OpenAI-compat
+  // gateways can store separate tokens without overwriting each other.
+  let keySlot: string | undefined = existing?.keySlot;
+  if (!keySlot && props.provider === 'openai-compat') {
+    const otherCompat = settingsStore.aiSavedProfiles.some(
+      (p) => p.provider === 'openai-compat' && (p.baseUrl || '') !== resolvedBaseUrl,
+    );
+    if (otherCompat) {
+      keySlot = `compat-${Date.now().toString(36)}`;
+    }
+  }
+  const saved = settingsStore.upsertAiProfile({
+    id: existing?.id,
+    name: customName,
+    provider: props.provider,
+    apiFormat: cfg?.apiFormat,
+    model: resolvedModel,
+    baseUrl: resolvedBaseUrl || undefined,
+    keySlot,
+  });
+  profileNameInput.value = '';
+  void refreshHasKey(saved.keySlot || saved.provider);
+  status.value = {
+    kind: 'ok',
+    msg: isZh.value ? `已保存到多模型快捷列表：${saved.name}` : `Saved model profile: ${saved.name}`,
+  };
+}
+
+function selectSavedProfile(id: string): void {
+  settingsStore.activateAiProfile(id);
+  const p = settingsStore.aiSavedProfiles.find((x) => x.id === id);
+  if (p) {
+    void refreshHasKey(p.keySlot || p.provider);
+  }
+  status.value = null;
+}
+
 function onProviderChange(ev: Event): void {
   const sel = (ev.target as HTMLSelectElement).value as ProviderId;
   emit('update:provider', sel);
   const cfg = providerById(sel);
   if (cfg) {
     const remembered = settingsStore.aiModels?.[sel]?.trim();
+    const rememberedUrl = settingsStore.aiBaseUrls?.[sel]?.trim();
     emit('update:model', remembered || cfg.defaultModel);
-    emit('update:baseUrl', cfg.defaultBaseUrl || '');
+    emit('update:baseUrl', rememberedUrl || cfg.defaultBaseUrl || '');
   }
   // Clear any stale verify status from the previous provider.
   status.value = null;
@@ -686,6 +749,51 @@ function onProviderChange(ev: Event): void {
     </label>
 
     <div class="ai-settings__group">
+      <!-- #849 — Multi-Model Saved Profiles for 1-click switching in AI Assistant -->
+      <div class="ai-settings__profiles">
+        <div class="ai-settings__profiles-head">
+          <span class="ai-settings__label">
+            {{ isZh ? '多模型快捷列表' : 'Saved Models' }}
+          </span>
+          <div class="ai-settings__keyrow">
+            <input
+              v-model="profileNameInput"
+              type="text"
+              class="ai-settings__input"
+              :placeholder="isZh ? '自定义名称（可选，如 DeepSeek 写作 / Claude 润色）' : 'Optional alias (e.g. Claude Writing / Local Qwen)'"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              type="button"
+              class="ai-settings__btn"
+              :disabled="!(model || currentProviderConfig?.defaultModel)"
+              @click="saveCurrentModelProfile"
+            >
+              + {{ isZh ? '保存当前模型' : 'Save Model' }}
+            </button>
+          </div>
+        </div>
+        <div v-if="settingsStore.aiSavedProfiles.length > 0" class="ai-settings__chips" style="padding-left: 120px;">
+          <div
+            v-for="prof in settingsStore.aiSavedProfiles"
+            :key="prof.id"
+            class="ai-settings__chip"
+            :class="{ 'ai-settings__chip--selected': settingsStore.aiActiveProfileId === prof.id }"
+            :title="`${prof.provider} · ${prof.model}${prof.baseUrl ? ' · ' + prof.baseUrl : ''}`"
+            @click="selectSavedProfile(prof.id)"
+          >
+            <span>{{ prof.name }}</span>
+            <button
+              type="button"
+              class="ai-settings__chip-del"
+              :title="isZh ? '移除此快捷模型' : 'Remove saved model'"
+              @click.stop="settingsStore.removeAiProfile(prof.id)"
+            >×</button>
+          </div>
+        </div>
+      </div>
+
       <div class="ai-settings__row">
         <label class="ai-settings__label" for="ai-provider">{{ t('ai.provider') }}</label>
         <select
@@ -772,7 +880,7 @@ function onProviderChange(ev: Event): void {
               v-model="keyInput"
               type="password"
               class="ai-settings__input"
-              :placeholder="hasKey[provider] ? t('ai.keyStored') : t('ai.keyPlaceholder')"
+              :placeholder="(hasKey[activeKeySlot] || hasKey[provider]) ? t('ai.keyStored') : t('ai.keyPlaceholder')"
               autocomplete="off"
               spellcheck="false"
             />
@@ -787,7 +895,7 @@ function onProviderChange(ev: Event): void {
             <button
               type="button"
               class="ai-settings__btn"
-              :disabled="saving || (!hasKey[provider] && needsKey)"
+              :disabled="saving || (!(hasKey[activeKeySlot] || hasKey[provider]) && needsKey)"
               @click="verifyExisting"
             >
               {{ t('ai.testConnection') }}
@@ -795,7 +903,7 @@ function onProviderChange(ev: Event): void {
             <button
               type="button"
               class="ai-settings__btn"
-              :disabled="saving || !hasKey[provider]"
+              :disabled="saving || !(hasKey[activeKeySlot] || hasKey[provider])"
               @click="clearKey"
             >
               {{ t('ai.clearKey') }}
@@ -803,7 +911,7 @@ function onProviderChange(ev: Event): void {
           </div>
         </div>
         <div class="ai-settings__keystatus">
-          <span v-if="hasKey[provider]" class="ai-settings__pill ai-settings__pill--ok">
+          <span v-if="hasKey[activeKeySlot] || hasKey[provider]" class="ai-settings__pill ai-settings__pill--ok">
             ● {{ t('ai.keyStored') }}
           </span>
           <span v-else class="ai-settings__pill ai-settings__pill--warn">
@@ -1520,5 +1628,31 @@ select.ai-settings__input {
   /* Preset model not yet pulled — still selectable so the user can pick
      it before pulling, but visually faded. */
   opacity: 0.55;
+}
+.ai-settings__profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--border);
+}
+.ai-settings__profiles-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ai-settings__chip-del {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.ai-settings__chip-del:hover {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.1);
 }
 </style>

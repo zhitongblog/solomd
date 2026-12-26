@@ -163,7 +163,12 @@ mod tests {
     fn resolve_new_refuses_parent_dir_components() {
         let ws = fresh_dir("dotdot");
         assert!(resolve_new(&ws, "../x.md").is_err());
-        let abs = format!("{}/sub/../../x.md", ws.display());
+        // Format with the platform separator, not `PathBuf::join`: on Windows
+        // the canonical workspace carries a `\\?\` prefix where `PathBuf::push`
+        // collapses `..` lexically and `/` is not a separator, whereas on Unix
+        // `\` is a literal filename character rather than a separator.
+        let sep = std::path::MAIN_SEPARATOR;
+        let abs = format!("{}{sep}sub{sep}..{sep}..{sep}x.md", ws.display());
         assert!(resolve_new(&ws, &abs).is_err());
     }
 

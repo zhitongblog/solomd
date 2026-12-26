@@ -73,7 +73,7 @@
   --search-match-border: rgba(208, 140, 0, 0.55);
   --search-match-current-bg: #ff8c00;
   --search-match-current-fg: #ffffff;
-  --active-line-bg: color-mix(in srgb, #f48fb1 24%, color-mix(in srgb, var(--accent) 10%, transparent));
+  --active-line-bg: color-mix(in srgb, var(--accent) 7%, transparent);
 
   --sh-1: 0 1px 2px rgba(0, 0, 0, 0.06);
   --sh-2: 0 4px 12px rgba(0, 0, 0, 0.08);
@@ -122,7 +122,7 @@
   --fill-2: rgba(31, 30, 28, 0.08);
   --hairline: rgba(31, 30, 28, 0.08);
   --text-2: #5e5b55;
-  --text-3: #78756e;
+  --text-3: #6b6861;
   --accent-text: #b4561b;
   --accent-strong: #b9561f;
   --accent-strong-fg: #ffffff;
@@ -138,10 +138,10 @@
   --fill-2: rgba(255, 255, 255, 0.11);
   --hairline: rgba(255, 255, 255, 0.08);
   --text-2: #a9a6a0;
-  --text-3: #8c8984;
+  --text-3: #9a9791;
   --accent-text: #f4a26b;
   --accent-strong: #e07b39;
-  --accent-strong-fg: #ffffff;
+  --accent-strong-fg: #1a1a1a;
   --accent-soft: rgba(240, 150, 90, 0.18);
   --select-inactive: rgba(255, 255, 255, 0.1);
 
@@ -166,7 +166,7 @@
   --search-match-border: rgba(255, 204, 0, 0.58);
   --search-match-current-bg: #ff922b;
   --search-match-current-fg: #1a1a1a;
-  --active-line-bg: color-mix(in srgb, #f48fb1 16%, color-mix(in srgb, var(--accent) 14%, transparent));
+  --active-line-bg: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

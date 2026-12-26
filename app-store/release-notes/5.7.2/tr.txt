@@ -1,0 +1,6 @@
+SoloMD v5.7.2, zihin haritası simge yöneticisini geliştirir, OpenAPI yayın eklentisi bağlantı testi ekler ve kenar çubuğunu hizalar:
+
+• Ortak simge işlem çubuğu: Her simgedeki ayrı düğmeler, seçili simge için tek bir çubukla (Sola / Sağa / Sil) değiştirildi ve taşırken seçim korunuyor.
+• Simge silme onayı: Silmeden önce Enter/Boşluk, Escape, Tab odak tuzağı ve IME/harici depolama korumalı onay penceresi eklendi.
+• OpenAPI bağlantı testi: Ayarlar → Eklentiler ve Yayınlama bölümüne iptal, eşzamanlılık koruması ve HTTP yanıtlarında gizli veri maskeleme içeren salt okunur test düğmesi eklendi.
+• Kenar çubuğu hizalaması: Windows/Linux daraltma düğmesi arama satırına alındı; Sanal Çalışma Alanı ve Klasörler başlıkları hizalandı.

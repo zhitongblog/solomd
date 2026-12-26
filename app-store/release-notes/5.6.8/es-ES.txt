@@ -1,0 +1,6 @@
+Novedades en SoloMD 5.6.8:
+- Corrección de guardado en Mac App Store (#943): Se corrige el guardado de archivos individuales en ~/Documents o ~/Downloads bajo el sandbox de macOS con escritura directa segura cuando se deniega el archivo temporal.
+- Orden de carpetas consistente en sincronización (#916): Corrige diferencias en el orden de carpetas entre dispositivos tras eliminar y recrear carpetas con sincronización cifrada.
+- Espaciado de letras y fuentes CJK clásicas: Nuevo control de espaciado entre caracteres (0.02em por defecto; código y fórmulas en 0) y nuevas fuentes chinas clásicas.
+- Color de texto y barra de formato reordenada: Selector de color de texto adaptable a temas claros/oscuros; Deshacer/Rehacer a la izquierda y subíndice/superíndice a la derecha.
+- Ventanas estrechas: El selector de vista se compacta en un menú desplegable para proteger las pestañas y el contenido del editor permanece visible por debajo de 600px.

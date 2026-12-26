@@ -1,0 +1,5 @@
+Nowości w SoloMD 5.6.7:
+- Ujednolicone mapy myśli (#935 / #936): widok mapy myśli notatki, mapa zadań i edytor Markmap obsługują teraz 3 układy (W prawo, Zrównoważony, Schemat organizacyjny), 5 motywów kolorów oraz Kopiuj obraz / eksport SVG / PNG; skok do źródła wyrównuje docelowy wiersz na górze ekranu.
+- Stabilniejsza minimapa i bloki osadzone (#939): usunięto migotanie minimapy podczas przewijania; zaznaczanie i kopiowanie wewnątrz kart `![[...]]` działa na miejscu bez zwijania, z przyciskami Kopiuj/Źródło i przewijaniem poziomym szerokich tabel.
+- Strzałki zwijania nagłówków w podglądzie (#937): przeniesione na lewy margines z przełącznikiem w Ustawieniach.
+- Synchronizacja i obszar roboczy (#933 / #934): pojedyncza zmiana nazwy folderu po stronie serwera w skategoryzowanym i szyfrowanym Baidu Netdisk; naprawiono otwieranie „Nawigacja → Nowy typ”.

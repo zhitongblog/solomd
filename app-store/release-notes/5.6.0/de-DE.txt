@@ -1,0 +1,6 @@
+Neu in SoloMD 5.6.0:
+- Interaktive Excalidraw-Leinwand: Excalidraw-Whiteboards direkt in Markdown-Notizen und .excalidraw-Dateien einbetten und bearbeiten.
+- Multi-Modell-KI-Assistent: Schnellwechsel zwischen gespeicherten Profilen in Ask-, Edit- und Agent-Modi mit @Notiz-Erwähnungen und einklappbaren Denkprozessen.
+- Blocktyp-Wechsler und angeheftete Snippets: Zeilen direkt zwischen Überschriften, Absätzen, Listen und Callouts umwandeln sowie Snippets oben anheften.
+- Kürzel und Scroll-Synchronisation: Mod+Alt+0 für Absatz, /toc für Inhaltsverzeichnis, Alt+1..0 für die rechte Seitenleiste und präzisere Scroll-Synchronisation.
+- Sync-, TLS- und Export-Korrekturen: Sichere Wiederherstellung nach unterbrochener Offline-Umbenennung, System-Stammzertifikate, externe CDN-Assets in der HTML-Vorschau sowie reparierte PDF-Inhaltsverzeichnis-Links.

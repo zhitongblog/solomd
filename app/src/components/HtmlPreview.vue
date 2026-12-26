@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import Icon from './Icons.vue';
 import { useSettingsStore } from '../stores/settings';
-import { htmlSandboxAttr } from '../lib/html-preview';
+import {
+  canUseHtmlPreviewProtocol,
+  htmlPreviewSrc,
+  htmlSandboxAttr,
+} from '../lib/html-preview';
 
 const props = withDefaults(
   defineProps<{
     source: string;
     fileName?: string;
+    filePath?: string;
     skin?: 'default' | 'reading';
   }>(),
   { skin: 'default' },
@@ -18,10 +24,55 @@ const isZh = computed(() => settings.language === 'zh');
 
 // #785 — Strict sandbox by default: scripts disabled (`sandbox=""`), never
 // `allow-same-origin`. Users can explicitly opt in to sandboxed scripts per
-// preview session (`sandbox="allow-scripts"`, opaque null origin).
-const allowScripts = ref(false);
+// document (`sandbox="allow-scripts"`, opaque null origin).
+// #859 — The opt-in is keyed by absolute file path and persisted, so it
+// survives Preview ⇄ Reading switches and restarts.
+const allowScripts = computed(
+  () => !!props.filePath && settings.htmlPreviewAllowScripts?.[props.filePath] === true,
+);
 const iframeKey = ref(0);
 const sandboxAttr = computed(() => htmlSandboxAttr(allowScripts.value));
+
+// #859 — Desktop serves the document from the dedicated `solomd-html`
+// protocol so its own CSP (CDN allowlist) applies instead of the app CSP.
+const useProtocol = canUseHtmlPreviewProtocol();
+const previewToken = ref<string | null>(null);
+const protocolFailed = ref(false);
+let registerSeq = 0;
+
+async function registerPreview(): Promise<void> {
+  if (!useProtocol) return;
+  const seq = ++registerSeq;
+  try {
+    const token = await invoke<string>('html_preview_register', {
+      html: renderedHtml.value,
+      allowScripts: allowScripts.value,
+    });
+    if (seq !== registerSeq) {
+      void invoke('html_preview_release', { token });
+      return;
+    }
+    const previous = previewToken.value;
+    previewToken.value = token;
+    protocolFailed.value = false;
+    if (previous) void invoke('html_preview_release', { token: previous });
+    iframeKey.value += 1;
+  } catch {
+    if (seq === registerSeq) {
+      protocolFailed.value = true;
+      iframeKey.value += 1;
+    }
+  }
+}
+
+const previewSrc = computed(() =>
+  useProtocol && previewToken.value && !protocolFailed.value
+    ? htmlPreviewSrc(previewToken.value)
+    : undefined,
+);
+const previewSrcdoc = computed(() =>
+  previewSrc.value ? undefined : renderedHtml.value,
+);
 
 const renderedHtml = ref(props.source || '');
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,24 +95,29 @@ watch(
 watch(
   () => props.fileName,
   () => {
-    // Reset script opt-in when switching to a different HTML document.
-    allowScripts.value = false;
     iframeKey.value += 1;
     renderedHtml.value = props.source || '';
   },
 );
 
+watch(renderedHtml, () => void registerPreview());
+watch(allowScripts, () => void registerPreview());
+void registerPreview();
+
 onBeforeUnmount(() => {
+  registerSeq += 1;
   if (debounceTimer) clearTimeout(debounceTimer);
+  if (previewToken.value) void invoke('html_preview_release', { token: previewToken.value });
 });
 
 function toggleScripts() {
-  allowScripts.value = !allowScripts.value;
-  iframeKey.value += 1;
+  if (!props.filePath) return;
+  settings.setHtmlPreviewAllowScripts(props.filePath, !allowScripts.value);
 }
 
 function reloadFrame() {
   renderedHtml.value = props.source || '';
+  if (useProtocol) void registerPreview();
   iframeKey.value += 1;
 }
 </script>
@@ -105,7 +161,8 @@ function reloadFrame() {
     <iframe
       :key="iframeKey"
       class="html-preview__frame"
-      :srcdoc="renderedHtml"
+      :src="previewSrc"
+      :srcdoc="previewSrcdoc"
       :sandbox="sandboxAttr"
       referrerpolicy="no-referrer"
       :title="fileName || 'HTML Preview'"

@@ -16,8 +16,15 @@
  * Windows plain-textarea editor needs too.
  */
 
-import { EditorView } from '@codemirror/view';
-import type { EditorState, Extension } from '@codemirror/state';
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+} from '@codemirror/view';
+import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state';
 import {
   codeFolding,
   foldGutter,
@@ -95,13 +102,112 @@ export function hasFolds(state: EditorState): boolean {
   return any;
 }
 
+export interface FencedCodeSpan {
+  /** 1-based line number of the opening fence. */
+  startLine: number;
+  /** 1-based line number of the closing fence. */
+  endLine: number;
+  /** Language tag after the opening fence (empty string if none). */
+  lang: string;
+  /** Fold range from end of opening fence line to end of closing fence line. */
+  from: number;
+  to: number;
+}
+
+const FENCE_OPEN_RE = /^\s*(?:>\s*)*(`{3,}|~{3,})\s*([^\s{]*)/;
+
+/** Scan fenced code blocks in a CodeMirror Text document. */
+export function scanFencedCodeBlocks(doc: EditorState['doc']): FencedCodeSpan[] {
+  const spans: FencedCodeSpan[] = [];
+  let i = 1;
+  while (i <= doc.lines) {
+    const line = doc.line(i);
+    const m = FENCE_OPEN_RE.exec(line.text);
+    if (!m) {
+      i += 1;
+      continue;
+    }
+    const ticks = m[1];
+    const lang = (m[2] || '').trim();
+    const closeRe = new RegExp(`^\\s*(?:>\\s*)*\\${ticks[0]}{${ticks.length},}\\s*$`);
+    let endI = i + 1;
+    while (endI <= doc.lines) {
+      if (closeRe.test(doc.line(endI).text)) break;
+      endI += 1;
+    }
+    if (endI <= doc.lines && endI > i) {
+      const endLineObj = doc.line(endI);
+      spans.push({
+        startLine: i,
+        endLine: endI,
+        lang,
+        from: line.to,
+        to: endLineObj.to,
+      });
+      i = endI + 1;
+      continue;
+    }
+    i += 1;
+  }
+  return spans;
+}
+
+/** Toggle folding of the fenced code block starting on 1-based `startLine`. */
+export function toggleCodeBlockFoldAtLine(view: EditorView, startLine: number): boolean {
+  const state = view.state;
+  if (startLine < 1 || startLine > state.doc.lines) return false;
+  const line = state.doc.line(startLine);
+  let existing: FoldRange | null = null;
+  foldedRanges(state).between(line.from, line.to, (from, to) => {
+    if (from === line.to || (from >= line.from && from <= line.to)) {
+      existing = { from, to };
+      return false;
+    }
+  });
+  if (existing) {
+    view.dispatch({ effects: unfoldEffect.of(existing) });
+    return true;
+  }
+  const canonical = foldable(state, line.from, line.to);
+  if (canonical && canonical.to > canonical.from) {
+    return applyFolds(view, [canonical]);
+  }
+  const found = scanFencedCodeBlocks(state.doc).find((b) => b.startLine === startLine);
+  if (!found || found.to <= found.from) return false;
+  return applyFolds(view, [{ from: found.from, to: found.to }]);
+}
+
+/** Fold every fenced code block in the document. */
+export function foldAllCodeBlocks(view: EditorView): boolean {
+  forceParsing(view, view.state.doc.length, 300);
+  const ranges = scanFencedCodeBlocks(view.state.doc).map((b) => {
+    const line = view.state.doc.line(b.startLine);
+    return foldable(view.state, line.from, line.to) ?? { from: b.from, to: b.to };
+  });
+  return applyFolds(view, ranges);
+}
+
+/** Unfold all folded fenced code blocks while keeping heading folds intact. */
+export function unfoldAllCodeBlocks(view: EditorView): boolean {
+  const state = view.state;
+  const codeStarts = new Set(scanFencedCodeBlocks(state.doc).map((b) => b.startLine));
+  const toUnfold: FoldRange[] = [];
+  foldedRanges(state).between(0, state.doc.length, (from, to) => {
+    const lineNo = state.doc.lineAt(from).number;
+    if (codeStarts.has(lineNo)) {
+      toUnfold.push({ from, to });
+    }
+  });
+  if (!toUnfold.length) return false;
+  view.dispatch({ effects: toUnfold.map((r) => unfoldEffect.of(r)) });
+  return true;
+}
+
 /**
- * Fold or unfold the section the cursor is in.
+ * Fold or unfold the code block or heading section the cursor is in.
  *
  * The cursor is usually inside a section rather than on its heading, so this
- * walks up to the nearest enclosing heading — pressing the chord in the middle
- * of a paragraph collapses the section that paragraph belongs to, which is
- * what "fold this" means to a reader.
+ * walks up to the nearest enclosing code block first, then enclosing heading.
  */
 export function toggleHeadingFoldAtCursor(view: EditorView): boolean {
   const state = view.state;
@@ -114,6 +220,15 @@ export function toggleHeadingFoldAtCursor(view: EditorView): boolean {
   if (innermost) {
     view.dispatch({ effects: unfoldEffect.of(innermost) });
     return true;
+  }
+
+  // If the cursor sits inside a fenced code block, fold that code block first.
+  const cursorLine1 = cursorLine + 1;
+  const enclosingCode = scanFencedCodeBlocks(state.doc).find(
+    (b) => cursorLine1 >= b.startLine && cursorLine1 <= b.endLine,
+  );
+  if (enclosingCode) {
+    return toggleCodeBlockFoldAtLine(view, enclosingCode.startLine);
   }
 
   const enclosing = headingsOf(state)
@@ -153,18 +268,140 @@ export function foldHeadingsToLevel(view: EditorView, level: number): boolean {
   return applyFolds(view, ranges);
 }
 
-/** The fold state, gutter and default fold keymap. */
+class InlineHeadingFoldWidget extends WidgetType {
+  readonly line0: number;
+  readonly folded: boolean;
+
+  constructor(line0: number, folded: boolean) {
+    super();
+    this.line0 = line0;
+    this.folded = folded;
+  }
+
+  eq(other: InlineHeadingFoldWidget): boolean {
+    return this.line0 === other.line0 && this.folded === other.folded;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = this.folded
+      ? 'cm-heading-inline-fold cm-heading-inline-fold--folded'
+      : 'cm-heading-inline-fold';
+    btn.textContent = this.folded ? '›' : '⌄';
+    btn.setAttribute('aria-expanded', String(!this.folded));
+    btn.setAttribute('aria-label', this.folded ? 'Expand section' : 'Collapse section');
+    btn.tabIndex = -1;
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const range = rangeForHeadingLine(view.state, this.line0);
+      if (!range) return;
+      const line = view.state.doc.line(this.line0 + 1);
+      let existing: FoldRange | null = null;
+      foldedRanges(view.state).between(line.from, line.to, (from, to) => {
+        if (!existing && view.state.doc.lineAt(from).number === this.line0 + 1) {
+          existing = { from, to };
+        }
+      });
+      if (existing) {
+        view.dispatch({ effects: unfoldEffect.of(existing) });
+      } else {
+        view.dispatch({ effects: foldEffect.of(range) });
+      }
+    });
+    return btn;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+function buildInlineHeadingFoldDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const headings = headingsOf(view.state);
+  if (headings.length === 0) return builder.finish();
+  const foldableLines = new Set<number>();
+  for (const h of headings) {
+    if (h.foldable) foldableLines.add(h.line);
+  }
+  if (foldableLines.size === 0) return builder.finish();
+
+  const foldedStartLines = new Set<number>();
+  foldedRanges(view.state).between(0, view.state.doc.length, (from) => {
+    foldedStartLines.add(view.state.doc.lineAt(from).number - 1);
+  });
+
+  const seenLines = new Set<number>();
+  for (const { from, to } of view.visibleRanges) {
+    let pos = from;
+    while (pos <= to) {
+      const line = view.state.doc.lineAt(pos);
+      const line0 = line.number - 1;
+      if (!seenLines.has(line0) && foldableLines.has(line0)) {
+        seenLines.add(line0);
+        builder.add(
+          line.from,
+          line.from,
+          Decoration.widget({
+            widget: new InlineHeadingFoldWidget(line0, foldedStartLines.has(line0)),
+            side: -1,
+          }),
+        );
+      }
+      if (line.to >= to) break;
+      pos = line.to + 1;
+    }
+  }
+  return builder.finish();
+}
+
+const inlineHeadingFoldPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = buildInlineHeadingFoldDecorations(view);
+    }
+    update(update: ViewUpdate) {
+      const foldToggled = update.transactions.some((tr) =>
+        tr.effects.some((e) => e.is(foldEffect) || e.is(unfoldEffect)),
+      );
+      if (update.docChanged || update.viewportChanged || foldToggled) {
+        this.decorations = buildInlineHeadingFoldDecorations(update.view);
+      }
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+/** The fold state, gutter, inline heading fold chevron and default fold keymap. */
 export function headingFoldExtension(opts: HeadingFoldOptions = {}): Extension {
   const label = opts.placeholderLabel ?? ((n: number) => `⋯ ${n} lines`);
   return [
     codeFolding({
-      preparePlaceholder: (state, range) => ({
-        lines: state.doc.lineAt(range.to).number - state.doc.lineAt(range.from).number,
-      }),
+      preparePlaceholder: (state, range) => {
+        const startLineObj = state.doc.lineAt(range.from);
+        const endLineNo = state.doc.lineAt(range.to).number;
+        const lines = endLineNo - startLineObj.number;
+        const fm = FENCE_OPEN_RE.exec(startLineObj.text);
+        return {
+          lines,
+          isCodeBlock: !!fm,
+          lang: fm ? (fm[2] || '').trim() : '',
+        };
+      },
       placeholderDOM: (_view, onclick, prepared) => {
         const el = document.createElement('span');
-        const text = label(prepared?.lines ?? 0);
-        el.className = 'cm-foldPlaceholder cm-heading-fold-placeholder';
+        const lines = prepared?.lines ?? 0;
+        const isCode = !!prepared?.isCodeBlock;
+        const lang = prepared?.lang || '';
+        const text = isCode
+          ? `▸ ${lang || 'code'} · ${label(Math.max(0, lines - 1))}`
+          : label(lines);
+        el.className = isCode
+          ? 'cm-foldPlaceholder cm-heading-fold-placeholder cm-code-fold-placeholder'
+          : 'cm-foldPlaceholder cm-heading-fold-placeholder';
         el.textContent = text;
         el.title = text;
         el.setAttribute('role', 'button');
@@ -172,6 +409,7 @@ export function headingFoldExtension(opts: HeadingFoldOptions = {}): Extension {
         return el;
       },
     }),
+    inlineHeadingFoldPlugin,
     ...(opts.gutter === false
       ? []
       : [
@@ -195,16 +433,40 @@ export function headingFoldExtension(opts: HeadingFoldOptions = {}): Extension {
         cursor: 'pointer',
         background: 'rgba(127,127,127,0.18)',
       },
+      '.cm-heading-inline-fold': {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: '18px',
+        height: '18px',
+        marginLeft: '-22px',
+        marginRight: '4px',
+        padding: '0',
+        border: 'none',
+        borderRadius: '4px',
+        background: 'transparent',
+        color: 'var(--text-muted, #888)',
+        fontSize: '0.72em',
+        lineHeight: '1',
+        verticalAlign: 'middle',
+        cursor: 'pointer',
+        userSelect: 'none',
+        opacity: '0.35',
+        transition: 'opacity 120ms ease, color 120ms ease, background 120ms ease',
+      },
+      '.cm-heading-inline-fold:hover, .cm-heading-inline-fold--folded': {
+        opacity: '0.95',
+        color: 'var(--accent, #2563eb)',
+      },
+      '.cm-heading-inline-fold:hover': {
+        background: 'var(--bg-hover, rgba(127,127,127,0.14))',
+      },
       '.cm-foldGutter .cm-gutterElement': { padding: '0 2px', cursor: 'pointer' },
-      // 5.0: with the text in a centred column the gutter sits far from it,
-      // and a column of chevrons beside every heading reads as clutter. Open
-      // markers appear while the pointer is over the gutter; a folded
-      // section's marker always shows, since it is the way back.
-      '.cm-fold-marker': { transition: 'opacity 120ms ease' },
+      '.cm-fold-marker': { transition: 'opacity 120ms ease, color 120ms ease' },
       '.cm-fold-marker--open': { opacity: '0' },
       '.cm-gutters:hover .cm-fold-marker--open': { opacity: '0.55' },
       '.cm-gutters .cm-gutterElement:hover .cm-fold-marker--open': { opacity: '1' },
-      '.cm-fold-marker--closed': { opacity: '0.7' },
+      '.cm-fold-marker--closed': { opacity: '0.75' },
     }),
   ];
 }

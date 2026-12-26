@@ -62,6 +62,9 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     const trimmed = text.replace(/^[ \t]+|[ \t]+$/g, '');
     if (trimmed === '') return 'blank';
     if (/^(```|~~~)/.test(trimmed)) return 'fence';
+    if (/^:{3,}\s*(?:alert-)?(?:info|note|tip|success|important|warning|danger|caution)\b/i.test(trimmed)) {
+      return 'calloutfence';
+    }
     // #250 — a `$$` block is one block, like a code fence. Without this the
     // splitter walked into it line by line and any line indented 4+ spaces
     // (routine inside `aligned`) became its own indented-code block, so the
@@ -155,6 +158,47 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
       }
       pushRange(line.start, lines[j - 1]?.end ?? line.end);
       i = j;
+      continue;
+    }
+
+    if (kind === 'calloutfence') {
+      // #904 — Keep `:::alert-xxx` / `:::xxx` ... `:::` containers as one atomic
+      // block on Windows Plain-Block Live Edit (skipping inner code fences so a
+      // `:::` example inside a fenced code block never closes the callout early).
+      const openMatch = /^[ \t]*(:{3,})/.exec(line.text);
+      const openLen = openMatch ? openMatch[1].length : 3;
+      const closeRe = new RegExp(`^[ \\t]*:{${openLen},}[ \\t]*$`);
+      let closeIdx = -1;
+      let innerChar = '';
+      let innerLen = 0;
+      for (let j = i + 1; j < lines.length; j++) {
+        const t = lines[j].text;
+        const fm = /^[ \t]*(`{3,}|~{3,})/.exec(t);
+        if (!innerChar && fm) {
+          innerChar = fm[1][0];
+          innerLen = fm[1].length;
+          continue;
+        }
+        if (innerChar) {
+          const fc = new RegExp(`^[ \\t]*\\${innerChar}{${innerLen},}[ \\t]*$`);
+          if (fc.test(t)) {
+            innerChar = '';
+            innerLen = 0;
+          }
+          continue;
+        }
+        if (closeRe.test(t)) {
+          closeIdx = j;
+          break;
+        }
+      }
+      if (closeIdx > i) {
+        pushRange(line.start, lines[closeIdx].end);
+        i = closeIdx + 1;
+        continue;
+      }
+      pushRange(line.start, line.end);
+      i++;
       continue;
     }
 

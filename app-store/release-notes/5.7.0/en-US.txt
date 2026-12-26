@@ -1,0 +1,6 @@
+What is new in SoloMD 5.7.0:
+- Unified Mindmaps Across All 3 Surfaces: Note Mindmap View, Global Tasks Mindmap, and Markmap Editor now share a unified toolbar, card-styled nodes, smooth wheel / Shift+wheel panning, a 1–5 level & Expand All fold menu that preserves your current zoom, and bidirectional Outline ↔ Note Mindmap sync.
+- 6 New High-Contrast Solid Mindmap Themes (11 Total): Added Moss Forest, Coral Twilight, Classic Crimson, Bauhaus, Pastel Macaron, and Vivid Rainbow with automatic WCAG contrast text calculation across live canvases and SVG/PNG exports.
+- Folded Node Hover Preview & Emoji Icon Panel: Hover any collapsed node badge to preview hidden children in a scrollable floating popover; toggle the new categorized Emoji icon panel from the mindmap toolbar and remove leading node icons without touching emojis elsewhere in the text.
+- Pele Modern Mermaid Styles: Added Soft Modern and Minimal Clean Mermaid diagram presets powered by obsidianmd/pele.
+- AI, Editor & Spellcheck Fixes: Fixed OpenAI official API Agent 400 errors (automatic reasoning_effort retry), in-place drag-selection & copy inside ![[...]] embeds, inline code pill styling inside live tables, Unicode/Cyrillic Hunspell spellchecking, and font installation status labels plus Code Font presets.

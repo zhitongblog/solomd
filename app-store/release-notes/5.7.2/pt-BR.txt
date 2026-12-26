@@ -1,0 +1,6 @@
+O SoloMD v5.7.2 aprimora o gerenciador de ícones de mapa mental, adiciona teste de conexão OpenAPI e alinha a barra lateral:
+
+• Barra compartilhada de ações: Botões individuais foram substituídos por uma barra única (Esquerda / Direita / Excluir) para o ícone selecionado, preservando a seleção.
+• Confirmação ao excluir ícones: Novo diálogo de confirmação com Enter/Espaço, Escape, retenção de foco Tab e proteção contra IME/alterações externas.
+• Teste de conexão OpenAPI: Novo botão somente leitura em Configurações → Plugins e publicação com cancelamento, proteção de concorrência e ocultação de segredos nas respostas HTTP.
+• Alinhamento da barra lateral: Botão de recolher no Windows/Linux integrado à linha de busca e cabeçalhos alinhados entre Espaço virtual e Pastas.

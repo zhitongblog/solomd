@@ -41,6 +41,12 @@ fn main() {
     // migrated before this fix shipped).
     windows_install_migration::remove_stale_taskbar_pins();
 
+    // Heal stale HKCU file-association DefaultIcon / open-command entries left
+    // behind by retired NSIS/older installs (e.g. pointing to a deleted
+    // %LOCALAPPDATA%\SoloMD\icons\file_icon.ico or legacy SoloMD.exe,0), and
+    // notify Explorer once per new installed version so .md icons refresh.
+    windows_install_migration::repair_stale_file_icon_associations();
+
     // Keep the running process on the same stable Windows identity as the MSI
     // shortcuts. Taskbar pins and icon caches use this identity across upgrades.
     set_windows_app_user_model_id();
@@ -75,7 +81,7 @@ fn main() {
                     .map(|e| {
                         matches!(
                             e.to_ascii_lowercase().as_str(),
-                            "md" | "markdown" | "mdown" | "mkd" | "txt"
+                            "md" | "markdown" | "mdown" | "mkd" | "mdz" | "txt"
                         )
                     })
                     .unwrap_or(false)

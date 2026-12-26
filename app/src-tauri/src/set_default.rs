@@ -129,9 +129,15 @@ mod windows {
         let (st_key, _) = hkcu
             .create_subkey(format!("{}\\SupportedTypes", app_root))
             .map_err(|e| format!("Can't create SupportedTypes: {e}"))?;
-        for ext in &[".md", ".markdown", ".mdown", ".mkd", ".txt"] {
+        for ext in &[".md", ".markdown", ".mdown", ".mkd", ".mdz", ".txt"] {
             st_key.set_value(ext, &"").ok();
         }
+
+        // Dedicated document icon when UserChoice points at Applications\SoloMD.exe
+        let (app_icon_key, _) = hkcu
+            .create_subkey(format!("{}\\DefaultIcon", app_root))
+            .map_err(|e| format!("Can't create Applications DefaultIcon: {e}"))?;
+        app_icon_key.set_value("", &icon_value.as_str()).ok();
 
         // Shell open command
         let (cmd_key, _) = hkcu
@@ -144,35 +150,69 @@ mod windows {
         // 2. Create our own ProgIDs with a dedicated document icon and open
         //    command. Do not point DefaultIcon at SoloMD.exe: Windows will then
         //    render files with the app icon instead of the document icon.
-        register_progid(
-            &hkcu,
-            r"Software\Classes\SoloMD.md",
-            "Markdown Document",
-            &icon_value,
-            &command_value,
-        )?;
-        register_progid(
-            &hkcu,
-            r"Software\Classes\SoloMD.txt",
-            "Plain Text",
-            &icon_value,
-            &command_value,
-        )?;
+        for (prog_id, type_name) in &[
+            (r"Software\Classes\SoloMD.md", "Markdown Document"),
+            (r"Software\Classes\SoloMD.markdown", "Markdown Document"),
+            (r"Software\Classes\SoloMD.mdown", "Markdown Document"),
+            (r"Software\Classes\SoloMD.mkd", "Markdown Document"),
+            (r"Software\Classes\SoloMD.mdz", "MDZip Document"),
+            (r"Software\Classes\SoloMD.txt", "Plain Text"),
+        ] {
+            register_progid(&hkcu, prog_id, type_name, &icon_value, &command_value)?;
+        }
+
+        // If a legacy NSIS "Markdown Document" ProgId still exists in HKCU AND
+        // belongs to SoloMD, refresh both its DefaultIcon and open command so a
+        // locked UserChoice pointing at it stays working without touching
+        // third-party apps that also use the "Markdown Document" ProgId name.
+        if let Ok(md_doc_key) = hkcu.open_subkey_with_flags(
+            r"Software\Classes\Markdown Document",
+            KEY_READ | KEY_WRITE,
+        ) {
+            let existing_icon = md_doc_key
+                .open_subkey("DefaultIcon")
+                .and_then(|k| k.get_value::<String, _>(""))
+                .unwrap_or_default();
+            let existing_cmd = md_doc_key
+                .open_subkey(r"shell\open\command")
+                .and_then(|k| k.get_value::<String, _>(""))
+                .unwrap_or_default();
+            if existing_icon.to_ascii_lowercase().contains("solomd")
+                || existing_cmd.to_ascii_lowercase().contains("solomd")
+            {
+                if let Ok((icon_key, _)) = md_doc_key.create_subkey("DefaultIcon") {
+                    icon_key.set_value("", &icon_value).ok();
+                }
+                if let Ok((cmd_key, _)) = md_doc_key.create_subkey(r"shell\open\command") {
+                    cmd_key.set_value("", &command_value).ok();
+                    let _ = cmd_key.delete_value("command");
+                }
+            }
+        }
 
         // 3. For each extension, attach the ProgId as an OpenWith candidate
         //    AND set it as the default.
-        let extensions = [".md", ".markdown", ".mdown", ".mkd"];
+        let extensions: &[(&str, &str)] = &[
+            (".md", "SoloMD.md"),
+            (".markdown", "SoloMD.markdown"),
+            (".mdown", "SoloMD.mdown"),
+            (".mkd", "SoloMD.mkd"),
+            (".mdz", "SoloMD.mdz"),
+        ];
         let mut ok_count = 0;
-        for ext in &extensions {
+        for (ext, prog_id) in extensions {
             let ext_key_path = format!("Software\\Classes\\{}", ext);
             if let Ok((ext_key, _)) = hkcu.create_subkey(&ext_key_path) {
-                // Set default ProgId
-                ext_key.set_value("", &"SoloMD.md").ok();
+                // Set default ProgId (matching HKLM SoloMD.<ext> from MSI)
+                ext_key.set_value("", prog_id).ok();
                 // Add to OpenWithProgids
                 if let Ok((owp, _)) =
                     hkcu.create_subkey(format!("{}\\OpenWithProgids", ext_key_path))
                 {
-                    owp.set_value("SoloMD.md", &"").ok();
+                    owp.set_value(prog_id, &"").ok();
+                    if *prog_id != "SoloMD.md" && *ext != ".mdz" {
+                        owp.set_value("SoloMD.md", &"").ok();
+                    }
                 }
                 // #429 — Enable Windows Explorer right-click "New -> Markdown Document" for .md
                 if *ext == ".md" {
@@ -189,9 +229,9 @@ mod windows {
             }
         }
 
-        // Also register in HKCU\Software\Classes\.md\OpenWithList which some
+        // Also register in HKCU\Software\Classes\<ext>\OpenWithList which some
         // Windows versions read for the "Open with" menu.
-        for ext in &extensions {
+        for (ext, _) in extensions {
             let path = format!("Software\\Classes\\{}\\OpenWithList", ext);
             if let Ok((owl, _)) = hkcu.create_subkey(&path) {
                 owl.set_value("a", &"SoloMD.exe").ok();
@@ -270,6 +310,10 @@ mod windows {
             .create_subkey(format!("{}\\shell\\open\\command", progid_root))
             .map_err(|e| format!("Can't create ProgId open command: {e}"))?;
         progid_cmd_key.set_value("", &command_value).ok();
+        // Delete the stray value named "command" that older advertised-verb
+        // installers left behind (it breaks double-clicking associated files
+        // with "This action is only valid for products that are currently installed").
+        let _ = progid_cmd_key.delete_value("command");
 
         Ok(())
     }

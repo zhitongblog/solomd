@@ -1,0 +1,6 @@
+Nyheter i SoloMD 5.6.5:
+- Kritiska korrigeringar: åtgärdar ett initieringsfel i Inställningar som kunde blockera Inställningar, Om och Hjälp; rättar Windows MSI-uppdateringsskriptet; döljer Baidu Netdisk-token i synkroniseringsloggar.
+- Global uppgifts-tankekarta: öppna en interaktiv tankekarta direkt från Uppgiftspanelen (Anteckning -> H1–H3 -> Uppgifter -> Deluppgifter) med balanserad/höger layout, zoom/pan, vikning, stöd för osparade flikar och klickhopp.
+- CSP-säkra kodsnuttsskript & CM6-redigerare: skript körs via blob ES-moduler utan unsafe-eval; kodsnuttsdialogen kan dras, storleksändras med sparat läge och använder CodeMirror 6.
+- Serverbaserat namnbyte/flytt på Baidu Netdisk utan att ladda upp oförändrade filer igen.
+- Skriv- och whiteboardputs: AI-omskrivning intill markeringen med IME-stöd; Esc avslutar inline tldraw-redigering; bättre avstånd för tabellverktygsfältet.

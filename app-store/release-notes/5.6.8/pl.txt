@@ -1,0 +1,6 @@
+Nowości w SoloMD 5.6.8:
+- Naprawa zapisu w piaskownicy Mac App Store (#943): Zapisywanie pojedynczych plików w ~/Documents lub ~/Downloads działa niezawodnie dzięki bezpiecznemu zapisowi bezpośredniemu przy odmowie utworzenia pliku tymczasowego.
+- Spójna kolejność folderów w synchronizacji (#916): Usunięto rozbieżności kolejności folderów między urządzeniami po usuwaniu i ponownym tworzeniu w synchronizacji szyfrowanej.
+- Regulacja odstępów między literami i klasyczne czcionki CJK: Nowy suwak odstępów (domyślnie 0.02em; kod i wzory pozostają na 0) oraz dodatkowe zestawy czcionek CJK.
+- Kolor tekstu i uporządkowany pasek formatowania: Wybór koloru tekstu dostosowany do jasnego/ciemnego motywu; Cofnij/Ponów po lewej, indeksy po prawej.
+- Wąskie okna: Kompaktowe menu widoku chroni karty, a treść edytora pozostaje widoczna poniżej 600px.
