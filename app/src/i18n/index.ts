@@ -20,8 +20,9 @@ import { tr } from './tr';
 import { sv } from './sv';
 import { uk } from './uk';
 import { ru } from './ru';
+import { ar } from './ar';
 
-const dicts = { en, zh, ja, ko, de, fr, es, pt, it, pl, nl, tr, sv, uk, ru } as const;
+const dicts = { en, zh, ja, ko, de, fr, es, pt, it, pl, nl, tr, sv, uk, ru, ar } as const;
 type Lang = keyof typeof dicts;
 
 /** The raw dictionaries, for features that search translations (#352 settings
@@ -48,7 +49,7 @@ export function useI18n() {
     // v4.3.5: try active language first, then fall back to English, then to
     // the raw key. Previously missing keys returned the key itself, which
     // made any partially-translated feature look broken in non-en/zh locales.
-    // The English fallback means new strings ship in 14 langs immediately
+    // The English fallback means new strings ship in 16 langs immediately
     // (as English) and the proper translations can land in the next minor.
     let str = lookup(dict.value, parts) ?? lookup(en, parts) ?? key;
     if (params) {
