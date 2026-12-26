@@ -37,6 +37,8 @@ const activeCatId = ref(categories.value[0]?.id ?? 'status');
 
 const managerOpen = ref(false);
 const managerDialogRef = ref<HTMLElement | null>(null);
+const resetDefaultsBtnRef = ref<HTMLButtonElement | null>(null);
+const deleteCategoryBtnRef = ref<HTMLButtonElement | null>(null);
 const deleteIconBtnRef = ref<HTMLButtonElement | null>(null);
 const confirmDialogRef = ref<HTMLElement | null>(null);
 const cancelConfirmBtnRef = ref<HTMLButtonElement | null>(null);
@@ -46,7 +48,64 @@ const newIconInput = ref('');
 const newCatName = ref('');
 const newCatIcon = ref('');
 const selectedIconIdx = ref<number | null>(null);
-const confirmDeleteOpen = ref(false);
+
+type ConfirmAction =
+  | { kind: 'delete-icon'; catId: string; icon: string }
+  | { kind: 'delete-category'; catId: string; label: string; count: number }
+  | { kind: 'reset-defaults' };
+
+const confirmAction = ref<ConfirmAction | null>(null);
+const confirmDeleteOpen = computed(() => confirmAction.value !== null);
+
+const confirmAriaLabel = computed(() => {
+  const action = confirmAction.value;
+  if (!action) return '';
+  if (action.kind === 'reset-defaults') {
+    return props.isZh ? '确认恢复默认图标' : 'Confirm reset defaults';
+  }
+  if (action.kind === 'delete-category') {
+    return props.isZh ? '确认删除分类' : 'Confirm category deletion';
+  }
+  return props.isZh ? '确认删除图标' : 'Confirm icon deletion';
+});
+
+const confirmTitle = computed(() => {
+  const action = confirmAction.value;
+  if (!action) return '';
+  if (action.kind === 'reset-defaults') {
+    return props.isZh ? '确认恢复默认分类与图标？' : 'Reset all categories and icons to defaults?';
+  }
+  if (action.kind === 'delete-category') {
+    return props.isZh
+      ? `确认删除分类「${action.label}」？`
+      : `Delete category "${action.label}"?`;
+  }
+  return props.isZh ? '确认删除该图标？' : 'Delete this icon?';
+});
+
+const confirmDetailText = computed(() => {
+  const action = confirmAction.value;
+  if (!action) return '';
+  if (action.kind === 'reset-defaults') {
+    return props.isZh
+      ? '将覆盖所有自定义分类、图标及排序，恢复为内置默认配置。'
+      : 'All custom categories, icons, and ordering will be replaced with built-in defaults.';
+  }
+  if (action.kind === 'delete-category') {
+    return props.isZh
+      ? `该分类内的 ${action.count} 个图标将一并移除。`
+      : `All ${action.count} icon(s) inside this category will be removed.`;
+  }
+  return '';
+});
+
+const confirmOkLabel = computed(() => {
+  const action = confirmAction.value;
+  if (action?.kind === 'reset-defaults') {
+    return props.isZh ? '确认恢复' : 'Reset';
+  }
+  return props.isZh ? '确认删除' : 'Delete';
+});
 
 const activeCategory = computed(
   () => categories.value.find((c) => c.id === activeCatId.value) ?? categories.value[0],
@@ -62,7 +121,9 @@ const selectedIconValue = computed(() => {
 function syncSelectionToActiveCategory(): void {
   const len = activeCategory.value?.items.length ?? 0;
   selectedIconIdx.value = clampIconSelection(len, selectedIconIdx.value);
-  if (selectedIconIdx.value === null) confirmDeleteOpen.value = false;
+  if (confirmAction.value?.kind === 'delete-icon' && selectedIconIdx.value === null) {
+    confirmAction.value = null;
+  }
 }
 
 function syncFromStorage(): void {
@@ -73,9 +134,19 @@ function syncFromStorage(): void {
     activeCatId.value = loaded[0]?.id ?? 'status';
   }
   syncSelectionToActiveCategory();
-  // #971 — Never keep an open delete confirmation aimed at a shifted/replaced icon.
-  if (confirmDeleteOpen.value && selectedIconValue.value !== prevIcon) {
-    confirmDeleteOpen.value = false;
+  // #971 / #977 — Never keep an open confirmation aimed at a shifted/replaced icon or category.
+  const pending = confirmAction.value;
+  if (pending?.kind === 'delete-icon') {
+    if (selectedIconValue.value !== prevIcon || selectedIconValue.value !== pending.icon || activeCatId.value !== pending.catId) {
+      confirmAction.value = null;
+    }
+  } else if (pending?.kind === 'delete-category') {
+    const target = loaded.find((c) => c.id === pending.catId);
+    const labelChanged =
+      target !== undefined && target.labelZh !== pending.label && target.labelEn !== pending.label;
+    if (!target || loaded.length <= 1 || target.items.length !== pending.count || labelChanged) {
+      confirmAction.value = null;
+    }
   }
 }
 
@@ -105,38 +176,84 @@ function handleMoveSelectedIcon(delta: -1 | 1): void {
   commitCategories(res.categories);
 }
 
-function requestDeleteSelectedIcon(): void {
-  if (!activeCategory.value || selectedIconValue.value === null) return;
-  confirmDeleteOpen.value = true;
+function focusReturnTargetForAction(action: ConfirmAction | null): void {
+  const preferred =
+    action?.kind === 'reset-defaults'
+      ? resetDefaultsBtnRef.value
+      : action?.kind === 'delete-category'
+        ? deleteCategoryBtnRef.value
+        : deleteIconBtnRef.value;
+  if (preferred && preferred.isConnected && !preferred.disabled) {
+    preferred.focus({ preventScroll: true });
+  } else {
+    managerDialogRef.value?.focus({ preventScroll: true });
+  }
+}
+
+function openConfirm(action: ConfirmAction): void {
+  confirmAction.value = action;
   void nextTick(() => {
     confirmDeleteBtnRef.value?.focus({ preventScroll: true });
   });
 }
 
+function requestDeleteSelectedIcon(): void {
+  if (!activeCategory.value || selectedIconValue.value === null) return;
+  openConfirm({
+    kind: 'delete-icon',
+    catId: activeCategory.value.id,
+    icon: selectedIconValue.value,
+  });
+}
+
+function requestDeleteActiveCategory(): void {
+  const cat = activeCategory.value;
+  if (!cat || categories.value.length <= 1) return;
+  openConfirm({
+    kind: 'delete-category',
+    catId: cat.id,
+    label: props.isZh ? cat.labelZh : cat.labelEn,
+    count: cat.items.length,
+  });
+}
+
+function requestResetDefaults(): void {
+  openConfirm({ kind: 'reset-defaults' });
+}
+
 function cancelDeleteSelectedIcon(): void {
-  confirmDeleteOpen.value = false;
+  const prev = confirmAction.value;
+  confirmAction.value = null;
   void nextTick(() => {
-    if (deleteIconBtnRef.value && !deleteIconBtnRef.value.disabled) {
-      deleteIconBtnRef.value.focus({ preventScroll: true });
-    } else {
-      managerDialogRef.value?.focus({ preventScroll: true });
-    }
+    focusReturnTargetForAction(prev);
   });
 }
 
 function confirmDeleteSelectedIcon(): void {
-  const cat = activeCategory.value;
-  const idx = selectedIconIdx.value;
-  confirmDeleteOpen.value = false;
-  if (!cat || idx === null || idx < 0 || idx >= cat.items.length) return;
-  const next = removeIconFromCategory(categories.value, cat.id, idx);
-  commitCategories(next);
-  void nextTick(() => {
-    if (deleteIconBtnRef.value && !deleteIconBtnRef.value.disabled) {
-      deleteIconBtnRef.value.focus({ preventScroll: true });
-    } else {
-      managerDialogRef.value?.focus({ preventScroll: true });
+  const action = confirmAction.value;
+  confirmAction.value = null;
+  if (!action) return;
+
+  if (action.kind === 'delete-icon') {
+    const cat = activeCategory.value;
+    const idx = selectedIconIdx.value;
+    if (cat && cat.id === action.catId && idx !== null && idx >= 0 && idx < cat.items.length && cat.items[idx] === action.icon) {
+      commitCategories(removeIconFromCategory(categories.value, cat.id, idx));
     }
+  } else if (action.kind === 'delete-category') {
+    if (categories.value.length > 1 && categories.value.some((c) => c.id === action.catId)) {
+      selectedIconIdx.value = null;
+      commitCategories(removeEmojiCategory(categories.value, action.catId));
+    }
+  } else if (action.kind === 'reset-defaults') {
+    selectedIconIdx.value = null;
+    const defaults = resetMindmapEmojiCategories();
+    categories.value = defaults;
+    activeCatId.value = defaults[0]?.id ?? 'status';
+  }
+
+  void nextTick(() => {
+    focusReturnTargetForAction(action);
   });
 }
 
@@ -153,18 +270,11 @@ function handleAddCategory(): void {
 }
 
 function handleDeleteActiveCategory(): void {
-  if (!activeCategory.value || categories.value.length <= 1) return;
-  confirmDeleteOpen.value = false;
-  selectedIconIdx.value = null;
-  commitCategories(removeEmojiCategory(categories.value, activeCategory.value.id));
+  requestDeleteActiveCategory();
 }
 
 function handleResetDefaults(): void {
-  confirmDeleteOpen.value = false;
-  selectedIconIdx.value = null;
-  const defaults = resetMindmapEmojiCategories();
-  categories.value = defaults;
-  activeCatId.value = defaults[0]?.id ?? 'status';
+  requestResetDefaults();
 }
 
 function onCatNameEnter(e: KeyboardEvent): void {
@@ -200,7 +310,7 @@ function onManagerKeydown(e: KeyboardEvent): void {
       }
       return;
     }
-    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space' || e.code === 'NumpadEnter') {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
@@ -216,8 +326,7 @@ function onManagerKeydown(e: KeyboardEvent): void {
         target &&
         target !== document.body &&
         target !== managerDialogRef.value &&
-        confirmDialogRef.value &&
-        !confirmDialogRef.value.contains(target)
+        (!confirmDialogRef.value || !confirmDialogRef.value.contains(target))
       ) {
         return;
       }
@@ -243,20 +352,20 @@ function onManagerKeydown(e: KeyboardEvent): void {
 }
 
 watch(activeCatId, () => {
-  confirmDeleteOpen.value = false;
+  confirmAction.value = null;
   selectedIconIdx.value = (activeCategory.value?.items.length ?? 0) > 0 ? 0 : null;
 });
 
 watch(managerOpen, (isOpen) => {
   if (isOpen) {
-    confirmDeleteOpen.value = false;
+    confirmAction.value = null;
     selectedIconIdx.value = (activeCategory.value?.items.length ?? 0) > 0 ? 0 : null;
     prevFocusedBeforeManager = document.activeElement as HTMLElement | null;
     void nextTick(() => {
       managerDialogRef.value?.focus({ preventScroll: true });
     });
   } else {
-    confirmDeleteOpen.value = false;
+    confirmAction.value = null;
     if (prevFocusedBeforeManager) {
       const el = prevFocusedBeforeManager;
       prevFocusedBeforeManager = null;
@@ -377,8 +486,10 @@ onBeforeUnmount(() => {
             <strong>{{ isZh ? '图标管理（自定义分类与图标）' : 'Manage Custom Emoji Icons & Categories' }}</strong>
             <div class="mm-emgr__head-actions">
               <button
+                ref="resetDefaultsBtnRef"
                 type="button"
                 class="mm-emgr__btn"
+                data-emgr-action="reset-defaults"
                 :title="isZh ? '恢复为内置默认分类与图标' : 'Reset to default categories and icons'"
                 @click="handleResetDefaults"
               >
@@ -401,8 +512,10 @@ onBeforeUnmount(() => {
               <div class="mm-emgr__sec-head">
                 <span class="mm-emgr__label">{{ isZh ? '图标分类' : 'Categories' }}</span>
                 <button
+                  ref="deleteCategoryBtnRef"
                   type="button"
                   class="mm-emgr__btn mm-emgr__btn--danger"
+                  data-emgr-action="delete-category"
                   :disabled="categories.length <= 1"
                   @click="handleDeleteActiveCategory"
                 >
@@ -548,23 +661,24 @@ onBeforeUnmount(() => {
             </button>
           </footer>
 
-          <!-- #971 Secondary delete confirmation modal (Enter/Space confirms, Escape cancels) -->
+          <!-- #971 / #977 Secondary confirmation modal (Enter/Space confirms, Escape cancels) -->
           <div
-            v-if="confirmDeleteOpen && selectedIconValue !== null"
+            v-if="confirmDeleteOpen && confirmAction"
             class="mm-emgr__confirm-mask"
             role="alertdialog"
             aria-modal="true"
-            :aria-label="isZh ? '确认删除图标' : 'Confirm icon deletion'"
+            :aria-label="confirmAriaLabel"
             @mousedown.stop
           >
             <div ref="confirmDialogRef" class="mm-emgr__confirm">
               <div class="mm-emgr__confirm-title">
-                {{ isZh ? '确认删除该图标？' : 'Delete this icon?' }}
+                {{ confirmTitle }}
               </div>
               <div class="mm-emgr__confirm-body">
-                <span class="mm-emgr__confirm-ico">{{ selectedIconValue }}</span>
+                <span v-if="confirmAction.kind === 'delete-icon'" class="mm-emgr__confirm-ico">{{ confirmAction.icon }}</span>
+                <span v-else-if="confirmDetailText" class="mm-emgr__confirm-detail">{{ confirmDetailText }}</span>
                 <span class="mm-emgr__confirm-hint">
-                  {{ isZh ? '按 Enter 或 空格 确认删除，按 Esc 取消' : 'Press Enter or Space to confirm, Esc to cancel' }}
+                  {{ isZh ? '按 Enter 或 空格 确认，按 Esc 取消' : 'Press Enter or Space to confirm, Esc to cancel' }}
                 </span>
               </div>
               <div class="mm-emgr__confirm-actions">
@@ -584,7 +698,7 @@ onBeforeUnmount(() => {
                   data-emgr-confirm="ok"
                   @click="confirmDeleteSelectedIcon"
                 >
-                  {{ isZh ? '确认删除' : 'Delete' }}
+                  {{ confirmOkLabel }}
                 </button>
               </div>
             </div>
@@ -1019,8 +1133,15 @@ onBeforeUnmount(() => {
 }
 .mm-emgr__confirm-body {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+.mm-emgr__confirm-detail {
+  width: 100%;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.45;
 }
 .mm-emgr__confirm-ico {
   font-size: 28px;

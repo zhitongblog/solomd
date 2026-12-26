@@ -23,6 +23,195 @@ export function escapePlainHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function escapePlainAttr(s: string): string {
+  return escapePlainHtml(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function isSafeTableLinkUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  // Strip control characters and whitespace tricks before inspecting scheme
+  const compact = trimmed.replace(/[\u0000-\u0020]+/g, '');
+  if (/^(?:https?:|mailto:|#)/i.test(compact)) return true;
+  if (/^(?:\/|\.\.?\/)/.test(compact)) return !compact.startsWith('//');
+  // Allow relative paths without a scheme (no ':' before first '/', '?', or '#')
+  const firstDelim = compact.search(/[/?#]/);
+  const head = firstDelim >= 0 ? compact.slice(0, firstDelim) : compact;
+  return !head.includes(':');
+}
+
+const TABLE_CELL_UNSUPPORTED_RE = /!\[|\$|\\\(|\\\[|<[a-zA-Z/!]|\]\[/;
+const TABLE_CELL_ESCAPED_PUNCT_RE = /\\[*_~=`[\]()\\]/;
+const TABLE_CELL_RAW_MARK_RE = /\*\*|__|~~|==|\*/;
+const TABLE_CELL_INLINE_TOKEN_RE =
+  /(\*\*)([^\n*]+?)\1|(\b__)([^\n_]+?)__\b|(~~)([^\n~]+?)\5|(==)([^\n=]+?)\7|(\*)([^\n*]+?)\9/g;
+
+/**
+ * #978 — Render inline Markdown inside a table cell with visible muted markers
+ * (matching `alwaysShowMarkers` outside the table) so entering a cell to edit
+ * does not shift/jump the layout. Returns `null` when the cell contains no
+ * supported inline syntax or contains rich/ambiguous syntax (images, math, raw
+ * HTML, ref-links, escapes, link titles, nested/overlapping markers) that must
+ * keep `renderMarkdown`'s full HTML output untouched.
+ */
+export function formatTableCellWithMarkers(raw: string): string | null {
+  if (!raw || raw.includes('\u0000') || TABLE_CELL_ESCAPED_PUNCT_RE.test(raw)) return null;
+
+  const placeholders: string[] = [];
+  const stash = (html: string): string => {
+    const idx = placeholders.length;
+    placeholders.push(html);
+    return `\u0000PH${idx}\u0000`;
+  };
+
+  let matched = false;
+  // 1. Protect code spans first so `<tag>` or `$x$` inside backticks still show markers.
+  let work = raw.replace(/(`+)([^`\n]+?)\1/g, (_m, ticks: string, inner: string) => {
+    matched = true;
+    const t = escapePlainHtml(ticks);
+    return stash(
+      `<span class="plain-md-marker">${t}</span><code>${escapePlainHtml(inner)}</code><span class="plain-md-marker">${t}</span>`,
+    );
+  });
+
+  // Skip rich/unsupported cells outside code spans so math, images, HTML & ref-links stay exact.
+  if (TABLE_CELL_UNSUPPORTED_RE.test(work)) return null;
+
+  // 2. Protect links and wikilinks so URLs are never mangled by emphasis regexes.
+  //    Bail out on optional link titles / spaces or nested parens inside `(...)`
+  //    so `renderMarkdown`'s CommonMark parser stays authoritative.
+  let ambiguousLink = false;
+  work = work.replace(/\[\[([^\]\n]+)\]\]/g, (_m, target: string) => {
+    matched = true;
+    const safe = escapePlainAttr(target);
+    return stash(
+      `<span class="plain-md-marker">[[</span><a class="md-wikilink" data-wikilink="${safe}">${escapePlainHtml(target)}</a><span class="plain-md-marker">]]</span>`,
+    );
+  });
+  work = work.replace(/\[([^\]\n]+)\]\(([^)\n]+)\)/g, (full, label: string, url: string) => {
+    // Reject optional link titles (`"..."` / `'...'`), internal whitespace, or nested `(`.
+    if (/\s|\(/.test(url.trim())) {
+      ambiguousLink = true;
+      return full;
+    }
+    if (!isSafeTableLinkUrl(url)) return full;
+    // Also skip nested formatted link labels (`[**bold**](url)`) so output matches GFM.
+    if (TABLE_CELL_RAW_MARK_RE.test(label) || label.includes('\u0000')) {
+      ambiguousLink = true;
+      return full;
+    }
+    matched = true;
+    const safeUrlAttr = escapePlainAttr(url.trim());
+    const safeUrlText = escapePlainHtml(url);
+    return stash(
+      `<span class="plain-md-marker">[</span><a href="${safeUrlAttr}">${escapePlainHtml(label)}</a><span class="plain-md-marker">](</span><span class="plain-md-url">${safeUrlText}</span><span class="plain-md-marker">)</span>`,
+    );
+  });
+  if (ambiguousLink) return null;
+
+  // 3. Bail out on triple-star/underscore runs (`***x***`, `___x___`) and
+  //    tokenize non-overlapping inline markers in a single left-to-right pass
+  //    so HTML tags can never be misnested (`~~a *b~~ c*`).
+  if (/\*{3,}|_{3,}/.test(work)) return null;
+
+  const escaped = escapePlainHtml(work);
+  let cursor = 0;
+  let out = '';
+  let overlapping = false;
+  TABLE_CELL_INLINE_TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = TABLE_CELL_INLINE_TOKEN_RE.exec(escaped)) !== null) {
+    const start = match.index;
+    const between = escaped.slice(cursor, start);
+    if (TABLE_CELL_RAW_MARK_RE.test(between)) {
+      overlapping = true;
+      break;
+    }
+    let marker = '';
+    let tag = '';
+    let inner = '';
+    if (match[1]) {
+      marker = '**';
+      tag = 'strong';
+      inner = match[2];
+    } else if (match[3]) {
+      // Guard intraword `__` (`foo__bar__baz`, `__init__` inside identifiers)
+      const prevCh = start > 0 ? escaped[start - 1] : '';
+      const nextIdx = start + match[0].length;
+      const nextCh = nextIdx < escaped.length ? escaped[nextIdx] : '';
+      if (/[A-Za-z0-9_]/.test(prevCh) || /[A-Za-z0-9_]/.test(nextCh)) {
+        out += escaped.slice(cursor, nextIdx);
+        cursor = nextIdx;
+        continue;
+      }
+      marker = '__';
+      tag = 'strong';
+      inner = match[4];
+    } else if (match[5]) {
+      marker = '~~';
+      tag = 'del';
+      inner = match[6];
+    } else if (match[7]) {
+      marker = '==';
+      tag = 'mark';
+      inner = match[8];
+    } else if (match[9]) {
+      marker = '*';
+      tag = 'em';
+      inner = match[10];
+    }
+    if (TABLE_CELL_RAW_MARK_RE.test(inner)) {
+      overlapping = true;
+      break;
+    }
+    matched = true;
+    out += between;
+    out += `<span class="plain-md-marker">${marker}</span><${tag}>${inner}</${tag}><span class="plain-md-marker">${marker}</span>`;
+    cursor = start + match[0].length;
+  }
+  if (overlapping) return null;
+  const tail = escaped.slice(cursor);
+  // Any unmatched leftover emphasis delimiter indicates nested/overlapping syntax — keep renderMarkdown output.
+  if (TABLE_CELL_RAW_MARK_RE.test(tail)) return null;
+  out += tail;
+
+  if (!matched) return null;
+  return out.replace(/\u0000PH(\d+)\u0000/g, (_m, idx) => placeholders[Number(idx)] ?? '');
+}
+
+/**
+ * #978 — Apply muted inline Markdown markers to rendered table cells inside `root`
+ * using the parsed table model so cell content matches the editing state in
+ * non-WYSIWYG "always show markers" mode.
+ */
+export function applyTableCellMarkers(
+  root: ParentNode,
+  model: { header: string[]; rows: string[][] } | null,
+): void {
+  if (!model) return;
+  const table = root.querySelector('table');
+  if (!table) return;
+  const headRow = table.querySelector('thead > tr');
+  if (headRow) {
+    const ths = Array.from(headRow.children).filter((el) => el.tagName === 'TH');
+    for (let c = 0; c < Math.min(ths.length, model.header.length); c++) {
+      const html = formatTableCellWithMarkers(model.header[c] ?? '');
+      if (html !== null) ths[c].innerHTML = html;
+    }
+  }
+  const tbody = table.querySelector('tbody');
+  if (!tbody) return;
+  const trs = Array.from(tbody.children).filter((el) => el.tagName === 'TR');
+  for (let r = 0; r < Math.min(trs.length, model.rows.length); r++) {
+    const tds = Array.from(trs[r].children).filter((el) => el.tagName === 'TD');
+    const rowCells = model.rows[r] ?? [];
+    for (let c = 0; c < Math.min(tds.length, rowCells.length); c++) {
+      const html = formatTableCellWithMarkers(rowCells[c] ?? '');
+      if (html !== null) tds[c].innerHTML = html;
+    }
+  }
+}
+
 export function formatPlainInlineWithMarkers(raw: string, decorateUrl = false): string {
   const codeSpans: string[] = [];
   const withCodePlaceholders = raw.replace(/(`+)([^`\n]+?)\1/g, (_m, ticks: string, inner: string) => {

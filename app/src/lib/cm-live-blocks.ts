@@ -32,6 +32,7 @@ import {
   openChartContextMenu,
   openDiagramSourceDialog,
 } from './diagram-actions';
+import { applyTableCellMarkers } from './plain-markers';
 import { frozenFieldDuringComposition, isImeSafeFlushTransaction } from './cm-ime-guard';
 import { applySearchMarksIn, clearSearchMarksIn, findPreviewHitsInText } from './preview-search-hits';
 import {
@@ -2071,6 +2072,7 @@ class TableWidget extends WidgetType {
   private readonly from: number;
   private readonly to: number;
   private readonly hideSourceBtn: boolean;
+  private readonly showMarkers: boolean;
 
   constructor(
     source: string,
@@ -2080,6 +2082,7 @@ class TableWidget extends WidgetType {
     from: number = -1,
     to: number = -1,
     hideSourceBtn: boolean = false,
+    showMarkers: boolean = false,
   ) {
     super();
     this.source = source;
@@ -2089,6 +2092,7 @@ class TableWidget extends WidgetType {
     this.from = from;
     this.to = to;
     this.hideSourceBtn = hideSourceBtn;
+    this.showMarkers = showMarkers;
   }
 
   private get heightKey(): string {
@@ -2111,6 +2115,7 @@ class TableWidget extends WidgetType {
       other.from === this.from &&
       other.to === this.to &&
       other.hideSourceBtn === this.hideSourceBtn &&
+      other.showMarkers === this.showMarkers &&
       other.deps === this.deps
     );
   }
@@ -2144,6 +2149,9 @@ class TableWidget extends WidgetType {
     // <pre><code> block when sliced out of its parent list context.
     const rawHtml = renderMarkdown(dedentTableSource(this.source));
     wrap.innerHTML = rewriteImageUrls(rawHtml, this.imageRoot, this.filePath, { useRemoteCache: true });
+    if (this.showMarkers) {
+      applyTableCellMarkers(wrap, parseTable(extractListTablePrefix(this.source).cleanSource));
+    }
     installSvgImageFallbacks(wrap);
     trackImageHeights(wrap);
     const cellEditor = this.createCellEditor(wrap, view);
@@ -4160,6 +4168,12 @@ interface BlockOptions {
    */
   pureWysiwyg?: () => boolean;
   /**
+   * #978 — When `alwaysShowMarkers` is on (and not Pure WYSIWYG), show muted
+   * inline Markdown markers inside rendered table cells so formatting stays
+   * consistent with text outside tables and reduces jump on cell edit.
+   */
+  showMarkers?: () => boolean;
+  /**
    * #889 — Clicking a rendered chart opens the zoom overlay. Off by default;
    * the right-click menu always offers zoom / copy / edit.
    */
@@ -4173,6 +4187,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
         const cursorLineEnd = state.doc.lineAt(sel.to).number;
         const keepSource = opts.keepSource?.() === true;
         const pureWysiwyg = !keepSource && opts.pureWysiwyg?.() === true;
+        const showTableMarkers = !pureWysiwyg && opts.showMarkers?.() === true;
 
         // Single pass over the whole doc — for each line, decide:
         //   * is it a standalone image line we should replace? (1 line)
@@ -4917,6 +4932,7 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                         blockFrom,
                         blockTo,
                         pureWysiwyg,
+                        showTableMarkers,
                       ),
                       block: true,
                     }),
@@ -5661,6 +5677,14 @@ export const liveBlocksTheme = EditorView.theme({
     background: 'transparent',
     padding: '0',
     color: 'inherit',
+  },
+  '.cm-live-block--table .plain-md-marker': {
+    color: 'var(--text-faint, #888)',
+    fontWeight: '500',
+    whiteSpace: 'pre',
+  },
+  '.cm-live-block--table .plain-md-url': {
+    color: 'var(--md-url, var(--accent-text))',
   },
   '.cm-live-block--table .cm-live-table__cell--editing': {
     outline: '2px solid var(--accent)',

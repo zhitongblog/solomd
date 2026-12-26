@@ -3127,6 +3127,24 @@ function onWindowKey(e: KeyboardEvent) {
     if (editing.value) editing.value = null;
   }
 }
+const sectionEl = ref<HTMLElement | null>(null);
+const sectionStuck = ref(false);
+let scrollHostEl: HTMLElement | null = null;
+
+function updateSectionStuck() {
+  if (!props.embedded || !scrollHostEl || !sectionEl.value) {
+    sectionStuck.value = false;
+    return;
+  }
+  if (scrollHostEl.scrollTop <= 0) {
+    sectionStuck.value = false;
+    return;
+  }
+  const hostRect = scrollHostEl.getBoundingClientRect();
+  const secRect = sectionEl.value.getBoundingClientRect();
+  sectionStuck.value = secRect.top <= hostRect.top + 1;
+}
+
 onMounted(() => {
   window.addEventListener('click', onWindowClick);
   window.addEventListener('mousedown', onWindowPointerDown, true);
@@ -3136,12 +3154,20 @@ onMounted(() => {
   window.addEventListener('keydown', onWindowKey);
   window.addEventListener('solomd:android-storage-resume', onAndroidStorageResume);
   document.addEventListener('visibilitychange', onAndroidStorageResume);
+  if (props.embedded) {
+    scrollHostEl = treeEl.value?.closest('.sb__scroll') as HTMLElement | null;
+    if (scrollHostEl) {
+      scrollHostEl.addEventListener('scroll', updateSectionStuck, { passive: true });
+      updateSectionStuck();
+    }
+  }
   void checkAndroidAllFilesAccess(false);
 });
 watch(
   () => workspace.currentFolder,
   () => {
     void checkAndroidAllFilesAccess(false);
+    void nextTick(updateSectionStuck);
   },
 );
 onBeforeUnmount(() => {
@@ -3154,6 +3180,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKey);
   window.removeEventListener('solomd:android-storage-resume', onAndroidStorageResume);
   document.removeEventListener('visibilitychange', onAndroidStorageResume);
+  if (scrollHostEl) {
+    scrollHostEl.removeEventListener('scroll', updateSectionStuck);
+    scrollHostEl = null;
+  }
   // A tree unmounted mid-drag (workspace switch, sidebar hidden) must not
   // leave the ghost, the cursor override or the window listeners behind.
   if (pointerStart || dragActive) teardownDrag();
@@ -3182,10 +3212,12 @@ onBeforeUnmount(() => {
            "vault root" drop target and right-click target, as the old root
            pill was. -->
       <div
+        ref="sectionEl"
         class="ftree__section"
         :class="{
           'ftree__section--active': switcherOpen || sortOpen || filterOpen,
           'ftree__section--drop': dropTarget === root.path,
+          'ftree__section--stuck': props.embedded && sectionStuck,
         }"
         @contextmenu.prevent.stop="openCtx($event, root)"
       >
@@ -4106,9 +4138,46 @@ export const FileTreeNode = defineComponent({
   display: flex;
   flex-direction: column;
 }
+/* #941 — Keep the embedded Folders header & action buttons pinned at the top
+   of `.sb__scroll` with an opaque sidebar background so users never have to
+   scroll back up in long folder trees, without floating chrome over notes. */
 .ftree--embedded .ftree__section {
   position: sticky;
+  top: 0;
   left: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  height: calc(28px + var(--sp-1));
+  margin: 0 0 2px;
+  padding: var(--sp-1) calc(var(--sp-2) + 2px) 0 var(--sp-2);
+  border-radius: 0;
+  background: var(--bg-sidebar);
+  box-shadow: inset 0 -1px 0 transparent;
+  transition: box-shadow var(--dur-fast) var(--ease-out);
+}
+.ftree--embedded .ftree__section.ftree__section--stuck {
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.ftree--embedded .ftree__section.ftree__section--drop,
+.ftree--embedded .ftree__section.ftree__section--stuck.ftree__section--drop {
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-sidebar);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  border-radius: var(--r-sm);
+}
+.ftree__section--stuck .ftree__tool {
+  opacity: 0.82;
+}
+.ftree__section--stuck:hover .ftree__tool,
+.ftree__section--stuck:focus-within .ftree__tool,
+.ftree__section--stuck.ftree__section--active .ftree__tool,
+.ftree__section--stuck .ftree__tool--on,
+.ftree__section--stuck .ftree__tool--open {
+  opacity: 1;
+}
+@media (hover: none) {
+  .ftree__section--stuck .ftree__tool {
+    opacity: 1;
+  }
 }
 .ftree--embedded .ftree__list {
   flex: 1 0 auto;

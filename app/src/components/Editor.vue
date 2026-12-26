@@ -38,7 +38,7 @@ import { computeAutoCloseFence, filterFenceLanguages, isInsideFenceBefore, match
 import { vim, Vim, getCM } from '@replit/codemirror-vim';
 import { cmThemeFor, mermaidThemeFor, activeLineExtension } from '../lib/themes';
 import { registerPlainSelectionGetter } from '../lib/plain-selection';
-import { renderPlainVisibleMarkers, renderPlainMirror } from '../lib/plain-markers';
+import { applyTableCellMarkers, renderPlainVisibleMarkers, renderPlainMirror } from '../lib/plain-markers';
 import {
   parseClosedCodeFence,
   rebuildCodeFenceBody,
@@ -1354,7 +1354,20 @@ async function processPlainLiveRenderedBlocks(onlyBlockIndex?: number) {
     // new `<table>` DOM is immediately re-bound (and the previous handle's
     // listeners are torn down via `destroy()` instead of stacking!).
     const bindKey = `${block.start}:${textEnd}:d${renderDepsVersion.value}:${block.text}`;
-    if (renderEl.dataset.tableBoundKey === bindKey) continue;
+    const wantMarkers = settings.alwaysShowMarkers ? '1' : '0';
+    const hasMarkers = renderEl.dataset.tableMarkersApplied === '1' ? '1' : '0';
+    if (renderEl.dataset.tableBoundKey === bindKey && hasMarkers === wantMarkers) continue;
+    // Never tear down or mutate an actively edited table cell mid-edit.
+    if (renderEl.querySelector('.cm-live-table__cell--editing')) continue;
+    if (settings.alwaysShowMarkers) {
+      applyTableCellMarkers(renderEl, parseTable(block.text));
+      renderEl.dataset.tableMarkersApplied = '1';
+    } else if (renderEl.dataset.tableMarkersApplied === '1') {
+      // Restore cached pure renderMarkdown HTML when alwaysShowMarkers toggles true -> false
+      // because Vue's v-html patch skips rewriting identical block.html strings.
+      renderEl.innerHTML = block.html;
+      delete renderEl.dataset.tableMarkersApplied;
+    }
     plainTableHandles.get(renderEl)?.destroy();
     plainTableHandles.delete(renderEl);
     renderEl.dataset.tableBoundKey = bindKey;
@@ -5858,6 +5871,7 @@ function richExtensionsFor(tab: Tab) {
           // and fold their source code.
           keepSource: () => !settings.collapseBlockSource,
           pureWysiwyg: () => settings.hideActiveLineMarkers && !settings.alwaysShowMarkers,
+          showMarkers: () => settings.alwaysShowMarkers,
           chartClickToZoom: () => settings.chartClickToZoom,
           getBoardStrings: () => ({
             loading: t('whiteboard.loading'),
@@ -8122,6 +8136,7 @@ watch(
   [() => settings.alwaysShowMarkers, () => settings.hideActiveLineMarkers],
   () => {
     view?.dispatch({ effects: richCompartment.reconfigure(richExtensionsFor(props.tab)) });
+    void processPlainLiveRenderedBlocks();
   },
 );
 

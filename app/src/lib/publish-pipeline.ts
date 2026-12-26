@@ -15,7 +15,16 @@
  *   5. Optional Frontmatter write-back of published post ID / URL / timestamp
  */
 
+import { writeText as writeClipboardTextPlugin } from '@tauri-apps/plugin-clipboard-manager';
 import { renderMarkdown } from './markdown';
+import {
+  createPublishLogSession,
+  extractRedactedErrorSnippet,
+  inferPublishConfigHint,
+  redactPublishText,
+  redactPublishUrl,
+  type PublishLogEntry,
+} from './publish-diagnostics';
 import {
   pluginHttpRequest,
   readPluginAssetBase64,
@@ -62,6 +71,32 @@ export interface PublishResult {
   postId?: string;
   url?: string;
   steps?: UnzooStepOutcome[];
+  /** True when the run was aborted by the user (suppresses config-error hints). */
+  cancelled?: boolean;
+  /** Redacted per-step diagnostic timeline for this publish run. */
+  logs?: PublishLogEntry[];
+  /** Ready-to-copy redacted plain-text diagnostic report. */
+  diagnosticReport?: string;
+  /** Optional troubleshooting hint when failure looks config/auth-related. */
+  configHint?: string;
+}
+
+async function copyTextWithFallback(text: string): Promise<boolean> {
+  try {
+    await writeClipboardTextPlugin(text);
+    return true;
+  } catch {
+    /* fall back to web clipboard */
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* ignore */
+    }
+  }
+  return false;
 }
 
 export interface ParsedNotePublishMeta {
@@ -471,150 +506,305 @@ export async function executePublish(options: {
   onProgress?: (percent: number, message: string) => void;
   onToast?: (message: string) => void;
   signal?: AbortSignal;
+  locale?: string;
 }): Promise<PublishResult> {
-  const { plugin, publisher, payload, unzooStatus, onProgress, onToast, signal } = options;
-
-  // Channel A: OpenAPI / standard protocol plugin executed in isolated Worker sandbox.
-  if (publisher.transport === 'openapi') {
-    const entry = publisher.entry || 'main.js';
-    onProgress?.(10, `Loading ${plugin.manifest.name}…`);
-    const scriptSource = await readPluginEntry(plugin.manifest.id, entry);
-    const allowedAssetPaths = new Set(payload.assets.map((a) => a.localPath));
-    if (payload.coverImagePath) allowedAssetPaths.add(payload.coverImagePath);
-
-    const raw = (await runSandboxedAsyncPlugin(scriptSource, {
-      pluginId: plugin.manifest.id,
-      capabilities: plugin.manifest.capabilities,
-      config: plugin.configValues,
-      payload,
-      allowedAssetPaths,
-      signal,
-      rpc: {
-        httpRequest: (req) =>
-          pluginHttpRequest({
-            ...req,
-            pluginId: plugin.manifest.id,
-          }),
-        readAssetBase64: (localPath) => readPluginAssetBase64(localPath),
-        onProgress,
-        onToast,
-      },
-    })) as Record<string, unknown> | null;
-
-    const ok = raw ? raw.success !== false : true;
-    const status =
-      raw && typeof raw.status === 'string'
-        ? (raw.status as PublishResult['status'])
-        : payload.publishMode === 'publish'
-          ? 'published'
-          : 'draft_ready';
-    return {
-      success: ok,
-      channel: 'openapi',
-      status: ok ? status : 'failed',
-      message:
-        (raw && typeof raw.message === 'string' && raw.message) ||
-        (ok ? `Published to ${publisher.name}` : `Failed to publish to ${publisher.name}`),
-      postId: raw && typeof raw.postId === 'string' ? raw.postId : undefined,
-      url: raw && typeof raw.url === 'string' ? raw.url : undefined,
-    };
-  }
-
-  // Channel B1 / B2: Unzoo Browser required.
-  const unzooConnected = Boolean(unzooStatus?.connected);
-  if (!unzooConnected) {
-    // Channel C: Graceful fallback when Unzoo is not installed or not running.
-    const textToCopy =
-      publisher.contentFormat === 'plainText'
-        ? `${payload.title}\n\n${payload.plainText}`
-        : publisher.contentFormat === 'html'
-          ? payload.html
-          : `# ${payload.title}\n\n${payload.markdown}`;
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      try {
-        await navigator.clipboard.writeText(textToCopy);
-      } catch {
-        /* ignore clipboard errors in headless environments */
-      }
-    }
-    return {
-      success: true,
-      channel: 'fallback',
-      status: 'fallback_copied',
-      message:
-        'Unzoo Browser is not connected. Content has been copied to your clipboard — open the target publish page or launch Unzoo for full auto-fill & image upload.',
-      url: publisher.publishUrl,
-    };
-  }
-
-  // Mode B1: Delegate directly to an installed native Unzoo plugin if present & allowed.
-  if (publisher.transport === 'unzoo-plugin' && publisher.unzooPluginId) {
-    const allowedUnzoo = plugin.manifest.permissions.allowedUnzooPlugins ?? [];
-    if (!allowedUnzoo.includes(publisher.unzooPluginId)) {
-      throw new Error(
-        `Capability denied: Unzoo plugin '${publisher.unzooPluginId}' is not declared in allowedUnzooPlugins`,
-      );
-    }
-    const installedInUnzoo = unzooStatus?.plugins.some(
-      (p) => p.id === publisher.unzooPluginId && p.enabled,
-    );
-    if (installedInUnzoo) {
-      onProgress?.(25, `Delegating to Unzoo plugin "${publisher.unzooPluginId}"…`);
-      const res = await runUnzooPlugin(plugin.manifest.id, publisher.unzooPluginId, {
-        title: payload.title,
-        content: payload.plainText || payload.markdown,
-        markdown: payload.markdown,
-        html: payload.html,
-        images: payload.assets.map((a) => a.localPath).join('\n'),
-        custom_tags: payload.tags.join(','),
-        publish_mode: payload.publishMode === 'publish' ? '立即发布' : '存为草稿',
-        profile_path: payload.unzooProfilePath || '',
-      });
-      return {
-        success: res.success,
-        channel: 'unzoo-plugin',
-        status: res.status,
-        message: res.message,
-        url: res.url ?? publisher.publishUrl,
-        steps: res.steps,
-      };
-    }
-    // Seamless fallback to Mode B2 if the plugin ships a declarative `flowEntry`.
-    if (!publisher.flowEntry) {
-      throw new Error(
-        `Unzoo plugin "${publisher.unzooPluginId}" is not installed in Unzoo Browser`,
-      );
-    }
-  }
-
-  // Mode B2: Execute declarative `*.flow.json` over Unzoo REST API.
-  const flowEntry = publisher.flowEntry;
-  if (!flowEntry) {
-    throw new Error(`Publisher "${publisher.id}" is missing flowEntry`);
-  }
-  onProgress?.(20, `Running ${publisher.name} flow in Unzoo Browser…`);
-  const flowRaw = await readPluginEntry(plugin.manifest.id, flowEntry);
-  const flowJson = JSON.parse(flowRaw) as Record<string, unknown>;
-  const res = await runUnzooFlow(plugin.manifest.id, flowJson, {
-    title: payload.title,
-    summary: payload.summary,
-    markdown: payload.markdown,
-    html: payload.html,
-    plainText: payload.plainText,
-    tags: payload.tags,
-    images: payload.assets.map((a) => a.localPath),
-    coverImage: payload.coverImagePath ?? null,
-    publishMode: payload.publishMode,
-    profilePath: payload.unzooProfilePath ?? null,
-    extra: plugin.configValues,
+  const { plugin, publisher, payload, unzooStatus, onProgress, onToast, signal, locale } = options;
+  const log = createPublishLogSession({
+    pluginId: plugin.manifest.id,
+    pluginVersion: plugin.manifest.version,
+    publisherId: publisher.id,
+    publisherName: publisher.name,
+    transport: publisher.transport,
+    mode: payload.publishMode,
+    assetCount: payload.assets.length,
+    existingPostId: payload.existingPostId,
   });
 
-  return {
-    success: res.success,
-    channel: 'unzoo-flow',
-    status: res.status,
-    message: res.message,
-    url: res.url ?? publisher.publishUrl,
-    steps: res.steps,
+  const finalize = (res: Omit<PublishResult, 'logs' | 'diagnosticReport' | 'configHint'>): PublishResult => {
+    const cancelled = Boolean(res.cancelled || signal?.aborted);
+    const cleanMsg = redactPublishText(
+      cancelled
+        ? (locale || '').startsWith('zh')
+          ? '已取消发布'
+          : 'Publishing cancelled'
+        : res.message,
+      undefined,
+      800,
+    );
+    if (res.success && !cancelled) {
+      log.info('done', cleanMsg);
+    } else if (cancelled) {
+      log.warn('cancelled', cleanMsg);
+    } else {
+      log.error('done', cleanMsg);
+    }
+    const configHint =
+      res.success || cancelled
+        ? undefined
+        : inferPublishConfigHint(plugin.manifest.id, cleanMsg, log.lastHttpStatus, locale);
+    if (configHint) {
+      log.info('hint', configHint);
+    }
+    return {
+      ...res,
+      success: cancelled ? false : res.success,
+      status: cancelled ? 'failed' : res.status,
+      cancelled: cancelled || undefined,
+      message: cleanMsg,
+      logs: [...log.entries],
+      diagnosticReport: log.formatReport({
+        success: cancelled ? false : res.success,
+        status: cancelled ? 'cancelled' : res.status,
+        message: cleanMsg,
+      }),
+      configHint,
+    };
   };
+
+  const ensureNotAborted = () => {
+    if (signal?.aborted) {
+      throw new Error('Publishing cancelled');
+    }
+  };
+
+  try {
+    ensureNotAborted();
+    // Channel A: OpenAPI / standard protocol plugin executed in isolated Worker sandbox.
+    if (publisher.transport === 'openapi') {
+      const entry = publisher.entry || 'main.js';
+      onProgress?.(10, `Loading ${plugin.manifest.name}…`);
+      log.info('load', `Reading plugin entrypoint ${entry}`);
+      const scriptSource = await readPluginEntry(plugin.manifest.id, entry);
+      ensureNotAborted();
+      const allowedAssetPaths = new Set(payload.assets.map((a) => a.localPath));
+      if (payload.coverImagePath) allowedAssetPaths.add(payload.coverImagePath);
+
+      const raw = (await runSandboxedAsyncPlugin(scriptSource, {
+        pluginId: plugin.manifest.id,
+        capabilities: plugin.manifest.capabilities,
+        config: plugin.configValues,
+        payload,
+        allowedAssetPaths,
+        signal,
+        rpc: {
+          httpRequest: async (req) => {
+            ensureNotAborted();
+            const method = (req.method || 'GET').toUpperCase();
+            const safeUrl = redactPublishUrl(req.url);
+            const t0 = Date.now();
+            log.info('http:req', `${method} ${safeUrl}`);
+            try {
+              const resp = await pluginHttpRequest({
+                ...req,
+                pluginId: plugin.manifest.id,
+              });
+              const elapsed = Date.now() - t0;
+              if (!resp.ok) {
+                const snippet = extractRedactedErrorSnippet(resp.body);
+                log.error(
+                  'http:res',
+                  `${method} ${safeUrl} failed${snippet ? ` — ${snippet}` : ''}`,
+                  { httpStatus: resp.status, durationMs: elapsed },
+                );
+              } else {
+                const faultSnippet = /<name>faultString<\/name>/i.test(resp.body)
+                  ? extractRedactedErrorSnippet(resp.body)
+                  : '';
+                if (faultSnippet) {
+                  log.error('http:fault', `${method} ${safeUrl} XML-RPC fault — ${faultSnippet}`, {
+                    httpStatus: resp.status,
+                    durationMs: elapsed,
+                  });
+                } else {
+                  log.info('http:res', `${method} ${safeUrl} OK (${resp.body.length} bytes)`, {
+                    httpStatus: resp.status,
+                    durationMs: elapsed,
+                  });
+                }
+              }
+              return resp;
+            } catch (err) {
+              const elapsed = Date.now() - t0;
+              const errMsg = err instanceof Error ? err.message : String(err);
+              log.error('http:err', `${method} ${safeUrl} — ${errMsg}`, { durationMs: elapsed });
+              throw err;
+            }
+          },
+          readAssetBase64: async (localPath) => {
+            ensureNotAborted();
+            const fileName = localPath.split(/[\\/]/).pop() || 'asset';
+            const t0 = Date.now();
+            try {
+              const b64 = await readPluginAssetBase64(localPath);
+              const kb = Math.max(1, Math.round((b64.length * 0.75) / 1024));
+              log.info('asset:read', `Read image ${fileName} (~${kb} KB)`, {
+                durationMs: Date.now() - t0,
+              });
+              return b64;
+            } catch (err) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              log.error('asset:err', `Failed to read image ${fileName}: ${errMsg}`, {
+                durationMs: Date.now() - t0,
+              });
+              throw err;
+            }
+          },
+          onProgress: (pct, msg) => {
+            if (signal?.aborted) return;
+            log.info('progress', `${pct}% ${msg}`);
+            onProgress?.(pct, msg);
+          },
+          onToast: (msg) => {
+            if (!signal?.aborted) onToast?.(msg);
+          },
+        },
+      })) as Record<string, unknown> | null;
+
+      ensureNotAborted();
+      const ok = raw ? raw.success !== false : true;
+      const status =
+        raw && typeof raw.status === 'string'
+          ? (raw.status as PublishResult['status'])
+          : payload.publishMode === 'publish'
+            ? 'published'
+            : 'draft_ready';
+      return finalize({
+        success: ok,
+        channel: 'openapi',
+        status: ok ? status : 'failed',
+        message:
+          (raw && typeof raw.message === 'string' && raw.message) ||
+          (ok ? `Published to ${publisher.name}` : `Failed to publish to ${publisher.name}`),
+        postId: raw && typeof raw.postId === 'string' ? raw.postId : undefined,
+        url: raw && typeof raw.url === 'string' ? raw.url : undefined,
+      });
+    }
+
+    // Channel B1 / B2: Unzoo Browser required.
+    const unzooConnected = Boolean(unzooStatus?.connected);
+    if (!unzooConnected) {
+      log.warn('unzoo', 'Unzoo Browser not connected; falling back to clipboard copy');
+      // Channel C: Graceful fallback when Unzoo is not installed or not running.
+      const textToCopy =
+        publisher.contentFormat === 'plainText'
+          ? `${payload.title}\n\n${payload.plainText}`
+          : publisher.contentFormat === 'html'
+            ? payload.html
+            : `# ${payload.title}\n\n${payload.markdown}`;
+      const copied = await copyTextWithFallback(textToCopy);
+      if (!copied) {
+        log.warn('clipboard', 'Clipboard write unavailable in current environment');
+      }
+      return finalize({
+        success: true,
+        channel: 'fallback',
+        status: 'fallback_copied',
+        message: copied
+          ? 'Unzoo Browser is not connected. Content has been copied to your clipboard — open the target publish page or launch Unzoo for full auto-fill & image upload.'
+          : 'Unzoo Browser is not connected and clipboard write was unavailable — click "Copy" below or launch Unzoo Browser.',
+        url: publisher.publishUrl,
+      });
+    }
+
+    // Mode B1: Delegate directly to an installed native Unzoo plugin if present & allowed.
+    if (publisher.transport === 'unzoo-plugin' && publisher.unzooPluginId) {
+      const allowedUnzoo = plugin.manifest.permissions.allowedUnzooPlugins ?? [];
+      if (!allowedUnzoo.includes(publisher.unzooPluginId)) {
+        throw new Error(
+          `Capability denied: Unzoo plugin '${publisher.unzooPluginId}' is not declared in allowedUnzooPlugins`,
+        );
+      }
+      const installedInUnzoo = unzooStatus?.plugins.some(
+        (p) => p.id === publisher.unzooPluginId && p.enabled,
+      );
+      if (installedInUnzoo) {
+        ensureNotAborted();
+        onProgress?.(25, `Delegating to Unzoo plugin "${publisher.unzooPluginId}"…`);
+        log.info('unzoo:plugin', `Running native Unzoo plugin "${publisher.unzooPluginId}"`);
+        const t0 = Date.now();
+        const res = await runUnzooPlugin(plugin.manifest.id, publisher.unzooPluginId, {
+          title: payload.title,
+          content: payload.plainText || payload.markdown,
+          markdown: payload.markdown,
+          html: payload.html,
+          images: payload.assets.map((a) => a.localPath).join('\n'),
+          custom_tags: payload.tags.join(','),
+          publish_mode: payload.publishMode === 'publish' ? '立即发布' : '存为草稿',
+          profile_path: payload.unzooProfilePath || '',
+        });
+        log.recordUnzooSteps(res.steps);
+        log.info('unzoo:plugin', `Completed in ${Date.now() - t0}ms (status=${res.status})`, {
+          durationMs: Date.now() - t0,
+        });
+        ensureNotAborted();
+        return finalize({
+          success: res.success,
+          channel: 'unzoo-plugin',
+          status: res.status,
+          message: res.message,
+          url: res.url ?? publisher.publishUrl,
+          steps: res.steps,
+        });
+      }
+      // Seamless fallback to Mode B2 if the plugin ships a declarative `flowEntry`.
+      if (!publisher.flowEntry) {
+        throw new Error(
+          `Unzoo plugin "${publisher.unzooPluginId}" is not installed in Unzoo Browser`,
+        );
+      }
+      log.warn(
+        'unzoo:plugin',
+        `Native Unzoo plugin "${publisher.unzooPluginId}" not found; falling back to declarative flow`,
+      );
+    }
+
+    // Mode B2: Execute declarative `*.flow.json` over Unzoo REST API.
+    const flowEntry = publisher.flowEntry;
+    if (!flowEntry) {
+      throw new Error(`Publisher "${publisher.id}" is missing flowEntry`);
+    }
+    ensureNotAborted();
+    onProgress?.(20, `Running ${publisher.name} flow in Unzoo Browser…`);
+    log.info('unzoo:flow', `Loading flow ${flowEntry}`);
+    const flowRaw = await readPluginEntry(plugin.manifest.id, flowEntry);
+    ensureNotAborted();
+    const flowJson = JSON.parse(flowRaw) as Record<string, unknown>;
+    const t0 = Date.now();
+    const res = await runUnzooFlow(plugin.manifest.id, flowJson, {
+      title: payload.title,
+      summary: payload.summary,
+      markdown: payload.markdown,
+      html: payload.html,
+      plainText: payload.plainText,
+      tags: payload.tags,
+      images: payload.assets.map((a) => a.localPath),
+      coverImage: payload.coverImagePath ?? null,
+      publishMode: payload.publishMode,
+      profilePath: payload.unzooProfilePath ?? null,
+      extra: plugin.configValues,
+    });
+    log.recordUnzooSteps(res.steps);
+    log.info('unzoo:flow', `Completed in ${Date.now() - t0}ms (status=${res.status})`, {
+      durationMs: Date.now() - t0,
+    });
+    ensureNotAborted();
+
+    return finalize({
+      success: res.success,
+      channel: 'unzoo-flow',
+      status: res.status,
+      message: res.message,
+      url: res.url ?? publisher.publishUrl,
+      steps: res.steps,
+    });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    return finalize({
+      success: false,
+      channel: publisher.transport === 'openapi' ? 'openapi' : 'unzoo-flow',
+      status: 'failed',
+      cancelled: Boolean(signal?.aborted),
+      message: errMsg,
+    });
+  }
 }
