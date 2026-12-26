@@ -124,6 +124,7 @@ const EXCALIDRAW_LOCALE_MAP: Record<string, string> = {
   sv: 'sv-SE',
   tr: 'tr-TR',
   uk: 'uk-UA',
+  ar: 'ar-SA',
 };
 
 /**
