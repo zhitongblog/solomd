@@ -1,0 +1,7 @@
+SoloMD v5.7.3 migliora le conferme per le icone, la barra laterale, la diagnostica di pubblicazione e il trascinamento del testo:
+
+• Conferme Gestione icone: Dialoghi di conferma per Ripristina predefiniti ed Elimina categoria con Invio/Spazio, Esc e focus trap.
+• Intestazione Cartelle fissa: La barra «Cartelle» resta fissata in alto con sfondo opaco e divisore durante lo scorrimento.
+• Timeout e diagnostica redatta: Scadenza DNS+HTTP condivisa, log diagnostici strutturati privi di segreti, convalida della configurazione con correzione rapida e 15 lingue complete.
+• Marcatori Markdown nelle tabelle: Mostra marcatori attenuati nelle tabelle quando «Mostra sempre i marcatori» è attivo.
+• Trascinamento affidabile del testo selezionato verso altre app su macOS e Windows.

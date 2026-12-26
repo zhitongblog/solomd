@@ -1,0 +1,7 @@
+SoloMD v5.7.3 renforce les confirmations d’icônes, la barre latérale, les diagnostics de publication et le glisser-déposer de texte :
+
+• Confirmations du gestionnaire d’icônes : Dialogues de confirmation pour Réinitialiser par défaut et Supprimer la catégorie avec Entrée/Espace, Échap et piège de focus.
+• En-tête Dossiers épinglé : La barre « Dossiers » de l’arborescence reste fixée en haut avec un fond opaque et un filet de séparation au défilement.
+• Délais d’attente et diagnostics anonymisés : Échéance DNS+HTTP unifiée, journaux de diagnostic structurés sans secrets, validation de configuration avec correction rapide et 15 langues complètes.
+• Marqueurs Markdown dans les tableaux : Affichage de marqueurs discrets dans les tableaux lorsque « Toujours afficher les marqueurs » est activé.
+• Glisser-déposer fiable du texte sélectionné vers d’autres apps sur macOS et Windows.

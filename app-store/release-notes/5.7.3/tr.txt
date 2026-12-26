@@ -1,0 +1,7 @@
+SoloMD v5.7.3 simge yönetimi onaylarını, kenar çubuğunu, yayınlama tanılamasını ve metin sürüklemeyi geliştirir:
+
+• Simge Yöneticisi Onayları: Varsayılanları Sıfırla ve Kategoriyi Sil için Enter/Space, Escape ve odak tuzaklı onay pencereleri eklendi.
+• Sabit Klasörler Başlığı: Gömülü dosya ağacındaki “Klasörler” başlığı opak arka plan ve kaydırma ayırıcısı ile üstte sabit kalır.
+• Zaman Aşımları ve Maskelenmiş Tanılama: Ortak DNS+HTTP süresi, gizli bilgileri maskeleyen yapılandırılmış günlükler, tek tıkla düzeltmeli yapılandırma doğrulama ve 15 dil desteği eklendi.
+• Tablolarda Satır İçi Markdown İşaretleri: “İşaretleri her zaman göster” etkinken tablolarda soluk işaretler görüntülenir.
+• macOS ve Windows’ta seçili metni diğer uygulamalara güvenilir sürükleme.

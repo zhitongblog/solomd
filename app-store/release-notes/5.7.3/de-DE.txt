@@ -1,0 +1,7 @@
+SoloMD v5.7.3 verbessert Bestätigungsdialoge, Seitenleiste, Veröffentlichungsdiagnose und Text-Drag-and-Drop:
+
+• Icon-Verwaltung mit Sicherheitsabfrage: Zusätzliche Bestätigungsdialoge für „Standardwerte wiederherstellen“ und „Kategorie löschen“ mit Enter/Space, Escape und Fokus-Falle.
+• Fixierte Ordner-Kopfzeile: Die Kopfzeile „Ordner“ im eingebetteten Dateibaum bleibt oben fixiert mit deckendem Hintergrund und Trennlinie beim Scrollen.
+• Timeout-Härtung & zensierte Diagnoseprotokolle: Gemeinsame DNS+HTTP-Zeitgrenze, strukturierte anonymisierte Diagnoseprotokolle, Konfigurationsprüfung mit Schnellkorrektur und vollständige Lokalisierung in 15 Sprachen.
+• Inline-Markdown-Markierungen in Tabellen: Gedämpfte Markierungen in Tabellen bei aktiviertem „Markierungen immer anzeigen“.
+• Zuverlässiges Drag-and-Drop ausgewählten Textes zwischen Apps auf macOS und Windows.

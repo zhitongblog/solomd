@@ -1,0 +1,7 @@
+SoloMD v5.7.3 verbetert pictogrambevestigingen, de zijbalk, publicatiediagnostiek en tekstslepen tussen apps:
+
+• Bevestigingen Pictogrambeheer: Extra bevestigingsdialogen voor Standaardwaarden herstellen en Categorie verwijderen met Enter/Space, Escape en focus trap.
+• Vastgezette kop Mappen: De kop ‘Mappen’ in de bestandsboom blijft bovenaan vastgezet met dekkende achtergrond en scheidingslijn bij scrollen.
+• Time-outs en geanonimiseerde diagnostiek: Gedeelde DNS+HTTP-deadline, gestructureerde diagnostische logboeken zonder geheimen, configuratievalidatie met snelle fix en 15 talen.
+• Inline Markdown-markeringen in tabellen: Toont gedempte markeringen in tabellen wanneer ‘Markeringen altijd tonen’ is ingeschakeld.
+• Betrouwbaar slepen van geselecteerde tekst naar andere apps op macOS en Windows.

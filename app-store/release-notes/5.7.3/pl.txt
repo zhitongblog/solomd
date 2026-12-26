@@ -1,0 +1,7 @@
+SoloMD v5.7.3 ulepsza potwierdzenia zarządzania ikonami, pasek boczny, diagnostykę publikacji i przeciąganie tekstu:
+
+• Potwierdzenia w Menedżerze ikon: Dodatkowe okna potwierdzenia dla Przywróć domyślne i Usuń kategorię z obsługą Enter/Space, Escape i pułapki fokusu.
+• Przypięty nagłówek Folderów: Pasek „Foldery” w drzewie plików pozostaje przypięty u góry z nieprzezroczystym tłem i linią podziału podczas przewijania.
+• Limity czasu i zanonimizowana diagnostyka: Wspólny limit DNS+HTTP, ustrukturyzowane logi diagnostyczne bez sekretów, walidacja konfiguracji z szybką poprawką i 15 języków.
+• Znaczniki Markdown w tabelach: Przygaszone znaczniki w tabelach przy włączonej opcji „Zawsze pokazuj znaczniki”.
+• Niezawodne przeciąganie zaznaczonego tekstu do innych aplikacji w macOS i Windows.

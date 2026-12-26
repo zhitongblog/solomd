@@ -1,0 +1,7 @@
+SoloMD v5.7.3 strengthens icon management confirmations, sidebar navigation, publish diagnostics, and cross-app text dragging:
+
+• Mindmap Icon Manager Confirmations: Added in-modal confirmation dialogs for Reset Defaults and Delete Category, with Enter/Space confirm, Escape cancel, Tab focus trap, and storage-sync guards.
+• Sticky Folders Header: Pinned the embedded FileTree Folders header bar at the top with an opaque background, hairline scroll divider, and preserved drop-target highlight.
+• Publisher Timeouts & Redacted Diagnostics: Shared a single DNS+HTTP deadline to prevent slow DNS stalls, added structured secret-redacted diagnostic logs, publisher config validation with one-click fixes, and full 15-locale localization.
+• Inline Markdown Markers in Tables: Rendered muted inline markers inside live and plain-block tables when Always Show Markers is enabled (excluding Pure WYSIWYG and Preview).
+• Reliable Cross-App Text Drag: Fixed dragging selected text out of SoloMD into other apps on macOS and Windows.

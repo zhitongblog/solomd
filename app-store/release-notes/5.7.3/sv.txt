@@ -1,0 +1,7 @@
+SoloMD v5.7.3 förbättrar bekräftelsedialoger, sidofältet, publiceringsdiagnostik och textdragning:
+
+• Bekräftelser i Ikonhanteraren: Extra bekräftelsedialoger för Återställ standardvärden och Ta bort kategori med Enter/Space, Escape och fokusfälla.
+• Fäst rubrik för Mappar: Rubriken ”Mappar” i filträdet förblir fäst längst upp med ogenomskinlig bakgrund och skiljelinje vid rullning.
+• Tidsgränser och anonymiserad diagnostik: Delad DNS+HTTP-deadline, strukturerade diagnostikloggar utan hemligheter, konfigurationsvalidering med snabbkorrigering och 15 språk.
+• Inline Markdown-markörer i tabeller: Visar dämpade markörer i tabeller när ”Visa alltid markörer” är aktiverat.
+• Tillförlitlig dragning av markerad text till andra appar på macOS och Windows.

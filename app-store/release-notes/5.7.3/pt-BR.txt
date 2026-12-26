@@ -1,0 +1,7 @@
+SoloMD v5.7.3 aprimora confirmações de ícones, a barra lateral, diagnósticos de publicação e o arrastar de texto:
+
+• Confirmações no Gerenciador de ícones: Diálogos de confirmação para Restaurar padrões e Excluir categoria com Enter/Space, Escape e armadilha de foco.
+• Cabeçalho Pastas fixo: A barra “Pastas” na árvore de arquivos permanece fixada no topo com fundo opaco e linha divisória ao rolar.
+• Timeouts e diagnóstico redactado: Prazo unificado DNS+HTTP, logs de diagnóstico estruturados sem segredos, validação de configuração com correção rápida e 15 idiomas completos.
+• Marcadores Markdown em tabelas: Exibe marcadores discretos em tabelas quando “Sempre mostrar marcadores” está ativado.
+• Arrastar confiável de texto selecionado para outros apps no macOS e Windows.
