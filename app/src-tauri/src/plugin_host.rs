@@ -1252,6 +1252,10 @@ pub async fn plugin_http_request(
         for s in &used_secrets {
             if !s.is_empty() {
                 out = out.replace(s, "[REDACTED]");
+                let escaped = xml_escape(s);
+                if escaped != *s {
+                    out = out.replace(&escaped, "[REDACTED]");
+                }
             }
         }
         out

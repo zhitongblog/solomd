@@ -1,10 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { writeText as writeClipboardTextPlugin } from '@tauri-apps/plugin-clipboard-manager';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { useI18n } from '../i18n';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
+import {
+  createPublishLogSession,
+  extractRedactedErrorSnippet,
+  inferPublishConfigHint,
+  redactPublishText,
+  redactPublishUrl,
+  validatePublisherConfig,
+  type ConfigValidationIssue,
+  type PublishLogEntry,
+} from '../lib/publish-diagnostics';
 import {
   deletePluginSecret,
   fetchPluginRegistry,
@@ -32,16 +44,26 @@ import {
 
 const settings = useSettingsStore();
 const toasts = useToastsStore();
+const { t } = useI18n();
 const isZh = computed(() => (settings.language || '').startsWith('zh'));
+
+interface PluginTestResultState {
+  ok: boolean;
+  message: string;
+  hint?: string;
+  logs?: PublishLogEntry[];
+  report?: string;
+}
 
 const installed = ref<InstalledPluginV2Info[]>([]);
 const loadingInstalled = ref(false);
 const expandedPluginId = ref<string | null>(null);
 const draftConfigs = ref<Record<string, Record<string, unknown>>>({});
 const draftSecrets = ref<Record<string, Record<string, string>>>({});
+const attemptedSubmitById = ref<Record<string, boolean>>({});
 const savingConfigId = ref<string | null>(null);
 const testingPluginId = ref<string | null>(null);
-const testResults = ref<Record<string, { ok: boolean; message: string }>>({});
+const testResults = ref<Record<string, PluginTestResultState>>({});
 const testSeqById: Record<string, number> = {};
 let activeTestController: AbortController | null = null;
 
@@ -334,15 +356,103 @@ function getTestableOpenApiPublisher(pl: InstalledPluginV2Info): PluginPublisher
   );
 }
 
-async function persistPluginForm(pl: InstalledPluginV2Info): Promise<Record<string, unknown>> {
+const validationByPluginId = computed<Record<string, ReturnType<typeof validatePublisherConfig>>>(() => {
+  const map: Record<string, ReturnType<typeof validatePublisherConfig>> = {};
+  for (const pl of installed.value) {
+    const id = pl.manifest.id;
+    map[id] = validatePublisherConfig(pl, {
+      draftValues: draftConfigs.value[id] ?? {},
+      draftSecrets: draftSecrets.value[id] ?? {},
+      locale: settings.language,
+    });
+  }
+  return map;
+});
+
+function validationForPlugin(pl: InstalledPluginV2Info) {
+  return (
+    validationByPluginId.value[pl.manifest.id] ??
+    validatePublisherConfig(pl, {
+      draftValues: draftConfigs.value[pl.manifest.id] ?? {},
+      draftSecrets: draftSecrets.value[pl.manifest.id] ?? {},
+      locale: settings.language,
+    })
+  );
+}
+
+function fieldIssueFor(pl: InstalledPluginV2Info, fieldKey: string): ConfigValidationIssue | null {
+  const res = validationForPlugin(pl);
+  const showRequired = Boolean(attemptedSubmitById.value[pl.manifest.id]);
+  for (const issue of res.issues) {
+    if (issue.fieldKey !== fieldKey) continue;
+    if (issue.code === 'required' && !showRequired) continue;
+    return issue;
+  }
+  return null;
+}
+
+function autoFixButtonLabel(fieldType: string, issue: ConfigValidationIssue): string {
+  if (issue.suggestedLabel) return issue.suggestedLabel;
+  // Defense-in-depth: never interpolate a secret value into visible DOM text.
+  if (fieldType === 'secret') return isZh.value ? '一键修正' : 'Auto-fix';
+  return t('publish.configAutoFixBtn', { value: issue.suggestedValue ?? '' });
+}
+
+function applySuggestedFieldValue(pl: InstalledPluginV2Info, fieldType: string, issue: ConfigValidationIssue) {
+  if (issue.suggestedValue === undefined) return;
   const id = pl.manifest.id;
-  const configSnapshot = { ...(draftConfigs.value[id] ?? {}) };
+  if (fieldType === 'secret') {
+    if (!draftSecrets.value[id]) draftSecrets.value[id] = {};
+    draftSecrets.value[id][issue.fieldKey] = issue.suggestedValue;
+  } else {
+    if (!draftConfigs.value[id]) draftConfigs.value[id] = {};
+    draftConfigs.value[id][issue.fieldKey] = issue.suggestedValue;
+  }
+}
+
+async function copyTestDiagnosticLog(report?: string) {
+  if (!report) return;
+  try {
+    try {
+      await writeClipboardTextPlugin(report);
+    } catch {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(report);
+      } else {
+        throw new Error(isZh.value ? '当前环境无法写入剪贴板' : 'Clipboard write unavailable');
+      }
+    }
+    toasts.success(t('publish.logCopiedToast'));
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function persistPluginForm(
+  pl: InstalledPluginV2Info,
+  isStale?: () => boolean,
+): Promise<Record<string, unknown>> {
+  const id = pl.manifest.id;
+  const rawDraft = draftConfigs.value[id] ?? {};
+  const configSnapshot: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rawDraft)) {
+    configSnapshot[k] = typeof v === 'string' ? v.trim() : v;
+  }
+  draftConfigs.value[id] = { ...configSnapshot };
+  // Snapshot pending secrets BEFORE any await so concurrent user edits are not wiped.
+  const secretEntries = Object.entries(draftSecrets.value[id] ?? {})
+    .filter(([, val]) => Boolean(val && val.trim()))
+    .map(([key, val]) => [key, val] as const);
+
   await savePluginConfig(id, configSnapshot);
-  const secretInputs = draftSecrets.value[id] ?? {};
-  for (const [key, val] of Object.entries(secretInputs)) {
-    if (val && val.trim()) {
-      await setPluginSecret(id, key, val.trim());
-      secretInputs[key] = '';
+  if (unmounted || isStale?.()) return configSnapshot;
+
+  for (const [key, rawSecret] of secretEntries) {
+    if (unmounted || isStale?.()) return configSnapshot;
+    await setPluginSecret(id, key, rawSecret.trim());
+    const liveSecrets = draftSecrets.value[id];
+    if (liveSecrets && liveSecrets[key] === rawSecret) {
+      liveSecrets[key] = '';
     }
   }
   return configSnapshot;
@@ -351,10 +461,29 @@ async function persistPluginForm(pl: InstalledPluginV2Info): Promise<Record<stri
 async function handleSavePluginForm(pl: InstalledPluginV2Info) {
   const id = pl.manifest.id;
   if (savingConfigId.value === id || testingPluginId.value === id) return;
+  const validation = validationForPlugin(pl);
+  const formatIssues = validation.issues.filter((i) => i.code !== 'required');
+  if (formatIssues.length > 0) {
+    attemptedSubmitById.value = { ...attemptedSubmitById.value, [id]: true };
+    const sep = isZh.value ? '：' : ': ';
+    toasts.error(`${t('publish.configFixBeforeSave')}${sep}${formatIssues[0].message}`);
+    return;
+  }
   savingConfigId.value = id;
   try {
     await persistPluginForm(pl);
     if (unmounted) return;
+    // Clear stale test failure & validation banner after saving updated config.
+    if (id in testResults.value) {
+      const next = { ...testResults.value };
+      delete next[id];
+      testResults.value = next;
+    }
+    if (attemptedSubmitById.value[id]) {
+      const nextAttempted = { ...attemptedSubmitById.value };
+      delete nextAttempted[id];
+      attemptedSubmitById.value = nextAttempted;
+    }
     toasts.success(isZh.value ? '插件配置已保存（密钥已加密存入系统钥匙串）' : 'Plugin configuration saved');
     await refreshInstalled();
   } catch (err) {
@@ -369,18 +498,49 @@ async function handleTestPluginConnection(pl: InstalledPluginV2Info) {
   if (!pub) return;
   const id = pl.manifest.id;
   if (testingPluginId.value !== null || savingConfigId.value === id) return;
+
+  const validation = validationForPlugin(pl);
+  if (!validation.valid) {
+    attemptedSubmitById.value = { ...attemptedSubmitById.value, [id]: true };
+    const message = validation.issues.map((i) => i.message).join(isZh.value ? '；' : '; ');
+    testResults.value = { ...testResults.value, [id]: { ok: false, message } };
+    toasts.error(message);
+    return;
+  }
+
+  // Snapshot any unsaved draft secrets for extra redaction before persistPluginForm clears them.
+  const extraSecrets = Object.values(draftSecrets.value[id] ?? {})
+    .map((v) => v.trim())
+    .filter((v) => v.length >= 4);
+
   const seq = (testSeqById[id] ?? 0) + 1;
   testSeqById[id] = seq;
+  const isStale = () => unmounted || seq !== testSeqById[id];
   const controller = new AbortController();
   activeTestController = controller;
   testingPluginId.value = id;
+
+  const log = createPublishLogSession(
+    {
+      pluginId: id,
+      pluginVersion: pl.manifest.version,
+      publisherId: pub.id,
+      publisherName: pub.name,
+      transport: pub.transport,
+      mode: 'test',
+      assetCount: 0,
+    },
+    extraSecrets,
+  );
+
   try {
-    const configSnapshot = await persistPluginForm(pl);
-    if (unmounted || seq !== testSeqById[id]) return;
+    const configSnapshot = await persistPluginForm(pl, isStale);
+    if (isStale()) return;
     await refreshInstalled();
-    if (unmounted || seq !== testSeqById[id]) return;
+    if (isStale()) return;
+    log.info('load', `Reading plugin entrypoint ${pub.entry || 'main.js'}`);
     const script = await readPluginEntry(id, pub.entry || 'main.js');
-    if (unmounted || seq !== testSeqById[id]) return;
+    if (isStale()) return;
     const raw = (await runSandboxedAsyncPlugin(script, {
       pluginId: id,
       capabilities: pl.manifest.capabilities ?? [],
@@ -399,27 +559,79 @@ async function handleTestPluginConnection(pl: InstalledPluginV2Info) {
       timeoutMs: 15_000,
       signal: controller.signal,
       rpc: {
-        httpRequest: (req) => pluginHttpRequest({ ...req, pluginId: id }),
+        httpRequest: async (req) => {
+          const method = (req.method || 'GET').toUpperCase();
+          const safeUrl = redactPublishUrl(req.url);
+          const t0 = Date.now();
+          log.info('http:req', `${method} ${safeUrl}`);
+          try {
+            const resp = await pluginHttpRequest({ ...req, pluginId: id });
+            const elapsed = Date.now() - t0;
+            if (!resp.ok) {
+              const snippet = extractRedactedErrorSnippet(resp.body, extraSecrets);
+              log.error(
+                'http:res',
+                `${method} ${safeUrl} failed${snippet ? ` — ${snippet}` : ''}`,
+                { httpStatus: resp.status, durationMs: elapsed },
+              );
+            } else {
+              const faultSnippet = /<name>faultString<\/name>/i.test(resp.body)
+                ? extractRedactedErrorSnippet(resp.body, extraSecrets)
+                : '';
+              if (faultSnippet) {
+                log.error('http:fault', `${method} ${safeUrl} XML-RPC fault — ${faultSnippet}`, {
+                  httpStatus: resp.status,
+                  durationMs: elapsed,
+                });
+              } else {
+                log.info('http:res', `${method} ${safeUrl} OK (${resp.body.length} bytes)`, {
+                  httpStatus: resp.status,
+                  durationMs: elapsed,
+                });
+              }
+            }
+            return resp;
+          } catch (err) {
+            const elapsed = Date.now() - t0;
+            log.error('http:err', `${method} ${safeUrl} — ${err instanceof Error ? err.message : String(err)}`, {
+              durationMs: elapsed,
+            });
+            throw err;
+          }
+        },
         readAssetBase64: async () => {
           throw new Error('Asset reads are disabled during connection tests');
         },
       },
     })) as { success?: boolean; message?: string } | null;
-    if (unmounted || seq !== testSeqById[id]) return;
+    if (isStale()) return;
     const ok = Boolean(raw && raw.success);
-    const message = String(
-      raw?.message ||
-        (ok
-          ? (isZh.value ? '连接测试成功' : 'Connection test succeeded')
-          : (isZh.value ? '连接测试失败' : 'Connection test failed')),
+    const message = redactPublishText(
+      String(
+        raw?.message ||
+          (ok
+            ? (isZh.value ? '连接测试成功' : 'Connection test succeeded')
+            : (isZh.value ? '连接测试失败' : 'Connection test failed')),
+      ),
+      extraSecrets,
+      600,
     );
-    testResults.value = { ...testResults.value, [id]: { ok, message } };
+    if (ok) log.info('done', message);
+    else log.error('done', message);
+    const hint = ok ? undefined : inferPublishConfigHint(id, message, log.lastHttpStatus, settings.language);
+    if (hint) log.info('hint', hint);
+    const report = log.formatReport({ success: ok, status: ok ? 'ok' : 'failed', message });
+    testResults.value = { ...testResults.value, [id]: { ok, message, hint, logs: [...log.entries], report } };
     if (ok) toasts.success(message);
     else toasts.error(message);
   } catch (err) {
-    if (unmounted || seq !== testSeqById[id] || controller.signal.aborted) return;
-    const message = err instanceof Error ? err.message : String(err);
-    testResults.value = { ...testResults.value, [id]: { ok: false, message } };
+    if (isStale() || controller.signal.aborted) return;
+    const message = redactPublishText(err instanceof Error ? err.message : String(err), extraSecrets, 600);
+    log.error('done', message);
+    const hint = inferPublishConfigHint(id, message, log.lastHttpStatus, settings.language);
+    if (hint) log.info('hint', hint);
+    const report = log.formatReport({ success: false, status: 'failed', message });
+    testResults.value = { ...testResults.value, [id]: { ok: false, message, hint, logs: [...log.entries], report } };
     toasts.error(message);
   } finally {
     if (activeTestController === controller) {
@@ -724,7 +936,12 @@ onBeforeUnmount(() => {
             >
               {{ expandedPluginId === pl.manifest.id ? (isZh ? '收起配置' : 'Hide') : (isZh ? '配置' : 'Configure') }}
             </button>
-            <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleUninstall(pl)">
+            <button
+              type="button"
+              class="pv2-btn"
+              :disabled="installingId !== null || batchInstallProgress !== null || savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
+              @click="handleUninstall(pl)"
+            >
               {{ pl.source === 'dev-link' ? (isZh ? '取消挂载' : 'Unlink') : (isZh ? '卸载' : 'Uninstall') }}
             </button>
           </div>
@@ -750,8 +967,10 @@ onBeforeUnmount(() => {
                 v-model="draftSecrets[pl.manifest.id][field.key]"
                 type="password"
                 class="pv2-input"
+                :class="{ 'pv2-input--invalid': Boolean(fieldIssueFor(pl, field.key)) }"
                 style="flex: 1;"
-                :placeholder="pl.configuredSecrets.includes(field.key) ? '••••••••（留空保持不变）' : (field.placeholder || '')"
+                :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
+                :placeholder="pl.configuredSecrets.includes(field.key) ? (isZh ? '••••••••（留空保持不变）' : '•••••••• (leave blank to keep)') : (field.placeholder || '')"
                 autocomplete="off"
               />
               <button
@@ -769,6 +988,7 @@ onBeforeUnmount(() => {
               <input
                 v-model="draftConfigs[pl.manifest.id][field.key]"
                 type="checkbox"
+                :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
               />
               <span>{{ field.description || field.label }}</span>
             </label>
@@ -777,6 +997,8 @@ onBeforeUnmount(() => {
               v-else-if="field.type === 'select'"
               v-model="draftConfigs[pl.manifest.id][field.key]"
               class="pv2-input"
+              :class="{ 'pv2-input--invalid': Boolean(fieldIssueFor(pl, field.key)) }"
+              :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
             >
               <option v-for="opt in field.options || []" :key="opt" :value="opt">{{ opt }}</option>
             </select>
@@ -786,6 +1008,8 @@ onBeforeUnmount(() => {
               v-model="(draftConfigs[pl.manifest.id][field.key] as string)"
               rows="3"
               class="pv2-input"
+              :class="{ 'pv2-input--invalid': Boolean(fieldIssueFor(pl, field.key)) }"
+              :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
               :placeholder="field.placeholder || ''"
             />
 
@@ -794,9 +1018,23 @@ onBeforeUnmount(() => {
               v-model="(draftConfigs[pl.manifest.id][field.key] as string)"
               :type="field.type === 'number' ? 'number' : 'text'"
               class="pv2-input"
+              :class="{ 'pv2-input--invalid': Boolean(fieldIssueFor(pl, field.key)) }"
+              :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
               :placeholder="field.placeholder || ''"
               spellcheck="false"
             />
+            <div v-if="fieldIssueFor(pl, field.key)" class="pv2-field-err" role="alert">
+              <span>{{ fieldIssueFor(pl, field.key)!.message }}</span>
+              <button
+                v-if="fieldIssueFor(pl, field.key)!.suggestedValue !== undefined"
+                type="button"
+                class="pv2-btn pv2-btn--xs"
+                :disabled="savingConfigId === pl.manifest.id || testingPluginId === pl.manifest.id"
+                @click="applySuggestedFieldValue(pl, field.type, fieldIssueFor(pl, field.key)!)"
+              >
+                {{ autoFixButtonLabel(field.type, fieldIssueFor(pl, field.key)!) }}
+              </button>
+            </div>
           </div>
 
           <div class="pv2-form__actions">
@@ -825,8 +1063,34 @@ onBeforeUnmount(() => {
             :class="testResults[pl.manifest.id].ok ? 'pv2-test-result--ok' : 'pv2-test-result--err'"
             role="status"
           >
-            <strong>{{ testResults[pl.manifest.id].ok ? (isZh ? '✓ 测试通过：' : '✓ Connected: ') : (isZh ? '✕ 测试失败：' : '✕ Failed: ') }}</strong>
-            <span>{{ testResults[pl.manifest.id].message }}</span>
+            <div>
+              <strong>{{ testResults[pl.manifest.id].ok ? (isZh ? '✓ 测试通过：' : '✓ Connected: ') : (isZh ? '✕ 测试失败：' : '✕ Failed: ') }}</strong>
+              <span>{{ testResults[pl.manifest.id].message }}</span>
+            </div>
+            <p v-if="!testResults[pl.manifest.id].ok && testResults[pl.manifest.id].hint" class="pv2-test-hint">
+              {{ testResults[pl.manifest.id].hint }}
+            </p>
+            <details
+              v-if="testResults[pl.manifest.id].logs && testResults[pl.manifest.id].logs!.length > 0"
+              class="pv2-log-details"
+              :open="!testResults[pl.manifest.id].ok"
+            >
+              <summary class="pv2-log-details__summary">
+                {{ t('publish.testLogTitle', { count: testResults[pl.manifest.id].logs!.length }) }}
+              </summary>
+              <div class="pv2-log-details__bar">
+                <span class="pv2-muted">{{ t('publish.diagnosticRedactedNote') }}</span>
+                <button
+                  v-if="testResults[pl.manifest.id].report"
+                  type="button"
+                  class="pv2-btn pv2-btn--xs"
+                  @click="copyTestDiagnosticLog(testResults[pl.manifest.id].report)"
+                >
+                  {{ t('publish.copyLogBtn') }}
+                </button>
+              </div>
+              <pre class="pv2-log-pre">{{ testResults[pl.manifest.id].report }}</pre>
+            </details>
           </div>
         </div>
       </div>
@@ -1050,5 +1314,62 @@ onBeforeUnmount(() => {
   border: 1px solid color-mix(in srgb, #ef4444 45%, var(--border));
   background: color-mix(in srgb, #ef4444 12%, var(--bg));
   color: var(--text);
+}
+.pv2-input--invalid {
+  border-color: var(--danger, #ef4444);
+}
+.pv2-field-err {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--danger, #ef4444);
+}
+.pv2-btn--xs {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+.pv2-test-hint {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.pv2-log-details {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+  font-size: 11.5px;
+}
+.pv2-log-details__summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text-2);
+  user-select: none;
+}
+.pv2-log-details__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 5px 0;
+  flex-wrap: wrap;
+}
+.pv2-log-pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  line-height: 1.45;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
 }
 </style>
