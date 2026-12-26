@@ -237,7 +237,7 @@ describe('#794 — Consolidate note images into configured attachments folder', 
     assert.match(rewritten.content, /!\[code-example\]\(\/var\/folders\/ab\/cd\/T\/solomd\/ignored\.png\)/);
   });
 
-  it('wires consolidate_note_images in useFiles, useCommands, app-menu, lib.rs, runner.rs, and all 15 locales', () => {
+  it('wires consolidate_note_images in useFiles, useCommands, app-menu, lib.rs, runner.rs, and all 16 locales', () => {
     const useFilesTs = readFileSync(resolve(appSrc, 'composables/useFiles.ts'), 'utf8');
     const useCommandsTs = readFileSync(resolve(appSrc, 'composables/useCommands.ts'), 'utf8');
     const appMenuTs = readFileSync(resolve(appSrc, 'lib/app-menu.ts'), 'utf8');
