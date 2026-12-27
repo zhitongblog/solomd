@@ -104,6 +104,32 @@ for item in essentials:
       '/笔记/Daily': [],
     },
     bubblePhrase: '是可以走进去的一首诗',
+    mindmapContent: `# 京都三日
+
+## 第一天 · 东山
+
+- [x] 清水寺早起避开人潮
+- [x] 二年坂与三年坂慢走
+- [ ] 八坂塔看日落
+
+## 第二天 · 岚山
+
+- [x] 岚山竹林小径清晨散步
+- [ ] 天龙寺庭院赏枫
+- [ ] 渡月桥河畔发呆
+
+## 咖啡与美食
+
+- % Arabica 岚山店手冲
+- 锦市场抹茶甜点
+- 先斗町居酒屋晚餐
+
+## 行李与交通
+
+- JR Pass 与 ICOCA 卡
+- 折叠伞与好走的鞋
+- 轻便相机与备用电池
+`,
   },
   en: {
     folder: '/Notes',
@@ -176,6 +202,32 @@ Daily walk $d \\approx 18\\,\\text{km}$ — turn in early.
       '/Notes/Daily': [],
     },
     bubblePhrase: 'a poem you can walk inside',
+    mindmapContent: `# Kyoto in Three Days
+
+## Day One · Higashiyama
+
+- [x] Kiyomizu-dera at opening
+- [x] Stroll Ninenzaka & Sannenzaka
+- [ ] Sunset by Yasaka Pagoda
+
+## Day Two · Arashiyama
+
+- [x] Morning walk in Bamboo Grove
+- [ ] Tenryu-ji Zen Garden
+- [ ] Afternoon by Togetsukyo Bridge
+
+## Coffee & Food
+
+- % Arabica pour-over by the river
+- Matcha sweets at Nishiki Market
+- Dinner along Pontocho Alley
+
+## Packing & Transit
+
+- JR Pass & ICOCA transit card
+- Compact umbrella & walking shoes
+- Lightweight camera & spare battery
+`,
   },
 };
 
@@ -285,10 +337,13 @@ async function launchChrome() {
   return { proc, cdp, userDataDir };
 }
 
-function buildInitScript({ lang, theme, viewMode, showFileTree, formatBar, isMacTraffic, isWin, isPhone, isPad, selectPhrase }) {
+function buildInitScript({ lang, theme, viewMode, showFileTree, formatBar, isMacTraffic, isWin, isPhone, isPad, selectPhrase, overrideFirstContent }) {
   const demo = DEMO_CONTENT[lang];
+  const tabsData = demo.tabs.map((t, idx) =>
+    idx === 0 && overrideFirstContent ? { ...t, content: overrideFirstContent } : t,
+  );
   const filesMap = {};
-  for (const t of demo.tabs) filesMap[t.filePath] = t.content;
+  for (const t of tabsData) filesMap[t.filePath] = t.content;
   filesMap[demo.folder + (lang === 'zh' ? '/灵感.md' : '/Ideas.md')] =
     lang === 'zh' ? '# 灵感\n\n随时记下一闪而过的念头。\n' : '# Ideas\n\nCapture fleeting thoughts here.\n';
 
@@ -327,11 +382,12 @@ function buildInitScript({ lang, theme, viewMode, showFileTree, formatBar, isMac
     restoreSession: true,
     perWorkspaceTabs: true,
     hasSeenWelcome: true,
+    telemetryNoticeAck: true,
     sidebarShowRecent: true,
   };
 
   const tabsState = {
-    tabs: demo.tabs.map((t) => ({
+    tabs: tabsData.map((t) => ({
       id: t.id,
       fileName: t.name,
       filePath: t.filePath,
@@ -538,6 +594,7 @@ async function captureShot(cdp, baseUrl, opts) {
     isPhone = false,
     isPad = false,
     selectPhrase = null,
+    overrideFirstContent = null,
     cropRect = null,
     urlQuery = '',
   } = opts;
@@ -572,6 +629,7 @@ async function captureShot(cdp, baseUrl, opts) {
       isPhone,
       isPad,
       selectPhrase,
+      overrideFirstContent,
     }),
   });
 
@@ -891,6 +949,40 @@ async function main() {
         isMacTraffic: true,
       });
 
+      // 4b. Whole-note Mindmap view (light & dark, 1600x983)
+      await captureShot(cdp, baseUrl, {
+        outWebp: path.join(dir, 'mac-mindmap.webp'),
+        width: 1200,
+        height: 737,
+        dpr: 2,
+        finalW: 1600,
+        finalH: 983,
+        ua: MAC_UA,
+        lang,
+        theme: 'light',
+        viewMode: 'mindmap',
+        showFileTree: true,
+        formatBar: false,
+        isMacTraffic: true,
+        overrideFirstContent: DEMO_CONTENT[lang].mindmapContent,
+      });
+      await captureShot(cdp, baseUrl, {
+        outWebp: path.join(dir, 'mac-mindmap-dark.webp'),
+        width: 1200,
+        height: 737,
+        dpr: 2,
+        finalW: 1600,
+        finalH: 983,
+        ua: MAC_UA,
+        lang,
+        theme: 'dark',
+        viewMode: 'mindmap',
+        showFileTree: true,
+        formatBar: false,
+        isMacTraffic: true,
+        overrideFirstContent: DEMO_CONTENT[lang].mindmapContent,
+      });
+
       // 5. Windows 11 custom titlebar (1496x815)
       await captureShot(cdp, baseUrl, {
         outWebp: path.join(dir, 'windows-light.webp'),
@@ -943,7 +1035,7 @@ async function main() {
         isPhone: true,
       });
     }
-    console.log('\n✅ All 22 v5.8.0 website screenshots + demo hero updated!');
+    console.log('\n✅ All 26 v5.8.0 website screenshots + demo hero updated!');
   } finally {
     cdp.close();
     proc.kill('SIGTERM');
