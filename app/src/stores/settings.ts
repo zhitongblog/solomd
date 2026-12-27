@@ -22,6 +22,14 @@ import {
 
 export const SETTINGS_STORAGE_KEY = 'solomd.settings.v1';
 
+export type ScrollbarStyle = 'slim' | 'classic' | 'auto-hide' | 'hidden';
+export const SCROLLBAR_STYLES: readonly ScrollbarStyle[] = [
+  'slim', 'classic', 'auto-hide', 'hidden',
+];
+export function isScrollbarStyle(v: unknown): v is ScrollbarStyle {
+  return typeof v === 'string' && (SCROLLBAR_STYLES as readonly string[]).includes(v);
+}
+
 export type AppLanguage =
   | 'en' | 'zh' | 'zh-TW' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it'
   | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar' | 'vi' | 'id' | 'th'
@@ -264,8 +272,11 @@ interface Settings {
   letterSpacing: number;
   wordWrap: boolean;
   showLineNumbers: boolean;
-  /** #892 — document minimap beside the editor (desktop default on). */
+  /** App-wide scrollbar presentation style ('slim' | 'classic' | 'auto-hide' | 'hidden'). */
+  scrollbarStyle: ScrollbarStyle;
+  /** #892 — document minimap beside the editor (default off). */
   showEditorMinimap: boolean;
+  v580EditorMinimapDefaultOffMigrated?: boolean;
   /** #892 — block minimap beside the preview pane (default off). */
   showPreviewMinimap: boolean;
   /** #892 — minimap width in CSS pixels (48–140). */
@@ -1073,7 +1084,9 @@ function defaults(): Settings {
     letterSpacing: 0.02,
     wordWrap: true,
     showLineNumbers: false,
-    showEditorMinimap: !isMobile() && (typeof window === 'undefined' || window.innerWidth > 900),
+    scrollbarStyle: 'slim',
+    showEditorMinimap: false,
+    v580EditorMinimapDefaultOffMigrated: true,
     showPreviewMinimap: false,
     minimapWidth: 72,
     sourceLineNumbers: true,
@@ -1533,6 +1546,11 @@ function load(): Settings {
       }
       merged.aiRewriteShortcuts = normalizeAiRewriteShortcuts(parsed.aiRewriteShortcuts);
       merged.splitRatio = clampSplitRatio(merged.splitRatio);
+      merged.scrollbarStyle = isScrollbarStyle(parsed.scrollbarStyle) ? parsed.scrollbarStyle : 'slim';
+      if (!parsed.v580EditorMinimapDefaultOffMigrated) {
+        merged.showEditorMinimap = false;
+        merged.v580EditorMinimapDefaultOffMigrated = true;
+      }
       merged.minimapWidth = Number.isFinite(merged.minimapWidth)
         ? Math.max(48, Math.min(140, Math.round(merged.minimapWidth)))
         : 72;
@@ -1927,6 +1945,10 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleLineNumbers() {
       this.showLineNumbers = !this.showLineNumbers;
+      this.persist();
+    },
+    setScrollbarStyle(style: ScrollbarStyle) {
+      this.scrollbarStyle = isScrollbarStyle(style) ? style : 'slim';
       this.persist();
     },
     toggleEditorMinimap() {

@@ -101,6 +101,7 @@ onMounted(async () => {
     'data-theme',
     settings.theme === 'light' ? 'light' : settings.theme,
   );
+  document.documentElement.setAttribute('data-scrollbar', settings.scrollbarStyle);
   focusBox();
   try {
     // Reopening the box must not present the last capture's leftovers.

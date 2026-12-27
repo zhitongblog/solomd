@@ -1010,6 +1010,61 @@ watchEffect(() => {
   invoke('save_language_preference', { lang: settings.language }).catch(() => {});
 });
 
+// App-wide scrollbar style (`slim` | `classic` | `auto-hide` | `hidden`).
+// In `auto-hide` mode, mark only the actually scrolling container with
+// `.solomd-scrolling` (avoiding full-DOM invalidation and cross-pane flashing)
+// and throttle timer re-arming during 60-120 Hz wheel/trackpad scrolling.
+const autoHideScrollTimers = new Map<
+  HTMLElement,
+  { timer: ReturnType<typeof setTimeout>; armedAt: number }
+>();
+let autoHideScrollListening = false;
+function onAutoHideScroll(e: Event) {
+  const el =
+    e.target instanceof HTMLElement
+      ? e.target
+      : e.target === document
+        ? document.documentElement
+        : null;
+  if (!el) return;
+  if (!el.classList.contains('solomd-scrolling')) {
+    el.classList.add('solomd-scrolling');
+  }
+  const now = performance.now();
+  const prev = autoHideScrollTimers.get(el);
+  if (prev && now - prev.armedAt < 150) return;
+  if (prev) clearTimeout(prev.timer);
+  const timer = setTimeout(() => {
+    autoHideScrollTimers.delete(el);
+    el.classList.remove('solomd-scrolling');
+  }, 900);
+  autoHideScrollTimers.set(el, { timer, armedAt: now });
+}
+function stopAutoHideScrollListener() {
+  if (autoHideScrollListening) {
+    window.removeEventListener('scroll', onAutoHideScroll, true);
+    autoHideScrollListening = false;
+  }
+  for (const [el, entry] of autoHideScrollTimers) {
+    clearTimeout(entry.timer);
+    el.classList.remove('solomd-scrolling');
+  }
+  autoHideScrollTimers.clear();
+}
+
+watchEffect(() => {
+  const style = settings.scrollbarStyle;
+  document.documentElement.setAttribute('data-scrollbar', style);
+  if (style === 'auto-hide') {
+    if (!autoHideScrollListening) {
+      window.addEventListener('scroll', onAutoHideScroll, { capture: true, passive: true });
+      autoHideScrollListening = true;
+    }
+  } else {
+    stopAutoHideScrollListener();
+  }
+});
+
 // #282 — nearly every marketplace theme declares its palette for `:root`,
 // `:root[data-theme="light"]` and `:root[data-theme="dark"]` in one rule, and
 // custom-theme.ts injects it after the app bundle, so it wins in every slot:
@@ -2496,6 +2551,7 @@ function onPageHide() {
 }
 
 onBeforeUnmount(() => {
+  stopAutoHideScrollListener();
   if (starPromptTimer) {
     clearTimeout(starPromptTimer);
     starPromptTimer = null;

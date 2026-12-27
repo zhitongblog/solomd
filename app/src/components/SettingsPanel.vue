@@ -5,7 +5,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { shortcutLabel } from '../lib/keybindings';
 import { invoke } from '@tauri-apps/api/core';
-import { useSettingsStore, type AppLanguage } from '../stores/settings';
+import { useSettingsStore, type AppLanguage, type ScrollbarStyle } from '../stores/settings';
 import { useCloudSyncStore } from '../stores/cloudSync';
 import { useTabsStore } from '../stores/tabs';
 import { useToastsStore } from '../stores/toasts';
@@ -2115,19 +2115,29 @@ function onSelectPdfFont(v: string) {
         </section>
 
         <section data-cat="basics" data-basics="editor">
-          <label>
-            <input type="checkbox" :checked="settings.showEditorMinimap" @change="settings.toggleEditorMinimap()" />
-            {{ isZhLocale ? '编辑器缩略图（Minimap）' : 'Editor minimap' }}
-          </label>
-          <div class="hint">
-            {{ isZhLocale
-              ? '在编辑区右侧显示全文缩略图，点击或拖动即可快速跳转，滚轮可直接滚动文档。默认桌面端开启。'
-              : 'Show a full-document overview on the right edge of the editor. Click or drag to jump, or scroll over it with the wheel. On by default on desktop.' }}
-          </div>
+          <label>{{ t('settings.scrollbarStyle') }}</label>
+          <select
+            :value="settings.scrollbarStyle"
+            @change="settings.setScrollbarStyle(($event.target as HTMLSelectElement).value as ScrollbarStyle)"
+          >
+            <option value="slim">{{ t('settings.scrollbarStyleSlim') }}</option>
+            <option value="classic">{{ t('settings.scrollbarStyleClassic') }}</option>
+            <option value="auto-hide">{{ t('settings.scrollbarStyleAutoHide') }}</option>
+            <option value="hidden">{{ t('settings.scrollbarStyleHidden') }}</option>
+          </select>
+          <div class="hint">{{ t('settings.scrollbarStyleHint') }}</div>
         </section>
 
         <section data-cat="basics" data-basics="editor">
-          <label>{{ isZhLocale ? '缩略图宽度' : 'Minimap width' }}: {{ settings.minimapWidth }}px</label>
+          <label>
+            <input type="checkbox" :checked="settings.showEditorMinimap" @change="settings.toggleEditorMinimap()" />
+            {{ t('settings.showEditorMinimap') }}
+          </label>
+          <div class="hint">{{ t('settings.showEditorMinimapHint') }}</div>
+        </section>
+
+        <section data-cat="basics" data-basics="editor">
+          <label>{{ t('settings.minimapWidth') }}: {{ settings.minimapWidth }}px</label>
           <input
             type="range"
             min="48"
@@ -2380,13 +2390,9 @@ function onSelectPdfFont(v: string) {
         <section data-cat="basics" data-basics="preview">
           <label>
             <input type="checkbox" :checked="settings.showPreviewMinimap" @change="settings.togglePreviewMinimap()" />
-            {{ isZhLocale ? '预览/阅读缩略图（Minimap）' : 'Preview / reading minimap' }}
+            {{ t('settings.showPreviewMinimap') }}
           </label>
-          <div class="hint">
-            {{ isZhLocale
-              ? '在预览与阅读模式右侧显示文档块缩略图，点击或拖动即可跳转。默认关闭。'
-              : 'Show a block-level document overview on the right edge of Preview and Reading views. Click or drag to jump. Off by default.' }}
-          </div>
+          <div class="hint">{{ t('settings.showPreviewMinimapHint') }}</div>
         </section>
 
         <section data-cat="basics" data-basics="layout">

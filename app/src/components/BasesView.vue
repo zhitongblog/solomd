@@ -656,9 +656,6 @@ function toggleTagFilter(columnId: string, tag: string) {
   overflow: auto;
   min-height: 0;
 }
-.bases__scroll::-webkit-scrollbar-corner {
-  background: transparent;
-}
 .bases__table {
   table-layout: auto;
 }

@@ -603,6 +603,9 @@ mark.ps-mark.ps-mark--current {
   gap: 4px;
   scrollbar-width: none;
 }
+:root.narrow-viewport .settings__nav::-webkit-scrollbar {
+  display: none;
+}
 :root.narrow-viewport .settings__nav-item {
   flex: 0 0 auto;
   min-height: 40px;

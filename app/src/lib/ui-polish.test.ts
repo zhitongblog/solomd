@@ -147,10 +147,7 @@ describe('UI polish — contrast, density, touch targets and design-system guard
     assert.match(minimap, /let alpha = 0\.42;/);
 
     const settings = read('stores/settings.ts');
-    assert.match(
-      settings,
-      /showEditorMinimap: !isMobile\(\) && \(typeof window === 'undefined' \|\| window\.innerWidth > 900\),/,
-    );
+    assert.match(settings, /showEditorMinimap: false,/);
   });
 
   it('design-system guard: UI primitives consume tokens, never raw hex colours', () => {

@@ -103,19 +103,18 @@ describe('#892 — Editor / preview minimap', () => {
     assert.match(src, /showEditorMinimap: boolean;/);
     assert.match(src, /showPreviewMinimap: boolean;/);
     assert.match(src, /minimapWidth: number;/);
-    assert.match(
-      src,
-      /showEditorMinimap: !isMobile\(\) && \(typeof window === 'undefined' \|\| window\.innerWidth > 900\),/,
-    );
+    assert.match(src, /showEditorMinimap: false,/);
     assert.match(src, /showPreviewMinimap: false,/);
     assert.match(src, /minimapWidth: 72,/);
     assert.match(src, /merged\.minimapWidth = Number\.isFinite\(merged\.minimapWidth\)/);
 
     setActivePinia(createPinia());
     const settings = useSettingsStore();
-    assert.equal(settings.showEditorMinimap, true);
+    assert.equal(settings.showEditorMinimap, false);
     assert.equal(settings.showPreviewMinimap, false);
     assert.equal(settings.minimapWidth, 72);
+    settings.toggleEditorMinimap();
+    assert.equal(settings.showEditorMinimap, true);
     settings.toggleEditorMinimap();
     assert.equal(settings.showEditorMinimap, false);
     settings.togglePreviewMinimap();

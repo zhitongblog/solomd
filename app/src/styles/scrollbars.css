@@ -1,19 +1,27 @@
 /* SoloMD 5.0 — app-wide scrollbars (docs/v5-ui-spec.md §2).
  *
- * Thin, overlay-looking bars: 8px gutter, a 4px pill thumb inset by a
- * transparent border, no track. Quiet at rest (--fill-2), legible on hover
- * (--text-3).
+ * Four user-selectable styles controlled by `html[data-scrollbar]`:
+ *   - slim (default): 8px gutter, 4px pill thumb inset by a transparent border,
+ *     no track. Quiet at rest (--fill-2), legible on hover (--text-3).
+ *   - classic: 12px gutter with subtle track (--fill-1) and higher-contrast
+ *     rounded thumb that is easy to spot and grab on high-DPI / Windows displays.
+ *   - auto-hide: 8px gutter, transparent thumb at rest, revealed on container
+ *     hover, active scroll (`.solomd-scrolling` on the scrolling element), or
+ *     direct thumb hover.
+ *   - hidden: zero-width scrollbar (wheel / trackpad / keyboard scroll still work).
  *
- * Only the WebKit/Blink pseudo-elements are styled. Do NOT add the standard
- * `scrollbar-width` / `scrollbar-color` here: in Chromium ≥121 (WebView2)
- * setting either one switches off every ::-webkit-scrollbar rule on that
- * element, and the bar falls back to the chunky system default.
+ * IMPORTANT (Chromium ≥121 / WebView2):
+ * Do NOT set standard `scrollbar-width` / `scrollbar-color` on `slim`, `classic`,
+ * or `auto-hide` — setting either one disables every ::-webkit-scrollbar rule on
+ * that element and falls back to the chunky OS default. Only `hidden` sets
+ * `scrollbar-width: none` so Gecko/WebKitGTK also hide scrollbars cleanly.
  *
- * Components that hide a bar on purpose (`.toolbar`, `.tabbar`, …) set
- * `::-webkit-scrollbar { width: 0; height: 0 }` with higher specificity and
- * keep doing so.
+ * Ancestor selectors are wrapped in `:where(...)` (zero specificity) so
+ * components that hide a bar on purpose (`.tabs`, `.tabbar`, `.mm-emoji__tabs`,
+ * etc.) always keep higher specificity and continue to hide their own bars.
  */
 
+/* ── slim (default) ─────────────────────────────────────────────────────── */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -29,8 +37,58 @@
   border: 2px solid transparent;
   border-radius: var(--r-full);
   min-height: 32px;
+  min-width: 32px;
 }
 ::-webkit-scrollbar-thumb:hover,
 ::-webkit-scrollbar-thumb:active {
   background-color: var(--text-3);
 }
+
+/* ── classic ────────────────────────────────────────────────────────────── */
+:where(:root[data-scrollbar='classic']) ::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+  background: var(--fill-1);
+}
+:where(:root[data-scrollbar='classic']) ::-webkit-scrollbar-track,
+:where(:root[data-scrollbar='classic']) ::-webkit-scrollbar-corner {
+  background: var(--fill-1);
+}
+:where(:root[data-scrollbar='classic']) ::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text) 24%, transparent);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  min-height: 36px;
+  min-width: 36px;
+}
+:where(:root[data-scrollbar='classic']) ::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text) 40%, transparent);
+}
+:where(:root[data-scrollbar='classic']) ::-webkit-scrollbar-thumb:active {
+  background-color: var(--text-2);
+}
+
+/* ── auto-hide ──────────────────────────────────────────────────────────── */
+:where(:root[data-scrollbar='auto-hide']) ::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+:where(:root[data-scrollbar='auto-hide']) *:hover::-webkit-scrollbar-thumb,
+:where(:root[data-scrollbar='auto-hide']) .solomd-scrolling::-webkit-scrollbar-thumb {
+  background-color: var(--fill-2);
+}
+:where(:root[data-scrollbar='auto-hide']) ::-webkit-scrollbar-thumb:hover,
+:where(:root[data-scrollbar='auto-hide']) ::-webkit-scrollbar-thumb:active {
+  background-color: var(--text-3);
+}
+
+/* ── hidden ─────────────────────────────────────────────────────────────── */
+:where(:root[data-scrollbar='hidden']) ::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+:where(:root[data-scrollbar='hidden']) * {
+  scrollbar-width: none;
+}
+
