@@ -2732,6 +2732,8 @@ export const nl: I18n = {
     copyLogBtn: "Geanonimiseerd logboek kopiëren",
     logCopiedToast: "Geanonimiseerd diagnoselogboek gekopieerd",
     retryBtn: "Opnieuw proberen",
+    loginWaitTitle: "Aanmelden vereist: {name}",
+    loginWaitDesc: "Meld u aan in het geopende Unzoo Browser-venster — het publiceren gaat daarna automatisch verder.",
     openInBrowser: "Openen in browser →",
     copyBodyBtn: "Kopiëren",
     publishing: "Publiceren…",

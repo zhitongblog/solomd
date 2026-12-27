@@ -2638,6 +2638,8 @@ export const no: I18n = {
     copyLogBtn: 'Kopier sladdet logg',
     logCopiedToast: 'Sladdet diagnostikklogg kopiert til utklippstavlen',
     retryBtn: 'Prøv på nytt',
+    loginWaitTitle: "Innlogging kreves: {name}",
+    loginWaitDesc: "Fullfør innloggingen i det åpne Unzoo Browser-vinduet — publiseringen fortsetter automatisk når du er logget inn.",
     openInBrowser: 'Åpne i nettleser →',
     copyBodyBtn: 'Kopier',
     publishing: 'Publiserer…',

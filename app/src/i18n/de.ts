@@ -2715,6 +2715,8 @@ export const de: I18n = {
     copyLogBtn: "Geschwärztes Protokoll kopieren",
     logCopiedToast: "Geschwärztes Diagnoseprotokoll kopiert",
     retryBtn: "Erneut versuchen",
+    loginWaitTitle: "Anmeldung erforderlich: {name}",
+    loginWaitDesc: "Bitte melden Sie sich im geöffneten Unzoo-Browserfenster an – die Veröffentlichung wird danach automatisch fortgesetzt.",
     openInBrowser: "Im Browser öffnen →",
     copyBodyBtn: "Kopieren",
     publishing: "Wird veröffentlicht…",

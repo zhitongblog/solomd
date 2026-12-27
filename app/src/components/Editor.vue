@@ -99,6 +99,7 @@ import { useWorkspaceStore } from '../stores/workspace';
 import type { Tab } from '../types';
 import { livePreviewExtension, richHighlightOnly } from '../lib/cm-live-preview';
 import { liveEditExtension, setLiveEditCodeRunConfig, setLiveEditCopyLabel } from '../lib/cm-live-render';
+import { inlineMathSyntax } from '../lib/cm-inline-math';
 import { pdfPageBreaksExtension } from '../lib/pdf-page-breaks';
 import {
   liveBlocksExtension,
@@ -114,6 +115,7 @@ import {
   execClipboardActionInActiveTableCell,
   requestTableCellFocus,
   resetBlockFoldOverridesEffect,
+  getNoteEmbedSelectedText,
   type DomTableEditorHandle,
 } from '../lib/cm-live-blocks';
 import { installStableTextMetrics } from '../lib/cm-stable-scroll';
@@ -5157,6 +5159,7 @@ const editorCtx = ref<{
   x: number;
   y: number;
   hasSelection: boolean;
+  canCopy: boolean;
   hasImage: boolean;
   imageDims?: { width: number; height: number; naturalWidth: number; naturalHeight: number } | null;
   spell: EditorMenuSpell | null;
@@ -5173,12 +5176,31 @@ let ctxTextarea: HTMLTextAreaElement | null = null;
 // widgets and the Windows live blocks alike), for "Copy image".
 let ctxImage: HTMLImageElement | null = null;
 let ctxSavedRange: { el: HTMLTextAreaElement; start: number; end: number } | null = null;
+// #990 — Selected plain text inside a rendered `![[...]]` note embed card,
+// captured before right-click focus shifts can collapse the DOM selection.
+let ctxSavedEmbedText = '';
+let ctxEmbedSelectedText = '';
 
-/** Right mousedown: remember the textarea selection before anything can
- *  collapse it (on WebView2 a textarea selection is mirrored into the page
- *  selection, and page-selection cleanup used to wipe it on right-click). */
+function clearEditorCtxState() {
+  editorCtx.value = null;
+  ctxSpell = null;
+  ctxLt = null;
+  ctxTextarea = null;
+  ctxImage = null;
+  ctxSavedRange = null;
+  ctxSavedEmbedText = '';
+  ctxEmbedSelectedText = '';
+}
+
+/** Right mousedown: remember the textarea / embed selection before anything can
+ *  collapse it (on WebView2 a textarea or DOM selection can be wiped on right-click). */
 function onEditorMouseDownCapture(event: MouseEvent) {
   if (event.button !== 2) return;
+  const target = event.target instanceof Element ? event.target : null;
+  const inEmbedCard =
+    !(event.target instanceof HTMLTextAreaElement) &&
+    Boolean(target?.closest('.cm-live-block--note-embed, .md-note-embed-card'));
+  ctxSavedEmbedText = inEmbedCard ? getNoteEmbedSelectedText() : '';
   const el = event.target;
   if (el instanceof HTMLTextAreaElement) {
     ctxSavedRange = { el, start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 };
@@ -5199,12 +5221,25 @@ async function onEditorContextMenu(event: MouseEvent) {
   if (!isWindowsEditorRuntime() && !clickedImage) return;
   event.preventDefault();
   let hasSelection = false;
+  // #990 — Capture active text selection strictly when right-clicking inside a
+  // `![[...]]` note embed card (never hijack a textarea/editor right-click with
+  // a stale embed selection, and keep Cut / AI Rewrite disabled on read-only embeds).
+  const inEmbedCard =
+    !(event.target instanceof HTMLTextAreaElement) &&
+    Boolean(target?.closest('.cm-live-block--note-embed, .md-note-embed-card'));
+  const embedSelectedText = inEmbedCard
+    ? (getNoteEmbedSelectedText() || ctxSavedEmbedText)
+    : '';
+  ctxSavedEmbedText = '';
   // #376 — where to look for a misspelled word: the line under the pointer,
   // the pointer's offset in it, and where that line starts in the editor.
   let spellProbe: { el: HTMLTextAreaElement | null; line: string; offset: number; base: number; selFrom: number; selTo: number } | null = null;
   const spellOn = props.spellCheck || settings.spellcheckEnabled;
   let ltHit: LtHit | null = null;
-  if (!usePlainWindowsEditor) {
+  if (inEmbedCard) {
+    hasSelection = false;
+    ctxTextarea = null;
+  } else if (!usePlainWindowsEditor) {
     hasSelection = !!view && !view.state.selection.main.empty;
     ctxTextarea = null;
     const pos = view ? view.posAtCoords({ x: event.clientX, y: event.clientY }) : null;
@@ -5297,18 +5332,23 @@ async function onEditorContextMenu(event: MouseEvent) {
         };
       })()
     : null;
-  editorCtx.value = { x: event.clientX, y: event.clientY, hasSelection, hasImage: !!ctxImage, imageDims, spell };
+  ctxEmbedSelectedText = embedSelectedText;
+  editorCtx.value = {
+    x: event.clientX,
+    y: event.clientY,
+    hasSelection,
+    canCopy: hasSelection || embedSelectedText.length > 0,
+    hasImage: !!ctxImage,
+    imageDims,
+    spell,
+  };
 }
 
 /** Replace the right-clicked misspelling with `word` (#376) — one undoable
  *  edit, through the same channels as typing on each editor path. */
 function onEditorMenuReplace(word: string) {
-  editorCtx.value = null;
   const target = ctxSpell;
-  ctxSpell = null;
-  ctxLt = null;
-  ctxTextarea = null;
-  ctxImage = null;
+  clearEditorCtxState();
   if (!target) return;
   if (!target.el) {
     const v = view;
@@ -5332,10 +5372,8 @@ function onEditorMenuReplace(word: string) {
 }
 
 async function onEditorMenuAddWord(word: string) {
-  editorCtx.value = null;
-  ctxSpell = null;
   const lt = ctxLt;
-  ctxLt = null;
+  clearEditorCtxState();
   try {
     if (lt) await ltAddWord(word);
     else await addToSpellDict(word);
@@ -5347,10 +5385,8 @@ async function onEditorMenuAddWord(word: string) {
 
 /** LanguageTool: ignore this match (session) or switch its rule off. */
 function onEditorMenuLtIgnore(disableRule: boolean) {
-  editorCtx.value = null;
-  ctxSpell = null;
   const lt = ctxLt;
-  ctxLt = null;
+  clearEditorCtxState();
   if (!lt) return;
   if (disableRule) ltDisableRule(lt.match.ruleId);
   else ltIgnore(lt.match, lt.text);
@@ -5379,12 +5415,8 @@ async function readClipboard(): Promise<string> {
 }
 
 function onEditorMenuResizeImage(size: string) {
-  editorCtx.value = null;
-  ctxSpell = null;
-  ctxLt = null;
   const img = ctxImage;
-  ctxImage = null;
-  ctxTextarea = null;
+  clearEditorCtxState();
   if (!img) return;
   if (!usePlainWindowsEditor) {
     const v = view;
@@ -5433,6 +5465,8 @@ function onEditorMenuResizeImage(size: string) {
 async function onEditorMenuAction(id: EditorMenuAction) {
   editorCtx.value = null;
   ctxSpell = null;
+  const embedText = ctxEmbedSelectedText;
+  ctxEmbedSelectedText = '';
   if (id === 'copyImage') {
     const img = ctxImage;
     ctxImage = null;
@@ -5440,6 +5474,11 @@ async function onEditorMenuAction(id: EditorMenuAction) {
     return;
   }
   ctxImage = null;
+  // #990 — Right-click Copy on selected text inside a `![[...]]` note embed card.
+  if (id === 'copy' && embedText) {
+    await writeClipboard(embedText);
+    return;
+  }
   // #913 — Support context-menu clipboard actions inside rendered DOM table
   // cells on BOTH CodeMirror and Windows Plain-Block Live Editor.
   if (
@@ -5716,7 +5755,7 @@ function markdownExt() {
         base: markdownLanguage,
         codeLanguages,
         addKeymap: true,
-        extensions: [cjkFriendlyEmphasis],
+        extensions: [cjkFriendlyEmphasis, inlineMathSyntax],
       }),
     }),
     listRenumberFilter,
@@ -7554,6 +7593,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearEditorCtxState();
   mountedEditorsByUid.delete(editorUid);
   if (lastFocusedEditorUid === editorUid) lastFocusedEditorUid = 0;
   window.removeEventListener('solomd:split-hover-line', onSplitHoverFromPreview);
@@ -9526,6 +9566,7 @@ const cls = computed(() => ({
     @mousemove="onCmBlockBadgeMouseMove"
     @mouseleave="onBlockBadgeMouseLeave"
     @wheel="onBlockBadgeMouseLeave"
+    @mousedown.capture="onEditorMouseDownCapture"
     @contextmenu="onEditorContextMenu"
   ></div>
   <div
@@ -9943,6 +9984,7 @@ const cls = computed(() => ({
       :x="editorCtx.x"
       :y="editorCtx.y"
       :has-selection="editorCtx.hasSelection"
+      :can-copy="editorCtx.canCopy"
       :has-image="editorCtx.hasImage"
       :image-dims="editorCtx.imageDims"
       :spell="editorCtx.spell"
@@ -9952,7 +9994,7 @@ const cls = computed(() => ({
       @add-word="onEditorMenuAddWord"
       @lt-ignore="onEditorMenuLtIgnore(false)"
       @lt-disable-rule="onEditorMenuLtIgnore(true)"
-      @close="editorCtx = null"
+      @close="clearEditorCtxState()"
     />
   </Teleport>
 </template>

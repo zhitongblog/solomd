@@ -2715,6 +2715,8 @@ export const fr: I18n = {
     copyLogBtn: "Copier le journal anonymisé",
     logCopiedToast: "Journal de diagnostic anonymisé copié",
     retryBtn: "Réessayer",
+    loginWaitTitle: "Connexion requise : {name}",
+    loginWaitDesc: "Veuillez vous connecter dans la fenêtre Unzoo Browser qui vient de s’ouvrir — la publication reprendra automatiquement après connexion.",
     openInBrowser: "Ouvrir dans le navigateur →",
     copyBodyBtn: "Copier",
     publishing: "Publication…",

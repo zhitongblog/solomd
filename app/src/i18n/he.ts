@@ -2638,6 +2638,8 @@ export const he: I18n = {
     copyLogBtn: 'העתק יומן מצונזר',
     logCopiedToast: 'יומן האבחון המצונזר הועתק ללוח',
     retryBtn: 'נסה שוב',
+    loginWaitTitle: "נדרשת התחברות: {name}",
+    loginWaitDesc: "אנא השלם את ההתחברות בחלון Unzoo Browser שנפתח — הפרסום ימשיך אוטומטית לאחר ההתחברות.",
     openInBrowser: 'פתח בדפדפן ←',
     copyBodyBtn: 'העתק',
     publishing: 'מפרסם…',

@@ -2715,6 +2715,8 @@ export const ko: I18n = {
     copyLogBtn: "마스킹된 로그 복사",
     logCopiedToast: "마스킹된 진단 로그가 클립보드에 복사되었습니다",
     retryBtn: "다시 시도",
+    loginWaitTitle: "로그인 필요: {name}",
+    loginWaitDesc: "이 플랫폼에 로그인되어 있지 않습니다. 열린 Unzoo 브라우저 창에서 로그인을 완료하면 게시가 자동으로 계속됩니다.",
     openInBrowser: "브라우저에서 열기 →",
     copyBodyBtn: "복사",
     publishing: "게시 중…",

@@ -2638,6 +2638,8 @@ export const hr: I18n = {
     copyLogBtn: 'Kopiraj redigirani zapisnik',
     logCopiedToast: 'Redigirani dijagnostički zapisnik kopiran je u međuspremnik',
     retryBtn: 'Pokušaj ponovno',
+    loginWaitTitle: "Potrebna je prijava: {name}",
+    loginWaitDesc: "Dovršite prijavu u otvorenom prozoru Unzoo Browsera — objavljivanje će se automatski nastaviti nakon prijave.",
     openInBrowser: 'Otvori u pregledniku →',
     copyBodyBtn: 'Kopiraj',
     publishing: 'Objavljivanje…',

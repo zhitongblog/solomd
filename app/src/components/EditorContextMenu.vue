@@ -52,6 +52,8 @@ const props = defineProps<{
   x: number;
   y: number;
   hasSelection: boolean;
+  /** #990 — Enables Copy for read-only embedded selections without enabling Cut/AI rewrite. */
+  canCopy?: boolean;
   hasImage?: boolean;
   imageDims?: EditorMenuImageDims | null;
   spell?: EditorMenuSpell | null;
@@ -149,7 +151,7 @@ const items = computed<Item[]>(() => [
     ? [{ id: 'copyImage' as const, label: t('overlay.copyImage'), key: '', disabled: false }]
     : []),
   { id: 'cut' as const, label: t('menubar.cut'), key: `${mod}X`, disabled: !props.hasSelection, sep: !!props.hasImage || !!props.spell },
-  { id: 'copy' as const, label: t('menubar.copy'), key: `${mod}C`, disabled: !props.hasSelection },
+  { id: 'copy' as const, label: t('menubar.copy'), key: `${mod}C`, disabled: !(props.canCopy ?? props.hasSelection) },
   { id: 'paste' as const, label: t('menubar.paste'), key: `${mod}V`, disabled: false },
   { id: 'selectAll' as const, label: t('menubar.selectAll'), key: `${mod}A`, disabled: false, sep: true },
 ]);

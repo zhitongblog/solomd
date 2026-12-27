@@ -2638,6 +2638,8 @@ export const hu: I18n = {
     copyLogBtn: 'Kitakart napló másolása',
     logCopiedToast: 'Kitakart diagnosztikai napló a vágólapra másolva',
     retryBtn: 'Újra',
+    loginWaitTitle: "Bejelentkezés szükséges: {name}",
+    loginWaitDesc: "Jelentkezzen be a megnyílt Unzoo Browser ablakban — a közzététel bejelentkezés után automatikusan folytatódik.",
     openInBrowser: 'Megnyitás böngészőben →',
     copyBodyBtn: 'Másolás',
     publishing: 'Közzététel…',

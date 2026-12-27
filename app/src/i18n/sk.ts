@@ -2638,6 +2638,8 @@ export const sk: I18n = {
     copyLogBtn: 'Kopírovať anonymizovaný denník',
     logCopiedToast: 'Anonymizovaný diagnostický denník bol skopírovaný do schránky',
     retryBtn: 'Skúsiť znova',
+    loginWaitTitle: "Vyžaduje sa prihlásenie: {name}",
+    loginWaitDesc: "Dokončite prihlásenie v otvorenom okne Unzoo Browser — po prihlásení bude publikovanie automaticky pokračovať.",
     openInBrowser: 'Otvoriť v prehliadači →',
     copyBodyBtn: 'Kopírovať',
     publishing: 'Publikuje sa…',

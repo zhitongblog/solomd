@@ -2638,6 +2638,8 @@ export const vi: I18n = {
     copyLogBtn: 'Sao chép nhật ký đã ẩn',
     logCopiedToast: 'Đã sao chép nhật ký chẩn đoán đã ẩn vào bảng nhớ tạm',
     retryBtn: 'Thử lại',
+    loginWaitTitle: "Cần đăng nhập: {name}",
+    loginWaitDesc: "Vui lòng hoàn tất đăng nhập trong cửa sổ Unzoo Browser vừa mở — quá trình xuất bản sẽ tự động tiếp tục sau khi đăng nhập.",
     openInBrowser: 'Mở trong trình duyệt →',
     copyBodyBtn: 'Sao chép',
     publishing: 'Đang xuất bản…',

@@ -2732,6 +2732,8 @@ export const pl: I18n = {
     copyLogBtn: "Kopiuj zanonimizowany dziennik",
     logCopiedToast: "Skopiowano zanonimizowany dziennik diagnostyczny",
     retryBtn: "Ponów",
+    loginWaitTitle: "Wymagane logowanie: {name}",
+    loginWaitDesc: "Zaloguj się w otwartym oknie Unzoo Browser — publikowanie zostanie wznowione automatycznie po zalogowaniu.",
     openInBrowser: "Otwórz w przeglądarce →",
     copyBodyBtn: "Kopiuj",
     publishing: "Publikowanie…",

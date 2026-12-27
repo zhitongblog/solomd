@@ -2638,6 +2638,8 @@ export const hi: I18n = {
     copyLogBtn: 'रेडैक्टेड लॉग कॉपी करें',
     logCopiedToast: 'रेडैक्टेड डायग्नोस्टिक लॉग क्लिपबोर्ड पर कॉपी किया गया',
     retryBtn: 'पुनः प्रयास करें',
+    loginWaitTitle: "साइन-इन आवश्यक है: {name}",
+    loginWaitDesc: "कृपया खुले हुए Unzoo Browser विंडो में साइन-इन पूरा करें — लॉग इन होते ही प्रकाशन अपने-आप आगे बढ़ जाएगा।",
     openInBrowser: 'ब्राउज़र में खोलें →',
     copyBodyBtn: 'कॉपी करें',
     publishing: 'प्रकाशित हो रहा है…',

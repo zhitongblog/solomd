@@ -2732,6 +2732,8 @@ export const sv: I18n = {
     copyLogBtn: "Kopiera maskerad logg",
     logCopiedToast: "Maskerad diagnostiklogg kopierad",
     retryBtn: "Försök igen",
+    loginWaitTitle: "Inloggning krävs: {name}",
+    loginWaitDesc: "Slutför inloggningen i det öppnade Unzoo Browser-fönstret — publiceringen fortsätter automatiskt när du är inloggad.",
     openInBrowser: "Öppna i webbläsare →",
     copyBodyBtn: "Kopiera",
     publishing: "Publicerar…",

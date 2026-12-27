@@ -2719,6 +2719,8 @@ export const zh: I18n = {
     copyLogBtn: "复制脱敏日志",
     logCopiedToast: "已复制脱敏诊断日志到剪贴板",
     retryBtn: "重试",
+    loginWaitTitle: "请先登录账号：{name}",
+    loginWaitDesc: "检测到该平台尚未登录，请在已打开的 Unzoo 浏览器窗口中完成登录，登录成功后将自动继续填充内容。",
     openInBrowser: "在浏览器打开 →",
     copyBodyBtn: "复制正文",
     publishing: "发布中…",

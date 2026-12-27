@@ -2715,6 +2715,8 @@ export const it: I18n = {
     copyLogBtn: "Copia log oscurato",
     logCopiedToast: "Log diagnostico oscurato copiato",
     retryBtn: "Riprova",
+    loginWaitTitle: "Accesso richiesto: {name}",
+    loginWaitDesc: "Completa l’accesso nella finestra aperta di Unzoo Browser: la pubblicazione riprenderà automaticamente.",
     openInBrowser: "Apri nel browser →",
     copyBodyBtn: "Copia",
     publishing: "Pubblicazione…",

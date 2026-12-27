@@ -2638,6 +2638,8 @@ export const ro: I18n = {
     copyLogBtn: 'Copiază jurnalul mascat',
     logCopiedToast: 'Jurnalul de diagnosticare mascat a fost copiat în clipboard',
     retryBtn: 'Reîncearcă',
+    loginWaitTitle: "Necesită autentificare: {name}",
+    loginWaitDesc: "Finalizează autentificarea în fereastra deschisă Unzoo Browser — publicarea va continua automat după conectare.",
     openInBrowser: 'Deschide în browser →',
     copyBodyBtn: 'Copiază',
     publishing: 'Se publică…',

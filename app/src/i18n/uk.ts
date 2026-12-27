@@ -2732,6 +2732,8 @@ export const uk: I18n = {
     copyLogBtn: "Копіювати знеособлений журнал",
     logCopiedToast: "Знеособлений журнал діагностики скопійовано",
     retryBtn: "Повторити",
+    loginWaitTitle: "Потрібен вхід: {name}",
+    loginWaitDesc: "Увійдіть у відкритому вікні Unzoo Browser — після входу публікація продовжиться автоматично.",
     openInBrowser: "Відкрити у браузері →",
     copyBodyBtn: "Копіювати",
     publishing: "Публікація…",

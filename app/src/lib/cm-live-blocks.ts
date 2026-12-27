@@ -2770,7 +2770,7 @@ const embedEditSourceAnnotation = Annotation.define<boolean>();
 let activeNoteEmbedPointerCount = 0;
 const noteEmbedCleanupFns = new WeakMap<HTMLElement, () => void>();
 
-function isDomSelectionInsideNoteEmbed(): boolean {
+export function isDomSelectionInsideNoteEmbed(): boolean {
   if (typeof document === 'undefined' || typeof document.getSelection !== 'function') {
     return false;
   }
@@ -2778,9 +2778,33 @@ function isDomSelectionInsideNoteEmbed(): boolean {
   if (!sel) return false;
   const checkNode = (n: Node | null): boolean => {
     const el = n instanceof Element ? n : n?.parentElement;
-    return Boolean(el?.closest('.cm-live-block--note-embed'));
+    return Boolean(el?.closest('.cm-live-block--note-embed, .md-note-embed-card'));
   };
   return checkNode(sel.anchorNode) || checkNode(sel.focusNode);
+}
+
+/** #990 — Return selected plain text when BOTH ends of the browser DOM
+ *  selection lie inside the same rendered `![[...]]` note embed card (and not
+ *  wholly inside its header action buttons). */
+export function getNoteEmbedSelectedText(): string {
+  if (typeof document === 'undefined' || typeof document.getSelection !== 'function') {
+    return '';
+  }
+  const sel = document.getSelection();
+  if (!sel || sel.isCollapsed) return '';
+  const findCard = (n: Node | null): Element | null => {
+    const el = n instanceof Element ? n : n?.parentElement;
+    return el?.closest('.cm-live-block--note-embed, .md-note-embed-card') ?? null;
+  };
+  const anchorCard = findCard(sel.anchorNode);
+  const focusCard = findCard(sel.focusNode);
+  if (!anchorCard || anchorCard !== focusCard) return '';
+  const inActions = (n: Node | null): boolean => {
+    const el = n instanceof Element ? n : n?.parentElement;
+    return Boolean(el?.closest('.md-note-embed-card__actions'));
+  };
+  if (inActions(sel.anchorNode) && inActions(sel.focusNode)) return '';
+  return sel.toString();
 }
 
 function noteEmbedLineHasWidget(state: EditorState, field: StateField<DecorationSet>, pos: number): boolean {

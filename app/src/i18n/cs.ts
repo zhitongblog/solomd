@@ -2638,6 +2638,8 @@ export const cs: I18n = {
     copyLogBtn: 'Kopírovat anonymizovaný protokol',
     logCopiedToast: 'Anonymizovaný diagnostický protokol zkopírován do schránky',
     retryBtn: 'Zkusit znovu',
+    loginWaitTitle: "Vyžadováno přihlášení: {name}",
+    loginWaitDesc: "Dokončete přihlášení v otevřeném okně Unzoo Browser — po přihlášení bude publikování automaticky pokračovat.",
     openInBrowser: 'Otevřít v prohlížeči →',
     copyBodyBtn: 'Kopírovat',
     publishing: 'Publikování…',

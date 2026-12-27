@@ -2638,6 +2638,8 @@ export const ar: I18n = {
     copyLogBtn: 'نسخ السجل بعد إخفاء البيانات الحساسة',
     logCopiedToast: 'تم نسخ سجل التشخيص بعد إخفاء البيانات الحساسة إلى الحافظة',
     retryBtn: 'إعادة المحاولة',
+    loginWaitTitle: "مطلوب تسجيل الدخول: {name}",
+    loginWaitDesc: "يرجى إتمام تسجيل الدخول في نافذة Unzoo Browser المفتوحة — سيستأنف النشر تلقائيًا بعد تسجيل الدخول.",
     openInBrowser: 'فتح في المتصفح ←',
     copyBodyBtn: 'نسخ',
     publishing: 'جارٍ النشر…',

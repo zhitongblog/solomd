@@ -2744,6 +2744,8 @@ export const en = {
     copyLogBtn: "Copy Redacted Log",
     logCopiedToast: "Redacted diagnostic log copied to clipboard",
     retryBtn: "Retry",
+    loginWaitTitle: "Sign-in required: {name}",
+    loginWaitDesc: "Please complete sign-in in the Unzoo Browser window that just opened — publishing will continue automatically once you are logged in.",
     openInBrowser: "Open in Browser →",
     copyBodyBtn: "Copy",
     publishing: "Publishing…",

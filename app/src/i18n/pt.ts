@@ -2717,6 +2717,8 @@ export const pt: I18n = {
     copyLogBtn: "Copiar log mascarado",
     logCopiedToast: "Log de diagnóstico mascarado copiado",
     retryBtn: "Tentar novamente",
+    loginWaitTitle: "Login necessário: {name}",
+    loginWaitDesc: "Conclua o login na janela aberta do Unzoo Browser — a publicação continuará automaticamente após entrar.",
     openInBrowser: "Abrir no navegador →",
     copyBodyBtn: "Copiar",
     publishing: "Publicando…",

@@ -2638,6 +2638,8 @@ export const zhTW: I18n = {
     copyLogBtn: '複製遮罩日誌',
     logCopiedToast: '已複製遮罩診斷日誌至剪貼簿',
     retryBtn: '重試',
+    loginWaitTitle: "請先登入帳號：{name}",
+    loginWaitDesc: "偵測到該平台尚未登入，請在已開啟的 Unzoo 瀏覽器視窗中完成登入，登入成功後將自動繼續填入內容。",
     openInBrowser: '在瀏覽器中開啟 →',
     copyBodyBtn: '複製內文',
     publishing: '發布中…',

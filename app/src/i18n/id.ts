@@ -2638,6 +2638,8 @@ export const id: I18n = {
     copyLogBtn: 'Salin Log Tersensor',
     logCopiedToast: 'Log diagnostik tersensor disalin ke papan klip',
     retryBtn: 'Coba Lagi',
+    loginWaitTitle: "Perlu masuk: {name}",
+    loginWaitDesc: "Silakan selesaikan proses masuk di jendela Unzoo Browser yang terbuka — penerbitan akan dilanjutkan secara otomatis setelah masuk.",
     openInBrowser: 'Buka di Browser →',
     copyBodyBtn: 'Salin',
     publishing: 'Menerbitkan…',

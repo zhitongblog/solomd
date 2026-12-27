@@ -2638,6 +2638,8 @@ export const fi: I18n = {
     copyLogBtn: 'Kopioi loki (tiedot peitetty)',
     logCopiedToast: 'Peitetty diagnostiikkaloki kopioitu leikepöydälle',
     retryBtn: 'Yritä uudelleen',
+    loginWaitTitle: "Kirjautuminen vaaditaan: {name}",
+    loginWaitDesc: "Kirjaudu sisään avautuneessa Unzoo Browser -ikkunassa — julkaisu jatkuu automaattisesti kirjautumisen jälkeen.",
     openInBrowser: 'Avaa selaimessa →',
     copyBodyBtn: 'Kopioi',
     publishing: 'Julkaistaan…',

@@ -2715,6 +2715,8 @@ export const es: I18n = {
     copyLogBtn: "Copiar registro redactado",
     logCopiedToast: "Registro de diagnóstico redactado copiado",
     retryBtn: "Reintentar",
+    loginWaitTitle: "Inicio de sesión requerido: {name}",
+    loginWaitDesc: "Inicia sesión en la ventana abierta de Unzoo Browser; la publicación continuará automáticamente al completar el acceso.",
     openInBrowser: "Abrir en navegador →",
     copyBodyBtn: "Copiar",
     publishing: "Publicando…",

@@ -2715,6 +2715,8 @@ export const ja: I18n = {
     copyLogBtn: "マスク済ログをコピー",
     logCopiedToast: "マスク済の診断ログをコピーしました",
     retryBtn: "再試行",
+    loginWaitTitle: "ログインが必要です：{name}",
+    loginWaitDesc: "このプラットフォームに未ログインです。開いた Unzoo ブラウザでログインを完了すると、自動的に投稿処理を再開します。",
     openInBrowser: "ブラウザで開く →",
     copyBodyBtn: "コピー",
     publishing: "公開中…",

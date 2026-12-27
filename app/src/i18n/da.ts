@@ -2638,6 +2638,8 @@ export const da: I18n = {
     copyLogBtn: 'Kopier maskeret log',
     logCopiedToast: 'Maskeret diagnostisk log kopieret til udklipsholder',
     retryBtn: 'Prøv igen',
+    loginWaitTitle: "Login påkrævet: {name}",
+    loginWaitDesc: "Fuldfør login i det åbnede Unzoo Browser-vindue — udgivelsen fortsætter automatisk, når du er logget ind.",
     openInBrowser: 'Åbn i browser →',
     copyBodyBtn: 'Kopier',
     publishing: 'Udgiver…',

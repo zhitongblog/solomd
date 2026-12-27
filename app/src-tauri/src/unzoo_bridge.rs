@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 pub const DEFAULT_UNZOO_ENDPOINT: &str = "http://127.0.0.1:9399";
 const UNZOO_CLIENT_SLUG: &str = "solomd";
@@ -246,6 +246,7 @@ pub fn normalize_unzoo_endpoint(endpoint: Option<&str>) -> Result<String, String
 fn build_unzoo_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .no_proxy()
+        .pool_max_idle_per_host(0)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(timeout_secs))
         .build()
@@ -482,6 +483,92 @@ async fn unzoo_eval(
     }
     let resp = unzoo_api_post(client, base, "/api/v1/evaluate", body).await?;
     Ok(extract_eval_string(&resp))
+}
+
+/// Read-only `/api/v1/evaluate` wrapper that retries transient local transport
+/// errors (e.g. post-login page redirect or renderer swap on Unzoo Browser),
+/// bounded by the flow's overall `deadline`.
+async fn unzoo_eval_resilient(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    js: &str,
+    deadline: Instant,
+) -> Result<Option<String>, String> {
+    let mut last_err = String::new();
+    for attempt in 0..3 {
+        if Instant::now() >= deadline {
+            return Err(if last_err.is_empty() {
+                "Publish flow deadline exceeded".into()
+            } else {
+                last_err
+            });
+        }
+        match unzoo_eval(client, base, tab_id, js).await {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                last_err = e;
+                if attempt < 2 && Instant::now() < deadline {
+                    tokio::time::sleep(Duration::from_millis(350)).await;
+                }
+            }
+        }
+    }
+    Err(last_err)
+}
+
+/// #989 — Returns true when the tab landed on a different page after login
+/// (e.g. creator dashboard/home instead of the article publish URL, or missing
+/// the target hash route / composer query flag) and should be navigated back
+/// to `publish_url` before waiting for the editor.
+fn should_renavigate_after_login(current_url: &str, publish_url: &str) -> bool {
+    let cur_trimmed = current_url.trim();
+    if cur_trimmed.is_empty() {
+        return true;
+    }
+    let (Ok(cur), Ok(target)) = (
+        reqwest::Url::parse(cur_trimmed),
+        reqwest::Url::parse(publish_url.trim()),
+    ) else {
+        return false;
+    };
+    let cur_host = cur.host_str().unwrap_or("").to_ascii_lowercase();
+    let target_host = target.host_str().unwrap_or("").to_ascii_lowercase();
+    if cur_host != target_host {
+        return true;
+    }
+    let cur_path = cur.path().trim_end_matches('/');
+    let target_path = target.path().trim_end_matches('/');
+    if !target_path.is_empty()
+        && cur_path != target_path
+        && !cur_path.starts_with(&format!("{target_path}/"))
+    {
+        return true;
+    }
+    // SPA hash routes (e.g. Ghost `/ghost/#/editor/post` vs `/ghost/#/dashboard`).
+    if let Some(target_frag) = target.fragment().map(|f| f.trim_end_matches('/')).filter(|f| !f.is_empty()) {
+        let cur_frag = cur.fragment().unwrap_or("").trim_end_matches('/');
+        if cur_frag != target_frag && !cur_frag.starts_with(&format!("{target_frag}/")) {
+            return true;
+        }
+    }
+    // Required composer query parameters (e.g. LinkedIn `/feed/?shareActive=true`).
+    let target_query: Vec<(String, String)> = target
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if !target_query.is_empty() {
+        let cur_query: Vec<(String, String)> = cur
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect();
+        for (tk, tv) in &target_query {
+            if !cur_query.iter().any(|(ck, cv)| ck == tk && cv == tv) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 async fn find_first_selector(
@@ -891,60 +978,76 @@ pub async fn unzoo_run_flow(
     });
     tokio::time::sleep(Duration::from_millis(2000)).await;
 
-    // 3. Login check with interactive user-banner wait.
+    // 3. Login check with interactive user-banner wait & post-login return to publish URL (#989).
+    let platform_label = flow
+        .display_name
+        .as_deref()
+        .unwrap_or(&flow.name)
+        .to_string();
+    let initial_wait_step = flow
+        .steps
+        .iter()
+        .find(|s| s.action == "wait_for_selector" && should_execute_step(s, &payload.publish_mode));
+    let mut login_wait_completed = false;
     if let Some(ref lc) = flow.login_check {
-        let mut logged_in = check_logged_in(&client, &base, tab_id, lc).await?;
-        if !logged_in {
-            let notice = lc
-                .message
-                .as_deref()
-                .unwrap_or("SoloMD + Unzoo: 请先在当前页面登录账号，登录成功后将自动继续填充草稿...");
-            let banner_js = format!(
-                "(function(){{if(document.getElementById('solomd-unzoo-login-banner'))return 'shown';var d=document.createElement('div');d.id='solomd-unzoo-login-banner';d.style.cssText='position:fixed;top:0;left:0;right:0;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;text-align:center;padding:12px 16px;font-size:14px;font-weight:600;z-index:2147483647;font-family:system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,0.2)';d.textContent='{}';document.body&&document.body.prepend(d);return 'shown';}})()",
-                escape_js_single(notice)
-            );
-            let _ = unzoo_eval(&client, &base, tab_id, &banner_js).await;
-
-            let max_wait = lc.wait_seconds.min(180);
-            let mut waited = 0u64;
-            while waited < max_wait && Instant::now() < deadline {
-                tokio::time::sleep(Duration::from_secs(2)).await;
-                waited += 2;
-                if check_logged_in(&client, &base, tab_id, lc).await.unwrap_or(false) {
-                    logged_in = true;
-                    break;
-                }
+        match ensure_logged_in_and_on_publish_page(
+            &app,
+            &solomd_plugin_id,
+            &platform_label,
+            &client,
+            &base,
+            tab_id,
+            lc,
+            &effective_publish_url,
+            &manifest.permissions.allowed_domains,
+            initial_wait_step,
+            deadline,
+        )
+        .await
+        {
+            Ok(LoginWaitOutcome::AlreadyLoggedIn) => {
+                outcomes.push(UnzooStepOutcome {
+                    step: "login_check".into(),
+                    status: "ok".into(),
+                    detail: None,
+                });
             }
-            if !logged_in {
+            Ok(LoginWaitOutcome::AuthenticatedAfterWait) => {
+                login_wait_completed = true;
+                outcomes.push(UnzooStepOutcome {
+                    step: "login_check".into(),
+                    status: "ok".into(),
+                    detail: Some("authenticated after login wait".into()),
+                });
+            }
+            Ok(LoginWaitOutcome::NeedLogin(notice)) => {
                 outcomes.push(UnzooStepOutcome {
                     step: "login_check".into(),
                     status: "failed".into(),
-                    detail: Some(notice.to_string()),
+                    detail: Some(notice.clone()),
                 });
                 return Ok(UnzooRunResult {
                     success: false,
                     status: "need_login".into(),
-                    message: notice.to_string(),
+                    message: notice,
                     url: Some(effective_publish_url),
                     steps: outcomes,
                     raw_data: None,
                 });
             }
-            tokio::time::sleep(Duration::from_millis(1500)).await;
+            Err(err) => {
+                return Err(err);
+            }
         }
-        outcomes.push(UnzooStepOutcome {
-            step: "login_check".into(),
-            status: "ok".into(),
-            detail: None,
-        });
     }
 
     // 4. Execute configured steps sequentially within overall deadline.
-    let mut pre_url = unzoo_eval(&client, &base, tab_id, "document.location.href")
+    let mut pre_url = unzoo_eval_resilient(&client, &base, tab_id, "document.location.href", deadline)
         .await
         .ok()
         .flatten()
         .unwrap_or_else(|| effective_publish_url.clone());
+    let mut has_mutated_or_switched = false;
 
     for step in &flow.steps {
         if Instant::now() >= deadline {
@@ -997,7 +1100,100 @@ pub async fn unzoo_run_flow(
             None
         };
 
-        let res = execute_single_flow_step(&client, &base, tab_id, step, &payload).await;
+        let mut res =
+            execute_single_flow_step(&client, &base, tab_id, step, &payload, deadline).await;
+        // #989 — If an entry `wait_for_selector` (before any mutating step or
+        // tab switch) failed because the platform performed a late JS redirect
+        // to its login page after the initial 2s check, enter interactive login
+        // wait now, re-navigate to `effective_publish_url` if needed, refresh
+        // `pre_url`, and retry this step once.
+        if res.is_err()
+            && !has_mutated_or_switched
+            && step.action == "wait_for_selector"
+            && !login_wait_completed
+            && Instant::now() < deadline
+        {
+            if let Some(ref lc) = flow.login_check {
+                if matches!(
+                    check_logged_in(
+                        &client,
+                        &base,
+                        tab_id,
+                        lc,
+                        &manifest.permissions.allowed_domains,
+                        deadline,
+                    )
+                    .await,
+                    Ok(false)
+                ) {
+                    login_wait_completed = true;
+                    match ensure_logged_in_and_on_publish_page(
+                        &app,
+                        &solomd_plugin_id,
+                        &platform_label,
+                        &client,
+                        &base,
+                        tab_id,
+                        lc,
+                        &effective_publish_url,
+                        &manifest.permissions.allowed_domains,
+                        Some(step),
+                        deadline,
+                    )
+                    .await
+                    {
+                        Ok(LoginWaitOutcome::AlreadyLoggedIn)
+                        | Ok(LoginWaitOutcome::AuthenticatedAfterWait) => {
+                            outcomes.push(UnzooStepOutcome {
+                                step: "login_check_retry".into(),
+                                status: "ok".into(),
+                                detail: Some("authenticated after late login redirect".into()),
+                            });
+                            if let Ok(Some(fresh_url)) = unzoo_eval_resilient(
+                                &client,
+                                &base,
+                                tab_id,
+                                "document.location.href",
+                                deadline,
+                            )
+                            .await
+                            {
+                                if !fresh_url.trim().is_empty() {
+                                    pre_url = fresh_url;
+                                }
+                            }
+                            if Instant::now() < deadline {
+                                res = execute_single_flow_step(
+                                    &client, &base, tab_id, step, &payload, deadline,
+                                )
+                                .await;
+                            }
+                        }
+                        Ok(LoginWaitOutcome::NeedLogin(notice)) => {
+                            outcomes.push(UnzooStepOutcome {
+                                step: "login_check".into(),
+                                status: "failed".into(),
+                                detail: Some(notice.clone()),
+                            });
+                            return Ok(UnzooRunResult {
+                                success: false,
+                                status: "need_login".into(),
+                                message: notice,
+                                url: Some(effective_publish_url),
+                                steps: outcomes,
+                                raw_data: None,
+                            });
+                        }
+                        Err(err) => {
+                            return Err(err);
+                        }
+                    }
+                }
+            }
+        }
+        if step.action != "wait_for_selector" || step.switch_to_new_tab {
+            has_mutated_or_switched = true;
+        }
         let mut step_skipped = false;
         match res {
             Ok(mut detail) => {
@@ -1122,7 +1318,7 @@ pub async fn unzoo_run_flow(
     }
 
     // 5. Final URL & optional success verification in `publish` mode.
-    let mut final_url = unzoo_eval(&client, &base, tab_id, "document.location.href")
+    let mut final_url = unzoo_eval_resilient(&client, &base, tab_id, "document.location.href", deadline)
         .await
         .ok()
         .flatten()
@@ -1215,26 +1411,204 @@ pub async fn unzoo_run_flow(
     })
 }
 
+enum LoginWaitOutcome {
+    AlreadyLoggedIn,
+    AuthenticatedAfterWait,
+    NeedLogin(String),
+}
+
+struct LoginStateBannerGuard<'a> {
+    app: &'a AppHandle,
+    plugin_id: &'a str,
+    platform: &'a str,
+    active: bool,
+}
+
+impl<'a> LoginStateBannerGuard<'a> {
+    fn start(
+        app: &'a AppHandle,
+        plugin_id: &'a str,
+        platform: &'a str,
+        message: &str,
+        url: &str,
+    ) -> Self {
+        let _ = app.emit(
+            "solomd://publish-login-state",
+            serde_json::json!({
+                "state": "waiting",
+                "pluginId": plugin_id,
+                "platform": platform,
+                "message": message,
+                "url": url,
+            }),
+        );
+        Self {
+            app,
+            plugin_id,
+            platform,
+            active: true,
+        }
+    }
+}
+
+impl<'a> Drop for LoginStateBannerGuard<'a> {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = self.app.emit(
+                "solomd://publish-login-state",
+                serde_json::json!({
+                    "state": "done",
+                    "pluginId": self.plugin_id,
+                    "platform": self.platform,
+                }),
+            );
+        }
+    }
+}
+
+/// #989 — Universal Unzoo login wait & post-login recovery across all publishers:
+/// - Detects unauthenticated state (including blank/loading frames and third-party
+///   OAuth/SSO redirects so QR/OAuth sign-in is never prematurely aborted).
+/// - Emits `solomd://publish-login-state` so SoloMD's Publish Modal displays a
+///   clear real-time sign-in notice alongside the in-browser guidance banner.
+/// - Fails fast after 5 consecutive transport errors (e.g. user closed Unzoo).
+/// - After sign-in, skips reload if the editor selector is already mounted (protects
+///   Juejin/Zhihu/Medium/Substack draft URLs), otherwise navigates back to
+///   `effective_publish_url` and re-verifies auth before proceeding.
+async fn ensure_logged_in_and_on_publish_page(
+    app: &AppHandle,
+    plugin_id: &str,
+    platform: &str,
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    lc: &UnzooFlowLoginCheck,
+    effective_publish_url: &str,
+    allowed_domains: &[String],
+    initial_wait_step: Option<&UnzooFlowStep>,
+    deadline: Instant,
+) -> Result<LoginWaitOutcome, String> {
+    if check_logged_in(client, base, tab_id, lc, allowed_domains, deadline).await? {
+        return Ok(LoginWaitOutcome::AlreadyLoggedIn);
+    }
+
+    let notice = lc
+        .message
+        .as_deref()
+        .unwrap_or("SoloMD + Unzoo: 请先在当前页面登录账号，登录成功后将自动继续填充草稿...");
+    let _banner_guard =
+        LoginStateBannerGuard::start(app, plugin_id, platform, notice, effective_publish_url);
+    let banner_js = format!(
+        "(function(){{if(document.getElementById('solomd-unzoo-login-banner'))return 'shown';var d=document.createElement('div');d.id='solomd-unzoo-login-banner';d.style.cssText='position:fixed;top:0;left:0;right:0;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;text-align:center;padding:12px 16px;font-size:14px;font-weight:600;z-index:2147483647;font-family:system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,0.2)';d.textContent='{}';document.body&&document.body.prepend(d);return 'shown';}})()",
+        escape_js_single(notice)
+    );
+    let _ = unzoo_eval_resilient(client, base, tab_id, &banner_js, deadline).await;
+
+    let max_wait = lc.wait_seconds.min(180);
+    let wait_deadline = (Instant::now() + Duration::from_secs(max_wait)).min(deadline);
+    let mut consecutive_errors: u32 = 0;
+
+    while Instant::now() < wait_deadline {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        if Instant::now() >= wait_deadline {
+            break;
+        }
+        match check_logged_in(client, base, tab_id, lc, allowed_domains, deadline).await {
+            Ok(true) => {
+                consecutive_errors = 0;
+                // Give the platform's post-login redirect time to settle.
+                tokio::time::sleep(Duration::from_millis(2000)).await;
+                // If the editor selector is already present (e.g. Juejin/Zhihu/Medium/Substack
+                // redirected directly to a fresh draft URL), do NOT re-navigate!
+                if let Some(wait_step) = initial_wait_step {
+                    if matches!(
+                        find_first_selector(client, base, tab_id, wait_step).await,
+                        Ok(Some(_))
+                    ) {
+                        return Ok(LoginWaitOutcome::AuthenticatedAfterWait);
+                    }
+                }
+                let cur_url =
+                    unzoo_eval_resilient(client, base, tab_id, "document.location.href", deadline)
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
+                if should_renavigate_after_login(&cur_url, effective_publish_url) {
+                    let mut nav_body = serde_json::json!({ "url": effective_publish_url });
+                    if let Some(tid) = tab_id {
+                        nav_body["tab_id"] = serde_json::json!(tid);
+                    }
+                    unzoo_api_post(client, base, "/api/v1/navigate", nav_body).await?;
+                    tokio::time::sleep(Duration::from_millis(2500)).await;
+                    // Re-verify login after returning to publish URL (cookie may not have stuck).
+                    if !check_logged_in(client, base, tab_id, lc, allowed_domains, deadline)
+                        .await
+                        .unwrap_or(false)
+                    {
+                        let _ = unzoo_eval(client, base, tab_id, &banner_js).await;
+                        continue;
+                    }
+                }
+                return Ok(LoginWaitOutcome::AuthenticatedAfterWait);
+            }
+            Ok(false) => {
+                consecutive_errors = 0;
+                // Keep the guidance banner visible if the login page re-rendered/redirected.
+                let _ = unzoo_eval(client, base, tab_id, &banner_js).await;
+            }
+            Err(err) => {
+                consecutive_errors += 1;
+                if consecutive_errors >= 5 {
+                    return Err(format!(
+                        "Unzoo Browser became unreachable while waiting for login: {err}"
+                    ));
+                }
+            }
+        }
+    }
+
+    Ok(LoginWaitOutcome::NeedLogin(notice.to_string()))
+}
+
 async fn check_logged_in(
     client: &reqwest::Client,
     base: &str,
     tab_id: Option<i64>,
     lc: &UnzooFlowLoginCheck,
+    allowed_domains: &[String],
+    deadline: Instant,
 ) -> Result<bool, String> {
     match lc.method.as_str() {
         "selector_exists" => {
             let sel = lc.selector.as_deref().unwrap_or(&lc.pattern);
             let js = format!(
-                "document.querySelector('{}') ? 'yes' : 'no'",
+                "(document.readyState==='loading'||!document.body||document.body.children.length===0)?'loading':(document.querySelector('{}')?'yes':'no')",
                 escape_js_single(sel)
             );
-            Ok(unzoo_eval(client, base, tab_id, &js).await?.as_deref() != Some("yes"))
+            // Only an explicit "no" on a populated document confirms logged-in;
+            // loading frames, "yes", or None keep waiting safely.
+            Ok(unzoo_eval_resilient(client, base, tab_id, &js, deadline)
+                .await?
+                .as_deref()
+                == Some("no"))
         }
         _ => {
-            let cur = unzoo_eval(client, base, tab_id, "document.location.href")
+            let cur = unzoo_eval_resilient(client, base, tab_id, "document.location.href", deadline)
                 .await?
                 .unwrap_or_default();
-            Ok(!cur.contains(&lc.pattern))
+            if cur.trim().is_empty() || cur.contains(&lc.pattern) {
+                return Ok(false);
+            }
+            // If the user is currently on a third-party OAuth/SSO host (e.g.
+            // open.weixin.qq.com / accounts.google.com) outside `allowed_domains`,
+            // they are still completing sign-in — keep waiting instead of aborting!
+            if !allowed_domains.is_empty()
+                && super::plugin_host::validate_http_target(&cur, allowed_domains).is_err()
+            {
+                return Ok(false);
+            }
+            Ok(true)
         }
     }
 }
@@ -1245,6 +1619,7 @@ async fn execute_single_flow_step(
     tab_id: Option<i64>,
     step: &UnzooFlowStep,
     payload: &UnzooPublishPayload,
+    deadline: Instant,
 ) -> Result<Option<String>, String> {
     match step.action.as_str() {
         "navigate" => {
@@ -1261,15 +1636,31 @@ async fn execute_single_flow_step(
         }
         "wait_for_selector" => {
             let timeout = step.timeout_ms.unwrap_or(10_000).min(30_000);
-            let mut elapsed = 0u64;
-            while elapsed < timeout {
-                if let Some(sel) = find_first_selector(client, base, tab_id, step).await? {
-                    return Ok(Some(sel));
+            let step_deadline = (Instant::now() + Duration::from_millis(timeout)).min(deadline);
+            let mut last_err: Option<String>;
+            loop {
+                match find_first_selector(client, base, tab_id, step).await {
+                    Ok(Some(sel)) => return Ok(Some(sel)),
+                    Ok(None) => {
+                        last_err = None;
+                    }
+                    Err(e) => {
+                        // #989 — Page may be mid-redirect or swapping renderer
+                        // after login; keep polling until deadline instead of
+                        // aborting the entire publish flow on the first blip.
+                        last_err = Some(e);
+                    }
+                }
+                if Instant::now() >= step_deadline {
+                    break;
                 }
                 tokio::time::sleep(Duration::from_millis(400)).await;
-                elapsed += 400;
             }
-            Err("timed out waiting for selector".into())
+            if let Some(err) = last_err {
+                Err(format!("timed out waiting for selector (last error: {err})"))
+            } else {
+                Err("timed out waiting for selector".into())
+            }
         }
         "click_text" => {
             let primary_text = step
@@ -1770,5 +2161,50 @@ mod tests {
         // Rejects other-profile tab 12 and evil tab 11 when tab 13 is not present.
         let blocked = select_new_allowed_tab(&tabs[..3], &[10], Some(10), Some(1), Some("/p/acctA"), &allowed);
         assert_eq!(blocked, None);
+    }
+
+    #[test]
+    fn issue_989_post_login_renavigate_detects_dashboard_hash_query_and_keeps_publish_page() {
+        let publish_url = "https://mp.toutiao.com/profile_v4/graphic/publish";
+        // Redirected to creator home/dashboard after signing in -> must re-navigate.
+        assert!(should_renavigate_after_login(
+            "https://mp.toutiao.com/profile_v4/index",
+            publish_url
+        ));
+        // Redirected to SSO/other host or empty URL -> must re-navigate.
+        assert!(should_renavigate_after_login(
+            "https://www.toutiao.com/",
+            publish_url
+        ));
+        assert!(should_renavigate_after_login("", publish_url));
+        // Already landed on the publish page (with or without query/trailing slash) -> no reload.
+        assert!(!should_renavigate_after_login(
+            "https://mp.toutiao.com/profile_v4/graphic/publish?from=login",
+            publish_url
+        ));
+        assert!(!should_renavigate_after_login(
+            "https://mp.toutiao.com/profile_v4/graphic/publish/",
+            publish_url
+        ));
+        // Ghost SPA hash route: dashboard != editor -> must re-navigate; matching hash -> keep.
+        let ghost_publish = "https://demo.ghost.io/ghost/#/editor/post";
+        assert!(should_renavigate_after_login(
+            "https://demo.ghost.io/ghost/#/dashboard",
+            ghost_publish
+        ));
+        assert!(!should_renavigate_after_login(
+            "https://demo.ghost.io/ghost/#/editor/post/123",
+            ghost_publish
+        ));
+        // LinkedIn composer query param: missing shareActive -> must re-navigate; present -> keep.
+        let li_publish = "https://www.linkedin.com/feed/?shareActive=true";
+        assert!(should_renavigate_after_login(
+            "https://www.linkedin.com/feed/",
+            li_publish
+        ));
+        assert!(!should_renavigate_after_login(
+            "https://www.linkedin.com/feed/?shareActive=true&trk=nav",
+            li_publish
+        ));
     }
 }

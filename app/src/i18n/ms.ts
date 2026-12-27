@@ -2638,6 +2638,8 @@ export const ms: I18n = {
     copyLogBtn: 'Salin Log Diredaksi',
     logCopiedToast: 'Log diagnostik diredaksi disalin ke papan keratan',
     retryBtn: 'Cuba Semula',
+    loginWaitTitle: "Log masuk diperlukan: {name}",
+    loginWaitDesc: "Sila lengkapkan log masuk dalam tetingkap Unzoo Browser yang dibuka — penerbitan akan disambung secara automatik selepas log masuk.",
     openInBrowser: 'Buka dalam Pelayar →',
     copyBodyBtn: 'Salin',
     publishing: 'Menerbitkan…',

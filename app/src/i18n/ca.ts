@@ -2638,6 +2638,8 @@ export const ca: I18n = {
     copyLogBtn: 'Copia el registre censurat',
     logCopiedToast: 'El registre de diagnòstic censurat s\'ha copiat al porta-retalls',
     retryBtn: 'Torna-ho a provar',
+    loginWaitTitle: "Cal iniciar sessió: {name}",
+    loginWaitDesc: "Inicia sessió a la finestra oberta d’Unzoo Browser — la publicació continuarà automàticament un cop hagis entrat.",
     openInBrowser: 'Obre al navegador →',
     copyBodyBtn: 'Copia',
     publishing: 'S\'està publicant…',

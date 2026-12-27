@@ -2638,6 +2638,8 @@ export const fa: I18n = {
     copyLogBtn: 'کپی گزارش پالایش‌شده',
     logCopiedToast: 'گزارش عیب‌یابی پالایش‌شده در کلیپ‌بورد کپی شد',
     retryBtn: 'تلاش مجدد',
+    loginWaitTitle: "ورود به حساب لازم است: {name}",
+    loginWaitDesc: "لطفاً در پنجره بازشده Unzoo Browser وارد حساب خود شوید — پس از ورود، انتشار به‌طور خودکار ادامه می‌یابد.",
     openInBrowser: 'باز کردن در مرورگر ←',
     copyBodyBtn: 'کپی',
     publishing: 'در حال انتشار…',

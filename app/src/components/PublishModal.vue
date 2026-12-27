@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { writeText as writeClipboardTextPlugin } from '@tauri-apps/plugin-clipboard-manager';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
@@ -77,6 +78,8 @@ const isZh = computed(() => (settings.language || '').startsWith('zh'));
 
 const loading = ref(false);
 const publishing = ref(false);
+const loginWaitBanner = ref<{ platform: string; message?: string } | null>(null);
+let unlistenLoginState: UnlistenFn | null = null;
 const launchingUnzoo = ref(false);
 const plugins = ref<InstalledPluginV2Info[]>([]);
 const unzoo = ref<UnzooStatus | null>(null);
@@ -602,6 +605,7 @@ async function runForTargets(targets: PublisherOption[], opts?: { preserveBatch?
   } finally {
     if (!unmounted) {
       publishing.value = false;
+      loginWaitBanner.value = null;
       publishAbort = null;
     }
   }
@@ -640,6 +644,7 @@ watch(
       void nextTick(() => dialogEl.value?.focus());
     } else {
       publishAbort?.abort();
+      loginWaitBanner.value = null;
       if (launchRefreshTimer !== null) {
         clearTimeout(launchRefreshTimer);
         launchRefreshTimer = null;
@@ -651,8 +656,30 @@ watch(
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
+  void listen<{ state: string; platform?: string; message?: string }>(
+    'solomd://publish-login-state',
+    (ev) => {
+      if (unmounted) return;
+      const p = ev.payload;
+      if (p?.state === 'waiting') {
+        loginWaitBanner.value = {
+          platform: p.platform || '',
+          message: p.message || '',
+        };
+      } else {
+        loginWaitBanner.value = null;
+      }
+    },
+  )
+    .then((fn) => {
+      if (unmounted) fn();
+      else unlistenLoginState = fn;
+    })
+    .catch(() => {});
 });
 onBeforeUnmount(() => {
+  unlistenLoginState?.();
+  unlistenLoginState = null;
   unmounted = true;
   window.removeEventListener('keydown', onKeydown);
   publishAbort?.abort();
@@ -892,6 +919,14 @@ onBeforeUnmount(() => {
               <input v-model="writeBackFrontmatter" type="checkbox" :disabled="publishing" />
               <span>{{ t('publish.writeBackFrontmatter') }}</span>
             </label>
+
+            <!-- #989 — Universal real-time login guidance banner for all Unzoo publishers -->
+            <div v-if="loginWaitBanner && publishing" class="pub-login-banner" role="status">
+              <strong class="pub-login-banner__title">
+                {{ t('publish.loginWaitTitle', { name: loginWaitBanner.platform }) }}
+              </strong>
+              <p class="pub-login-banner__desc">{{ t('publish.loginWaitDesc') }}</p>
+            </div>
 
             <!-- Progress -->
             <div v-if="publishing || progressPercent > 0" class="pub-progress">
@@ -1458,6 +1493,26 @@ onBeforeUnmount(() => {
 }
 .pub-batch-row--failed {
   border-color: rgba(239, 68, 68, 0.45);
+}
+.pub-login-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--r-md, 8px);
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.pub-login-banner__title {
+  color: var(--accent-text, var(--accent));
+  font-size: 13px;
+}
+.pub-login-banner__desc {
+  margin: 0;
+  color: var(--text-2, var(--text-muted));
 }
 .pub-warn-box__body {
   display: flex;

@@ -2732,6 +2732,8 @@ export const tr: I18n = {
     copyLogBtn: "Maskelenmiş Günlüğü Kopyala",
     logCopiedToast: "Maskelenmiş tanılama günlüğü panoya kopyalandı",
     retryBtn: "Yeniden Dene",
+    loginWaitTitle: "Giriş gerekli: {name}",
+    loginWaitDesc: "Lütfen açılan Unzoo Browser penceresinde oturum açın; giriş tamamlandığında yayınlama otomatik olarak devam edecektir.",
     openInBrowser: "Tarayıcıda Aç →",
     copyBodyBtn: "Kopyala",
     publishing: "Yayınlanıyor…",

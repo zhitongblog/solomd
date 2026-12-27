@@ -2638,6 +2638,8 @@ export const ur: I18n = {
     copyLogBtn: 'حذف شدہ لاگ کاپی کریں',
     logCopiedToast: 'تشخیصی لاگ کلپ بورڈ پر کاپی ہو گیا',
     retryBtn: 'دوبارہ کوشش کریں',
+    loginWaitTitle: "سائن ان درکار ہے: {name}",
+    loginWaitDesc: "براہ کرم کھلی ہوئی Unzoo Browser ونڈو میں سائن ان مکمل کریں — لاگ ان ہوتے ہی اشاعت خودکار طور پر جاری ہو جائے گی۔",
     openInBrowser: 'براؤزر میں کھولیں →',
     copyBodyBtn: 'کاپی کریں',
     publishing: 'شائع ہو رہا ہے…',

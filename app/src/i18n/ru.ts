@@ -2706,6 +2706,8 @@ export const ru: I18n = {
     copyLogBtn: "Копировать обезличенный журнал",
     logCopiedToast: "Обезличенный журнал диагностики скопирован",
     retryBtn: "Повторить",
+    loginWaitTitle: "Требуется вход: {name}",
+    loginWaitDesc: "Войдите в аккаунт в открывшемся окне Unzoo Browser — после входа публикация продолжится автоматически.",
     openInBrowser: "Открыть в браузере →",
     copyBodyBtn: "Копировать",
     publishing: "Публикация…",
