@@ -83,7 +83,7 @@ const lang = 'en' as const;
     // contain `/` (e.g. `feature/foo`, `release/v1`) and a single
     // encodeURIComponent on the whole branch would turn them into %2F
     // and 404 the request.
-    const encodeRefOrPath = (s: string) =>
+    const encodeRefOrPath = (s) =>
       s.split('/').map(encodeURIComponent).join('/');
     const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeRefOrPath(branch)}/${encodeRefOrPath(path)}`;
     const ghUrl = `https://github.com/${repo}/blob/${encodeRefOrPath(branch)}/${path}`;

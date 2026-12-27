@@ -64,7 +64,7 @@ const lang = 'zh' as const;
     // Encode each path segment but keep the slashes — branch names may
     // contain `/` (e.g. `feature/foo`), and a single encodeURIComponent
     // on the whole branch turns slashes into %2F and 404s the request.
-    const encodeRefOrPath = (s: string) =>
+    const encodeRefOrPath = (s) =>
       s.split('/').map(encodeURIComponent).join('/');
     const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeRefOrPath(branch)}/${encodeRefOrPath(path)}`;
     const ghUrl = `https://github.com/${repo}/blob/${encodeRefOrPath(branch)}/${path}`;
