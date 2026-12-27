@@ -114,9 +114,12 @@ describe('v5.7.0 — #954 Hover preview, #947 toolbar/panel & Batch Publish wiri
   it('wires MindmapEmojiPanel and remove-icon in editable mindmaps and MindmapToolbar', () => {
     const toolbar = readFileSync(join(COMP, 'MindmapToolbar.vue'), 'utf8');
     assert.match(toolbar, /showEmojiPanel/);
-    assert.match(toolbar, /remove-icon/);
-    assert.match(toolbar, /图标面板/);
-    assert.match(toolbar, /删除图标/);
+    assert.match(toolbar, /显示\/隐藏图标面板/);
+    assert.doesNotMatch(toolbar, /删除图标/);
+
+    const emojiPanel = readFileSync(join(COMP, 'MindmapEmojiPanel.vue'), 'utf8');
+    assert.match(emojiPanel, /remove-icon/);
+    assert.match(emojiPanel, /删除图标/);
 
     for (const file of ['NoteMindmapView.vue', 'MindmapEditorOverlay.vue']) {
       const src = readFileSync(join(COMP, file), 'utf8');

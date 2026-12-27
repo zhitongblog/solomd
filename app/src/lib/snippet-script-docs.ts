@@ -70,6 +70,7 @@ api.editor（全部返回 Promise，请使用 await）
 - selectLine(line?)                  选中指定行（缺省为当前行）
 - selectParagraph()                  选中当前段落
 - setCursor(pos)                     将光标移动到绝对偏移 pos
+- focus()                            让主编辑器获取输入焦点
 
 api.dialog
 - msgBox(message, options?) / msgBox(options)
@@ -161,6 +162,7 @@ api.editor (all methods return Promise; use await)
 - selectLine(line?)                  select a line (default: current line)
 - selectParagraph()                  select the current paragraph
 - setCursor(pos)                     move cursor to absolute offset pos
+- focus()                            return keyboard focus to the main editor
 
 api.dialog
 - msgBox(message, options?) / msgBox(options)
@@ -259,6 +261,7 @@ All methods return a \`Promise\` — always use \`await\`.
 - \`await api.editor.selectLine(line?)\` → select 1-based line (defaults to current line)
 - \`await api.editor.selectParagraph()\` → select current paragraph
 - \`await api.editor.setCursor(pos)\` → move caret to offset \`pos\`
+- \`await api.editor.focus()\` → return keyboard focus to the main editor
 
 ## 4. Dialog API (\`api.dialog\`)
 
@@ -444,6 +447,7 @@ async function main(api) {
 | \`selectLine(line?)\` | \`line?: number\` | \`Promise<void>\` | 选中指定行（默认当前行） |
 | \`selectParagraph()\` | 无 | \`Promise<void>\` | 选中光标所在整段 |
 | \`setCursor(pos)\` | \`pos: number\` | \`Promise<void>\` | 移动光标到绝对偏移 \`pos\` |
+| \`focus()\` | 无 | \`Promise<boolean>\` | 让主编辑器获取输入焦点（不会修改文档内容） |
 
 \`\`\`js
 // 示例：清除全文行尾多余空格，并把连续 3 个以上空行压缩为 1 个空行

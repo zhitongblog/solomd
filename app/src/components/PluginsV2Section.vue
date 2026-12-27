@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { writeText as writeClipboardTextPlugin } from '@tauri-apps/plugin-clipboard-manager';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
@@ -41,6 +41,18 @@ import {
   type PluginRegistryEntry,
   type UnzooStatus,
 } from '../lib/plugin-v2';
+
+const props = withDefaults(
+  defineProps<{
+    /** #968 — Scope rendering when Settings shows separate sub-tabs for plugins. */
+    activeTab?: 'all' | 'installed' | 'marketplace';
+  }>(),
+  { activeTab: 'all' },
+);
+
+const emit = defineEmits<{
+  (e: 'open-marketplace'): void;
+}>();
 
 const settings = useSettingsStore();
 const toasts = useToastsStore();
@@ -684,9 +696,34 @@ function installedVersionOf(id: string): string | null {
   return installed.value.find((p) => p.manifest.id === id)?.manifest.version ?? null;
 }
 
+const showInstalledPane = computed(() => props.activeTab !== 'marketplace');
+const showMarketplacePane = computed(
+  () => props.activeTab === 'marketplace' || (props.activeTab === 'all' && marketplaceOpen.value),
+);
+
+function handleBrowseMarketplaceClick() {
+  if (props.activeTab === 'installed') {
+    emit('open-marketplace');
+    return;
+  }
+  void loadMarketplace();
+}
+
+watch(
+  () => props.activeTab,
+  (tab) => {
+    if (tab === 'marketplace' && registryEntries.value.length === 0 && !loadingRegistry.value) {
+      void loadMarketplace();
+    }
+  },
+);
+
 onMounted(() => {
   void refreshInstalled();
   void refreshUnzoo();
+  if (props.activeTab === 'marketplace') {
+    void loadMarketplace();
+  }
 });
 onBeforeUnmount(() => {
   unmounted = true;
@@ -702,7 +739,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section data-cat="plugins" class="pv2-section">
+  <section data-cat="plugins" data-plugins="v2" class="pv2-section">
+    <template v-if="showInstalledPane">
     <h3 class="settings__group-title">
       {{ isZh ? '插件生态 v2 与社交媒体发布（独立插件仓 + Unzoo 整合）' : 'Plugin Ecosystem v2 & Social Publishers (Standalone Registry + Unzoo)' }}
     </h3>
@@ -714,7 +752,7 @@ onBeforeUnmount(() => {
 
     <!-- Action bar -->
     <div class="pv2-actions">
-      <button type="button" class="pv2-btn pv2-btn--primary" :disabled="batchInstallProgress !== null" @click="loadMarketplace">
+      <button type="button" class="pv2-btn pv2-btn--primary" :disabled="batchInstallProgress !== null" @click="handleBrowseMarketplaceClick">
         {{ isZh ? '浏览在线插件市场' : 'Browse Plugin Marketplace' }}
       </button>
       <button type="button" class="pv2-btn" :disabled="installingId !== null || batchInstallProgress !== null" @click="handleInstallFromArchive">
@@ -831,8 +869,10 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Online Marketplace drawer -->
-    <div v-if="marketplaceOpen" class="pv2-card">
+    </template>
+
+    <!-- Online Marketplace drawer / tab -->
+    <div v-if="showMarketplacePane" class="pv2-card">
       <div class="pv2-card__row" style="margin-bottom: 8px;">
         <strong>{{ isZh ? '在线插件市场' : 'Plugin Marketplace' }}</strong>
         <div class="pv2-inline-btns">
@@ -847,7 +887,7 @@ onBeforeUnmount(() => {
           <button type="button" class="pv2-btn" :disabled="loadingRegistry || batchInstallProgress !== null" @click="loadMarketplace">
             ↻
           </button>
-          <button type="button" class="pv2-btn" @click="marketplaceOpen = false">✕</button>
+          <button v-if="props.activeTab === 'all'" type="button" class="pv2-btn" @click="marketplaceOpen = false">✕</button>
         </div>
       </div>
       <p v-if="registrySource" class="pv2-muted" style="margin: 0 0 8px; font-size: 11px;">
@@ -929,6 +969,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Installed v2 plugins -->
+    <template v-if="showInstalledPane">
     <div v-if="loadingInstalled" class="pv2-muted">
       {{ isZh ? '正在加载已安装插件…' : 'Loading installed plugins…' }}
     </div>
@@ -1116,6 +1157,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+    </template>
   </section>
 </template>
 

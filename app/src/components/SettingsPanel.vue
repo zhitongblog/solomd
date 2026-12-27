@@ -234,8 +234,22 @@ function withChord(key: string, actionId: string): string {
 // split into 6 groups so the user navigates by category, not by scroll.
 type SettingsCategory = 'basics' | 'writing' | 'sync' | 'integrations' | 'plugins' | 'export' | 'keys' | 'advanced';
 type BasicsSubTab = 'appearance' | 'typography' | 'editor' | 'preview' | 'layout' | 'navigation';
+type PluginsSubTab = 'installed' | 'marketplace' | 'lightweight';
 const activeCategory = ref<SettingsCategory>('basics');
 const activeBasicsBranch = ref<BasicsSubTab>('appearance');
+const activePluginsBranch = ref<PluginsSubTab>(IS_APP_STORE_BUILD ? 'lightweight' : 'installed');
+const pluginsBranches = computed<Array<{ id: PluginsSubTab; label: string }>>(() => {
+  const zh = isZhLocale.value;
+  const items: Array<{ id: PluginsSubTab; label: string }> = [];
+  if (!IS_APP_STORE_BUILD) {
+    items.push(
+      { id: 'installed', label: zh ? '插件配置' : 'Plugins Config' },
+      { id: 'marketplace', label: zh ? '插件市场' : 'Marketplace' },
+    );
+  }
+  items.push({ id: 'lightweight', label: zh ? '轻量级插件' : 'Lightweight Plugins' });
+  return items;
+});
 const basicsBranches = computed<Array<{ id: BasicsSubTab; label: string }>>(() => {
   const zh = isZhLocale.value;
   return [
@@ -269,7 +283,7 @@ const syncBranches = computed<Array<{ id: SyncSubTab; label: string }>>(() => {
 // (pages are toggled via CSS display), so one page's scrollTop leaked into
 // every other page. Reset to top on each category switch.
 const bodyEl = ref<HTMLElement | null>(null);
-watch([activeCategory, activeBasicsBranch, activeSyncBranch], () => {
+watch([activeCategory, activeBasicsBranch, activeSyncBranch, activePluginsBranch], () => {
   bodyEl.value?.scrollTo({ top: 0 });
 });
 // ---------------------------------------------------------------------------
@@ -917,7 +931,7 @@ function markGroups() {
 }
 let groupObserver: MutationObserver | null = null;
 watch(
-  [() => props.open, activeCategory, activeBasicsBranch, activeSyncBranch, searchQuery, () => settings.language],
+  [() => props.open, activeCategory, activeBasicsBranch, activeSyncBranch, activePluginsBranch, searchQuery, () => settings.language],
   async () => {
     await nextTick();
     markGroups();
@@ -947,6 +961,12 @@ function pickBasicsBranch(branch: BasicsSubTab) {
   searchQuery.value = '';
   activeCategory.value = 'basics';
   activeBasicsBranch.value = branch;
+}
+
+function pickPluginsBranch(branch: PluginsSubTab) {
+  searchQuery.value = '';
+  activeCategory.value = 'plugins';
+  activePluginsBranch.value = branch;
 }
 
 /** Esc clears a query before it closes the dialog, and ⌘F / Ctrl+F jumps to
@@ -1531,6 +1551,7 @@ function onSelectPdfFont(v: string) {
         class="settings__body"
         :data-active-cat="searching ? undefined : activeCategory"
         :data-active-basics="searching ? undefined : activeBasicsBranch"
+        :data-active-plugins="searching ? undefined : activePluginsBranch"
         :data-searching="searching ? '' : undefined"
       >
         <h2 v-if="!searching" class="settings__page-title">{{ t(activeCategoryLabelKey) }}</h2>
@@ -1570,6 +1591,26 @@ function onSelectPdfFont(v: string) {
             :class="{ 'settings__sync-subnav-tab--active': activeSyncBranch === sub.id }"
             :aria-selected="activeSyncBranch === sub.id"
             @click="pickSyncBranch(sub.id)"
+          >
+            {{ sub.label }}
+          </button>
+        </nav>
+        <!-- #968 — Separate Plugins sub-tabs (Config / Marketplace / Lightweight) -->
+        <nav
+          v-if="!searching && activeCategory === 'plugins' && pluginsBranches.length > 1"
+          class="settings__sync-subnav"
+          role="tablist"
+          aria-label="Plugins navigation"
+        >
+          <button
+            v-for="sub in pluginsBranches"
+            :key="sub.id"
+            type="button"
+            role="tab"
+            class="settings__sync-subnav-tab"
+            :class="{ 'settings__sync-subnav-tab--active': activePluginsBranch === sub.id }"
+            :aria-selected="activePluginsBranch === sub.id"
+            @click="pickPluginsBranch(sub.id)"
           >
             {{ sub.label }}
           </button>
@@ -2939,9 +2980,13 @@ function onSelectPdfFont(v: string) {
           </p>
         </section>
 
-        <PluginsV2Section v-if="!IS_APP_STORE_BUILD" />
+        <PluginsV2Section
+          v-if="!IS_APP_STORE_BUILD"
+          :active-tab="searching ? 'all' : (activePluginsBranch === 'marketplace' ? 'marketplace' : 'installed')"
+          @open-marketplace="pickPluginsBranch('marketplace')"
+        />
 
-        <section data-cat="plugins">
+        <section data-cat="plugins" data-plugins="lightweight">
           <h3 class="settings__group-title">
             {{ isZhLocale ? '轻量扩展与自定义脚本 (.solomd/plugins)' : 'User Extensions & Custom Scripts (.solomd/plugins)' }}
           </h3>
@@ -4634,7 +4679,10 @@ function onSelectPdfFont(v: string) {
 .settings__body[data-active-cat="basics"][data-active-basics="editor"] > [data-cat="basics"]:not([data-basics="editor"]),
 .settings__body[data-active-cat="basics"][data-active-basics="preview"] > [data-cat="basics"]:not([data-basics="preview"]),
 .settings__body[data-active-cat="basics"][data-active-basics="layout"] > [data-cat="basics"]:not([data-basics="layout"]),
-.settings__body[data-active-cat="basics"][data-active-basics="navigation"] > [data-cat="basics"]:not([data-basics="navigation"]) {
+.settings__body[data-active-cat="basics"][data-active-basics="navigation"] > [data-cat="basics"]:not([data-basics="navigation"]),
+.settings__body[data-active-cat="plugins"][data-active-plugins="installed"] > [data-cat="plugins"]:not([data-plugins="v2"]),
+.settings__body[data-active-cat="plugins"][data-active-plugins="marketplace"] > [data-cat="plugins"]:not([data-plugins="v2"]),
+.settings__body[data-active-cat="plugins"][data-active-plugins="lightweight"] > [data-cat="plugins"]:not([data-plugins="lightweight"]) {
   display: none !important;
 }
 

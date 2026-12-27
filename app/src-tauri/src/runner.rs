@@ -318,6 +318,112 @@ fn clear_slideshow_exiting(label: &str) {
     }
 }
 
+struct SlideshowExitGuard(String);
+impl Drop for SlideshowExitGuard {
+    fn drop(&mut self) {
+        clear_slideshow_exiting(&self.0);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SlideshowExitStep {
+    Wait,
+    RetryNativeExit,
+    ReadyToDestroy { skip_hide: bool },
+}
+
+/// #966 — Pure state machine controlling macOS slideshow fullscreen teardown.
+/// Distinguishes `tao_fs` (cached Rust flag, cleared synchronously on
+/// `set_fullscreen(false)`) from `native_fs` (`Option<bool>` live AppKit
+/// `NSWindowStyleMaskFullScreen` bit, `None` on main-thread timeout) so we
+/// never call `hide()`/`destroy()` mid-transition on macOS 13 Ventura and never
+/// bounce an in-flight exit animation back into fullscreen.
+#[derive(Debug, Clone)]
+struct SlideshowExitTracker {
+    ever_fullscreen: bool,
+    saw_native_fullscreen: bool,
+    consecutive_not_fs: u8,
+    retried_exit: bool,
+}
+
+impl SlideshowExitTracker {
+    const ENTER_GRACE_MS: u128 = 650;
+    const RETRY_MS: u128 = 2400;
+    const DEADLINE_MS: u128 = 4500;
+    const REQUIRED_CLEAR_POLLS: u8 = 2;
+
+    fn new(initial_tao_fs: bool, initial_native_fs: Option<bool>) -> Self {
+        let ever = initial_tao_fs || initial_native_fs == Some(true);
+        Self {
+            ever_fullscreen: ever,
+            saw_native_fullscreen: initial_native_fs == Some(true),
+            consecutive_not_fs: 0,
+            retried_exit: false,
+        }
+    }
+
+    fn step(
+        &mut self,
+        tao_fs: bool,
+        native_fs: Option<bool>,
+        elapsed_ms: u128,
+        use_native_probe: bool,
+    ) -> SlideshowExitStep {
+        if tao_fs || native_fs == Some(true) {
+            self.ever_fullscreen = true;
+        }
+        if native_fs == Some(true) {
+            self.saw_native_fullscreen = true;
+        }
+        if !self.ever_fullscreen {
+            return SlideshowExitStep::ReadyToDestroy { skip_hide: false };
+        }
+        if elapsed_ms >= Self::DEADLINE_MS {
+            return SlideshowExitStep::ReadyToDestroy { skip_hide: true };
+        }
+
+        // On macOS, a timed-out main-thread probe (`None`) is unknown — never
+        // collapse it to `tao_fs` (`false`), which would destroy mid-animation.
+        if use_native_probe && native_fs.is_none() {
+            self.consecutive_not_fs = 0;
+            return SlideshowExitStep::Wait;
+        }
+
+        let active_fs = if use_native_probe {
+            native_fs == Some(true)
+        } else {
+            tao_fs
+        };
+        if !active_fs {
+            // If `tao` already knew we were entering fullscreen while AppKit
+            // hadn't flipped `styleMask` yet, hold through the enter grace window
+            // so we catch the transition instead of destroying mid-animation.
+            let waiting_for_enter =
+                use_native_probe && !self.saw_native_fullscreen && elapsed_ms < Self::ENTER_GRACE_MS;
+            if waiting_for_enter {
+                self.consecutive_not_fs = 0;
+                return SlideshowExitStep::Wait;
+            }
+            self.consecutive_not_fs = self.consecutive_not_fs.saturating_add(1);
+            if self.consecutive_not_fs >= Self::REQUIRED_CLEAR_POLLS {
+                return SlideshowExitStep::ReadyToDestroy {
+                    skip_hide: use_native_probe,
+                };
+            }
+            return SlideshowExitStep::Wait;
+        }
+        self.consecutive_not_fs = 0;
+        // Only issue a single last-resort native toggle if AppKit is still stuck
+        // fullscreen well past a normal Ventura/external-display animation while
+        // `tao` already believes it exited. Never re-toggle during an in-flight exit.
+        if !self.retried_exit && elapsed_ms >= Self::RETRY_MS && use_native_probe && !tao_fs {
+            self.retried_exit = true;
+            return SlideshowExitStep::RetryNativeExit;
+        }
+        SlideshowExitStep::Wait
+    }
+}
+
 fn last_close_request_map(
 ) -> &'static Mutex<std::collections::HashMap<String, std::time::Instant>> {
     LAST_CLOSE_REQUEST.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
@@ -1381,65 +1487,109 @@ pub fn run_with(initial_file: Option<String>) {
                 ..
             } => {
                 // #966 — Unified slideshow window teardown coordinator.
-                // On macOS (especially Ventura 13.x), closing a fullscreen
-                // slideshow NSWindow mid-transition can leave a stuck/unfocusable
-                // zombie window. Funnel Esc, Cmd+W, HUD Exit, and red-button close
-                // through ONE coordinator: exit native fullscreen first, poll until
-                // AppKit's Space transition completes (with one mid-window retry if
-                // Esc was pressed mid-enter animation), settle, then destroy & refocus main.
+                // On macOS (especially Ventura 13.x), `tao::Window::is_fullscreen()`
+                // clears its cached flag synchronously on `set_fullscreen(false)`,
+                // BEFORE AppKit's Space exit animation even starts. Polling the
+                // live `NSWindowStyleMaskFullScreen` bit via `mac_chrome` prevents
+                // destroying the NSWindow mid-transition and leaving a zombie window.
                 if window_labels::is_slideshow_window(label) {
                     api.prevent_close();
                     if mark_slideshow_exiting(label) {
                         let app_for_close = app_handle.clone();
                         let label_owned = label.clone();
                         tauri::async_runtime::spawn(async move {
-                            let mut still_fs = app_for_close
+                            let _guard = SlideshowExitGuard(label_owned.clone());
+                            #[cfg(target_os = "macos")]
+                            let probe_timeout = std::time::Duration::from_millis(250);
+                            let initial_tao_fs = app_for_close
                                 .get_webview_window(&label_owned)
                                 .and_then(|w| w.is_fullscreen().ok())
                                 .unwrap_or(false);
-                            if still_fs {
+                            #[cfg(target_os = "macos")]
+                            let (use_native_probe, initial_native_fs) =
+                                match app_for_close.get_webview_window(&label_owned) {
+                                    Some(w) => match mac_chrome::is_native_fullscreen_async(&w, probe_timeout).await {
+                                        mac_chrome::NativeFullscreenProbe::Fullscreen => (true, Some(true)),
+                                        mac_chrome::NativeFullscreenProbe::Windowed => (true, Some(false)),
+                                        mac_chrome::NativeFullscreenProbe::Timeout => (true, None),
+                                        mac_chrome::NativeFullscreenProbe::WindowGone => return,
+                                    },
+                                    None => return,
+                                };
+                            #[cfg(not(target_os = "macos"))]
+                            let (use_native_probe, initial_native_fs) = (false, Some(initial_tao_fs));
+
+                            let mut tracker = SlideshowExitTracker::new(initial_tao_fs, initial_native_fs);
+                            if initial_tao_fs {
                                 if let Some(w) = app_for_close.get_webview_window(&label_owned) {
                                     let _ = w.set_fullscreen(false);
                                 }
-                                let start = std::time::Instant::now();
-                                let deadline = start + std::time::Duration::from_millis(2000);
-                                let mut retried_exit = false;
-                                while std::time::Instant::now() < deadline {
-                                    still_fs = app_for_close
-                                        .get_webview_window(&label_owned)
-                                        .and_then(|w| w.is_fullscreen().ok())
-                                        .unwrap_or(false);
-                                    if !still_fs {
-                                        break;
-                                    }
-                                    if !retried_exit
-                                        && start.elapsed() >= std::time::Duration::from_millis(900)
-                                    {
-                                        retried_exit = true;
-                                        if let Some(w) =
-                                            app_for_close.get_webview_window(&label_owned)
-                                        {
-                                            let _ = w.set_fullscreen(false);
+                            }
+                            // NOTE: When `initial_tao_fs == false` but `initial_native_fs == Some(true)`,
+                            // an AppKit exit transition may already be in flight (green button, Ctrl+Cmd+F,
+                            // or `document.exitFullscreen()`). Wait cleanly instead of firing a second
+                            // `toggleFullScreen:` that could bounce the window back into fullscreen.
+
+                            let start = std::time::Instant::now();
+                            let skip_hide = if tracker.ever_fullscreen {
+                                loop {
+                                    let Some(w) = app_for_close.get_webview_window(&label_owned) else {
+                                        break true;
+                                    };
+                                    let tao_fs = w.is_fullscreen().unwrap_or(false);
+                                    #[cfg(target_os = "macos")]
+                                    let native_fs = if use_native_probe {
+                                        match mac_chrome::is_native_fullscreen_async(&w, probe_timeout).await {
+                                            mac_chrome::NativeFullscreenProbe::Fullscreen => Some(true),
+                                            mac_chrome::NativeFullscreenProbe::Windowed => Some(false),
+                                            mac_chrome::NativeFullscreenProbe::Timeout => None,
+                                            mac_chrome::NativeFullscreenProbe::WindowGone => break true,
+                                        }
+                                    } else {
+                                        Some(tao_fs)
+                                    };
+                                    #[cfg(not(target_os = "macos"))]
+                                    let native_fs = Some(tao_fs);
+
+                                    match tracker.step(
+                                        tao_fs,
+                                        native_fs,
+                                        start.elapsed().as_millis(),
+                                        use_native_probe,
+                                    ) {
+                                        SlideshowExitStep::Wait => {
+                                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                        }
+                                        SlideshowExitStep::RetryNativeExit => {
+                                            #[cfg(target_os = "macos")]
+                                            let _ = mac_chrome::exit_native_fullscreen_if_set(&w);
+                                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                        }
+                                        SlideshowExitStep::ReadyToDestroy { skip_hide } => {
+                                            break skip_hide;
                                         }
                                     }
-                                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
                                 }
-                                if !still_fs {
-                                    tokio::time::sleep(std::time::Duration::from_millis(180)).await;
-                                }
+                            } else {
+                                false
+                            };
+
+                            if tracker.ever_fullscreen {
+                                tokio::time::sleep(std::time::Duration::from_millis(
+                                    if cfg!(target_os = "macos") { 350 } else { 180 },
+                                ))
+                                .await;
                             }
                             if let Some(w) = app_for_close.get_webview_window(&label_owned) {
-                                // Avoid calling `hide()` (`orderOut:`) while still inside a
-                                // macOS fullscreen Space; go straight to `destroy()` on timeout.
-                                if !still_fs {
+                                if !skip_hide {
                                     let _ = w.hide();
                                 }
                                 let _ = w.destroy();
                             }
-                            clear_slideshow_exiting(&label_owned);
                             if let Some(main) =
                                 app_for_close.get_webview_window(window_labels::MAIN_LABEL)
                             {
+                                let _ = main.show();
                                 let _ = main.unminimize();
                                 let _ = main.set_focus();
                             }
@@ -1595,5 +1745,72 @@ mod nav_guard_tests {
         assert!(!ok("http://tauri.localhost.evil.com/"));
         assert!(!ok("mailto:a@b.c"));
         assert!(!ok("file:///C:/Windows/notepad.exe"));
+    }
+
+    #[test]
+    fn issue_966_slideshow_exit_waits_for_native_fullscreen_even_when_tao_clears_early() {
+        use super::{SlideshowExitStep, SlideshowExitTracker};
+
+        // macOS 13 regression: tao reports is_fullscreen() == false immediately
+        // after set_fullscreen(false), while AppKit styleMask still has bit 14 set.
+        let mut t = SlideshowExitTracker::new(true, Some(true));
+        assert_eq!(t.step(false, Some(true), 60, true), SlideshowExitStep::Wait);
+        assert_eq!(t.step(false, Some(true), 1250, true), SlideshowExitStep::Wait);
+
+        // Once stuck well past RETRY_MS (2400ms) with desynced tao state, retry via native toggleFullScreen: once.
+        assert_eq!(
+            t.step(false, Some(true), 2450, true),
+            SlideshowExitStep::RetryNativeExit
+        );
+        assert_eq!(t.step(false, Some(true), 2700, true), SlideshowExitStep::Wait);
+
+        // A timed-out probe (`None`) must reset clear count and keep waiting instead of collapsing to tao_fs (`false`).
+        assert_eq!(t.step(false, Some(false), 2800, true), SlideshowExitStep::Wait);
+        assert_eq!(t.step(false, None, 3050, true), SlideshowExitStep::Wait);
+        assert_eq!(t.step(false, Some(false), 3150, true), SlideshowExitStep::Wait);
+        assert_eq!(
+            t.step(false, Some(false), 3200, true),
+            SlideshowExitStep::ReadyToDestroy { skip_hide: true }
+        );
+    }
+
+    #[test]
+    fn issue_966_slideshow_exit_catches_in_flight_enter_transition() {
+        use super::{SlideshowExitStep, SlideshowExitTracker};
+
+        // User pressed Esc right after setFullscreen(true): tao is true, AppKit styleMask not flipped yet.
+        let mut t = SlideshowExitTracker::new(true, Some(false));
+        assert_eq!(t.step(false, Some(false), 100, true), SlideshowExitStep::Wait);
+        assert_eq!(t.step(false, Some(false), 300, true), SlideshowExitStep::Wait);
+
+        // Enter animation flips AppKit styleMask on at 400ms; must keep waiting until it clears.
+        assert_eq!(t.step(false, Some(true), 400, true), SlideshowExitStep::Wait);
+        assert_eq!(t.step(false, Some(true), 700, true), SlideshowExitStep::Wait);
+
+        // Clears at 900ms; needs 2 consecutive clear polls.
+        assert_eq!(t.step(false, Some(false), 900, true), SlideshowExitStep::Wait);
+        assert_eq!(
+            t.step(false, Some(false), 950, true),
+            SlideshowExitStep::ReadyToDestroy { skip_hide: true }
+        );
+    }
+
+    #[test]
+    fn issue_966_slideshow_exit_timeout_skips_hide_and_non_fs_closes_immediately() {
+        use super::{SlideshowExitStep, SlideshowExitTracker};
+
+        // While tao still tracks fullscreen, never double-toggle mid-exit; wait until deadline.
+        let mut stuck = SlideshowExitTracker::new(true, Some(true));
+        assert_eq!(stuck.step(true, Some(true), 2450, true), SlideshowExitStep::Wait);
+        assert_eq!(
+            stuck.step(true, Some(true), 4500, true),
+            SlideshowExitStep::ReadyToDestroy { skip_hide: true }
+        );
+
+        let mut non_fs = SlideshowExitTracker::new(false, Some(false));
+        assert_eq!(
+            non_fs.step(false, Some(false), 0, true),
+            SlideshowExitStep::ReadyToDestroy { skip_hide: false }
+        );
     }
 }

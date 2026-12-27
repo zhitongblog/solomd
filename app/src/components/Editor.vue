@@ -9357,6 +9357,18 @@ function scriptApi(method: string, args?: unknown): unknown {
       selectPlainRange(pos, pos, true);
       return true;
     }
+    if (method === 'focus') {
+      markEditorFocused();
+      const target = plainLiveEnabled.value
+        ? (plainBlockEditors.value[plainActiveBlock.value] ?? null)
+        : plainEditor.value;
+      if (target) {
+        target.focus({ preventScroll: true });
+        return true;
+      }
+      focusPlainEditor(true);
+      return false;
+    }
     throw new Error(`Unknown editor method: ${method}`);
   }
   if (!view) throw new Error('Editor is not available');
@@ -9441,6 +9453,11 @@ function scriptApi(method: string, args?: unknown): unknown {
     const pos = clamp(a.pos, 0, len);
     v.dispatch({ selection: { anchor: pos, head: pos }, scrollIntoView: true, userEvent: 'select' });
     v.focus();
+    return true;
+  }
+  if (method === 'focus') {
+    markEditorFocused();
+    focusCodeMirrorWithoutScroll(v);
     return true;
   }
   throw new Error(`Unknown editor method: ${method}`);

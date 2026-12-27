@@ -716,6 +716,8 @@ onBeforeUnmount(() => {
   right: 10px;
   z-index: 30;
   width: 300px;
+  /* #983 — Fixed panel height so switching categories never resizes the picker */
+  height: min(360px, calc(100% - 20px));
   max-height: calc(100% - 20px);
   display: flex;
   flex-direction: column;
@@ -813,6 +815,8 @@ onBeforeUnmount(() => {
 /* #964 — Strictly prevent horizontal scrollbar even with Windows 17px vertical scrollbar */
 .mm-emoji__grid {
   flex: 1 1 auto;
+  min-height: 0;
+  align-content: start;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 8px;
@@ -900,8 +904,10 @@ onBeforeUnmount(() => {
 }
 .mm-emgr {
   position: relative;
+  /* #983 — Fixed modal dimensions so switching categories keeps action anchors stable */
   width: min(560px, 94vw);
-  max-height: min(640px, 88vh);
+  height: min(620px, 88vh);
+  max-height: 88vh;
   background: var(--bg-elev, var(--bg));
   color: var(--text);
   border: 1px solid color-mix(in srgb, var(--text) 16%, var(--border));
@@ -911,6 +917,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow: hidden;
   outline: none;
+  box-sizing: border-box;
 }
 .mm-emgr__head {
   display: flex;
@@ -1070,13 +1077,16 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 .mm-emgr__icons {
+  flex: 1 1 auto;
+  min-height: 120px;
+  align-content: start;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
   gap: 6px;
-  max-height: 270px;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 4px 2px;
+  box-sizing: border-box;
 }
 .mm-emgr__chip {
   appearance: none;

@@ -393,6 +393,7 @@ export function createSnippetRuntime(
       host.callEditor('selectLine', line == null ? {} : { line }),
     selectParagraph: () => host.callEditor('selectParagraph', {}),
     setCursor: (pos: number) => host.callEditor('setCursor', { pos }),
+    focus: () => host.callEditor('focus', {}),
   };
 
   const commands = {

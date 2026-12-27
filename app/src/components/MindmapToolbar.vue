@@ -38,7 +38,6 @@ const props = withDefaults(
     zoomResetTitle?: string;
     showGrid: boolean;
     showEmojiPanel?: boolean;
-    canRemoveIcon?: boolean;
   }>(),
   {
     title: '',
@@ -52,7 +51,6 @@ const props = withDefaults(
     canRedo: false,
     zoomResetTitle: '',
     showEmojiPanel: false,
-    canRemoveIcon: false,
   },
 );
 
@@ -76,7 +74,6 @@ const emit = defineEmits<{
   (e: 'fit'): void;
   (e: 'update:showGrid', show: boolean): void;
   (e: 'update:showEmojiPanel', show: boolean): void;
-  (e: 'remove-icon'): void;
   (e: 'copy-image'): void;
   (e: 'export-svg'): void;
   (e: 'export-png'): void;
@@ -85,10 +82,14 @@ const emit = defineEmits<{
 
 const foldOpen = ref(false);
 const foldWrapRef = ref<HTMLElement | null>(null);
+const exportOpen = ref(false);
+const exportWrapRef = ref<HTMLElement | null>(null);
+const exportAlignLeft = ref(false);
 
 const foldButtonLabel = computed(() => formatFoldLevelLabel(props.foldLevel, props.isZh));
 
 function toggleFoldMenu() {
+  exportOpen.value = false;
   foldOpen.value = !foldOpen.value;
 }
 
@@ -97,20 +98,44 @@ function chooseFoldLevel(level: MindmapFoldLevel) {
   emit('fold-level', level);
 }
 
-function onDocPointerDown(ev: PointerEvent) {
-  if (!foldOpen.value) return;
-  const target = ev.target as Node | null;
-  if (foldWrapRef.value && target && foldWrapRef.value.contains(target)) return;
+function toggleExportMenu() {
   foldOpen.value = false;
+  const next = !exportOpen.value;
+  if (next && exportWrapRef.value) {
+    const rect = exportWrapRef.value.getBoundingClientRect();
+    const boundary = exportWrapRef.value.closest('.mm-tb')?.getBoundingClientRect();
+    const originLeft = boundary?.left ?? 0;
+    // If right-aligning a 128px menu would clip past the toolbar's left edge on a wrapped row, align left instead.
+    exportAlignLeft.value = rect.right - 136 < originLeft;
+  }
+  exportOpen.value = next;
+}
+
+function chooseExportAction(action: 'copy-image' | 'export-svg' | 'export-png') {
+  exportOpen.value = false;
+  if (action === 'copy-image') emit('copy-image');
+  else if (action === 'export-svg') emit('export-svg');
+  else emit('export-png');
+}
+
+function onDocPointerDown(ev: PointerEvent) {
+  const target = ev.target as Node | null;
+  if (foldOpen.value && !(foldWrapRef.value && target && foldWrapRef.value.contains(target))) {
+    foldOpen.value = false;
+  }
+  if (exportOpen.value && !(exportWrapRef.value && target && exportWrapRef.value.contains(target))) {
+    exportOpen.value = false;
+  }
 }
 
 function onDocKeydown(ev: KeyboardEvent) {
-  if (!foldOpen.value) return;
+  if (!foldOpen.value && !exportOpen.value) return;
   if (ev.isComposing || ev.keyCode === 229) return;
   if (ev.key === 'Escape') {
     ev.preventDefault();
     ev.stopImmediatePropagation();
     foldOpen.value = false;
+    exportOpen.value = false;
   }
 }
 
@@ -154,9 +179,8 @@ const labels = computed(() =>
         grid: '网格',
         gridTip: '显示/隐藏画布网格',
         emojiPanel: '图标面板',
-        emojiPanelTip: '显示/隐藏节点 Emoji 图标选择面板',
-        removeIcon: '删除图标',
-        removeIconTip: '仅删除选中节点开头的图标',
+        emojiPanelTip: '显示/隐藏图标面板',
+        exportMenuTip: '复制或导出导图',
         copyImage: '复制图片',
         copyImageTip: '复制导图图片到剪贴板',
         exportSvg: '导出 SVG',
@@ -191,9 +215,8 @@ const labels = computed(() =>
         grid: 'Grid',
         gridTip: 'Toggle canvas grid',
         emojiPanel: 'Icon Panel',
-        emojiPanelTip: 'Toggle node Emoji icon picker panel',
-        removeIcon: 'Remove Icon',
-        removeIconTip: 'Remove leading icon from selected node',
+        emojiPanelTip: 'Show/Hide Icon Panel',
+        exportMenuTip: 'Copy or export mindmap',
         copyImage: 'Copy Image',
         copyImageTip: 'Copy mindmap image to clipboard',
         exportSvg: 'Export SVG',
@@ -403,41 +426,74 @@ const labels = computed(() =>
         <span>{{ labels.grid }}</span>
       </label>
 
-      <!-- #947 Emoji icon panel toggle + remove leading icon -->
-      <template v-if="editable">
-        <label class="mm-tb__check" :title="labels.emojiPanelTip">
-          <input
-            type="checkbox"
-            :checked="showEmojiPanel"
-            @change="emit('update:showEmojiPanel', ($event.target as HTMLInputElement).checked)"
-          />
-          <span>{{ labels.emojiPanel }}</span>
-        </label>
-        <button
-          v-if="showEmojiPanel || canRemoveIcon"
-          type="button"
-          class="mm-tb__btn"
-          :disabled="!canRemoveIcon"
-          :title="labels.removeIconTip"
-          @click="emit('remove-icon')"
-        >
-          {{ labels.removeIcon }}
-        </button>
-      </template>
+      <!-- #985 Compact emoji icon panel toggle (remove-icon lives inside MindmapEmojiPanel) -->
+      <button
+        v-if="editable"
+        type="button"
+        class="mm-tb__btn mm-tb__icon-btn"
+        :class="{ 'is-active': showEmojiPanel }"
+        data-mm-action="emoji-panel"
+        :aria-pressed="showEmojiPanel"
+        :aria-label="labels.emojiPanelTip"
+        :title="labels.emojiPanelTip"
+        @click="emit('update:showEmojiPanel', !showEmojiPanel)"
+      >
+        <span aria-hidden="true">😄</span>
+      </button>
 
       <span class="mm-tb__sep" />
 
-      <!-- Export controls -->
-      <button
-        type="button"
-        class="mm-tb__btn"
-        :title="labels.copyImageTip"
-        @click="emit('copy-image')"
-      >
-        {{ labels.copyImage }}
-      </button>
-      <button type="button" class="mm-tb__btn" @click="emit('export-svg')">{{ labels.exportSvg }}</button>
-      <button type="button" class="mm-tb__btn" @click="emit('export-png')">{{ labels.exportPng }}</button>
+      <!-- #985 Export dropdown menu (copy image / export SVG / export PNG) -->
+      <div ref="exportWrapRef" class="mm-tb__fold-wrap">
+        <button
+          type="button"
+          class="mm-tb__btn mm-tb__icon-btn mm-tb__export-trigger"
+          data-mm-action="export-menu"
+          :aria-expanded="exportOpen"
+          aria-haspopup="menu"
+          :aria-label="labels.exportMenuTip"
+          :title="labels.exportMenuTip"
+          @click="toggleExportMenu"
+        >
+          <span aria-hidden="true">💾</span>
+          <span class="mm-tb__caret">▾</span>
+        </button>
+        <div
+          v-if="exportOpen"
+          class="mm-tb__fold-menu mm-tb__export-menu"
+          :class="{ 'is-align-left': exportAlignLeft }"
+          role="menu"
+        >
+          <button
+            type="button"
+            class="mm-tb__fold-item"
+            role="menuitem"
+            data-mm-action="copy-image"
+            :title="labels.copyImageTip"
+            @click="chooseExportAction('copy-image')"
+          >
+            <span>{{ labels.copyImage }}</span>
+          </button>
+          <button
+            type="button"
+            class="mm-tb__fold-item"
+            role="menuitem"
+            data-mm-action="export-svg"
+            @click="chooseExportAction('export-svg')"
+          >
+            <span>{{ labels.exportSvg }}</span>
+          </button>
+          <button
+            type="button"
+            class="mm-tb__fold-item"
+            role="menuitem"
+            data-mm-action="export-png"
+            @click="chooseExportAction('export-png')"
+          >
+            <span>{{ labels.exportPng }}</span>
+          </button>
+        </div>
+      </div>
 
       <slot name="extra-actions" />
     </div>
@@ -515,6 +571,27 @@ const labels = computed(() =>
 .mm-tb__btn--danger:hover:not(:disabled) {
   border-color: #ef4444;
   color: #ef4444;
+}
+.mm-tb__icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 7px;
+  line-height: 1.2;
+}
+.mm-tb__icon-btn.is-active {
+  border-color: var(--accent, #2563eb);
+  background: color-mix(in srgb, var(--accent, #2563eb) 14%, var(--bg));
+  color: var(--accent, #2563eb);
+}
+.mm-tb__export-menu {
+  left: auto;
+  right: 0;
+}
+.mm-tb__export-menu.is-align-left {
+  left: 0;
+  right: auto;
 }
 .mm-tb__zoom {
   min-width: 48px;

@@ -413,6 +413,8 @@ async function exitShow() {
   try {
     if (document.fullscreenElement) {
       await document.exitFullscreen().catch(() => {});
+      // Let WebKit finish leaving DOM fullscreen before tearing down the native window.
+      await new Promise((r) => setTimeout(r, 120));
     }
     // #966 — Delegate fullscreen exit + destroy + main-window refocus to the
     // single Rust coordinator in `runner.rs` (`CloseRequested` for slideshow
