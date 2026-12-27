@@ -14,8 +14,8 @@
  *   [2] Golden Markdown Corpus Smoke Test:
  *       - Renders all built-in welcome docs (and optional `../testfile/*.md`) via `renderMarkdown`
  *       - Asserts 0 `.katex-error`, 0 ZWSP (`\u200B`) leaks in `href`/`src` attributes, 0 throws
- *   [3] Full Frontend Unit Test Suite (`node --test` across `src/**\/*.test.ts`)
- *   [4] TypeScript Typecheck & Production Bundle (`npm run build` / `vue-tsc --noEmit`)
+ *   [3] Full Frontend Unit Test Suite (`node --test` across `src/**\/*.test.ts`, incl. perf guards & benchmarks)
+ *   [4] TypeScript Typecheck, Production Bundle & Bundle Size Budget Gate (entry JS <= 3.5 MB, CSS <= 450 KB, lazy i18n split)
  *   [5] Rust Desktop Binary Check & Unit Tests (`cargo check --bin SoloMD && cargo check --bin SoloMD --tests && cargo test --lib`)
  *
  * Usage:
@@ -357,6 +357,118 @@ function runFrontendTests() {
   );
 }
 
+const ENTRY_JS_BUDGET_BYTES = 3.5 * 1024 * 1024;
+const ENTRY_CSS_BUDGET_BYTES = 450 * 1024;
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractTagAttr(tag, attrName) {
+  const re = new RegExp(`\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+  const m = re.exec(tag);
+  return m ? (m[1] ?? m[2] ?? '') : '';
+}
+
+function checkBundleBudgets() {
+  const distDir = path.join(APP_DIR, 'dist');
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  if (!fs.existsSync(indexHtmlPath)) {
+    errors.push('[bundle-budget] dist/index.html missing after build');
+    return;
+  }
+  const html = fs.readFileSync(indexHtmlPath, 'utf8');
+  const entryJsMatches = [];
+  for (const m of html.matchAll(/<script\b[^>]*>/gi)) {
+    const tag = m[0];
+    const type = extractTagAttr(tag, 'type').toLowerCase();
+    const src = extractTagAttr(tag, 'src');
+    if (type === 'module' && src.endsWith('.js')) entryJsMatches.push(src);
+  }
+  const entryCssMatches = [];
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    const relVal = extractTagAttr(tag, 'rel').toLowerCase().split(/\s+/);
+    const href = extractTagAttr(tag, 'href');
+    if (relVal.includes('stylesheet') && href.endsWith('.css')) entryCssMatches.push(href);
+  }
+
+  if (entryJsMatches.length === 0) {
+    errors.push('[bundle-budget] Could not locate entry module script in dist/index.html');
+    return;
+  }
+  if (entryCssMatches.length === 0) {
+    errors.push('[bundle-budget] Could not locate entry stylesheet link in dist/index.html');
+    return;
+  }
+
+  let totalEntryJs = 0;
+  for (const href of entryJsMatches) {
+    const filePath = path.join(distDir, href.replace(/^\/+/, ''));
+    if (!fs.existsSync(filePath)) {
+      errors.push(`[bundle-budget] Entry JS missing on disk: ${href}`);
+      continue;
+    }
+    totalEntryJs += fs.statSync(filePath).size;
+  }
+
+  let totalEntryCss = 0;
+  for (const href of entryCssMatches) {
+    const filePath = path.join(distDir, href.replace(/^\/+/, ''));
+    if (!fs.existsSync(filePath)) {
+      errors.push(`[bundle-budget] Entry CSS missing on disk: ${href}`);
+      continue;
+    }
+    totalEntryCss += fs.statSync(filePath).size;
+  }
+
+  // Verify every non-English SoloMD locale pack was code-split into its own
+  // Vite chunk (exact `<loc>-<8-char-hash>.js` and >= 50 KB so Excalidraw's
+  // small regional locale chunks like `ar-SA-*.js` can never false-pass).
+  const assetsDir = path.join(distDir, 'assets');
+  const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
+  const localeFiles = fs
+    .readdirSync(path.join(SRC_DIR, 'i18n'))
+    .filter((f) => f.endsWith('.ts') && f !== 'index.ts' && f !== 'en.ts')
+    .map((f) => f.slice(0, -3));
+  const MIN_SOLOMD_LOCALE_BYTES = 50 * 1024;
+  const missingLazyChunks = localeFiles.filter((loc) => {
+    const exactRe = new RegExp(`^${escapeRegExp(loc)}-[A-Za-z0-9_-]{8}\\.js$`);
+    return !assetFiles.some((af) => {
+      if (!exactRe.test(af)) return false;
+      try {
+        return fs.statSync(path.join(assetsDir, af)).size >= MIN_SOLOMD_LOCALE_BYTES;
+      } catch {
+        return false;
+      }
+    });
+  });
+
+  const jsMb = (totalEntryJs / (1024 * 1024)).toFixed(2);
+  const jsBudgetMb = (ENTRY_JS_BUDGET_BYTES / (1024 * 1024)).toFixed(2);
+  const cssKb = (totalEntryCss / 1024).toFixed(1);
+  const cssBudgetKb = (ENTRY_CSS_BUDGET_BYTES / 1024).toFixed(0);
+  console.log(
+    `    Bundle Budget: Entry JS ${jsMb} MB / ${jsBudgetMb} MB | Entry CSS ${cssKb} KB / ${cssBudgetKb} KB | Lazy i18n chunks ${localeFiles.length - missingLazyChunks.length}/${localeFiles.length}`,
+  );
+
+  if (totalEntryJs > ENTRY_JS_BUDGET_BYTES) {
+    errors.push(
+      `[bundle-budget] Entry JS bundle (${jsMb} MB) exceeded ${jsBudgetMb} MB ceiling — check for accidental eager imports of locales or heavy libraries`,
+    );
+  }
+  if (totalEntryCss > ENTRY_CSS_BUDGET_BYTES) {
+    errors.push(
+      `[bundle-budget] Entry CSS bundle (${cssKb} KB) exceeded ${cssBudgetKb} KB ceiling`,
+    );
+  }
+  if (missingLazyChunks.length > 0) {
+    errors.push(
+      `[bundle-budget] ${missingLazyChunks.length} locale pack(s) were not code-split into lazy chunks: ${missingLazyChunks.slice(0, 8).join(', ')}`,
+    );
+  }
+}
+
 function runTypecheckOrBuild() {
   if (MODE_FAST) {
     return runStep(
@@ -366,12 +478,16 @@ function runTypecheckOrBuild() {
       APP_DIR,
     );
   }
-  return runStep(
+  const ok = runStep(
     '[4/5] TypeScript Typecheck & Vite Production Build (npm run build)',
     'npm',
     ['run', 'build'],
     APP_DIR,
   );
+  if (ok) {
+    checkBundleBudgets();
+  }
+  return ok;
 }
 
 function runRustGate() {

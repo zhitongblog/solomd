@@ -1512,6 +1512,55 @@ mod tests {
             assert!(map.is_empty());
         }
     }
+
+    #[test]
+    fn scan_entries_scales_linearly_on_1000_notes_with_junk_dirs() {
+        use std::time::Instant;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+
+        // Create 1,000 real notes spread across 20 subfolders.
+        for folder_idx in 0..20 {
+            let sub = root.join(format!("topic_{folder_idx:02}"));
+            fs::create_dir_all(&sub).unwrap();
+            for note_idx in 0..50 {
+                let path = sub.join(format!("note_{folder_idx:02}_{note_idx:02}.md"));
+                let body = format!(
+                    "---\ntitle: Note {folder_idx}-{note_idx}\ntags: [perf, topic{folder_idx}]\n---\n\n# Heading {note_idx}\nLink to [[note_{folder_idx:02}_00]] and #inline{note_idx}\n- [ ] task {note_idx}\n"
+                );
+                fs::write(path, body).unwrap();
+            }
+        }
+
+        // Plant 300 junk markdown files inside ignored tool directories.
+        for junk_dir in ["node_modules/pkg_a", "node_modules/pkg_b", ".git/hooks", ".solomd/versions", "target/doc", ".venv/lib"] {
+            let dir = root.join(junk_dir);
+            fs::create_dir_all(&dir).unwrap();
+            for j in 0..50 {
+                fs::write(dir.join(format!("README_{j}.md")), "# Junk #never_index").unwrap();
+            }
+        }
+
+        let empty = HashMap::new();
+        let t0 = Instant::now();
+        let cold = scan_entries(root, &empty);
+        let cold_ms = t0.elapsed().as_millis();
+        assert_eq!(cold.len(), 1_000, "must index exact 1,000 real notes and 0 junk files");
+        assert!(
+            cold_ms < 10_000,
+            "cold scan of 1,000 notes + 300 junk files took {cold_ms}ms (budget < 10000ms — check for O(N^2) regression)"
+        );
+
+        let t1 = Instant::now();
+        let warm = scan_entries(root, &cold);
+        let warm_ms = t1.elapsed().as_millis();
+        assert_eq!(warm.len(), 1_000);
+        assert!(
+            warm_ms < 4_000,
+            "warm cache-hit scan of 1,000 notes took {warm_ms}ms (budget < 4000ms)"
+        );
+    }
 }
 
 fn extract_headings(body: &str) -> Vec<String> {

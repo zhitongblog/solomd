@@ -8,6 +8,8 @@
     "gate": "node scripts/quality-gate.mjs",
     "gate:fast": "node scripts/quality-gate.mjs --fast",
     "gate:static": "node scripts/quality-gate.mjs --static",
+    "perf:bench": "node --test --experimental-strip-types --import ./scripts/test-register.mjs src/lib/perf-guards.test.ts src/lib/perf-bench.test.ts",
+    "perf:smoke": "node ../scripts/perf-smoke-probe.mjs",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",

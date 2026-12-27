@@ -17,8 +17,12 @@ Run `cd app && node scripts/quality-gate.mjs --static` (cross-platform: Windows 
 2. **Event Bus Closure**: Every `window.dispatchEvent(new CustomEvent('solomd:...'))` MUST have at least one active listener in `src/` (eliminates silent dead-event bugs like typos or renamed handlers).
 3. **All 5 Dark Themes**: NEVER hardcode `settings.theme === 'dark'`. Always use `themeFamily(settings.theme) === 'dark'`.
 4. **Sandbox Security**: NEVER put `allow-same-origin` on rendered HTML preview `<iframe>`s.
-5. **15-Locale i18n Integrity & LF Normalization**: All `app/src/i18n/*.ts` files MUST keep LF line endings and complete keys across all 15 locales.
+5. **35-Locale i18n Integrity, Lazy Splitting & LF Normalization**: All `app/src/i18n/*.ts` files MUST keep LF line endings and complete keys across all locales; only `en` is statically imported into the entry bundle, while all other locales stay dynamically code-split.
 6. **Golden Markdown Corpus Smoke Test**: Every `.md` file in `app/src/assets/welcome/` and `testfile/` MUST render via `renderMarkdown()` with **0 `.katex-error`**, **0 `\u200B` leaks in `href`/`src`**, and **0 parser throws** (including `parseNoteMindmap`).
+7. **Bundle Size & Performance Budget Gate (Regular Automated Test)**:
+   - Entry JS bundle (`dist/assets/index-*.js`) MUST stay `<= 3.50 MB` and Entry CSS `<= 450 KB` with all non-English locale packs verified as separate lazy chunks (`quality-gate.mjs` Stage 4).
+   - Frontend stress benchmarks (`app/src/lib/perf-bench.test.ts` + `perf-guards.test.ts`) and Rust 1,000-note scaling benchmark (`workspace_index::tests::scan_entries_scales_linearly_on_1000_notes_with_junk_dirs`) run automatically inside every `npm run gate`.
+   - Before major desktop releases or performance fixes, run the runtime CPU/RAM smoke probe (`cd app && npm run perf:smoke -- --attach` or `--win-host Alex@DESKTOP-ACJIQDA.local`) confirming idle CPU `<= 2.0%` and SoloMD process-tree WorkingSet `<= 360 MB`.
 
 ---
 
@@ -64,9 +68,9 @@ Before committing or cutting a release, run the single unified gate command:
   Runs all 5 stages with **0 errors and 0 warnings**:
   1. Static Invariant Audit (`quality-gate.mjs`)
   2. Golden Markdown Corpus Smoke Test
-  3. Full Frontend Unit Tests (`node --test` across all `src/**/*.test.ts`)
-  4. TypeScript Typecheck & Production Bundle (`vue-tsc --noEmit && vite build`)
-  5. Rust Desktop Check & Unit Tests (`cargo check --bin SoloMD && cargo test --lib`)
+  3. Full Frontend Unit Tests (`node --test` across all `src/**/*.test.ts`, including `perf-guards.test.ts` & `perf-bench.test.ts`)
+  4. TypeScript Typecheck, Production Bundle & Bundle Size Budget Gate (`vue-tsc --noEmit && vite build`, entry JS `<= 3.5 MB`, lazy i18n chunk verification)
+  5. Rust Desktop Check & Unit Tests (`cargo check --bin SoloMD && cargo test --lib`, including 1,000-note workspace index scaling benchmark)
 
 - **Local Git `pre-push` Hook** (one-time install per machine):
   ```bash
