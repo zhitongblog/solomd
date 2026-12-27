@@ -1,0 +1,7 @@
+SoloMD v5.7.5 förbättrar inställningar för insticksprogram, tankekartans verktygsfält, snippet-skript och avslut av bildspel på macOS:
+
+• 3 underflikar för insticksprogram: Inställningar → Insticksprogram är nu uppdelat i Installerade, Marknad och Lättvikt.
+• Fast storlek för ikonpanel och hanterare: Kategoribyte ändrar inte längre fönsterstorleken.
+• Kompakt verktygsfält: Exporter (kopiera bild, SVG, PNG) samlas i en rullgardinsmeny och dubblettknappen har tagits bort.
+• Ny api.editor.focus(): Återställer fokus till huvudredigeraren utan att markera dokumentet som ändrat.
+• macOS-bildspelsfix: Kontrollerar inbyggt helskärmsläge direkt så att fönstret stängs korrekt.

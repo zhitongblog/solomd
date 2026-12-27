@@ -1,0 +1,7 @@
+SoloMD v5.7.5 améliore les réglages des extensions, la barre de carte mentale, les scripts d’extraits et la fermeture du diaporama sur macOS :
+
+• 3 sous-onglets pour les extensions : Réglages → Extensions est divisé en Installées, Boutique et Légères avec chargement automatique.
+• Taille fixe pour le panneau et le gestionnaire d’icônes : Changer de catégorie ne redimensionne plus la fenêtre.
+• Barre d’outils de carte mentale compacte : Les exports (Copier l’image, SVG, PNG) sont regroupés dans un menu déroulant et le bouton en double a été retiré.
+• Nouvelle API api.editor.focus() : Redonne le focus à l’éditeur principal sans marquer le document comme modifié.
+• Correctif du diaporama macOS : Vérifie l’état plein écran natif afin de fermer proprement la fenêtre à la sortie.

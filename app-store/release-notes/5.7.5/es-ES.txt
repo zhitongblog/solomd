@@ -1,0 +1,7 @@
+SoloMD v5.7.5 mejora los ajustes de complementos, la barra de mapas mentales, los scripts de fragmentos y la salida de presentaciones en macOS:
+
+• 3 subpestañas de complementos: Ajustes → Complementos se divide en Instalados, Mercado y Ligeros con carga automática.
+• Tamaño fijo en el panel y gestor de iconos: Cambiar de categoría ya no redimensiona la ventana ni desplaza los controles.
+• Barra de herramientas de mapas mentales compacta: Exportaciones (Copiar imagen, SVG, PNG) agrupadas en un menú desplegable y botón duplicado eliminado.
+• Nueva función api.editor.focus(): Devuelve el foco al editor principal sin marcar el documento como modificado.
+• Corrección al salir de presentaciones en macOS: Detecta el estado nativo de pantalla completa para cerrar la ventana correctamente.

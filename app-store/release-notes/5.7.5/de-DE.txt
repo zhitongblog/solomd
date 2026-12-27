@@ -1,0 +1,7 @@
+SoloMD v5.7.5 verbessert die Plugin-Einstellungen, die Mindmap-Oberfläche, Snippet-Skripte und das Beenden von Diashows unter macOS:
+
+• 3 Plugin-Unterreiter: Einstellungen → Plugins ist jetzt in Installiert, Marktplatz und Leichtgewichtig aufgeteilt.
+• Feste Größe für Icon-Panel & -Manager: Beim Kategoriewechsel springen Fenstergröße und Aktionsleisten nicht mehr.
+• Kompakte Mindmap-Werkzeugleiste: Exportaktionen (Bild kopieren, SVG, PNG) sind in einem kompakten Dropdown gebündelt; doppelte Entfernen-Schaltfläche wurde entfernt.
+• Neues api.editor.focus() für Snippet-Skripte: Gibt den Fokus an den Haupteditor zurück, ohne das Dokument als geändert zu markieren.
+• macOS-Diashow-Fix: Erkennt den nativen Vollbildstatus direkt, sodass sich das Diashow-Fenster beim Beenden sauber schließt.

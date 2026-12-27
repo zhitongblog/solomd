@@ -1,0 +1,7 @@
+SoloMD v5.7.5 refines Plugins settings, Mindmap UI, snippet scripting, and macOS slideshow exit:
+
+• Plugins Settings Sub-Tabs: Split Settings → Plugins into 3 dedicated tabs (Installed, Marketplace, Lightweight) with auto-loading marketplace discovery.
+• Fixed-Size Icon Panel & Manager: Switching categories in the Mindmap Icon Panel and Icon Manager modal no longer resizes the dialog or shifts action anchors.
+• Compact Mindmap Toolbar: Collapsed Copy Image / SVG / PNG exports into a compact dropdown menu, removed the duplicate remove-icon button, and simplified the Icon Panel toggle.
+• Snippet Script api.editor.focus(): Lets scripts return focus to the main editor without marking the document dirty, with updated bilingual API docs.
+• macOS Slideshow Exit Fix: Probes native fullscreen state directly so exiting a slideshow closes its window cleanly on macOS.

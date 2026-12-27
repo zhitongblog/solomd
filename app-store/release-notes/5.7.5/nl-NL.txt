@@ -1,0 +1,7 @@
+SoloMD v5.7.5 verbetert de plug-ininstellingen, de mindmap-werkbalk, snippetscripts en het afsluiten van diavoorstellingen op macOS:
+
+• 3 plug-in-subtabbladen: Instellingen → Plug-ins is opgesplitst in Geïnstalleerd, Marktplaats en Lichtgewicht.
+• Vaste grootte voor pictogrammenpaneel en -beheer: Categorieën wisselen verschuift het venster niet meer.
+• Compacte mindmap-werkbalk: Exports (afbeelding kopiëren, SVG, PNG) zijn gebundeld in een keuzemenu en de dubbele verwijderknop is verwijderd.
+• Nieuwe api.editor.focus(): Zet de focus terug op de hoofdeditor zonder het document als gewijzigd te markeren.
+• macOS-diavoorstellingsfix: Controleert de native volledige-schermstatus zodat het venster netjes sluit.

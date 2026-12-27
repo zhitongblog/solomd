@@ -1,0 +1,7 @@
+SoloMD v5.7.5 ulepsza ustawienia wtyczek, pasek mapy myśli, skrypty snippetów oraz zamykanie pokazu slajdów na macOS:
+
+• 3 podzakładki wtyczek: Ustawienia → Wtyczki podzielono na Zainstalowane, Rynek i Lekkie.
+• Stały rozmiar panelu i menedżera ikon: Przełączanie kategorii nie zmienia już rozmiaru okna.
+• Kompaktowy pasek mapy myśli: Eksport (kopiuj obraz, SVG, PNG) zgrupowano w menu rozwijanym i usunięto zdublowany przycisk.
+• Nowe api.editor.focus(): Przywraca fokus do głównego edytora bez oznaczania dokumentu jako zmienionego.
+• Poprawka pokazu slajdów na macOS: Bezpośrednio sprawdza stan pełnoekranowy, dzięki czemu okno zamyka się poprawnie.

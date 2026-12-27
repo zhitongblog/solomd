@@ -1,0 +1,7 @@
+SoloMD v5.7.5 aprimora as configurações de plugins, a barra de mapa mental, os scripts de snippets e o encerramento de apresentações no macOS:
+
+• 3 sub-abas de plugins: Configurações → Plugins foi dividido em Instalados, Loja e Leves.
+• Tamanho fixo para painel e gerenciador de ícones: Trocar de categoria não redimensiona mais a janela.
+• Barra de mapa mental compacta: Exportações (Copiar imagem, SVG, PNG) reunidas em um menu suspenso e botão duplicado removido.
+• Nova API api.editor.focus(): Devolve o foco ao editor principal sem marcar o documento como modificado.
+• Correção na apresentação no macOS: Verifica o estado nativo de tela cheia para fechar a janela corretamente.

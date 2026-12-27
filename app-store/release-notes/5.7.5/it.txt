@@ -1,0 +1,7 @@
+SoloMD v5.7.5 migliora le impostazioni dei plugin, la barra della mappa mentale, gli script degli snippet e l’uscita dalla presentazione su macOS:
+
+• 3 sottoschede plugin: Impostazioni → Plugin ora è diviso in Installati, Marketplace e Leggeri con caricamento automatico.
+• Dimensioni fisse per pannello e gestore icone: Cambiare categoria non ridimensiona più la finestra.
+• Barra della mappa mentale compatta: Esportazioni (Copia immagine, SVG, PNG) riunite in un menu a discesa e pulsante duplicato rimosso.
+• Nuova API api.editor.focus(): Riporta il focus all’editor principale senza contrassegnare il documento come modificato.
+• Fix presentazione macOS: Rileva lo stato nativo a schermo intero per chiudere correttamente la finestra.

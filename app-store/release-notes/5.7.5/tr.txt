@@ -1,0 +1,7 @@
+SoloMD v5.7.5 eklenti ayarlarını, zihin haritası araç çubuğunu, snippet betiklerini ve macOS slayt gösterisi çıkışını iyileştirir:
+
+• 3 eklenti alt sekmesi: Ayarlar → Eklentiler bölümü Yüklü, Pazar Yeri ve Hafif sekmelerine ayrıldı.
+• Sabit boyutlu simge paneli ve yöneticisi: Kategori değiştirmek artık pencere boyutunu değiştirmez.
+• Kompakt zihin haritası araç çubuğu: Dışa aktarmalar (Resmi kopyala, SVG, PNG) tek açılır menüde toplandı ve yinelenen düğme kaldırıldı.
+• Yeni api.editor.focus(): Belgeyi değiştirilmiş olarak işaretlemeden odağı ana düzenleyiciye geri verir.
+• macOS slayt gösterisi düzeltmesi: Yerel tam ekran durumunu doğrudan kontrol ederek pencerenin düzgün kapanmasını sağlar.
