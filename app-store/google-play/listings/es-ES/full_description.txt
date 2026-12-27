@@ -7,7 +7,7 @@ MAPA MENTAL BIDIRECCIONAL, PIZARRA Y ASISTENTE IA (NOVEDADES V5.7)
 - Vista de Mapa Mental bidireccional: edita encabezados y listas visualmente sin perder código, tablas ni fórmulas.
 - Pizarra interactiva (tldraw / Excalidraw) integrada directamente en tus notas.
 - Asistente de escritura IA opcional y consultas sobre tu bóveda local (Ollama o tu propia API).
-- Sincronización cifrada multi-nube (WebDAV, WebDAV, OneDrive, Dropbox, R2) y 5 temas oscuros.
+- Sincronización cifrada multi-nube (Google Drive, WebDAV, OneDrive, Dropbox, R2) y 5 temas oscuros.
 
 PRIMERO, ESCRIBIR
 
@@ -18,10 +18,14 @@ PRIMERO, ESCRIBIR
 - Buscar y reemplazar con distinción de mayúsculas, palabra completa y expresiones regulares.
 - Temas claro y oscuro que siguen al sistema.
 
-EN EL Android- Una pantalla de inicio de notas, búsqueda y un botón de nota nueva al alcance del pulgar.
+EN EL Android
+
+- Una pantalla de inicio de notas, búsqueda y un botón de nota nueva al alcance del pulgar.
 - Editor a pantalla completa con una barra de navegación sencilla.
 
-EN EL Android- Barra lateral con tus carpetas y notas, pestañas y un esquema del documento actual.
+EN EL Android
+
+- Barra lateral con tus carpetas y notas, pestañas y un esquema del documento actual.
 - Compatible con Split View y Slide Over; funciona con teclados físicos y atajos ⌘.
 
 UN MARKDOWN QUE LLEGA MÁS LEJOS

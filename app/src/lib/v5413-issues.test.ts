@@ -134,10 +134,11 @@ describe('#757 (v5.5) — Sharded collaborative sync engine & shard observabilit
     assert.match(runnerRs, /webdav_sync::sync_get_workspace_shard_info/);
   });
 
-  it('provides syncShard i18n keys across all 26 locale files', () => {
+  it('provides syncShard i18n keys across all 35 locale files', () => {
     const locales = [
       'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh', 'zh-TW',
       'ar', 'vi', 'id', 'th', 'hi', 'cs', 'he', 'no', 'da', 'fi',
+      'ca', 'ro', 'hu', 'el', 'sk', 'ms', 'hr', 'fa', 'ur',
     ];
     for (const loc of locales) {
       const src = readFileSync(resolve(appSrc, `i18n/${loc}.ts`), 'utf8');
@@ -240,7 +241,7 @@ describe('#794 — Consolidate note images into configured attachments folder', 
     assert.match(rewritten.content, /!\[code-example\]\(\/var\/folders\/ab\/cd\/T\/solomd\/ignored\.png\)/);
   });
 
-  it('wires consolidate_note_images in useFiles, useCommands, app-menu, lib.rs, runner.rs, and all 26 locales', () => {
+  it('wires consolidate_note_images in useFiles, useCommands, app-menu, lib.rs, runner.rs, and all 35 locales', () => {
     const useFilesTs = readFileSync(resolve(appSrc, 'composables/useFiles.ts'), 'utf8');
     const useCommandsTs = readFileSync(resolve(appSrc, 'composables/useCommands.ts'), 'utf8');
     const appMenuTs = readFileSync(resolve(appSrc, 'lib/app-menu.ts'), 'utf8');
@@ -257,6 +258,7 @@ describe('#794 — Consolidate note images into configured attachments folder', 
     const locales = [
       'de', 'en', 'es', 'fr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'zh', 'zh-TW',
       'ar', 'vi', 'id', 'th', 'hi', 'cs', 'he', 'no', 'da', 'fi',
+      'ca', 'ro', 'hu', 'el', 'sk', 'ms', 'hr', 'fa', 'ur',
     ];
     for (const loc of locales) {
       const src = readFileSync(resolve(appSrc, `i18n/${loc}.ts`), 'utf8');

@@ -24,7 +24,7 @@ MARKDOWN, JOKA TEKEE ENEMMÄN
 
 SALATTU PILVISYNKRONOINTI & 9 VIENTIMUOTOA
 
-- Monipilvisynkronointi WebDAV, WebDAV:n, OneDriven, Dropboxin, Cloudflare R2:n ja muiden kautta – päästä päähän -salauksella ja ristiriitatilanteiden tilannevedoksilla.
+- Monipilvisynkronointi Google Drive, WebDAV:n, OneDriven, Dropboxin, Cloudflare R2:n ja muiden kautta – päästä päähän -salauksella ja ristiriitatilanteiden tilannevedoksilla.
 - Vie vektoriteksti-PDF:ksi (kirjanmerkeillä ja sisällysluettelolla), Wordiksi (.docx), itsenäiseksi offline-HTML:ksi, dioiksi tai kopioi muotoiltuna tekstinä.
 
 YKSITYINEN SUUNNITTELUSTA ALKAEN

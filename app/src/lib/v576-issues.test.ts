@@ -197,10 +197,14 @@ test('#853 deep Arabic RTL support: locale directionality, BiDi detection, RTL s
   assert.ok(rtlCss.includes(':root:not(#_)[dir="rtl"] .win-controls'));
 });
 
-test('global 26-locale i18n, Hebrew RTL, Info.plist & 32-locale store coverage', () => {
+test('global 35-locale i18n, 4-RTL (ar/he/fa/ur), Info.plist & 39/39 Apple App Store coverage', () => {
   assert.equal(isRtlLocale('he'), true);
   assert.equal(isRtlLocale('iw'), true);
+  assert.equal(isRtlLocale('fa'), true);
+  assert.equal(isRtlLocale('ur'), true);
   assert.equal(htmlDirFor('he'), 'rtl');
+  assert.equal(htmlDirFor('fa'), 'rtl');
+  assert.equal(htmlDirFor('ur'), 'rtl');
   assert.equal(detectRtlLang('# שלום עולם\n\nזהו טקסט בעברית לבדיקת כיווניות.\n'), 'he');
   assert.equal(detectRtlLang('# مرحباً بالعالم\n\nهذا نص عربي للتجربة.\n'), 'ar');
   // Hindi / Thai prose quoting a short Arabic or Hebrew word must remain LTR
@@ -211,13 +215,16 @@ test('global 26-locale i18n, Hebrew RTL, Info.plist & 32-locale store coverage',
   assert.match(heHtml, /<html lang="he" dir="rtl">/);
 
   const infoPlist = readFileSync(resolve(SRC_DIR, '../src-tauri/Info.plist'), 'utf8');
-  for (const code of ['zh-Hant', 'ru', 'ar', 'he', 'vi', 'id', 'th', 'hi', 'cs', 'nb', 'da', 'fi']) {
+  for (const code of [
+    'zh-Hant', 'ru', 'ar', 'he', 'vi', 'id', 'th', 'hi', 'cs', 'nb', 'da', 'fi',
+    'ca', 'ro', 'hu', 'el', 'sk', 'ms', 'hr', 'fa', 'ur',
+  ]) {
     assert.ok(infoPlist.includes(`<string>${code}</string>`), `Info.plist missing CFBundleLocalizations entry: ${code}`);
   }
 
   const sharedPath = resolve(SRC_DIR, '../../app-store/v5/shared.json');
   const shared = JSON.parse(readFileSync(sharedPath, 'utf8')) as Record<string, { name: string; subtitle: string; keywords: string; promotionalText: string }>;
-  assert.ok(Object.keys(shared).length >= 32, `expected >= 32 App Store locales, got ${Object.keys(shared).length}`);
+  assert.equal(Object.keys(shared).length, 39, `expected all 39 official Apple App Store locales, got ${Object.keys(shared).length}`);
   for (const [loc, entry] of Object.entries(shared)) {
     assert.ok(entry.name.length <= 30, `App Store ${loc} name > 30`);
     assert.ok(entry.subtitle.length <= 30, `App Store ${loc} subtitle > 30`);

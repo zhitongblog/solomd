@@ -24,7 +24,7 @@ MARKDOWN YANG LEBIH LENGKAP
 
 SINKRONISASI CLOUD TERENKRIPSI & EKSPOR 9 FORMAT
 
-- Sinkronisasi multi-cloud melalui WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2, dan lainnya — dengan enkripsi ujung-ke-ujung dan snapshot konflik.
+- Sinkronisasi multi-cloud melalui Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2, dan lainnya — dengan enkripsi ujung-ke-ujung dan snapshot konflik.
 - Ekspor PDF teks vektor (dengan penanda & daftar isi), Word (.docx), HTML luring mandiri, slide presentasi, atau salin teks kaya.
 
 PRIVASI SEJAK AWAL

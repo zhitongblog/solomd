@@ -7,7 +7,7 @@ TWEEWEG-MINDMAP, WHITEBOARD & AI-ASSISTENT (NIEUW IN V5.7)
 - Interactieve Mindmap-weergave: bewerk koppen en lijsten visueel en schrijf verliesvrij terug naar Markdown.
 - Whiteboard-canvas (tldraw / Excalidraw) direct in je notities.
 - Optionele AI-schrijfassistent & lokale kennisbank-Q&A (lokale Ollama of eigen API).
-- Versleutelde multi-cloud sync (WebDAV, WebDAV, OneDrive, Dropbox, R2) en 5 donkere thema's.
+- Versleutelde multi-cloud sync (Google Drive, WebDAV, OneDrive, Dropbox, R2) en 5 donkere thema's.
 
 SCHRIJVEN STAAT VOOROP
 
@@ -18,10 +18,14 @@ SCHRIJVEN STAAT VOOROP
 - Zoeken en vervangen met hoofdlettergevoelig zoeken, hele woorden en reguliere expressies.
 - Lichte en donkere thema's die het systeem volgen.
 
-OP Android- Een beginscherm met je notities, zoeken en een knop voor een nieuwe notitie binnen bereik van je duim.
+OP Android
+
+- Een beginscherm met je notities, zoeken en een knop voor een nieuwe notitie binnen bereik van je duim.
 - Editor op volledig scherm met een eenvoudige navigatiebalk.
 
-OP Android- Navigatiekolom met je mappen en notities, tabbladen en een overzicht van het huidige document.
+OP Android
+
+- Navigatiekolom met je mappen en notities, tabbladen en een overzicht van het huidige document.
 - Geschikt voor Split View en Slide Over; werkt met hardwaretoetsenborden en ⌘-sneltoetsen.
 
 MARKDOWN DIE VERDER GAAT

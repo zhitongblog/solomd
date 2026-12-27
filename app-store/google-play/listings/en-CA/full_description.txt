@@ -24,7 +24,7 @@ MARKDOWN THAT GOES FURTHER
 
 ENCRYPTED CLOUD SYNC & 9-FORMAT EXPORT
 
-- Multi-cloud sync via WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2, and more — with end-to-end encryption and conflict snapshots.
+- Multi-cloud sync via Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2, and more — with end-to-end encryption and conflict snapshots.
 - Export vector-text PDF (with bookmarks & TOC), Word (.docx), standalone offline HTML, slides, or copy clean rich text.
 
 PRIVATE BY DESIGN

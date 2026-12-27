@@ -30,10 +30,19 @@ import { he } from '../i18n/he.ts';
 import { no } from '../i18n/no.ts';
 import { da } from '../i18n/da.ts';
 import { fi } from '../i18n/fi.ts';
+import { ca } from '../i18n/ca.ts';
+import { ro } from '../i18n/ro.ts';
+import { hu } from '../i18n/hu.ts';
+import { el } from '../i18n/el.ts';
+import { sk } from '../i18n/sk.ts';
+import { ms } from '../i18n/ms.ts';
+import { hr } from '../i18n/hr.ts';
+import { fa } from '../i18n/fa.ts';
+import { ur } from '../i18n/ur.ts';
 
 const DICTS: Record<string, unknown> = {
   en, zh, 'zh-TW': zhTW, ja, ko, de, fr, es, pt, it: itDict, pl, nl, tr, sv, uk, ru, ar,
-  vi, id, th, hi, cs, he, no, da, fi,
+  vi, id, th, hi, cs, he, no, da, fi, ca, ro, hu, el, sk, ms, hr, fa, ur,
 };
 
 /** A `t` that fails loudly on a key the locale does not have. */
@@ -194,7 +203,7 @@ test('every menu id is something App.vue can dispatch', () => {
   }
 });
 
-test('labels exist in all 26 locales', () => {
+test('labels exist in all 35 locales', () => {
   for (const [lang, dict] of Object.entries(DICTS)) {
     for (const platform of ['windows', 'mac', 'linux'] as const) {
       assert.doesNotThrow(() => buildAppMenu(ctx({ t: strictT(dict, lang), platform })), `${lang}/${platform}`);

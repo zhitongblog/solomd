@@ -24,7 +24,7 @@ MARKDOWN DER RÆKKER LÆNGERE
 
 KRYPTERET SKYSYNKRONISERING & EKSPORT TIL 9 FORMATER
 
-- Multi-sky-synkronisering via WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2 m.fl. — med ende-til-ende-kryptering og konflikt-snapshots.
+- Multi-sky-synkronisering via Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2 m.fl. — med ende-til-ende-kryptering og konflikt-snapshots.
 - Eksporter vektortekst-PDF (med bogmærker og indholdsfortegnelse), Word (.docx), enkeltstående offline-HTML, præsentationer, eller kopier rig tekst.
 
 PRIVAT SOM STANDARD

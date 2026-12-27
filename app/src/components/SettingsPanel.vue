@@ -1670,10 +1670,19 @@ function onSelectPdfFont(v: string) {
             <option value="ru">Русский</option>
             <option value="ar">العربية</option>
             <option value="he">עברית</option>
+            <option value="fa">فارسی</option>
+            <option value="ur">اردو</option>
             <option value="vi">Tiếng Việt</option>
             <option value="id">Bahasa Indonesia</option>
+            <option value="ms">Bahasa Melayu</option>
             <option value="th">ภาษาไทย</option>
             <option value="hi">हिन्दी</option>
+            <option value="ca">Català</option>
+            <option value="ro">Română</option>
+            <option value="hu">Magyar</option>
+            <option value="el">Ελληνικά</option>
+            <option value="sk">Slovenčina</option>
+            <option value="hr">Hrvatski</option>
           </select>
         </section>
 

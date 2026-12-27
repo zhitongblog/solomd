@@ -94,7 +94,7 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
      ```
 
 7. **Build, Upload & Submit to Apple App Store & Google Play (iOS — Mac App Store PAUSED While Review Pending)**:
-   - Prepare localized release notes in `app-store/release-notes/X.Y.Z/` for **every locale configured in `app-store/v5/shared.json`** (currently 32 locales: `ar-SA`, `cs`, `da`, `de-DE`, `en-AU`, `en-CA`, `en-GB`, `en-US`, `es-ES`, `es-MX`, `fi`, `fr-CA`, `fr-FR`, `he`, `hi`, `id`, `it`, `ja`, `ko`, `nl-NL`, `no`, `pl`, `pt-BR`, `pt-PT`, `ru`, `sv`, `th`, `tr`, `uk`, `vi`, `zh-Hans`, `zh-Hant`).
+   - Prepare localized release notes in `app-store/release-notes/X.Y.Z/` for **every locale configured in `app-store/v5/shared.json`** (all 39/39 official Apple App Store locales: `ar-SA`, `ca`, `cs`, `da`, `de-DE`, `el`, `en-AU`, `en-CA`, `en-GB`, `en-US`, `es-ES`, `es-MX`, `fi`, `fr-CA`, `fr-FR`, `he`, `hi`, `hr`, `hu`, `id`, `it`, `ja`, `ko`, `ms`, `nl-NL`, `no`, `pl`, `pt-BR`, `pt-PT`, `ro`, `ru`, `sk`, `sv`, `th`, `tr`, `uk`, `vi`, `zh-Hans`, `zh-Hant`).
    - Whenever new languages or store metadata are added, run `asc-apply-metadata.py` BEFORE `submit-for-review.sh` so App Store Connect creates the new locale listings automatically, and regenerate Google Play listings via `python3 scripts/sync-google-play-listings.py`:
      ```bash
      ./scripts/asc-apply-metadata.py --platform ios --version X.Y.Z --dir app-store/v5

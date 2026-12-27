@@ -16,7 +16,7 @@ MAPA MENTAL, PIZARRA Y ASISTENTE IA
 MARKDOWN AVANZADO, EXPORTACIÓN Y SINCRONIZACIÓN
 
 - Fórmulas matemáticas KaTeX, diagramas Mermaid, tablas visuales editables, listas de tareas, Callouts y resaltado de 13+ lenguajes.
-- Sincronización cifrada multi-nube con WebDAV, WebDAV, OneDrive, Dropbox y Cloudflare R2.
+- Sincronización cifrada multi-nube con Google Drive, WebDAV, OneDrive, Dropbox y Cloudflare R2.
 - Exporta a PDF vectorial con índice, Word (.docx), HTML offline y presentaciones.
 
 PRIVACIDAD DESDE EL DISEÑO

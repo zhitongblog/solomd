@@ -7,7 +7,7 @@ Notlarınız sade .md ve .txt dosyalarıdır. Onları Dosyalar uygulamasındaki 
 - Etkileşimli Zihin Haritası görünümü: başlık ve listeleri görsel olarak düzenleyin, Markdown kaynağına kayıpsız yazın.
 - Notların içine entegre beyaz tahta (tldraw / Excalidraw).
 - İsteğe bağlı yapay zeka yazım asistanı ve yerel not deposu soru-cevap (yerel Ollama veya kendi API'niz).
-- Uçtan uca şifreli bulut eşitleme (WebDAV, WebDAV, OneDrive, Dropbox, R2) ve 5 koyu tema.
+- Uçtan uca şifreli bulut eşitleme (Google Drive, WebDAV, OneDrive, Dropbox, R2) ve 5 koyu tema.
 
 ÖNCE YAZI
 

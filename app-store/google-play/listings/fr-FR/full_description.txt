@@ -7,7 +7,7 @@ CARTE MENTALE BIDIRECTIONNELLE, TABLEAU BLANC & ASSISTANT IA (NOUVEAUTÉS V5.7)
 - Vue Carte Mentale interactive : modifiez titres et listes visuellement avec synchronisation sans perte vers le Markdown.
 - Tableau blanc intégré (tldraw / Excalidraw) pour vos schémas et croquis.
 - Assistant d'écriture IA optionnel et Q&R sur vos notes locales (Ollama ou clé API personnelle).
-- Synchronisation chiffrée multi-cloud (WebDAV, WebDAV, OneDrive, Dropbox, R2) et 5 thèmes sombres.
+- Synchronisation chiffrée multi-cloud (Google Drive, WebDAV, OneDrive, Dropbox, R2) et 5 thèmes sombres.
 
 L’ÉCRITURE D’ABORD
 
@@ -18,10 +18,14 @@ L’ÉCRITURE D’ABORD
 - Rechercher et remplacer, avec respect de la casse, mot entier et expressions régulières.
 - Thèmes clair et sombre qui suivent le système.
 
-SUR Android- Un écran d’accueil des notes, la recherche et un bouton de nouvelle note à portée de pouce.
+SUR Android
+
+- Un écran d’accueil des notes, la recherche et un bouton de nouvelle note à portée de pouce.
 - Éditeur plein écran avec une barre de navigation simple.
 
-SUR Android- Barre latérale avec vos dossiers et vos notes, onglets et plan du document en cours.
+SUR Android
+
+- Barre latérale avec vos dossiers et vos notes, onglets et plan du document en cours.
 - Compatible Split View et Slide Over ; fonctionne avec les claviers physiques et les raccourcis ⌘.
 
 UN MARKDOWN QUI VA PLUS LOIN

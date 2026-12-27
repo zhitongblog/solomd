@@ -44,6 +44,15 @@ const NAV_MAP: Partial<Record<Lang, { whatsNew: string; more: string; plugins: s
   no: { whatsNew: 'Nyheter', more: 'Mer', plugins: 'Plugins & Skills', agents: 'Agenter & MCP', sync: 'Synk', compare: 'Sammenlign', docs: 'Dokumentasjon', blog: 'Blogg', contact: 'Kontakt', sponsor: 'Støtt', supportTitle: 'Støtt utvikleren', menuLabel: 'Meny' },
   da: { whatsNew: 'Nyheder', more: 'Mere', plugins: 'Plugins & Skills', agents: 'Agenter & MCP', sync: 'Synk', compare: 'Sammenlign', docs: 'Dokumentation', blog: 'Blog', contact: 'Kontakt', sponsor: 'Støt', supportTitle: 'Støt udvikleren', menuLabel: 'Menu' },
   fi: { whatsNew: 'Uutta', more: 'Lisää', plugins: 'Liitännäiset & Skills', agents: 'Agentit & MCP', sync: 'Synkronointi', compare: 'Vertailu', docs: 'Ohjeet', blog: 'Blogi', contact: 'Yhteystiedot', sponsor: 'Tue', supportTitle: 'Tue kehittäjää', menuLabel: 'Valikko' },
+  ca: { whatsNew: 'Novetats', more: 'Més', plugins: 'Plugins i Skills', agents: 'Agents i MCP', sync: 'Sync', compare: 'Compara', docs: 'Docs', blog: 'Blog', contact: 'Contacte', sponsor: 'Patrocina', supportTitle: 'Dona suport al desenvolupador', menuLabel: 'Menú' },
+  ro: { whatsNew: 'Noutăți', more: 'Mai mult', plugins: 'Pluginuri & Skills', agents: 'Agenți & MCP', sync: 'Sync', compare: 'Compară', docs: 'Docs', blog: 'Blog', contact: 'Contact', sponsor: 'Susține', supportTitle: 'Susține dezvoltatorul', menuLabel: 'Meniu' },
+  hu: { whatsNew: 'Újdonságok', more: 'Továbbiak', plugins: 'Bővítmények & Skills', agents: 'Ügynökök & MCP', sync: 'Szinkron', compare: 'Összehasonlítás', docs: 'Docs', blog: 'Blog', contact: 'Kapcsolat', sponsor: 'Támogatás', supportTitle: 'Fejlesztő támogatása', menuLabel: 'Menü' },
+  el: { whatsNew: 'Νέα', more: 'Περισσότερα', plugins: 'Πρόσθετα & Skills', agents: 'Agents & MCP', sync: 'Συγχρονισμός', compare: 'Σύγκριση', docs: 'Τεκμηρίωση', blog: 'Blog', contact: 'Επικοινωνία', sponsor: 'Υποστήριξη', supportTitle: 'Υποστηρίξτε τον δημιουργό', menuLabel: 'Μενού' },
+  sk: { whatsNew: 'Novinky', more: 'Viac', plugins: 'Pluginy a Skills', agents: 'Agenti a MCP', sync: 'Sync', compare: 'Porovnať', docs: 'Dokumentácia', blog: 'Blog', contact: 'Kontakt', sponsor: 'Podporiť', supportTitle: 'Podporiť vývojára', menuLabel: 'Menu' },
+  ms: { whatsNew: 'Baharu', more: 'Lagi', plugins: 'Plugin & Skills', agents: 'Ejen & MCP', sync: 'Segerak', compare: 'Bandingkan', docs: 'Dokumen', blog: 'Blog', contact: 'Hubungi', sponsor: 'Taja', supportTitle: 'Sokong pembangun', menuLabel: 'Menu' },
+  hr: { whatsNew: 'Novosti', more: 'Više', plugins: 'Dodaci i Skills', agents: 'Agenti i MCP', sync: 'Sync', compare: 'Usporedi', docs: 'Dokumentacija', blog: 'Blog', contact: 'Kontakt', sponsor: 'Podrži', supportTitle: 'Podrži autora', menuLabel: 'Izbornik' },
+  fa: { whatsNew: 'تازه‌ها', more: 'بیشتر', plugins: 'افزونه‌ها و Skills', agents: 'عامل‌ها و MCP', sync: 'همگام‌سازی', compare: 'مقایسه', docs: 'مستندات', blog: 'وبلاگ', contact: 'تماس', sponsor: 'حمایت', supportTitle: 'حمایت از توسعه‌دهنده', menuLabel: 'منو' },
+  ur: { whatsNew: 'نئی تبدیلیاں', more: 'مزید', plugins: 'پلگ انز اور Skills', agents: 'ایجنٹس اور MCP', sync: 'سنک', compare: 'موازنہ', docs: 'دستاویزات', blog: 'بلاگ', contact: 'رابطہ', sponsor: 'اسپانسر', supportTitle: 'ڈویلپر کی حمایت کریں', menuLabel: 'مینو' },
 };
 const NAV = NAV_MAP[lang] ?? NAV_MAP.en!;
 
@@ -74,6 +83,15 @@ const TOPBAR_MAP: Partial<Record<Lang, string>> = {
   no: 'Bli PM i AI-æraen — ord → produkt',
   da: 'Bliv PM i AI-æraen — ord → produkt',
   fi: 'Ryhdy tekoälyaikakauden PM:ksi — sanat → tuote',
+  ca: 'Converteix-te en PM de l’era IA — paraules → producte',
+  ro: 'Devino PM în era AI — cuvinte → produs',
+  hu: 'Légy az AI-korszak PM-je — szavak → termék',
+  el: 'Γίνε PM της εποχής AI — λέξεις → προϊόν',
+  sk: 'Staňte sa PM éry AI — slová → produkt',
+  ms: 'Jadi PM era AI — kata-kata → produk',
+  hr: 'Postani PM AI ere — riječi → proizvod',
+  fa: 'مدیر محصول عصر هوش مصنوعی شوید — کلمات ← محصول',
+  ur: 'AI دور کے PM بنیں — الفاظ ← پروڈکٹ',
 };
 const TOPBAR = TOPBAR_MAP[lang] ?? TOPBAR_MAP.en!;
 ---

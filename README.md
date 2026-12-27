@@ -29,7 +29,16 @@
   <a href="https://solomd.app/cs/">Čeština</a> ·
   <a href="https://solomd.app/no/">Norsk</a> ·
   <a href="https://solomd.app/da/">Dansk</a> ·
-  <a href="https://solomd.app/fi/">Suomi</a>
+  <a href="https://solomd.app/fi/">Suomi</a> ·
+  <a href="https://solomd.app/ca/">Català</a> ·
+  <a href="https://solomd.app/ro/">Română</a> ·
+  <a href="https://solomd.app/hu/">Magyar</a> ·
+  <a href="https://solomd.app/el/">Ελληνικά</a> ·
+  <a href="https://solomd.app/sk/">Slovenčina</a> ·
+  <a href="https://solomd.app/ms/">Bahasa Melayu</a> ·
+  <a href="https://solomd.app/hr/">Hrvatski</a> ·
+  <a href="https://solomd.app/fa/">فارسی</a> ·
+  <a href="https://solomd.app/ur/">اردو</a>
 </p>
 
 <p>

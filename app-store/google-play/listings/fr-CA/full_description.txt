@@ -24,7 +24,7 @@ LE MARKDOWN QUI VA PLUS LOIN
 
 SYNCHRONISATION CHIFFRÉE ET EXPORTATION EN 9 FORMATS
 
-- Synchronisation multinuage via WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2 et plus encore — avec chiffrement de bout en bout et instantanés de conflit.
+- Synchronisation multinuage via Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2 et plus encore — avec chiffrement de bout en bout et instantanés de conflit.
 - Exportez en PDF vectoriel (avec signets et table des matières), Word (.docx), HTML autonome hors ligne, diapositives ou copiez en texte enrichi.
 
 CONFIDENTIALITÉ PAR CONCEPTION

@@ -7,7 +7,7 @@ SoloMD는 Android 위한 차분하고 빠른 Markdown 편집기입니다. 앱을
 - 양방향 마인드맵 보기: 문서의 제목과 목록을 원클릭으로 인터랙티브 마인드맵으로 전환하고 원본 Markdown에 무손실 반영.
 - 화이트보드 캔버스(tldraw / Excalidraw)로 노트 안에 손그림과 다이어그램을 바로 작성.
 - 선택형 AI 글쓰기 도우미 및 로컬 볼트 지식 Q&A(로컬 Ollama 및 주요 모델 지원).
-- WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2 암호화 클라우드 동기화 및 5가지 다크 테마.
+- Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2 암호화 클라우드 동기화 및 5가지 다크 테마.
 
 글쓰기가 먼저
 

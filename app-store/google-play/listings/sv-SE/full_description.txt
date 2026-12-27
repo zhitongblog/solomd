@@ -7,7 +7,7 @@ TVÅVÄGS MINDMAP, WHITEBOARD & AI-ASSISTENT (NYTT I V5.7)
 - Interaktiv Mindmap-vy: redigera rubriker och listor visuellt med förlustfri synk tillbaka till Markdown.
 - Whiteboard (tldraw / Excalidraw) direkt i dina anteckningar.
 - Valfri AI-skrivassistent och lokal kunskapsbas-Q&A (lokal Ollama eller egen API-nyckel).
-- Krypterad molnsynk (WebDAV, WebDAV, OneDrive, Dropbox, R2) och 5 mörka teman.
+- Krypterad molnsynk (Google Drive, WebDAV, OneDrive, Dropbox, R2) och 5 mörka teman.
 
 SKRIVANDET FÖRST
 
@@ -18,10 +18,14 @@ SKRIVANDET FÖRST
 - Sök och ersätt med skiftlägeskänslighet, hela ord och reguljära uttryck.
 - Ljusa och mörka teman som följer systemet.
 
-PÅ Android- En startsida med anteckningar, sökning och en knapp för ny anteckning inom räckhåll för tummen.
+PÅ Android
+
+- En startsida med anteckningar, sökning och en knapp för ny anteckning inom räckhåll för tummen.
 - Redigerare i helskärm med ett enkelt navigeringsfält.
 
-PÅ Android- Sidofält med dina mappar och anteckningar, flikar och en disposition av det aktuella dokumentet.
+PÅ Android
+
+- Sidofält med dina mappar och anteckningar, flikar och en disposition av det aktuella dokumentet.
 - Fungerar med Split View och Slide Over; stöder fysiska tangentbord och ⌘-kortkommandon.
 
 MARKDOWN SOM RÄCKER LÄNGRE

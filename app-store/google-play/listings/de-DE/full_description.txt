@@ -7,7 +7,7 @@ ZWEI-WEGE-MINDMAP, WHITEBOARD & KI-ASSISTENT (NEU IN V5.7)
 - Interaktive Zwei-Wege-Mindmap-Ansicht: Überschriften und Listen als Mindmap bearbeiten und verlustfrei ins Markdown zurückschreiben.
 - Freihand-Whiteboard (tldraw / Excalidraw) direkt in deinen Notizen.
 - Optionaler KI-Schreibassistent & lokale Wissensdatenbank-Suche (lokales Ollama oder eigene API).
-- Ende-zu-Ende verschlüsselter Cloud-Sync (WebDAV, WebDAV, OneDrive, Dropbox, R2) & 5 dunkle Themes.
+- Ende-zu-Ende verschlüsselter Cloud-Sync (Google Drive, WebDAV, OneDrive, Dropbox, R2) & 5 dunkle Themes.
 
 SCHREIBEN ZUERST
 
@@ -18,10 +18,14 @@ SCHREIBEN ZUERST
 - Suchen und Ersetzen mit Groß-/Kleinschreibung, ganzen Wörtern und regulären Ausdrücken.
 - Helles und dunkles Design, passend zur Systemeinstellung.
 
-AUF DEM Android- Eine Startseite für Notizen, Suche und eine Taste für neue Notizen in Daumenreichweite.
+AUF DEM Android
+
+- Eine Startseite für Notizen, Suche und eine Taste für neue Notizen in Daumenreichweite.
 - Editor im Vollbild mit schlichter Navigationsleiste.
 
-AUF DEM Android- Seitenleiste mit deinen Ordnern und Notizen, Tabs und einer Gliederung des aktuellen Dokuments.
+AUF DEM Android
+
+- Seitenleiste mit deinen Ordnern und Notizen, Tabs und einer Gliederung des aktuellen Dokuments.
 - Geeignet für Split View und Slide Over; funktioniert mit Hardware-Tastaturen und ⌘-Kurzbefehlen.
 
 MARKDOWN, DAS WEITER GEHT

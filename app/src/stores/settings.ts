@@ -25,7 +25,8 @@ export const SETTINGS_STORAGE_KEY = 'solomd.settings.v1';
 export type AppLanguage =
   | 'en' | 'zh' | 'zh-TW' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it'
   | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar' | 'vi' | 'id' | 'th'
-  | 'hi' | 'cs' | 'he' | 'no' | 'da' | 'fi';
+  | 'hi' | 'cs' | 'he' | 'no' | 'da' | 'fi'
+  | 'ca' | 'ro' | 'hu' | 'el' | 'sk' | 'ms' | 'hr' | 'fa' | 'ur';
 const LS_KEY = SETTINGS_STORAGE_KEY;
 const DEVICE_ID_KEY = 'solomd.deviceId.v1';
 
@@ -1159,6 +1160,8 @@ function defaults(): Settings {
           pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk', ru: 'ru', ar: 'ar',
           vi: 'vi', id: 'id', th: 'th', hi: 'hi', cs: 'cs', he: 'he', iw: 'he',
           no: 'no', nb: 'no', nn: 'no', da: 'da', fi: 'fi',
+          ca: 'ca', ro: 'ro', hu: 'hu', el: 'el', sk: 'sk', ms: 'ms', hr: 'hr',
+          fa: 'fa', ur: 'ur',
         };
         return direct[base] ?? 'en';
       } catch { return 'en'; }

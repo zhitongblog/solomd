@@ -7,7 +7,7 @@ MAPA MENTAL BIDIRECIONAL, QUADRO BRANCO E ASSISTENTE IA (NOVIDADES V5.7)
 - Modo Mapa Mental interativo: edite títulos e listas visualmente com atualização sem perdas no Markdown.
 - Quadro branco livre (tldraw / Excalidraw) integrado às suas anotações.
 - Assistente de escrita IA opcional e perguntas sobre seu cofre local (Ollama local ou sua API).
-- Sincronização criptografada (WebDAV, WebDAV, OneDrive, Dropbox, R2) e 5 temas escuros.
+- Sincronização criptografada (Google Drive, WebDAV, OneDrive, Dropbox, R2) e 5 temas escuros.
 
 A ESCRITA EM PRIMEIRO LUGAR
 
@@ -18,10 +18,14 @@ A ESCRITA EM PRIMEIRO LUGAR
 - Localizar e substituir com diferenciação de maiúsculas, palavra inteira e expressões regulares.
 - Temas claro e escuro que acompanham o sistema.
 
-NO Android- Uma tela inicial com notas, busca e botão de nova nota ao alcance do polegar.
+NO Android
+
+- Uma tela inicial com notas, busca e botão de nova nota ao alcance do polegar.
 - Editor em tela cheia com uma barra de navegação simples.
 
-NO Android- Barra lateral com suas pastas e notas, abas e um sumário do documento atual.
+NO Android
+
+- Barra lateral com suas pastas e notas, abas e um sumário do documento atual.
 - Compatível com Split View e Slide Over; funciona com teclados físicos e atalhos com ⌘.
 
 MARKDOWN QUE VAI ALÉM

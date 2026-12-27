@@ -56,6 +56,18 @@ ASC_TO_PLAY = {
     "no": "no-NO",
     "da": "da-DK",
     "fi": "fi-FI",
+    "ca": "ca",
+    "ro": "ro",
+    "hu": "hu-HU",
+    "el": "el-GR",
+    "sk": "sk",
+    "ms": "ms",
+    "hr": "hr",
+}
+
+PLAY_ONLY_MAP = {
+    "fa": "fa-IR",
+    "ur": "ur",
 }
 
 PLAY_LIMITS = {
@@ -66,16 +78,17 @@ PLAY_LIMITS = {
 
 
 def adapt_for_android(text: str) -> str:
-    """Replace Apple-only platform nouns with Android equivalents cleanly across all 32 locales."""
+    """Replace Apple-only platform nouns with Android equivalents cleanly across all 41 locales."""
     replacements = [
-        # Combined iPhone + iPad forms across scripts (case-insensitive, including Hebrew ו- and Korean/CJK)
+        # Combined iPhone + iPad forms across scripts (case-insensitive, incl. Hungarian -ra/-re, Romanian și, Greek και, Urdu اور)
         (
-            r"iPhone\s*(?:and|&|/|و|ו-?|和|與|と|및|과|와|und|et|y|e|i|en|och|ve|та|и|và|dan|และ|और|a|og|ja)\s*iPad(?:[a-z\u00C0-\u024F\u0400-\u04FF\uAC00-\uD7AF’']*)?",
+            r"iPhone(?:-[a-z\u00C0-\u024F]{1,4})?\s*(?:and|&|/|و|ו-?|和|與|と|및|과|와|und|et|y|e|i|en|och|ve|та|и|và|dan|และ|और|a|og|ja|și|és|και|اور)\s*iPad(?:['’\-]?[a-z\u00C0-\u024F\u0400-\u04FF\uAC00-\uD7AF]*)?",
             "Android",
         ),
-        (r"iPhone\s*['’]?(?:[a-z\u00C0-\u024F]{1,4})?", "Android"),
-        (r"iPad\s*['’]?(?:[a-z\u00C0-\u024F]{1,4})?", "Android"),
+        (r"iPhone(?:['’\-]?[a-z\u00C0-\u024F]{1,4})?", "Android"),
+        (r"iPad(?:['’\-]?[a-z\u00C0-\u024F]{1,4})?", "Android"),
         (r"iCloud\s*Drive", "Google Drive"),
+        (r"iCloud(?:[a-z\u00C0-\u024F]{1,5})?(?=\s*[,،、]\s*WebDAV)", "Google Drive"),
         (r"iCloud(?:[a-z\u00C0-\u024F]{1,5})?", "WebDAV"),
         # Localized Apple Files app references
         (r"Files\s+app", "device storage"),
@@ -87,12 +100,20 @@ def adapt_for_android(text: str) -> str:
         (r"Tiedostot-sovelluksessa", "laitteen tallennustilassa"),
         (r"Filer-appen", "lokal lagring"),
         (r"la\s+app\s+Archivos", "el almacenamiento local"),
+        (r"a\s+l['’]app\s+Arxius", "a l'emmagatzematge del dispositiu"),
+        (r"în\s+aplicația\s+Fișiere", "în stocarea locală"),
+        (r"a\s+Fájlok\s+appban", "a helyi tárhelyen"),
+        (r"στην\s+εφαρμογή\s+Αρχεία", "στον τοπικό χώρο αποθήκευσης"),
+        (r"aplikácii\s+Súbory", "miestnom úložisku"),
+        (r"aplikasi\s+Fail", "storan peranti"),
+        (r"aplikaciji\s+Datoteke", "lokalnoj pohrani"),
     ]
     out = text
     for pat, repl in replacements:
         out = re.sub(pat, repl, out, flags=re.IGNORECASE)
-    # Collapse duplicate "Android / Android" or "Android and Android" if both nouns collapsed
-    out = re.sub(r"Android\s*(?:/|&|and|et|und|y|e|i|og|ja|ו-?|و)\s*Android", "Android", out, flags=re.IGNORECASE)
+    # Collapse duplicate "Android / Android" or "WebDAV, WebDAV" if both nouns collapsed
+    out = re.sub(r"Android\s*(?:/|&|and|et|und|y|e|i|og|ja|ו-?|و|اور|és|și|και|a|dan)\s*Android", "Android", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bWebDAV\s*[,،、]\s*WebDAV\b", "Google Drive, WebDAV", out)
     return out
 
 
@@ -102,8 +123,8 @@ def build_short_description(subtitle: str, promo: str) -> str:
     pr = adapt_for_android(promo).strip()
     if len(pr) <= 80:
         return pr
-    # Try first sentence of promotional text if <= 80 chars
-    first_sent = re.split(r"(?<=[.。!?])\s+", pr)[0].strip()
+    # Try first sentence of promotional text if <= 80 chars (incl. Urdu full stop ۔ U+06D4)
+    first_sent = re.split(r"(?<=[.。!?۔])\s+", pr)[0].strip()
     if 24 <= len(first_sent) <= 80:
         return first_sent
     if len(sub) <= 80:
@@ -147,6 +168,32 @@ def main():
         with open(os.path.join(loc_dir, "full_description.txt"), "w", encoding="utf-8") as f:
             f.write(full_desc + "\n")
         written += 1
+
+    play_extra_path = os.path.join(REPO, "app-store", "google-play", "play-only-locales.json")
+    if os.path.exists(play_extra_path):
+        play_extra = json.load(open(play_extra_path, encoding="utf-8"))
+        for code, play_loc in sorted(PLAY_ONLY_MAP.items()):
+            entry = play_extra.get(code)
+            if not entry:
+                continue
+            title = adapt_for_android(entry["name"]).strip()[:30].rstrip()
+            short_desc = build_short_description(entry["subtitle"], entry.get("promotionalText", ""))
+            full_desc = adapt_for_android(entry["description"].strip())
+            if len(full_desc) > 4000:
+                full_desc = full_desc[:3997].rstrip() + "..."
+            for field, val in [("title", title), ("short_description", short_desc), ("full_description", full_desc)]:
+                lim = PLAY_LIMITS[field]
+                if not val or len(val) > lim:
+                    errors.append(f"{play_loc} {field}: len={len(val)} limit={lim}")
+            loc_dir = os.path.join(PLAY_DIR, play_loc)
+            os.makedirs(loc_dir, exist_ok=True)
+            with open(os.path.join(loc_dir, "title.txt"), "w", encoding="utf-8") as f:
+                f.write(title + "\n")
+            with open(os.path.join(loc_dir, "short_description.txt"), "w", encoding="utf-8") as f:
+                f.write(short_desc + "\n")
+            with open(os.path.join(loc_dir, "full_description.txt"), "w", encoding="utf-8") as f:
+                f.write(full_desc + "\n")
+            written += 1
 
     if errors:
         sys.exit("Google Play listing validation errors:\n  " + "\n  ".join(errors))

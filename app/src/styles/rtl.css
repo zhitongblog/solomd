@@ -22,6 +22,13 @@
     system-ui, -apple-system, BlinkMacSystemFont, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 }
+:root[lang="fa"],
+:root[lang="ur"] {
+  --font-ui: "SoloMD Circled", "Vazirmatn", "SF Arabic", "Geeza Pro",
+    "Noto Nastaliq Urdu", "Noto Naskh Arabic", "Segoe UI Variable Text",
+    "Segoe UI", "Tahoma", system-ui, -apple-system, BlinkMacSystemFont, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+}
 
 /* ── 2. BiDi prose + strict LTR isolation for code, math, URLs & chords ── */
 .preview-content :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th, figcaption),

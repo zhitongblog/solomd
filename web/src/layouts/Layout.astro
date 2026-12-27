@@ -36,15 +36,18 @@ const HTML_LANG: Record<Lang, string> = {
   en: 'en', zh: 'zh-CN', 'zh-tw': 'zh-TW', ja: 'ja', ko: 'ko', de: 'de', fr: 'fr', es: 'es',
   pt: 'pt', it: 'it', pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk', ru: 'ru', ar: 'ar',
   vi: 'vi', id: 'id', th: 'th', hi: 'hi', cs: 'cs', he: 'he', no: 'nb', da: 'da', fi: 'fi',
+  ca: 'ca', ro: 'ro', hu: 'hu', el: 'el', sk: 'sk', ms: 'ms', hr: 'hr', fa: 'fa', ur: 'ur',
 };
 const OG_LOCALE: Record<Lang, string> = {
   en: 'en_US', zh: 'zh_CN', 'zh-tw': 'zh_TW', ja: 'ja_JP', ko: 'ko_KR', de: 'de_DE', fr: 'fr_FR',
   es: 'es_ES', pt: 'pt_BR', it: 'it_IT', pl: 'pl_PL', nl: 'nl_NL', tr: 'tr_TR', sv: 'sv_SE',
   uk: 'uk_UA', ru: 'ru_RU', ar: 'ar_SA', vi: 'vi_VN', id: 'id_ID', th: 'th_TH', hi: 'hi_IN',
   cs: 'cs_CZ', he: 'he_IL', no: 'nb_NO', da: 'da_DK', fi: 'fi_FI',
+  ca: 'ca_ES', ro: 'ro_RO', hu: 'hu_HU', el: 'el_GR', sk: 'sk_SK', ms: 'ms_MY', hr: 'hr_HR',
+  fa: 'fa_IR', ur: 'ur_PK',
 };
 const htmlLang = HTML_LANG[lang] ?? 'en';
-const isRtl = lang === 'ar' || lang === 'he';
+const isRtl = lang === 'ar' || lang === 'he' || lang === 'fa' || lang === 'ur';
 const path = Astro.url.pathname.endsWith('/')
   ? Astro.url.pathname
   : `${Astro.url.pathname}/`;
@@ -68,6 +71,8 @@ if (lang !== 'en') {
     tr: 'Türkçe', sv: 'Svenska', uk: 'Українська', ru: 'Русский', ar: 'العربية',
     vi: 'Tiếng Việt', id: 'Bahasa Indonesia', th: 'ภาษาไทย', hi: 'हिन्दी',
     cs: 'Čeština', he: 'עברית', no: 'Norsk', da: 'Dansk', fi: 'Suomi',
+    ca: 'Català', ro: 'Română', hu: 'Magyar', el: 'Ελληνικά', sk: 'Slovenčina',
+    ms: 'Bahasa Melayu', hr: 'Hrvatski', fa: 'فارسی', ur: 'اردو',
   };
   breadcrumbItems.push({
     "@type": "ListItem",
@@ -146,6 +151,15 @@ if (!isLangHome) {
         <link rel="alternate" hreflang="nb" href="https://solomd.app/no/" />
         <link rel="alternate" hreflang="da" href="https://solomd.app/da/" />
         <link rel="alternate" hreflang="fi" href="https://solomd.app/fi/" />
+        <link rel="alternate" hreflang="ca" href="https://solomd.app/ca/" />
+        <link rel="alternate" hreflang="ro" href="https://solomd.app/ro/" />
+        <link rel="alternate" hreflang="hu" href="https://solomd.app/hu/" />
+        <link rel="alternate" hreflang="el" href="https://solomd.app/el/" />
+        <link rel="alternate" hreflang="sk" href="https://solomd.app/sk/" />
+        <link rel="alternate" hreflang="ms" href="https://solomd.app/ms/" />
+        <link rel="alternate" hreflang="hr" href="https://solomd.app/hr/" />
+        <link rel="alternate" hreflang="fa" href="https://solomd.app/fa/" />
+        <link rel="alternate" hreflang="ur" href="https://solomd.app/ur/" />
         <link rel="alternate" hreflang="x-default" href="https://solomd.app/" />
         </>
         )}
@@ -280,7 +294,7 @@ if (!isLangHome) {
         "Multi-window + tabs + file tree + ripgrep global search",
         "Offline-first: no accounts, no cloud lock-in, notes stay on your device",
       ],
-      "inLanguage": ["en", "zh-CN", "zh-TW", "ja", "ko", "de", "fr", "es", "pt", "it", "pl", "nl", "tr", "sv", "no", "da", "fi", "cs", "uk", "ru", "ar", "he", "vi", "id", "th", "hi"],
+      "inLanguage": ["en", "zh-CN", "zh-TW", "ja", "ko", "de", "fr", "es", "ca", "pt", "it", "pl", "nl", "tr", "sv", "no", "da", "fi", "cs", "sk", "hu", "ro", "hr", "el", "uk", "ru", "ar", "he", "fa", "ur", "vi", "id", "ms", "th", "hi"],
     })} />
 
     <!-- JSON-LD: HowTo (install SoloMD) — helps Google + LLMs cite install steps -->

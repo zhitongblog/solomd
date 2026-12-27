@@ -44,6 +44,15 @@ const PROMOTE_BANNER_MAP: Partial<Record<Lang, { eyebrow: string; title: string;
   no: { eyebrow: 'AMBASSADØRPROGRAM', title: 'Fortell om SoloMD — navnet ditt kommer inn i appen.', cta: 'Slik fungerer det' },
   da: { eyebrow: 'AMBASSADØRPROGRAM', title: 'Fortæl om SoloMD — dit navn kommer med i appen.', cta: 'Sådan virker det' },
   fi: { eyebrow: 'LÄHETTILÄSOHJELMA', title: 'Kerro SoloMD:stä — nimesi lisätään sovellukseen.', cta: 'Näin se toimii' },
+  ca: { eyebrow: 'PROGRAMA D’AMBAIXADORS', title: 'Parla de SoloMD — el teu nom hi apareixerà.', cta: 'Com funciona' },
+  ro: { eyebrow: 'PROGRAM DE AMBASADORI', title: 'Povestește despre SoloMD — numele tău va fi în aplicație.', cta: 'Cum funcționează' },
+  hu: { eyebrow: 'NAGYKÖVET PROGRAM', title: 'Mesélj a SoloMD-ről — a neved bekerül az alkalmazásba.', cta: 'Hogyan működik' },
+  el: { eyebrow: 'ΠΡΟΓΡΑΜΜΑ ΠΡΕΣΒΕΥΤΩΝ', title: 'Μίλησε για το SoloMD — το όνομά σου θα μπει στην εφαρμογή.', cta: 'Πώς λειτουργεί' },
+  sk: { eyebrow: 'PROGRAM AMBASÁDOROV', title: 'Povedzte o SoloMD — vaše meno bude priamo v aplikácii.', cta: 'Ako to funguje' },
+  ms: { eyebrow: 'PROGRAM DUTA', title: 'Hebahkan SoloMD — nama anda akan tersenarai di dalamnya.', cta: 'Cara ia berfungsi' },
+  hr: { eyebrow: 'PROGRAM AMBASADORA', title: 'Preporučite SoloMD — vaše će ime biti u aplikaciji.', cta: 'Kako funkcionira' },
+  fa: { eyebrow: 'برنامه سفیران', title: 'SoloMD را معرفی کنید — نام شما در برنامه ثبت می‌شود.', cta: 'نحوه مشارکت' },
+  ur: { eyebrow: 'پروموٹر پروگرام', title: 'SoloMD کے بارے میں بتائیں — آپ کا نام ایپ میں شامل ہوگا۔', cta: 'یہ کیسے کام کرتا ہے' },
 };
 const PROMOTE_BANNER = PROMOTE_BANNER_MAP[lang] ?? PROMOTE_BANNER_MAP.en!;
 const ONE_LINE_LABEL_MAP: Partial<Record<Lang, string>> = {
@@ -73,6 +82,15 @@ const ONE_LINE_LABEL_MAP: Partial<Record<Lang, string>> = {
   no: 'Eller én-linjes installasjon',
   da: 'Eller installation på én linje',
   fi: 'Tai asennus yhdellä komennolla',
+  ca: 'O instal·lació en una sola línia',
+  ro: 'Sau instalare cu o singură comandă',
+  hu: 'Vagy egysoros telepítés',
+  el: 'Ή εγκατάσταση με μία εντολή',
+  sk: 'Alebo inštalácia jedným príkazom',
+  ms: 'Atau pemasangan satu baris',
+  hr: 'Ili instalacija jednom naredbom',
+  fa: 'یا نصب با یک دستور',
+  ur: 'یا ایک لائن میں انسٹال کریں',
 };
 const ONE_LINE_LABEL = ONE_LINE_LABEL_MAP[lang] ?? ONE_LINE_LABEL_MAP.en!;
 
@@ -103,6 +121,15 @@ const MOBILE_CTA_MAP: Partial<Record<Lang, { android: string; ios: string }>> = 
   no: { android: 'Last ned for Android (.apk)', ios: 'Hent i App Store (iOS)' },
   da: { android: 'Download til Android (.apk)', ios: 'Hent i App Store (iOS)' },
   fi: { android: 'Lataa Androidille (.apk)', ios: 'Hae App Storesta (iOS)' },
+  ca: { android: 'Descarrega per a Android (.apk)', ios: 'Obtén-lo a l’App Store (iOS)' },
+  ro: { android: 'Descarcă pentru Android (.apk)', ios: 'Obține din App Store (iOS)' },
+  hu: { android: 'Letöltés Androidra (.apk)', ios: 'Letöltés az App Store-ból (iOS)' },
+  el: { android: 'Λήψη για Android (.apk)', ios: 'Λήψη από το App Store (iOS)' },
+  sk: { android: 'Stiahnuť pre Android (.apk)', ios: 'Získať v App Store (iOS)' },
+  ms: { android: 'Muat turun untuk Android (.apk)', ios: 'Dapatkan di App Store (iOS)' },
+  hr: { android: 'Preuzmi za Android (.apk)', ios: 'Preuzmi u App Storeu (iOS)' },
+  fa: { android: 'دانلود نسخه Android (.apk)', ios: 'دریافت از App Store (iOS)' },
+  ur: { android: 'Android کے لیے ڈاؤن لوڈ کریں (.apk)', ios: 'App Store سے حاصل کریں (iOS)' },
 };
 const MOBILE_CTA = MOBILE_CTA_MAP[lang] ?? MOBILE_CTA_MAP.en!;
 
@@ -157,6 +184,8 @@ const DL_WORD: Record<string, string> = {
   sv: 'nedladdningar', ru: 'загрузок', uk: 'завантажень', ar: 'تنزيل',
   'zh-tw': '次下載', vi: 'lượt tải', id: 'unduhan', th: 'ดาวน์โหลด', hi: 'डाउनलोड',
   cs: 'stažení', he: 'הורדות', no: 'nedlastinger', da: 'downloads', fi: 'latausta',
+  ca: 'baixades', ro: 'descărcări', hu: 'letöltés', el: 'λήψεις', sk: 'stiahnutí',
+  ms: 'muat turun', hr: 'preuzimanja', fa: 'دانلود', ur: 'ڈاؤن لوڈز',
 };
 const dlWord = DL_WORD[lang] ?? 'downloads';
 const dlWan = lang === 'zh' || lang === 'zh-tw' || lang === 'ja' ? (lang === 'zh-tw' ? '萬' : '万') : lang === 'ko' ? '만' : '';

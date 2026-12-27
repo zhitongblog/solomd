@@ -10,11 +10,21 @@ import { he } from './extra/he';
 import { no } from './extra/no';
 import { da } from './extra/da';
 import { fi } from './extra/fi';
+import { ca } from './extra/ca';
+import { ro } from './extra/ro';
+import { hu } from './extra/hu';
+import { el } from './extra/el';
+import { sk } from './extra/sk';
+import { ms } from './extra/ms';
+import { hr } from './extra/hr';
+import { fa } from './extra/fa';
+import { ur } from './extra/ur';
 
 export type Lang =
   | 'en' | 'zh' | 'zh-tw' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it'
   | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar' | 'vi' | 'id' | 'th'
-  | 'hi' | 'cs' | 'he' | 'no' | 'da' | 'fi';
+  | 'hi' | 'cs' | 'he' | 'no' | 'da' | 'fi'
+  | 'ca' | 'ro' | 'hu' | 'el' | 'sk' | 'ms' | 'hr' | 'fa' | 'ur';
 
 export const LANGS: { code: Lang; label: string; href: string }[] = [
   { code: 'en', label: 'English', href: '/' },
@@ -25,6 +35,7 @@ export const LANGS: { code: Lang; label: string; href: string }[] = [
   { code: 'de', label: 'Deutsch', href: '/de/' },
   { code: 'fr', label: 'Français', href: '/fr/' },
   { code: 'es', label: 'Español', href: '/es/' },
+  { code: 'ca', label: 'Català', href: '/ca/' },
   { code: 'pt', label: 'Português', href: '/pt/' },
   { code: 'it', label: 'Italiano', href: '/it/' },
   { code: 'pl', label: 'Polski', href: '/pl/' },
@@ -35,12 +46,20 @@ export const LANGS: { code: Lang; label: string; href: string }[] = [
   { code: 'da', label: 'Dansk', href: '/da/' },
   { code: 'fi', label: 'Suomi', href: '/fi/' },
   { code: 'cs', label: 'Čeština', href: '/cs/' },
+  { code: 'sk', label: 'Slovenčina', href: '/sk/' },
+  { code: 'hu', label: 'Magyar', href: '/hu/' },
+  { code: 'ro', label: 'Română', href: '/ro/' },
+  { code: 'hr', label: 'Hrvatski', href: '/hr/' },
+  { code: 'el', label: 'Ελληνικά', href: '/el/' },
   { code: 'uk', label: 'Українська', href: '/uk/' },
   { code: 'ru', label: 'Русский', href: '/ru/' },
   { code: 'ar', label: 'العربية', href: '/ar/' },
   { code: 'he', label: 'עברית', href: '/he/' },
+  { code: 'fa', label: 'فارسی', href: '/fa/' },
+  { code: 'ur', label: 'اردو', href: '/ur/' },
   { code: 'vi', label: 'Tiếng Việt', href: '/vi/' },
   { code: 'id', label: 'Bahasa Indonesia', href: '/id/' },
+  { code: 'ms', label: 'Bahasa Melayu', href: '/ms/' },
   { code: 'th', label: 'ภาษาไทย', href: '/th/' },
   { code: 'hi', label: 'हिन्दी', href: '/hi/' },
 ];
@@ -228,7 +247,7 @@ export const t = {
         },
         {
           q: 'What languages does SoloMD support?',
-          a: 'The UI ships in 26 languages: English, Simplified & Traditional Chinese, Japanese, Korean, German, French, Spanish, Portuguese, Italian, Polish, Dutch, Turkish, Swedish, Norwegian, Danish, Finnish, Czech, Ukrainian, Russian, Arabic (full RTL), Hebrew (full RTL), Vietnamese, Indonesian, Thai, and Hindi. Auto-detected from your OS locale on first launch, switchable in Settings. The document content itself is encoding-agnostic — SoloMD auto-detects UTF-8 / UTF-16 / GBK / GB18030 / Big5 / Shift_JIS files.',
+          a: 'The UI ships in 35 languages (covering all 39 official Apple App Store locales plus Persian & Urdu): English, Simplified & Traditional Chinese, Japanese, Korean, German, French, Spanish, Catalan, Portuguese, Italian, Polish, Dutch, Turkish, Swedish, Norwegian, Danish, Finnish, Czech, Slovak, Hungarian, Romanian, Croatian, Greek, Ukrainian, Russian, Arabic (RTL), Hebrew (RTL), Persian (RTL), Urdu (RTL), Vietnamese, Indonesian, Malay, Thai, and Hindi. Auto-detected from your OS locale on first launch, switchable in Settings.',
         },
         {
           q: 'How does SoloMD handle CJK / Chinese files?',
@@ -589,7 +608,7 @@ export const t = {
         },
         {
           q: 'SoloMD 支持哪些语言？',
-          a: 'UI 支持 26 种语言：简体中文、繁體中文、英文、日文、韩文、德文、法文、西班牙文、葡萄牙文、意大利文、波兰文、荷兰文、土耳其文、瑞典文、挪威文、丹麦文、芬兰文、捷克文、乌克兰文、俄文、阿拉伯文（完整 RTL）、希伯来文（完整 RTL）、越南文、印尼文、泰文与印地文。首次启动按系统 locale 自动识别，设置里可随时切换。文档本身编码无关 —— SoloMD 自动识别 UTF-8 / UTF-16 / GBK / GB18030 / Big5 / Shift_JIS。',
+          a: 'UI 支持 35 种语言（达成 Apple App Store 39/39 全语种满配 + Google Play 41 语种）：简体中文、繁體中文、英文、日文、韩文、德文、法文、西班牙文、加泰罗尼亚文、葡萄牙文、意大利文、波兰文、荷兰文、土耳其文、瑞典文、挪威文、丹麦文、芬兰文、捷克文、斯洛伐克文、匈牙利文、罗马尼亚文、克罗地亚文、希腊文、乌克兰文、俄文、阿拉伯文（RTL）、希伯来文（RTL）、波斯文（RTL）、乌尔都文（RTL）、越南文、印尼文、马来文、泰文与印地文。首次启动自动识别，设置里可随时切换。',
         },
         {
           q: 'SoloMD 对中文/CJK 支持怎么样？',
@@ -3912,6 +3931,15 @@ export const t = {
   no,
   da,
   fi,
+  ca,
+  ro,
+  hu,
+  el,
+  sk,
+  ms,
+  hr,
+  fa,
+  ur,
 } as const;
 
 export function getT(lang: Lang) {

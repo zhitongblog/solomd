@@ -7,7 +7,7 @@ DWUKIERUNKOWA MAPA MYŚLI, TABLICA I ASYSTENT AI (NOWOŚCI V5.7)
 - Widok Mapy Myśli: edytuj nagłówki i listy wizualnie z bezstratną synchronizacją do źródła Markdown.
 - Interaktywna tablica (tldraw / Excalidraw) do szkiców i diagramów w notatkach.
 - Opcjonalny asystent pisania AI i wyszukiwanie w lokalnej bazie wiedzy (lokalna Ollama lub własne API).
-- Szyfrowana synchronizacja (WebDAV, WebDAV, OneDrive, Dropbox, R2) oraz 5 ciemnych motywów.
+- Szyfrowana synchronizacja (Google Drive, WebDAV, OneDrive, Dropbox, R2) oraz 5 ciemnych motywów.
 
 NAJPIERW PISANIE
 

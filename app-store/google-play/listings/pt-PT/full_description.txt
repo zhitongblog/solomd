@@ -24,7 +24,7 @@ MARKDOWN QUE VAI MAIS LONGE
 
 SINCRONIZAÇÃO ENCRIPTADA NA NUVEM E EXPORTAÇÃO EM 9 FORMATOS
 
-- Sincronização multinuvem via WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2 e muito mais — com encriptação ponto a ponto e instantâneos de conflito.
+- Sincronização multinuvem via Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2 e muito mais — com encriptação ponto a ponto e instantâneos de conflito.
 - Exporte PDF vetorial (com marcadores e índice), Word (.docx), HTML autónomo offline, apresentações ou copie texto formatado.
 
 PRIVADO POR CONCEÇÃO

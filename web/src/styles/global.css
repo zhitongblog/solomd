@@ -52,6 +52,13 @@ html[lang="he"] {
     "Segoe UI Variable Text", "Segoe UI", "Tahoma",
     "Noto Sans Hebrew", "Heebo", system-ui, sans-serif;
 }
+html[lang="fa"],
+html[lang="ur"] {
+  --font-serif: "Vazirmatn", "SF Arabic", "Geeza Pro",
+    "Noto Nastaliq Urdu", "Segoe UI Variable Display", "Segoe UI", "Tahoma", system-ui, sans-serif;
+  --font-ui: "Vazirmatn", "SF Arabic", "Geeza Pro",
+    "Noto Nastaliq Urdu", "Segoe UI Variable Text", "Segoe UI", "Tahoma", system-ui, sans-serif;
+}
 html[dir="rtl"] :is(pre, code, kbd) {
   direction: ltr;
   unicode-bidi: isolate;

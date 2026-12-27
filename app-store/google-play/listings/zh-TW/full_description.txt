@@ -28,7 +28,7 @@ SoloMD 是一款 100% 永久免費開源、零訂閱、無廣告的本地 Markdo
 
 多端零知識加密雲同步 & 9 格式匯出
 
-- 支援 WebDAV、WebDAV、OneDrive、Dropbox、Cloudflare R2 等多雲同步，具備端對端加密與衝突快照保護。
+- 支援 Google Drive、WebDAV、OneDrive、Dropbox、Cloudflare R2 等多雲同步，具備端對端加密與衝突快照保護。
 - 一鍵匯出向量文字 PDF（附書籤目錄）、Word（.docx）、離線 HTML、簡報或複製為富文本格式。
 
 隱私從設計開始

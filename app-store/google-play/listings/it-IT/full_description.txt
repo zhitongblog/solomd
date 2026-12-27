@@ -7,7 +7,7 @@ MAPPA MENTALE BIDIREZIONALE, LAVAGNA E ASSISTENTE IA (NOVITÀ V5.7)
 - Vista Mappa Mentale interattiva: modifica titoli ed elenchi visivamente con sincronizzazione senza perdite nel Markdown.
 - Lavagna libera (tldraw / Excalidraw) integrata nelle tue note.
 - Assistente di scrittura IA opzionale e Q&A sul vault locale (Ollama o tua chiave API).
-- Sincronizzazione crittografata multi-cloud (WebDAV, WebDAV, OneDrive, Dropbox, R2) e 5 temi scuri.
+- Sincronizzazione crittografata multi-cloud (Google Drive, WebDAV, OneDrive, Dropbox, R2) e 5 temi scuri.
 
 PRIMA LA SCRITTURA
 
@@ -18,10 +18,14 @@ PRIMA LA SCRITTURA
 - Trova e sostituisci con maiuscole/minuscole, parola intera ed espressioni regolari.
 - Temi chiaro e scuro che seguono il sistema.
 
-SU Android- Una schermata iniziale delle note, la ricerca e un pulsante per una nuova nota a portata di pollice.
+SU Android
+
+- Una schermata iniziale delle note, la ricerca e un pulsante per una nuova nota a portata di pollice.
 - Editor a tutto schermo con una barra di navigazione semplice.
 
-SU Android- Barra laterale con cartelle e note, schede e uno schema del documento corrente.
+SU Android
+
+- Barra laterale con cartelle e note, schede e uno schema del documento corrente.
 - Compatibile con Split View e Slide Over; funziona con tastiere fisiche e scorciatoie ⌘.
 
 UN MARKDOWN CHE VA OLTRE

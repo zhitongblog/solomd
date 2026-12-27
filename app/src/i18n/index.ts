@@ -33,6 +33,15 @@ import { he } from './he';
 import { no } from './no';
 import { da } from './da';
 import { fi } from './fi';
+import { ca } from './ca';
+import { ro } from './ro';
+import { hu } from './hu';
+import { el } from './el';
+import { sk } from './sk';
+import { ms } from './ms';
+import { hr } from './hr';
+import { fa } from './fa';
+import { ur } from './ur';
 
 const dicts = {
   en,
@@ -61,6 +70,15 @@ const dicts = {
   no,
   da,
   fi,
+  ca,
+  ro,
+  hu,
+  el,
+  sk,
+  ms,
+  hr,
+  fa,
+  ur,
 } as const;
 type Lang = keyof typeof dicts;
 

@@ -135,6 +135,12 @@ const EXCALIDRAW_LOCALE_MAP: Record<string, string> = {
   no: 'nb-NO',
   da: 'da-DK',
   fi: 'fi-FI',
+  ca: 'ca-ES',
+  ro: 'ro-RO',
+  hu: 'hu-HU',
+  el: 'el-GR',
+  sk: 'sk-SK',
+  fa: 'fa-IR',
 };
 
 /**

@@ -24,7 +24,7 @@ MARKDOWN VƯỢT XA MONG ĐỢI
 
 ĐỒNG BỘ ĐÁM MÂY MÃ HÓA & XUẤT 9 ĐỊNH DẠNG
 
-- Đồng bộ đa đám mây qua WebDAV, WebDAV, OneDrive, Dropbox, Cloudflare R2 và nhiều dịch vụ khác — với mã hóa đầu cuối và lưu bản sao khi xung đột.
+- Đồng bộ đa đám mây qua Google Drive, WebDAV, OneDrive, Dropbox, Cloudflare R2 và nhiều dịch vụ khác — với mã hóa đầu cuối và lưu bản sao khi xung đột.
 - Xuất PDF dạng chữ vector (kèm dấu trang & mục lục), Word (.docx), HTML ngoại tuyến độc lập, slide thuyết trình hoặc sao chép văn bản có định dạng.
 
 RIÊNG TƯ THEO THIẾT KẾ
