@@ -1,0 +1,62 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'zh' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>插件市场与 28+ 平台一键发布</h1>
+  <p class="lead">
+    通过独立插件市场按需扩展 SoloMD：一键把当前 Markdown 文章分发草稿到微信公众号、知乎、掘金、CSDN、博客园、X、Reddit、Substack 等 28+ 国内外平台，并随时安装社区 AI Skills 与自定义插件。
+  </p>
+
+  <h2>一、打开插件市场并安装插件</h2>
+  <ol>
+    <li>点击设置中的 <strong>「插件市场」</strong>，或直接访问网页目录 <a href="/zh/plugins/">solomd.app/zh/plugins</a> 浏览官方与社区插件。</li>
+    <li>插件按需安装到本地配置目录，<strong>不安装时零内存与启动耗时开销</strong>，保持 SoloMD ~14 MB 原生轻量。</li>
+    <li>同时支持安装与管理 <strong>AI Agent Skills</strong>，一键拓展 AI 写作、审校、排版与发布工作流。</li>
+  </ol>
+
+  <h2>二、28+ 国内外内容平台一键分发（Unzoo 浏览器桥接）</h2>
+  <p>
+    点击编辑器顶栏的<strong>发布按钮</strong>（或通过命令面板唤出发布窗口），即可勾选一个或多个目标平台，将当前笔记的标题、正文排版与图片自动注入各平台草稿箱：
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr><th>平台分类</th><th>已支持平台</th><th>发布方式</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>中文技术与内容平台</th>
+        <td>微信公众号、知乎、掘金、CSDN、博客园、简书、思否 SegmentFault、开源中国、少数派、小红书、B 站专栏、头条号、百家号、语雀等</td>
+        <td>自动转换兼容富文本 / Markdown 并填充草稿箱，支持配图上传</td>
+      </tr>
+      <tr>
+        <th>海外博客与社交平台</th>
+        <td>X (Twitter) 长文与推文串、Reddit、Hacker News、LinkedIn、Substack、Medium、Dev.to、Hashnode、Ghost、WordPress、Tumblr 等</td>
+        <td>自动适配各平台编辑器或 API，支持多平台批量并发推送草稿</td>
+      </tr>
+      <tr>
+        <th>本地静态站 / Git 博客</th>
+        <td>Hugo、Hexo、Astro、VitePress、GitHub Pages</td>
+        <td>直接写入仓库目录或结合内置 Git / 脚本片段自动化部署</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>三、登录状态实时引导与安全容错（v5.8.0）</h2>
+  <ul>
+    <li><strong>未登录实时引导横幅</strong>：当目标平台（例如博客园、微信公众号或知乎）检测到你尚未登录，或在打开页面后跳转到 OAuth / 扫码登录页时，发布弹窗顶部会实时展示醒目提示，引导你在弹出的浏览器窗口完成登录；登录成功后自动接续发布，不会中途误刷新或丢弃登录页。</li>
+    <li><strong>多平台并发容错与超时保护</strong>：每个发布步骤都有独立超时与重试保护；若某个平台配置缺失或网络受阻，发布面板会明确指出具体原因（如未填配置、未登录、页面超时），不会静默卡死。</li>
+    <li><strong>自动脱敏诊断日志</strong>：如果某个平台改版导致发布失败，可直接在发布窗口展开并复制<strong>诊断日志</strong>——日志在生成时会自动脱敏 Cookie、Token、Authorization 与 API Key 等敏感信息，可放心附到 GitHub Issue 反馈。</li>
+  </ul>
+
+  <h2>四、参与插件与 Skill 共创</h2>
+  <p>
+    SoloMD 插件市场完全开放。如果你有常用的垂直平台、学术排版脚本或 AI Skill，欢迎向官方插件仓库 <a href="https://github.com/zhitongblog/solomd-plugins" target="_blank" rel="noopener">zhitongblog/solomd-plugins</a> 提交 PR。合并后会自动上架到应用内与官网插件市场，并在 <a href="/zh/thanks/">社区鸣谢墙</a> 与 README 中永久署名致谢。
+  </p>
+
+  <Giscus lang={lang} />
+</article>

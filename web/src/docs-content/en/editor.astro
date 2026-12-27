@@ -18,15 +18,15 @@ const { lang = 'en' } = Astro.props;
       <ul>
         <li><strong>Inline formatting &amp; selection bubble</strong>: bold, italic, strikethrough, <code>==highlight==</code> (<kbd>Ctrl/⌘ + Shift + H</kbd>), inline code, sub/superscripts, and clean hiding of escape backslashes like <code>\#</code>; selecting text also brings up a floating formatting bubble.</li>
         <li><strong>Tables with exact cell click positioning</strong>: click any header or body cell in a rendered table to place the caret directly inside that row and column; supports tables inside blockquotes (<code>&gt; | a | b |</code>) and auto-repairs malformed AI table separator rows.</li>
-        <li><strong>Math (KaTeX &amp; LaTeX)</strong>: inline <code>$…$</code> / <code>\(…\)</code> and block <code>$$…$$</code> / <code>\[…\]</code>.</li>
+        <li><strong>Math (KaTeX &amp; LaTeX)</strong>: inline <code>$…$</code> / <code>\(…\)</code> and block <code>$$…$$</code> / <code>\[…\]</code>, with dedicated inline-math parser isolation so <code>*</code> and <code>_</code> inside formulas never trigger stray italic highlighting.</li>
         <li><strong>Mermaid v11 &amp; PlantUML diagrams</strong>: fences render as crisp diagrams with automatic label quoting for special characters and hover tooltips on embedded links.</li>
         <li><strong>Images everywhere</strong>: standalone images, images inside list items or blockquotes, linked images, reference-style images, and anti-hotlink external URLs (with automatic <code>no-referrer</code>) render directly in Live Edit.</li>
         <li><strong>GitHub-style &amp; container callouts + embedded HTML</strong>: <code>&gt; [!NOTE]</code> / TIP / IMPORTANT / WARNING / CAUTION, <code>:::alert-info</code> / <code>warning</code> / <code>tip</code> / <code>danger</code> container blocks, and inline/block HTML tags.</li>
         <li><strong>Interactive Whiteboards (tldraw &amp; Excalidraw)</strong>: embed a <code>```tldraw</code> or <code>```excalidraw</code> fence (or open standalone <code>.excalidraw</code> files) right inside your Markdown notes; press <kbd>Esc</kbd> to exit inline tldraw edit mode back to static preview.</li>
         <li><strong>Markmap mind maps &amp; Whole-Note Mindmap View</strong>: a <code>```markmap</code> (or <code>```mm</code>) fence renders as a mind map with a graphical editor, and the 5th toolbar view mode <strong>Mindmap</strong> (<kbd>Ctrl+Alt+Shift+V</kbd> / <kbd>⌘⌥⇧V</kbd>) turns any entire Markdown note into an interactive, lossless mind map. See <a href="/docs/drawing-diagrams/">Drawing, Whiteboards &amp; Mind Maps</a>.</li>
         <li><strong>Drawing canvas</strong>: <strong>Insert → Draw…</strong> opens a quick sketch canvas (freehand, rectangle, square, circle). The drawing is inserted as a PNG image.</li>
-        <li><strong>Content folding (headings &amp; code blocks)</strong>: fold and unfold H1–H6 sections and fenced code blocks across CodeMirror Live Edit, Windows Plain-Block Live Edit, and Preview/Reading modes with fold-aware jump, scroll sync, search, and copy.</li>
-        <li><strong>Document Minimap &amp; full-page preview stepping</strong>: an adjustable (48–140 px) minimap beside the editor (on by default on desktop) and optionally in Preview/Reading views with click/drag jump and wheel scrolling; <kbd>PageUp</kbd>/<kbd>PageDown</kbd> in Preview/Reading step one full visible page.</li>
+        <li><strong>Note-embed text copy &amp; content folding</strong>: select and right-click copy directly inside read-only <code>![[note]]</code> embed previews, and fold/unfold H1–H6 sections and fenced code blocks across CodeMirror Live Edit, Windows Plain-Block Live Edit, and Preview/Reading modes with fold-aware jump, scroll sync, search, and copy.</li>
+        <li><strong>4 scrollbar styles &amp; optional Document Minimap (v5.8)</strong>: choose between <strong>Slim, Classic, Auto-hide, or Hidden</strong> scrollbars in <em>Settings → Editor</em>. The adjustable (48–140 px) document minimap is off by default in v5.8+ for a cleaner canvas and can be toggled back on anytime; <kbd>PageUp</kbd>/<kbd>PageDown</kbd> in Preview/Reading step one full visible page.</li>
       </ul>
 
       <h2>2. Code block power tricks</h2>
@@ -71,7 +71,7 @@ const { lang = 'en' } = Astro.props;
 
       <h2>5. Focus modes, scroll memory &amp; CJK IME stability</h2>
       <ul>
-        <li><strong>Cross-tab &amp; cross-mode scroll memory</strong>: switching between open tabs or toggling between Live Edit, Source, Split, and Preview preserves your exact viewport line offset and caret position.</li>
+        <li><strong>Cross-tab &amp; cross-mode scroll memory</strong>: switching between open tabs or toggling between Live Edit, Source, Split, Preview, and Mindmap preserves your exact viewport line offset and cursor position.</li>
         <li><strong>Focus mode (<kbd>F8</kbd>) &amp; Typewriter mode (<kbd>F9</kbd>)</strong>: Focus mode dims everything except the active paragraph; Typewriter mode keeps the active line centered vertically; warm active-line highlighting is on by default.</li>
         <li><strong>Full CodeMirror editor on Windows with CJK IME safety</strong>: Windows runs the full CodeMirror Live Editor by default with <code>Intl.Segmenter</code> CJK double-click word selection and reliable <kbd>Ctrl+Z / Y / F / A / J</kbd> shortcut handling even while an input method composition is active.</li>
       </ul>

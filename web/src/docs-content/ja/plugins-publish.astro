@@ -1,0 +1,61 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ja' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>プラグイン市場と 28+ プラットフォーム一括投稿</h1>
+  <p class="lead">
+    必要なプラグインや AI スキルだけをオンデマンド導入。1 つの Markdown ノートから X、Reddit、Substack、Medium、Dev.to、Ghost、WeChat など 28 以上のプラットフォームへ下書きを一括送信できます。
+  </p>
+
+  <h2>1. プラグイン・AI スキルの導入</h2>
+  <ol>
+    <li>アプリ内の <strong>設定 → プラグイン</strong> を開くか、Web カタログ <a href="/plugins/">solomd.app/plugins</a> から目的のプラグインを探します。</li>
+    <li>プラグインは必要なときだけ読み込まれるため、未使用時の起動速度やメモリ消費（約 14 MB の軽量設計）への影響はゼロです。</li>
+    <li>執筆・校正・翻訳・SNS 最適化に使えるコミュニティ製 <strong>AI Agent Skills</strong> も同じマーケットから導入できます。</li>
+  </ol>
+
+  <h2>2. 28+ プラットフォームへの一括下書き送信（Unzoo ブリッジ）</h2>
+  <p>
+    ツールバー上部の<strong>投稿ボタン</strong>をクリックし、配信先を複数選んで実行すると、タイトル・本文・画像を各プラットフォームの下書きエディターへ自動入力します：
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr><th>カテゴリ</th><th>主な対応プラットフォーム</th><th>特徴</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>グローバル SNS・ブログ</th>
+        <td>X (Twitter) 記事・スレッド、Reddit、Hacker News、LinkedIn、Substack、Medium、Dev.to、Hashnode、Ghost、WordPress、Tumblr</td>
+        <td>各プラットフォーム仕様に合わせて整形し、複数サイトへ同時下書き送信</td>
+      </tr>
+      <tr>
+        <th>中国語圏コンテンツ基盤</th>
+        <td>WeChat 公式アカウント、Zhihu、Juejin、CSDN、Cnblogs、Xiaohongshu、Bilibili コラムなど</td>
+        <td>リッチテキスト変換とローカル画像の自動アップロードに対応</td>
+      </tr>
+      <tr>
+        <th>静的サイト・Git ブログ</th>
+        <td>Hugo、Hexo、Astro、VitePress、GitHub Pages</td>
+        <td>ローカルリポジトリへの直接出力と内蔵 Git スナップショット連携</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. リアルタイムログイン案内と自動マスキング診断ログ（v5.8.0）</h2>
+  <ul>
+    <li><strong>未ログイン時のライブガイド</strong>：投稿先がログイン画面や OAuth/SSO 認証へリダイレクトした場合、モーダル上部にリアルタイムの案内バナーを表示し、ログイン完了を安全に待機してから自動で下書き入力を再開します。</li>
+    <li><strong>自動マスキング済み診断ログ</strong>：サイト側の仕様変更でエラーが起きた場合も、モーダル内のログパネルから 1 クリックで診断ログをコピーできます。Cookie・トークン・API キーなどの機密情報は自動除去されるため、GitHub Issue への報告も安心です。</li>
+  </ul>
+
+  <h2>4. プラグイン共創への参加</h2>
+  <p>
+    新しいプラットフォーム対応や AI スキルを共有したい場合は、<a href="https://github.com/zhitongblog/solomd-plugins" target="_blank" rel="noopener">zhitongblog/solomd-plugins</a> へ PR を送ってください。採用された作者はマーケットプレイスと <a href="/thanks/">コミュニティ感謝ページ</a> に掲載されます。
+  </p>
+
+  <Giscus lang={lang} />
+</article>

@@ -165,20 +165,9 @@ if (!isLangHome) {
         )}
         {docsSubPath && (
         <>
-        <link rel="alternate" hreflang="en" href={docsAltHref('en')} />
-        <link rel="alternate" hreflang="zh-CN" href={docsAltHref('zh')} />
-        <link rel="alternate" hreflang="ja" href={docsAltHref('ja')} />
-        <link rel="alternate" hreflang="ko" href={docsAltHref('ko')} />
-        <link rel="alternate" hreflang="de" href={docsAltHref('de')} />
-        <link rel="alternate" hreflang="fr" href={docsAltHref('fr')} />
-        <link rel="alternate" hreflang="es" href={docsAltHref('es')} />
-        <link rel="alternate" hreflang="pt" href={docsAltHref('pt')} />
-        <link rel="alternate" hreflang="it" href={docsAltHref('it')} />
-        <link rel="alternate" hreflang="pl" href={docsAltHref('pl')} />
-        <link rel="alternate" hreflang="nl" href={docsAltHref('nl')} />
-        <link rel="alternate" hreflang="tr" href={docsAltHref('tr')} />
-        <link rel="alternate" hreflang="sv" href={docsAltHref('sv')} />
-        <link rel="alternate" hreflang="uk" href={docsAltHref('uk')} />
+        {(Object.entries(HTML_LANG) as [Lang, string][]).map(([code, hreflang]) => (
+          <link rel="alternate" hreflang={hreflang} href={docsAltHref(code)} />
+        ))}
         <link rel="alternate" hreflang="x-default" href={docsAltHref('en')} />
         </>
         )}

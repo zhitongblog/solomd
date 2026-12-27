@@ -66,6 +66,7 @@ const zh: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: '功能太多不知道用哪个，帮我选',
+    publish: '一键发布到 28+ 博客/社媒平台或安装插件',
     sync: '把笔记同步到手机和其他电脑',
     export: '导出 PDF、Word (.docx) 或 HTML',
     draw: '手绘、白板或思维导图',
@@ -77,8 +78,8 @@ const zh: DocsLocaleMessages = {
   docs: {
     'getting-started': {
       title: '快速上手',
-      lead: '安装、打开文件夹、标签页切换、四大视图模式与一键升级 —— 三分钟全面掌握。',
-      keywords: '安装 下载 初次使用 新手 打开文件夹 视图 模式 升级',
+      lead: '安装、打开文件夹、标签页切换、五大视图模式（含整篇脑图）与一键升级 —— 三分钟全面掌握。',
+      keywords: '安装 下载 初次使用 新手 打开文件夹 视图 模式 脑图 升级',
     },
     'feature-map': {
       title: '功能地图：不知道用哪个功能？',
@@ -154,6 +155,11 @@ const zh: DocsLocaleMessages = {
       title: '片段与脚本片段',
       lead: '插入带变量的可复用文本片段，或编写 JavaScript 脚本片段，调用编辑器、弹窗、进度条与自定义窗口 API 自动处理笔记。',
       keywords: '片段 代码片段 脚本 javascript 自动化 api 命令 编辑器 弹窗 进度条 窗口',
+    },
+    'plugins-publish': {
+      title: '插件市场与 28+ 平台一键发布',
+      lead: '按需安装扩展插件与 AI Skills，一键将文章分发草稿至微信公众号、掘金、CSDN、博客园、X、Reddit、Substack 等 28+ 平台，支持实时登录引导与自动脱敏日志。',
+      keywords: '插件市场 skills 发布 unzoo 微信公众号 掘金 csdn 博客园 知乎 小红书 x twitter reddit substack 草稿 日志 脱敏',
     },
     'drawing-diagrams': {
       title: '绘图、白板与思维导图',

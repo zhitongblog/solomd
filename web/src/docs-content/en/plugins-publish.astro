@@ -1,0 +1,62 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'en' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>Plugins &amp; 28-Platform Publishing</h1>
+  <p class="lead">
+    Extend SoloMD on demand through the independent Plugin &amp; Skill Marketplace — push formatted drafts from a single Markdown note to 28+ global and Chinese publishing platforms with live login guidance and sanitized diagnostics.
+  </p>
+
+  <h2>1. Browse &amp; Install Plugins or AI Skills</h2>
+  <ol>
+    <li>Open <strong>Settings → Plugins</strong> inside SoloMD, or browse the web catalog at <a href="/plugins/">solomd.app/plugins</a>.</li>
+    <li>Plugins load strictly on demand — unused publishers add <strong>zero startup time and zero idle RAM overhead</strong> to SoloMD’s ~14 MB native footprint.</li>
+    <li>The marketplace also hosts reusable <strong>AI Agent Skills</strong> for structured editing, translation, proofreading, and social publishing workflows.</li>
+  </ol>
+
+  <h2>2. Batch Publish Drafts to 28+ Platforms (Unzoo Bridge)</h2>
+  <p>
+    Click the <strong>Publish</strong> button in the top toolbar (or run <em>Publish Note</em> from the Command Palette) to select one or more destinations and inject your note’s title, formatted body, and images directly into each platform’s draft editor:
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr><th>Category</th><th>Supported Platforms</th><th>How it works</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>Global Blogs &amp; Social</th>
+        <td>X (Twitter) threads &amp; articles, Reddit, Hacker News, LinkedIn, Substack, Medium, Dev.to, Hashnode, Ghost, WordPress, Tumblr</td>
+        <td>Adapter-aware Markdown/HTML injection or API draft creation; supports multi-target batch publishing</td>
+      </tr>
+      <tr>
+        <th>Chinese Content Platforms</th>
+        <td>WeChat Official Account, Zhihu, Juejin, CSDN, Cnblogs, Jianshu, SegmentFault, OSChina, SSPai, Xiaohongshu, Bilibili Column, Yuque</td>
+        <td>Automatically formats rich HTML / Markdown and uploads local images cleanly into each draft box</td>
+      </tr>
+      <tr>
+        <th>Static Site &amp; Git Blogs</th>
+        <td>Hugo, Hexo, Astro, VitePress, GitHub Pages</td>
+        <td>Write straight into your repo folder or pair with built-in Git snapshots &amp; JS script snippets</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. Live Login Guidance &amp; Sanitized Diagnostic Logs (v5.8.0)</h2>
+  <ul>
+    <li><strong>Live Login Banner &amp; OAuth Protection</strong>: When a target platform redirects to a sign-in / QR / SSO page, the Publish modal displays a real-time login guidance banner and pauses safely while you sign in — never clobbering OAuth frames or refreshing mid-login — then resumes automatically once the editor appears.</li>
+    <li><strong>Clear Config &amp; Timeout Hints</strong>: Missing tokens, misconfigured fields, or network timeouts surface explicit localized guidance instead of generic failures.</li>
+    <li><strong>Auto-Sanitized Diagnostic Logs</strong>: If a platform changes its web DOM, open the collapsible log panel inside the Publish modal and copy the report — cookies, bearer tokens, authorization headers, and API keys are automatically redacted so you can safely attach it to a GitHub issue.</li>
+  </ul>
+
+  <h2>4. Build &amp; Share Community Plugins</h2>
+  <p>
+    Want to add a publisher, workflow automation, or AI Skill? Open a PR on <a href="https://github.com/zhitongblog/solomd-plugins" target="_blank" rel="noopener">zhitongblog/solomd-plugins</a>. Merged creators are featured in the in-app marketplace, on <a href="/plugins/">solomd.app/plugins</a>, and on the <a href="/thanks/">Community Wall of Thanks</a>.
+  </p>
+
+  <Giscus lang={lang} />
+</article>

@@ -29,6 +29,7 @@ export const DOC_DEFS = [
   { slug: 'mcp', category: 'automation' },
   { slug: 'cli', category: 'automation' },
   { slug: 'snippets-scripts', category: 'automation', badge: 'new' },
+  { slug: 'plugins-publish', category: 'automation', badge: 'new' },
   { slug: 'drawing-diagrams', category: 'visual', badge: 'new' },
 ] as const satisfies readonly { slug: string; category: CategoryId; badge?: 'new' | 'updated' }[];
 
@@ -48,6 +49,7 @@ export function docsInCategory(category: CategoryId): DocDef[] {
 
 export const TASK_DEFS = [
   { id: 'featureMap', slug: 'feature-map', icon: '🧭' },
+  { id: 'publish', slug: 'plugins-publish', icon: '🚀' },
   { id: 'sync', slug: 'sync', icon: '☁️' },
   { id: 'export', slug: 'export', icon: '📄' },
   { id: 'draw', slug: 'drawing-diagrams', icon: '🎨' },
@@ -118,7 +120,7 @@ export function getDocsLocale(lang: Lang): DocsLocaleMessages {
 }
 
 export function docsBase(lang: Lang): string {
-  if (lang === 'zh' || lang === 'zh-tw') return '/zh/docs/';
+  if (lang === 'zh') return '/zh/docs/';
   if (OTHER_LANGS.includes(lang)) return `/${lang}/docs/`;
   return '/docs/';
 }
@@ -144,8 +146,9 @@ export function docsSearchIndexUrl(lang: Lang): string {
   return `${docsBase(lang)}search-index.json`;
 }
 
-/** Languages that get their docs pages from the dynamic `[lang]` routes. */
+/** Languages that get their docs pages from the dynamic `[lang]` routes (all 33 non-en/zh languages). */
 export const OTHER_LANGS: Lang[] = [
+  'zh-tw',
   'ja',
   'ko',
   'de',
@@ -158,4 +161,24 @@ export const OTHER_LANGS: Lang[] = [
   'tr',
   'sv',
   'uk',
+  'ru',
+  'ar',
+  'vi',
+  'id',
+  'th',
+  'hi',
+  'cs',
+  'he',
+  'no',
+  'da',
+  'fi',
+  'ca',
+  'ro',
+  'hu',
+  'el',
+  'sk',
+  'ms',
+  'hr',
+  'fa',
+  'ur',
 ];

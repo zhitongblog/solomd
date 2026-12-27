@@ -1,0 +1,61 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ko' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>플러그인 마켓과 28+ 플랫폼 원클릭 발행</h1>
+  <p class="lead">
+    필요한 플러그인과 AI 스킬만 선택적으로 설치하세요. 하나의 Markdown 노트에서 X, Reddit, Substack, Medium, Dev.to, Ghost, WeChat 등 28개 이상 플랫폼으로 초안을 한 번에 보낼 수 있습니다.
+  </p>
+
+  <h2>1. 플러그인 및 AI 스킬 설치</h2>
+  <ol>
+    <li>앱 내 <strong>설정 → 플러그인</strong>을 열거나 웹 카탈로그 <a href="/plugins/">solomd.app/plugins</a>에서 원하는 플러그인을 찾습니다.</li>
+    <li>플러그인은 필요할 때만 로드되므로 사용하지 않을 때는 시작 속도나 메모리(~14 MB 네이티브)에 부담을 주지 않습니다.</li>
+    <li>글쓰기·교정·번역·SNS 발행 워크플로를 확장하는 커뮤니티 <strong>AI Agent Skills</strong>도 함께 설치할 수 있습니다.</li>
+  </ol>
+
+  <h2>2. 28+ 플랫폼 일괄 초안 발행 (Unzoo 브리지)</h2>
+  <p>
+    상단 툴바의 <strong>발행 버튼</strong>을 클릭해 대상 플랫폼을 선택하면 제목, 서식 본문, 이미지가 각 플랫폼의 초안 편집기로 자동 입력됩니다:
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr><th>분류</th><th>지원 플랫폼</th><th>방식</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>글로벌 블로그 &amp; SNS</th>
+        <td>X (Twitter) 아티클·스레드, Reddit, Hacker News, LinkedIn, Substack, Medium, Dev.to, Hashnode, Ghost, WordPress, Tumblr</td>
+        <td>플랫폼별 에디터/API에 맞춰 서식 변환 후 다중 플랫폼 동시 초안 전송</td>
+      </tr>
+      <tr>
+        <th>중화권 콘텐츠 플랫폼</th>
+        <td>WeChat 공식 계정, Zhihu, Juejin, CSDN, Cnblogs, Xiaohongshu, Bilibili 칼럼 등</td>
+        <td>리치 HTML 변환 및 로컬 이미지 자동 업로드 지원</td>
+      </tr>
+      <tr>
+        <th>정적 사이트 &amp; Git 블로그</th>
+        <td>Hugo, Hexo, Astro, VitePress, GitHub Pages</td>
+        <td>로컬 저장소 직접 기록 및 내장 Git 스냅샷 자동화 연계</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. 실시간 로그인 안내 및 민감정보 마스킹 로그 (v5.8.0)</h2>
+  <ul>
+    <li><strong>실시간 로그인 안내 배너</strong>: 발행 대상 사이트가 로그인 또는 OAuth/SSO 페이지로 이동하면 발행 창 상단에 실시간 안내가 표시되며, 로그인 완료 후 중단 없이 자동으로 초안 입력을 이어갑니다.</li>
+    <li><strong>자동 마스킹 진단 로그</strong>: 플랫폼 UI 변경으로 오류가 발생하면 발행 창 안의 진단 로그를 복사해 제보할 수 있습니다. 쿠키·토큰·API 키 등 민감 정보는 자동으로 가려집니다.</li>
+  </ul>
+
+  <h2>4. 커뮤니티 플러그인 함께 만들기</h2>
+  <p>
+    새로운 발행기나 AI 스킬을 공유하고 싶다면 <a href="https://github.com/zhitongblog/solomd-plugins" target="_blank" rel="noopener">zhitongblog/solomd-plugins</a>에 PR을 제출해 주세요. 병합된 제작자는 마켓과 <a href="/thanks/">커뮤니티 감사 명단</a>에 등재됩니다.
+  </p>
+
+  <Giscus lang={lang} />
+</article>

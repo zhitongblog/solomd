@@ -70,6 +70,7 @@ const fr: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Trop de fonctions — laquelle utiliser ?',
+    publish: "Publier des brouillons sur 28+ plateformes ou installer des plugins",
     sync: 'Synchroniser mes notes avec mon téléphone et mes autres ordinateurs',
     export: 'Exporter en PDF, Word (.docx) ou HTML',
     draw: 'Dessiner des formes, des tableaux blancs ou des cartes mentales',
@@ -142,6 +143,11 @@ const fr: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Extraits et extraits de script',
       lead: 'Insérez des extraits de texte réutilisables avec variables, ou exécutez des scripts JavaScript avec API d’éditeur, de dialogue, de progression et de fenêtre personnalisée.',
+    },
+    'plugins-publish': {
+      title: "Plugins et publication sur 28+ plateformes",
+      lead: "Installez des plugins et AI Skills à la demande et envoyez vos brouillons vers 28+ plateformes (X, Reddit, Substack, Medium, Dev.to, Ghost) avec guidage de connexion et journaux anonymisés.",
+      keywords: "plugins marketplace skills publier publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Dessin, tableaux blancs et cartes mentales',

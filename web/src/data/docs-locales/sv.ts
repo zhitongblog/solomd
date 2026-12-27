@@ -69,6 +69,7 @@ const sv: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'För många funktioner — vilken ska jag använda?',
+    publish: "Publicera utkast på 28+ plattformar eller installera tillägg",
     sync: 'Synkronisera mina anteckningar med telefonen och andra datorer',
     export: 'Exportera till PDF, Word (.docx) eller HTML',
     draw: 'Rita former, whiteboards eller tankekartor',
@@ -141,6 +142,11 @@ const sv: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Snippets och skript-snippets',
       lead: 'Infoga återanvändbara textsnippets med variabler eller kör JavaScript-skript med API:er för redigerare, dialoger, förlopp och anpassade fönster.',
+    },
+    'plugins-publish': {
+      title: "Tillägg & publicering till 28+ plattformar",
+      lead: "Installera tillägg och AI Skills vid behov och skicka utkast till 28+ plattformar (X, Reddit, Substack, Medium, Dev.to) med live-inloggningsstöd och rensade diagnostikloggar.",
+      keywords: "tillägg plugins skills publicera publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Ritning, whiteboards och tankekartor',

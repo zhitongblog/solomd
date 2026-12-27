@@ -26,6 +26,7 @@ const { lang = 'en' } = Astro.props;
       <h2>2. Writing &amp; Editor</h2>
       <ul>
         <li><strong>Word wrap, line numbers, active-line highlight, and readable column width limit</strong>.</li>
+        <li><strong>Scrollbar style &amp; Document Minimap (v5.8)</strong>: choose between <strong>Slim, Classic, Auto-hide, or Hidden</strong> scrollbars; the side document minimap defaults to off in v5.8+ and can be enabled anytime with adjustable 48–140 px width.</li>
         <li><strong>Always show Markdown syntax markers</strong>: keeps <code>**</code>, <code>#</code>, and other markers visible at all times so lines never shift when moving the caret.</li>
         <li><strong>Pasted image destination &amp; default width</strong>: choose shared <code>_assets/</code>, per-note <code>.assets/</code>, or Typora-compatible <code>./images/$&#123;filename&#125;/</code> templates; set a default width preset for pasted images and resize any image from the right-click menu.</li>
         <li><strong>Code block wrap, line numbers &amp; language suggestions</strong>: soft-wrap long lines in code fences and toggle language autocomplete when typing <code>```</code>.</li>
@@ -34,9 +35,10 @@ const { lang = 'en' } = Astro.props;
         <li><strong>Vim mode, Focus mode (<kbd>F8</kbd>), Typewriter mode (<kbd>F9</kbd>), and non-blinking solid cursor</strong>.</li>
       </ul>
 
-      <h2>3. Appearance &amp; Custom Themes</h2>
+      <h2>3. Appearance, 35 Languages &amp; Custom Themes</h2>
       <ul>
-        <li><strong>Theme</strong>: Light, Dark, or <strong>Follow OS appearance</strong>, plus built-in community themes like Ivory Amber.</li>
+        <li><strong>35 UI languages &amp; native RTL</strong>: ships with 35 dynamically code-split locales, including full right-to-left (RTL) layout support for Arabic, Hebrew, Persian, and Urdu.</li>
+        <li><strong>Theme</strong>: Light, 5 Dark themes, or <strong>Follow OS appearance</strong>, plus 17 built-in styles including Ivory Amber.</li>
         <li><strong>Custom CSS &amp; DevTools</strong>: write rules in <code>custom.css</code> and click “Open DevTools” (or press <kbd>F12</kbd>) to inspect live DOM elements. Active custom themes and CSS are also inlined automatically into HTML and PDF exports.</li>
         <li><strong>Fonts &amp; independent font sizes</strong>: configure separate prose and code fonts, independent editor / UI / preview font sizes, and whole-app zoom (<kbd>Ctrl/⌘ + +/−/0</kbd>) with a centered percentage HUD. On Android, you can also load local font files from <code>/storage/emulated/0/Fonts</code>.</li>
       </ul>
@@ -52,6 +54,7 @@ const { lang = 'en' } = Astro.props;
         <li><strong>Sync</strong>: WebDAV E2EE Sync, Local Cloud Drive Encrypted Vault Folder, Direct Cloud Drive OpenAPI Sync, and GitHub Sync (see the <a href="/docs/sync/">Sync &amp; History guide</a>).</li>
         <li><strong>Language &amp; Check</strong>: built-in spellcheck, CJK proofreading, and optional <strong>LanguageTool grammar &amp; style checking</strong> (public API or self-hosted server).</li>
         <li><strong>AI</strong>: 14+ BYOK cloud providers and local Ollama (see <a href="/docs/ai/">AI features</a>). All API keys and cloud tokens are stored in the OS keychain.</li>
+        <li><strong>Plugins &amp; 28-Platform Publishing</strong>: install on-demand publishing plugins and AI Skills (see <a href="/docs/plugins-publish/">Plugins &amp; 28-Platform Publishing</a>).</li>
         <li><strong>PlantUML diagrams</strong>: off by default. When enabled, <code>```plantuml</code> fences render through a PlantUML server, which receives the diagram source — point it at a self-hosted server for sensitive content.</li>
       </ul>
 

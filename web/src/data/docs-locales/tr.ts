@@ -69,6 +69,7 @@ const tr: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Çok fazla özellik — hangisini kullanmalıyım?',
+    publish: "Taslakları 28+ platformda yayınla veya eklenti ve Skill kur",
     sync: 'Notlarımı telefon ve diğer bilgisayarlarla senkronize et',
     export: 'PDF, Word (.docx) veya HTML olarak dışa aktar',
     draw: 'Şekil, beyaz tahta veya zihin haritası çiz',
@@ -141,6 +142,11 @@ const tr: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Snippet’ler ve betik snippet’leri',
       lead: 'Değişkenli yeniden kullanılabilir metin snippet’leri ekleyin veya düzenleyici, iletişim kutusu, ilerleme ve özel pencere API’leriyle JavaScript betikleri çalıştırın.',
+    },
+    'plugins-publish': {
+      title: "Eklenti Pazarı ve 28+ Platformda Yayınlama",
+      lead: "İsteğe bağlı eklenti ve AI Skill kurun; taslakları canlı giriş rehberi ve maskelenmiş tanılama günlükleriyle 28+ platforma (X, Reddit, Substack, Medium, Dev.to) tek tıkla gönderin.",
+      keywords: "eklenti plugins skills yayınla publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Çizim, beyaz tahtalar ve zihin haritaları',

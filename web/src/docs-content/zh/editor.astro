@@ -18,15 +18,15 @@ const { lang = 'en' } = Astro.props;
       <ul>
         <li><strong>行内排版与选中气泡栏</strong>：粗体、斜体、删除线、<code>==高亮==</code>（<kbd>Ctrl/⌘ + Shift + H</kbd>）、行内代码、上下标，以及隐藏如 <code>\#</code> 的转义反斜杠；选中任意文字还会浮出快捷排版气泡栏。</li>
         <li><strong>表格（支持点击直达单元格）</strong>：实时渲染为可视化表格，点击任意数据行或表头单元格，光标直接落入所点击的那一行、那一列内部；支持引用块内嵌套表格（<code>&gt; | a | b |</code>）与 AI 畸形表格自动修复。</li>
-        <li><strong>数学公式（KaTeX &amp; LaTeX）</strong>：同时支持行内 <code>$…$</code> / <code>\(…\)</code> 与块级 <code>$$…$$</code> / <code>\[…\]</code>。</li>
+        <li><strong>数学公式（KaTeX &amp; LaTeX）</strong>：同时支持行内 <code>$…$</code> / <code>\(…\)</code> 与块级 <code>$$…$$</code> / <code>\[…\]</code>；内置行内公式语法隔离，公式内的 <code>*</code> 与 <code>_</code> 绝不会误触发斜体染色。</li>
         <li><strong>Mermaid v11 与 PlantUML 图表</strong>：代码块自动渲染为矢量图表，自动容错带括号/冒号的流程图节点标签，并支持图表内超链接悬停提示。</li>
         <li><strong>图片（含防盗链外链与列表/引用内图片）</strong>：支持本地相对路径、Windows 反斜杠路径、引用式图片以及百度文心/Gitee 等防盗链网络图片直接渲染。</li>
         <li><strong>GitHub 提示块、容器提示块与内嵌 HTML</strong>：支持 <code>&gt; [!NOTE]</code> / TIP / IMPORTANT / WARNING / CAUTION 与 <code>:::alert-info</code> / <code>warning</code> / <code>tip</code> / <code>danger</code> 提示块，以及块级与行内 HTML 标签。</li>
         <li><strong>交互式白板（tldraw 与 Excalidraw）</strong>：支持 <code>```tldraw</code>、<code>```excalidraw</code> 围栏及独立 <code>.excalidraw</code> 文件在笔记内直接画架构图或草图；行内 tldraw 编辑状态下按 <kbd>Esc</kbd> 即可干净退出回静态预览。</li>
         <li><strong>Markmap 与整篇笔记思维导图视图</strong>：<code>```markmap</code>（或 <code>```mm</code>）围栏提供图形化编辑器，此外顶栏第 5 种视图模式<strong>思维导图</strong>（<kbd>Ctrl+Alt+Shift+V</kbd> / <kbd>⌘⌥⇧V</kbd>）可将整篇笔记无损渲染为可交互思维导图。见<a href="/zh/docs/drawing-diagrams/">绘图、白板与思维导图</a>。</li>
         <li><strong>绘图画布</strong>：<strong>插入 → 绘图…</strong> 打开快速手绘画布（手绘、长方形、正方形、圆），确认后以 PNG 图片插入笔记。</li>
-        <li><strong>全模式内容折叠（标题与代码块）</strong>：在 CodeMirror 实时编辑、Windows 纯文本块实时编辑及预览/阅读模式中支持 H1–H6 标题行内折叠与围栏代码块折叠，兼容跳转、同步滚动、搜索与复制。</li>
-        <li><strong>文档缩略图（Minimap）与预览整页翻页</strong>：编辑器右侧自带可调宽度（48–140px）文档缩略图（桌面端默认开启，预览/阅读模式可选开启），支持点击/拖动跳转与滚轮滚动；预览/阅读模式下 <kbd>PageUp</kbd>/<kbd>PageDown</kbd> 按整页翻页。</li>
+        <li><strong>嵌入笔记选中复制与内容折叠</strong>：支持在只读 <code>![[笔记]]</code> 嵌入预览块内直接框选并右键复制；并在 CodeMirror 实时编辑、Windows 纯文本块实时编辑及预览/阅读模式中支持 H1–H6 标题行内折叠与围栏代码块折叠，兼容跳转、同步滚动、搜索与复制。</li>
+        <li><strong>4 种滚动条样式与可选文档缩略图（v5.8）</strong>：在「设置 → 编辑器」中可自由选择<strong>纤细 / 经典 / 自动隐藏 / 隐藏</strong>四种滚动条样式；右侧可调宽度（48–140px）文档缩略图自 v5.8 起默认关闭以保持画布清爽，可随时在设置中按需开启；预览/阅读模式下 <kbd>PageUp</kbd>/<kbd>PageDown</kbd> 按整页翻页。</li>
       </ul>
 
       <h2>二、代码块高频技巧（很多人不知道的实用细节）</h2>
@@ -71,7 +71,7 @@ const { lang = 'en' } = Astro.props;
 
       <h2>五、专注模式、跨标签记忆与输入法稳定</h2>
       <ul>
-        <li><strong>跨标签与跨模式位置记忆</strong>：在不同标签页之间切换，或在「实时 / 源码 / 分栏 / 预览」间切换时，精准保持你刚才阅读和编辑的像素级视野位置。</li>
+        <li><strong>跨标签与跨模式位置记忆</strong>：在不同标签页之间切换，或在「实时 / 源码 / 分栏 / 预览 / 脑图」五种模式间切换时，精准保持你刚才阅读和编辑的视野位置。</li>
         <li><strong>专注模式（<kbd>F8</kbd>）与打字机模式（<kbd>F9</kbd>）</strong>：专注模式调暗非当前段落；打字机模式让当前打字行始终保持在屏幕垂直中央；默认开启柔和护眼的当前行高亮。</li>
         <li><strong>Windows 中文输入法深度适配</strong>：在现代 Windows（WebView2）上默认启用完整 CodeMirror 实时编辑器，完美兼容微软拼音、搜狗、微信输入法等中文输入法，并在输入法激活（<code>keyCode 229</code>）时确保 <kbd>Ctrl+Z / Y / F / A / J</kbd> 等快捷键不丢失。</li>
       </ul>

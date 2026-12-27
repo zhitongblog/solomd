@@ -1,0 +1,56 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ar' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>البداية السريعة</h1>
+  <p class="lead">من التنزيل حتى حفظ أول ملاحظة واستعراضها كخريطة ذهنية كاملة خلال ثلاث دقائق.</p>
+
+  <h2>1. التثبيت والتحديث بنقرة واحدة</h2>
+  <table class="kb-table">
+    <thead><tr><th>النظام</th><th>طريقة التثبيت</th></tr></thead>
+    <tbody>
+      <tr><th>macOS</th><td>عبر <code>brew install --cask zhitongblog/solomd/solomd</code> أو تنزيل حزمة <code>.dmg</code> الموثّقة من Apple من <a href="/ar/">solomd.app/ar</a> وسحبها إلى التطبيقات.</td></tr>
+      <tr><th>Windows</th><td>ملف التثبيت <code>.msi</code> (x64 / arm64) أو النسخة المحمولة <code>-portable.zip</code> دون تثبيت (أنشئ مجلد <code>data/</code> بجانب <code>SoloMD.exe</code> لحفظ الإعدادات محليًا).</td></tr>
+      <tr><th>Linux</th><td>حزم <code>.AppImage</code> و<code>.deb</code> و<code>.rpm</code> مع حوارات <code>xdg-portal</code> الأصلية المتوافقة مع Wayland (<a href="/ar/docs/linux/">متطلبات Linux</a>).</td></tr>
+      <tr><th>iOS / iPadOS / Android</th><td>متوفر على App Store لـ iPhone وiPad، وعلى Google Play وملف APK موقّع لنظام Android.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>تحديث داخلي بنقرة واحدة</strong>: عند صدور إصدار جديد، انقر على زر التحديث في الشريط العلوي أو من <em>الإعدادات → حول</em> لتنزيل المثبّت الرسمي وتشغيله مباشرة.
+  </p>
+
+  <h2>2. فتح ملف أو مجلد عمل</h2>
+  <ul>
+    <li><strong>ابدأ الكتابة فورًا</strong>: تُحفظ المسودات غير المحفوظة تلقائيًا عبر استعادة الجلسة عند إعادة التشغيل.</li>
+    <li><strong>فتح ملف واحد</strong>: اضغط <kbd>Ctrl/⌘ + O</kbd> أو اسحب ملف <code>.md</code> إلى النافذة.</li>
+    <li><strong>فتح مجلد عمل (موصى به)</strong>: يفعّل شجرة الملفات، البحث الشامل، <code>#الوسوم</code>، <code>[[الروابط الخلفية]]</code> ولوحة المهام تلقائيًا.</li>
+  </ul>
+
+  <h2>3. خمسة أوضاع عرض بنقرة واحدة</h2>
+  <p>بدّل بين الأوضاع الخمسة من الشريط العلوي مع الحفاظ التام على موضع التمرير والكتابة:</p>
+  <table class="kb-table">
+    <thead><tr><th>الوضع</th><th>الاختصار</th><th>المزايا</th></tr></thead>
+    <tbody>
+      <tr><th>التحرير الحي (Live)</th><td><kbd>Ctrl/⌘ + Alt + /</kbd></td><td>الوضع الافتراضي WYSIWYG: عرض فوري للجداول ومعادلات KaTeX ومخططات Mermaid والصور في مكانها.</td></tr>
+      <tr><th>المصدر (Source)</th><td><kbd>Ctrl/⌘ + Alt + /</kbd></td><td>نص Markdown الخام مع تلوين الصياغة الكامل.</td></tr>
+      <tr><th>العرض المقسّم (Split)</th><td><kbd>Ctrl/⌘ + Shift + P</kbd></td><td>المصدر بجانب المعاينة مع تمرير متزامن وفاصل قابل للسحب.</td></tr>
+      <tr><th>المعاينة (Preview)</th><td><kbd>Ctrl/⌘ + Alt + V</kbd></td><td>وضع قراءة هادئ مع عرض الشرائح بملء الشاشة.</td></tr>
+      <tr><th>الخريطة الذهنية (Mindmap)</th><td><kbd>Ctrl/⌘ + Alt + Shift + V</kbd></td><td>تحويل الملاحظة كاملة إلى خريطة ذهنية تفاعلية دون فقدان النصوص أو الجداول أو المعادلات، مع 3 تخطيطات و11 ثيمًا وتصدير PNG/SVG.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. الخطوات التالية</h2>
+  <ul>
+    <li><a href="/ar/docs/feature-map/">خريطة الميزات</a> — اعثر فورًا على الدليل المناسب لهدفك.</li>
+    <li><a href="/ar/docs/plugins-publish/">سوق الإضافات والنشر لـ 28+ منصة</a> — تثبيت الإضافات ومهارات AI ونشر المسودات بنقرة واحدة.</li>
+    <li><a href="/ar/docs/sync/">المزامنة والنسخ المشفّر</a> — مزامنة مجانية عبر 5 أنظمة باستخدام iCloud وWebDAV وOneDrive وGit.</li>
+    <li><a href="/ar/docs/editor/">دليل المحرر</a> — 4 أنماط لشريط التمرير، طيّ العناوين، لصق جداول Excel وعزل معادلات الرياضيات.</li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>

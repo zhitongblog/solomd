@@ -69,6 +69,7 @@ const de: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Zu viele Funktionen — welche soll ich nehmen?',
+    publish: "Entwürfe auf 28+ Plattformen veröffentlichen oder Plugins installieren",
     sync: 'Notizen mit Handy und anderen Rechnern synchronisieren',
     export: 'Als PDF, Word (.docx) oder HTML exportieren',
     draw: 'Formen, Whiteboards oder Mindmaps zeichnen',
@@ -141,6 +142,11 @@ const de: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Snippets & Skript-Snippets',
       lead: 'Füge wiederverwendbare Textbausteine mit Variablen ein oder führe JavaScript-Skripte mit Editor-, Dialog-, Fortschritts- und Fenster-APIs aus.',
+    },
+    'plugins-publish': {
+      title: "Plugin-Marktplatz & 28-Plattform-Publishing",
+      lead: "Plugins und AI-Skills bei Bedarf installieren und Entwürfe auf 28+ Plattformen (X, Reddit, Substack, Medium, Dev.to, Ghost) senden – mit Live-Login-Hinweis und bereinigten Diagnose-Logs.",
+      keywords: "plugins marktplatz skills veröffentlichen publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Zeichnen, Whiteboards & Mindmaps',

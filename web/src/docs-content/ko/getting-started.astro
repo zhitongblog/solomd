@@ -1,0 +1,56 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ko' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>빠른 시작</h1>
+  <p class="lead">설치부터 첫 노트 저장과 전체 마인드맵 전환까지 약 3분이면 충분합니다.</p>
+
+  <h2>1. 설치 및 원클릭 업데이트</h2>
+  <table class="kb-table">
+    <thead><tr><th>플랫폼</th><th>설치 방법</th></tr></thead>
+    <tbody>
+      <tr><th>macOS</th><td><code>brew install --cask zhitongblog/solomd/solomd</code> 또는 <a href="/ko/">solomd.app/ko</a>에서 Apple 공증 유니버설 <code>.dmg</code>를 내려받아 응용 프로그램 폴더로 끌어다 놓습니다.</td></tr>
+      <tr><th>Windows</th><td><code>.msi</code> 설치 파일(x64 / arm64) 또는 무설치 <code>-portable.zip</code>을 제공합니다(<code>SoloMD.exe</code> 옆에 <code>data/</code> 폴더를 두면 포터블 설정 유지).</td></tr>
+      <tr><th>Linux</th><td><code>.AppImage</code>, <code>.deb</code>, <code>.rpm</code> 패키지와 <code>xdg-portal</code> 네이티브 파일 대화상자를 지원합니다(<a href="/ko/docs/linux/">Linux 요구 사항</a>).</td></tr>
+      <tr><th>iOS / iPadOS / Android</th><td>App Store(iOS / iPadOS)와 Google Play / 서명된 APK(Android)로 설치할 수 있습니다.</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>앱 내 원클릭 업데이트</strong>: 새 버전이 출시되면 상단 바 또는 <em>설정 → 정보</em>에서 바로 설치 파일을 다운로드해 업데이트할 수 있습니다.
+  </p>
+
+  <h2>2. 파일 또는 워크스페이스 폴더 열기</h2>
+  <ul>
+    <li><strong>바로 글쓰기</strong>: 실행 즉시 작성할 수 있으며, 저장하지 않은 초안도 세션 복원으로 안전하게 유지됩니다.</li>
+    <li><strong>단일 파일 열기</strong>: <kbd>Ctrl/⌘ + O</kbd> 또는 창으로 <code>.md</code> 파일을 드래그하세요.</li>
+    <li><strong>폴더 열기(권장)</strong>: 폴더를 워크스페이스로 열면 파일 트리, 전체 검색, <code>#태그</code>, <code>[[백링크]]</code>, 작업 관리가 자동으로 활성화됩니다.</li>
+  </ul>
+
+  <h2>3. 5가지 보기 모드 원클릭 전환</h2>
+  <p>상단 툴바의 전환 버튼이나 단축키로 5가지 모드를 자유롭게 오갈 수 있습니다:</p>
+  <table class="kb-table">
+    <thead><tr><th>모드</th><th>단축키</th><th>특징</th></tr></thead>
+    <tbody>
+      <tr><th>실시간 (Live)</th><td><kbd>Ctrl/⌘ + Alt + /</kbd></td><td>기본 WYSIWYG 모드: 표, KaTeX 수식, Mermaid, 이미지, 콜아웃을 즉시 렌더링합니다.</td></tr>
+      <tr><th>소스 (Source)</th><td><kbd>Ctrl/⌘ + Alt + /</kbd></td><td>구문 강조가 적용된 순수 Markdown 원문 편집 모드입니다.</td></tr>
+      <tr><th>분할 (Split)</th><td><kbd>Ctrl/⌘ + Shift + P</kbd></td><td>왼쪽 원문, 오른쪽 미리보기를 스크롤 동기화로 나란히 봅니다.</td></tr>
+      <tr><th>미리보기 (Preview)</th><td><kbd>Ctrl/⌘ + Alt + V</kbd></td><td>읽기 전용 뷰와 전체 화면 슬라이드쇼 발표 모드를 제공합니다.</td></tr>
+      <tr><th>마인드맵 (Mindmap)</th><td><kbd>Ctrl/⌘ + Alt + Shift + V</kbd></td><td>문서 전체를 손실 없이 대화형 마인드맵으로 전환하며 3가지 레이아웃·11가지 테마·PNG/SVG 내보내기를 지원합니다.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. 다음 단계</h2>
+  <ul>
+    <li><a href="/ko/docs/feature-map/">기능 지도</a> — 원하는 작업에 맞는 가이드를 바로 찾기.</li>
+    <li><a href="/ko/docs/plugins-publish/">플러그인 마켓과 28+ 플랫폼 발행</a> — 플러그인·AI 스킬 설치 및 다중 플랫폼 일괄 초안 전송.</li>
+    <li><a href="/ko/docs/sync/">동기화 및 암호화 백업</a> — iCloud, WebDAV, OneDrive, Git 기반 5개 플랫폼 무료 동기화.</li>
+    <li><a href="/ko/docs/editor/">에디터 심화 가이드</a> — 4가지 스크롤바 스타일, 접기, Excel 표 붙여넣기, 수식 격리.</li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>

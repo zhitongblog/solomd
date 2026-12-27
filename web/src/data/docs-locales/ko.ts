@@ -66,6 +66,7 @@ const ko: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: '기능이 너무 많아 헷갈려요 — 어떤 걸 써야 하나요?',
+    publish: "28개 이상 블로그·SNS로 일괄 초안 발행 또는 플러그인 설치하기",
     sync: '노트를 휴대폰과 다른 컴퓨터에 동기화하기',
     export: 'PDF, Word(.docx), HTML로 내보내기',
     draw: '도형, 화이트보드, 마인드맵 그리기',
@@ -138,6 +139,11 @@ const ko: DocsLocaleMessages = {
     'snippets-scripts': {
       title: '스니펫과 스크립트 스니펫',
       lead: '변수가 있는 텍스트 스니펫을 삽입하거나 JavaScript 스크립트로 편집기, 대화상자, 진행률, 사용자 창 API를 호출해 자동화하세요.',
+    },
+    'plugins-publish': {
+      title: "플러그인 마켓과 28+ 플랫폼 원클릭 발행",
+      lead: "필요한 플러그인과 AI 스킬을 설치하고 X, Reddit, Substack, Medium, Velog/블로그 등 28+ 플랫폼으로 초안을 한 번에 전송합니다. 실시간 로그인 안내와 민감정보 마스킹 로그 지원.",
+      keywords: "플러그인 마켓 스킬 발행 게시 unzoo x twitter reddit substack medium",
     },
     'drawing-diagrams': {
       title: '그리기, 화이트보드, 마인드맵',

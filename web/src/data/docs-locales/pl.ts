@@ -69,6 +69,7 @@ const pl: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Za dużo funkcji — której użyć?',
+    publish: "Publikować szkice na 28+ platformach lub instalować wtyczki",
     sync: 'Synchronizuj notatki z telefonem i innymi komputerami',
     export: 'Eksportuj do PDF, Word (.docx) lub HTML',
     draw: 'Rysuj kształty, tablice lub mapy myśli',
@@ -141,6 +142,11 @@ const pl: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Fragmenty i fragmenty skryptów',
       lead: 'Wstawiaj wielokrotnego użytku fragmenty tekstu ze zmiennymi lub uruchamiaj skrypty JavaScript z API edytora, dialogów, postępu i własnych okien.',
+    },
+    'plugins-publish': {
+      title: "Wtyczki i publikacja na 28+ platformach",
+      lead: "Instaluj wtyczki i AI Skills na żądanie i wysyłaj szkice na 28+ platform (X, Reddit, Substack, Medium, Dev.to, Ghost) z podpowiedziami logowania i zanonimizowanymi logami.",
+      keywords: "wtyczki plugins skills publikacja publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Rysowanie, tablice i mapy myśli',

@@ -1427,3 +1427,111 @@
     overflow-x: auto;
   }
 }
+
+/* ---- Native RTL support (ar / he / fa / ur) ---- */
+[dir="rtl"] .docs-sidebar {
+  border-right: none;
+  border-left: 1px solid var(--hairline);
+}
+
+[dir="rtl"] .docs-sidebar-search {
+  padding: 3px 10px 3px 4px;
+}
+
+[dir="rtl"] .docs-hero-search {
+  text-align: right;
+}
+
+[dir="rtl"] .docs-hero-search form {
+  padding: 5px 18px 5px 5px;
+}
+
+[dir="rtl"] .docs-toc-list {
+  border-left: none;
+  border-right: 1px solid var(--hairline);
+}
+
+[dir="rtl"] .docs-toc-list a {
+  margin-left: 0;
+  margin-right: -1px;
+  padding: 5px 12px 5px 0;
+  border-left: none;
+  border-right: 2px solid transparent;
+}
+
+[dir="rtl"] .docs-toc-list a.is-h3 {
+  padding-left: 0;
+  padding-right: 24px;
+}
+
+[dir="rtl"] .docs-toc-list a.is-active {
+  border-right-color: var(--accent);
+}
+
+[dir="rtl"] .docs-pager-next {
+  text-align: end;
+}
+
+[dir="rtl"] .docs-content th,
+[dir="rtl"] .docs-content td,
+[dir="rtl"] .docs-content .kb-table th,
+[dir="rtl"] .docs-content .kb-table td {
+  text-align: start;
+}
+
+[dir="rtl"] .docs-content ul,
+[dir="rtl"] .docs-content ol {
+  padding-left: 0;
+  padding-right: 1.4em;
+}
+
+[dir="rtl"] .docs-content[dir="ltr"] ul,
+[dir="rtl"] .docs-content[dir="ltr"] ol {
+  padding-left: 1.4em;
+  padding-right: 0;
+}
+
+[dir="rtl"] .docs-content blockquote {
+  border-left: none;
+  border-right: 3px solid var(--accent);
+  border-radius: 8px 0 0 8px;
+}
+
+[dir="rtl"] .docs-content[dir="ltr"] blockquote {
+  border-right: none;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+}
+
+[dir="rtl"] .docs-lang-notice {
+  border-left: none;
+  border-right: 3px solid var(--accent);
+}
+
+[dir="rtl"] .docs-result-hit {
+  padding-left: 0;
+  padding-right: 12px;
+  border-left: none;
+  border-right: 2px solid var(--accent-soft);
+}
+
+[dir="rtl"] .docs-content pre,
+[dir="rtl"] .docs-content code,
+[dir="rtl"] .docs-content kbd {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+@media (max-width: 1024px) {
+  [dir="rtl"] .docs-sidebar {
+    left: auto;
+    right: 0;
+    border-right: none;
+    border-left: 1px solid var(--border);
+    transform: translateX(102%);
+  }
+
+  [dir="rtl"] .docs-shell.is-sidebar-open .docs-sidebar {
+    transform: translateX(0);
+  }
+}

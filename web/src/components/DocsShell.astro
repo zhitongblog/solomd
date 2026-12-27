@@ -17,9 +17,14 @@ import type { Lang } from '../i18n/translations';
 interface Props {
   lang: Lang;
   slug: DocSlug;
+  hasNativeContent?: boolean;
 }
 
-const { lang, slug } = Astro.props;
+const { lang, slug, hasNativeContent } = Astro.props;
+const isNative = hasNativeContent ?? (lang === 'en' || lang === 'zh');
+const isRtl = lang === 'ar' || lang === 'he' || lang === 'fa' || lang === 'ur';
+const prevArrow = isRtl ? '→' : '←';
+const nextArrow = isRtl ? '←' : '→';
 const msg = getDocsLocale(lang);
 const ui = msg.ui;
 const def = findDoc(slug);
@@ -125,7 +130,7 @@ const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
           <span aria-current="page">{meta.title}</span>
         </nav>
 
-        {lang !== 'en' && lang !== 'zh' && (
+        {!isNative && (
           <div class="docs-lang-notice" role="note">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <circle cx="12" cy="12" r="9"></circle>
@@ -137,7 +142,12 @@ const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
         )}
 
         <div class="docs-layout" data-docs-layout>
-          <div class="docs-content" data-docs-content>
+          <div
+            class="docs-content"
+            data-docs-content
+            dir={!isNative && isRtl ? 'ltr' : undefined}
+            lang={!isNative && isRtl ? 'en' : undefined}
+          >
             <slot />
           </div>
           <aside class="docs-toc" data-docs-toc hidden aria-label={ui.onThisPage}>
@@ -152,13 +162,13 @@ const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
           <nav class="docs-pager" aria-label="Pagination">
             {prevDoc && (
               <a href={docsHref(lang, prevDoc.slug)} rel="prev">
-                <span class="docs-pager-label">← {ui.prev}</span>
+                <span class="docs-pager-label">{prevArrow} {ui.prev}</span>
                 <span class="docs-pager-title">{msg.docs[prevDoc.slug].title}</span>
               </a>
             )}
             {nextDoc && (
               <a href={docsHref(lang, nextDoc.slug)} rel="next" class="docs-pager-next">
-                <span class="docs-pager-label">{ui.next} →</span>
+                <span class="docs-pager-label">{ui.next} {nextArrow}</span>
                 <span class="docs-pager-title">{msg.docs[nextDoc.slug].title}</span>
               </a>
             )}

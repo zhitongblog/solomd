@@ -69,6 +69,7 @@ const nl: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Te veel functies — welke moet ik gebruiken?',
+    publish: "Concepten publiceren op 28+ platforms of plug-ins installeren",
     sync: 'Mijn notities synchroniseren met telefoon en andere computers',
     export: 'Exporteren naar PDF, Word (.docx) of HTML',
     draw: 'Vormen, whiteboards of mindmaps tekenen',
@@ -141,6 +142,11 @@ const nl: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Snippets & script-snippets',
       lead: 'Voeg herbruikbare tekstsnippets met variabelen in of voer JavaScript-scripts uit met editor-, dialoog-, voortgangs- en venster-API’s.',
+    },
+    'plugins-publish': {
+      title: "Plug-ins & publiceren op 28+ platforms",
+      lead: "Installeer plug-ins en AI Skills op aanvraag en stuur concepten naar 28+ platforms (X, Reddit, Substack, Medium, Dev.to, Ghost) met live inloghulp en opgeschoonde logboeken.",
+      keywords: "plugins marketplace skills publiceren publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Tekenen, whiteboards & mindmaps',

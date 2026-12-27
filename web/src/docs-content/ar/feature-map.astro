@@ -1,0 +1,76 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ar' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>خريطة الميزات: أي دليل أحتاج؟</h1>
+  <p class="lead">
+    يقدّم SoloMD أدوات غنية دون أن يجبرك على تعلّمها دفعة واحدة. ابدأ من المهمة التي تريدها وانتقل مباشرة إلى الدليل الصحيح.
+  </p>
+
+  <h2>ابدأ من هدفك</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>ما الذي تريد إنجازه؟</th>
+        <th>الميزة داخل SoloMD</th>
+        <th>الدليل المناسب</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>تثبيت التطبيق وكتابة أول ملاحظة</th>
+        <td>المثبّت، مجلد العمل، أوضاع العرض الخمسة</td>
+        <td><a href="/ar/docs/getting-started/">البداية السريعة</a></td>
+      </tr>
+      <tr>
+        <th>التعرّف على قدرات المحرر ومظهر التمرير</th>
+        <td>WYSIWYG الحي، 4 أنماط شريط تمرير، طيّ العناوين، الجداول والرياضيات</td>
+        <td><a href="/ar/docs/editor/">دليل المحرر</a></td>
+      </tr>
+      <tr>
+        <th>تحويل الملاحظة إلى خريطة ذهنية أو سبورة</th>
+        <td>خريطة ذهنية كاملة، tldraw وExcalidraw، ومخططات Mermaid</td>
+        <td><a href="/ar/docs/drawing-diagrams/">الرسم والسبورة والخرائط الذهنية</a></td>
+      </tr>
+      <tr>
+        <th>نشر المسودات إلى 28+ منصة وتثبيت الإضافات</th>
+        <td>سوق الإضافات، مهارات AI، نشر Unzoo المتعدد، وسجلات منزوعة الأسرار</td>
+        <td><a href="/ar/docs/plugins-publish/">سوق الإضافات والنشر لـ 28+ منصة</a></td>
+      </tr>
+      <tr>
+        <th>مزامنة الملاحظات مجانًا عبر 5 أنظمة</th>
+        <td>iCloud Drive، مزامنة WebDAV المشفرة، Git لكل مجلد</td>
+        <td><a href="/ar/docs/sync/">المزامنة والسجل</a> / <a href="/ar/docs/icloud/">مزامنة iCloud</a></td>
+      </tr>
+      <tr>
+        <th>التصدير إلى PDF أو Word (.docx) أو HTML</th>
+        <td>تصدير 9 صيغ دون Pandoc والنسخ المباشر إلى Word</td>
+        <td><a href="/ar/docs/export/">التصدير والنسخ</a></td>
+      </tr>
+      <tr>
+        <th>الكتابة بمساعدة الذكاء الاصطناعي المحلي وMCP</th>
+        <td>اكتشاف Ollama التلقائي، 20+ مزود BYOK، وخادم MCP بـ 16 أداة</td>
+        <td><a href="/ar/docs/ai/">ميزات الذكاء الاصطناعي</a> / <a href="/ar/docs/mcp/">خادم MCP</a></td>
+      </tr>
+      <tr>
+        <th>تخصيص 35 لغة ودعم RTL والاختصارات</th>
+        <td>دعم عربي RTL كامل، نمط Typora / Word، وCSS مخصص</td>
+        <td><a href="/ar/docs/settings/">مرجع الإعدادات</a> / <a href="/ar/docs/shortcuts/">الاختصارات</a></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>مسار من 3 خطوات للمستخدم الجديد</h2>
+  <ol>
+    <li>افتح مجلد ملاحظاتك عبر <strong><a href="/ar/docs/getting-started/">البداية السريعة</a></strong> وجرّب التبديل بين التحرير الحي والعرض المقسّم والخريطة الذهنية.</li>
+    <li>فعّل المزامنة عبر <strong><a href="/ar/docs/sync/">دليل المزامنة</a></strong> أو <strong><a href="/ar/docs/icloud/">iCloud</a></strong> للوصول إلى ملاحظاتك من الهاتف والكمبيوتر.</li>
+    <li>عند الحاجة، أضف <strong><a href="/ar/docs/plugins-publish/">إضافات النشر</a></strong> أو <strong><a href="/ar/docs/ai/">الذكاء الاصطناعي المحلي</a></strong>.</li>
+  </ol>
+
+  <Giscus lang={lang} />
+</article>

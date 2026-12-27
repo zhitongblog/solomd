@@ -69,6 +69,7 @@ const it: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Troppe funzioni: quale uso?',
+    publish: "Pubblicare bozze su 28+ piattaforme o installare plugin",
     sync: 'Sincronizzare le note con telefono e altri computer',
     export: 'Esportare in PDF, Word (.docx) o HTML',
     draw: 'Disegnare forme, lavagne o mappe mentali',
@@ -141,6 +142,11 @@ const it: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Snippet e snippet di script',
       lead: 'Inserisci snippet di testo riutilizzabili con variabili o esegui script JavaScript con API di editor, dialoghi, progresso e finestre personalizzate.',
+    },
+    'plugins-publish': {
+      title: "Plugin e pubblicazione su 28+ piattaforme",
+      lead: "Installa plugin e AI Skill su richiesta e invia bozze a 28+ piattaforme (X, Reddit, Substack, Medium, Dev.to, Ghost) con guida al login in tempo reale e log depurati.",
+      keywords: "plugin marketplace skill pubblicare publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Disegno, lavagne e mappe mentali',

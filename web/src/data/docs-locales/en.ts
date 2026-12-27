@@ -68,6 +68,7 @@ const en: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'I’m overwhelmed — show me which feature to use',
+    publish: 'Publish notes to 28+ platforms or install plugins & Skills',
     sync: 'Sync my notes to my phone and other computers',
     export: 'Export to PDF, Word (.docx) or HTML',
     draw: 'Draw shapes, whiteboards or mind maps',
@@ -79,8 +80,8 @@ const en: DocsLocaleMessages = {
   docs: {
     'getting-started': {
       title: 'Getting Started',
-      lead: 'Install, open a folder, MRU tab switching, the four view modes, and one-click updates — the three-minute tour.',
-      keywords: 'install setup onboarding first note download update folder workspace view modes',
+      lead: 'Install, open a folder, MRU tab switching, the five view modes (including Mindmap), and one-click updates — the three-minute tour.',
+      keywords: 'install setup onboarding first note download update folder workspace view modes mindmap',
     },
     'feature-map': {
       title: 'Feature Map: Which Guide Do I Need?',
@@ -156,6 +157,11 @@ const en: DocsLocaleMessages = {
       title: 'Snippets & Script Snippets',
       lead: 'Insert reusable content with variables, or run JavaScript script snippets with editor, dialog, progress and custom-window APIs.',
       keywords: 'snippets scripts javascript automation api commands editor dialog progress window',
+    },
+    'plugins-publish': {
+      title: 'Plugins & 28-Platform Publishing',
+      lead: 'Install on-demand plugins & AI Skills, batch-publish drafts to 28+ global & Chinese platforms (X, Reddit, Substack, WeChat, Juejin, CSDN, Cnblogs) with live login guidance and sanitized logs.',
+      keywords: 'plugins marketplace skills publish unzoo wechat juejin csdn cnblogs x twitter reddit substack medium devto draft logs',
     },
     'drawing-diagrams': {
       title: 'Drawing, Whiteboards & Mind Maps',

@@ -69,6 +69,7 @@ const pt: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Recursos demais — qual devo usar?',
+    publish: "Publicar rascunhos em 28+ plataformas ou instalar plugins",
     sync: 'Sincronizar minhas notas com o celular e outros computadores',
     export: 'Exportar para PDF, Word (.docx) ou HTML',
     draw: 'Desenhar formas, lousas ou mapas mentais',
@@ -141,6 +142,11 @@ const pt: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Snippets e snippets de script',
       lead: 'Insira snippets de texto reutilizáveis com variáveis ou execute scripts JavaScript com APIs de editor, diálogos, progresso e janelas personalizadas.',
+    },
+    'plugins-publish': {
+      title: "Plugins e publicação em 28+ plataformas",
+      lead: "Instale plugins e AI Skills sob demanda e envie rascunhos para 28+ plataformas (X, Reddit, Substack, Medium, Dev.to, Ghost) com guia de login ao vivo e logs anonimizados.",
+      keywords: "plugins marketplace skills publicar publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Desenho, lousas e mapas mentais',

@@ -69,6 +69,7 @@ const ja: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: '機能が多すぎて迷う — どれを使うべき？',
+    publish: "28以上のブログ・SNSへ一括下書き投稿、またはプラグインを導入したい",
     sync: 'ノートをスマホや他の PC に同期したい',
     export: 'PDF・Word (.docx)・HTML に書き出したい',
     draw: '図形、ホワイトボード、マインドマップを描きたい',
@@ -141,6 +142,11 @@ const ja: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'スニペットとスクリプトスニペット',
       lead: '変数付きの定型文を挿入したり、JavaScript スクリプトでエディターやダイアログ、進捗表示、カスタムウィンドウ API を呼び出して自動化。',
+    },
+    'plugins-publish': {
+      title: "プラグイン市場と28+プラットフォーム一括投稿",
+      lead: "オンデマンドでプラグインや AI スキルを導入し、X・Reddit・Substack・Medium・WeChat 等 28+ プラットフォームへ下書きを自動送信。リアルタイムログイン案内とマスキング済み診断ログ付き。",
+      keywords: "プラグイン マーケット スキル 投稿 公開 unzoo x twitter reddit substack medium",
     },
     'drawing-diagrams': {
       title: '作図、ホワイトボード、マインドマップ',

@@ -1,0 +1,56 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ja' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>はじめに（クイックスタート）</h1>
+  <p class="lead">ダウンロードから最初のノート保存・マインドマップ表示まで、約 3 分で体験できます。</p>
+
+  <h2>1. インストールとワンクリック更新</h2>
+  <table class="kb-table">
+    <thead><tr><th>プラットフォーム</th><th>インストール方法</th></tr></thead>
+    <tbody>
+      <tr><th>macOS</th><td><code>brew install --cask zhitongblog/solomd/solomd</code>、または <a href="/ja/">solomd.app/ja</a> から Apple 公証済みユニバーサル <code>.dmg</code> をダウンロードして Applications にドラッグします（Apple Silicon / Intel 対応）。</td></tr>
+      <tr><th>Windows</th><td><code>.msi</code> インストーラー（x64 / arm64）またはインストール不要の <code>-portable.zip</code> を利用できます（<code>SoloMD.exe</code> の横に <code>data/</code> フォルダーを作るとポータブル設定になります）。</td></tr>
+      <tr><th>Linux</th><td><code>.AppImage</code> / <code>.deb</code> / <code>.rpm</code> を提供し、<code>xdg-portal</code> ネイティブダイアログで Wayland 環境にも快適に動作します（<a href="/ja/docs/linux/">Linux 要件</a>）。</td></tr>
+      <tr><th>iOS / iPadOS / Android</th><td>App Store（iOS / iPadOS）および Google Play / 署名済み APK（Android）で提供しています。</td></tr>
+    </tbody>
+  </table>
+  <p>
+    <strong>アプリ内ワンクリック更新</strong>：新しいバージョンが公開されると、ヘッダーまたは「設定 → 概要」からネイティブインストーラーを直接ダウンロードして更新できます。
+  </p>
+
+  <h2>2. ファイルまたはワークスペースを開く</h2>
+  <ul>
+    <li><strong>すぐに書き始める</strong>：起動直後から入力でき、未保存の下書きも再起動時に自動復元されます。</li>
+    <li><strong>単一ファイルを開く</strong>：<kbd>Ctrl/⌘ + O</kbd> またはウィンドウへのドラッグ＆ドロップで開けます。</li>
+    <li><strong>フォルダーを開く（推奨）</strong>：任意のフォルダーをワークスペースとして開くと、ファイルツリー、全文検索、<code>#タグ</code>、<code>[[バックリンク]]</code>、タスク管理が自動で有効になります。</li>
+  </ul>
+
+  <h2>3. 5 つの表示モードをワンクリック切替</h2>
+  <p>画面上部のセグメント切替バー、またはショートカットで 5 つのモードを自在に行き来できます：</p>
+  <table class="kb-table">
+    <thead><tr><th>モード</th><th>ショートカット</th><th>特徴</th></tr></thead>
+    <tbody>
+      <tr><th>ライブ (Live)</th><td><kbd>Ctrl/⌘ + Alt + /</kbd></td><td>デフォルトの WYSIWYG モード。表・KaTeX 数式・Mermaid・画像・コールアウトをその場で美しく描画します。</td></tr>
+      <tr><th>ソース (Source)</th><td><kbd>Ctrl/⌘ + Alt + /</kbd></td><td>シンタックスハイライト付きの純粋な Markdown ソース表示。</td></tr>
+      <tr><th>分割 (Split)</th><td><kbd>Ctrl/⌘ + Shift + P</kbd></td><td>左にソース、右にプレビューを並べてスクロール連動表示。</td></tr>
+      <tr><th>プレビュー (Preview)</th><td><kbd>Ctrl/⌘ + Alt + V</kbd></td><td>読書専用ビュー。全画面スライドショー発表モードにも対応。</td></tr>
+      <tr><th>マインドマップ (Mindmap)</th><td><kbd>Ctrl/⌘ + Alt + Shift + V</kbd></td><td>ノート全体をロスレスで対話的なマインドマップに変換。3 レイアウト・11 テーマ・PNG/SVG 書き出し対応。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>4. 次のステップ</h2>
+  <ul>
+    <li><a href="/ja/docs/feature-map/">機能マップ</a> — 目的別に最適なガイドをすぐに見つける。</li>
+    <li><a href="/ja/docs/plugins-publish/">プラグイン市場と 28+ プラットフォーム一括投稿</a> — プラグインや AI スキルを導入して各ブログ・SNS へ下書き送信。</li>
+    <li><a href="/ja/docs/sync/">同期と暗号化バックアップ</a> — iCloud、WebDAV、OneDrive、Git による 5 プラットフォーム無料同期。</li>
+    <li><a href="/ja/docs/editor/">エディター詳解</a> — スクロールバー 4 スタイル、見出し折りたたみ、Excel 表貼り付け、数式隔離。</li>
+  </ul>
+
+  <Giscus lang={lang} />
+</article>

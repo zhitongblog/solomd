@@ -26,6 +26,7 @@ const { lang = 'en' } = Astro.props;
       <h2>二、写作与编辑器</h2>
       <ul>
         <li><strong>自动换行、行号、高亮当前行、限制编辑器宽度</strong>（居中可读栏宽）。</li>
+        <li><strong>滚动条样式与文档缩略图（v5.8）</strong>：支持在<strong>纤细 / 经典 / 自动隐藏 / 隐藏</strong>四种滚动条样式之间自由切换；编辑器右侧文档缩略图默认关闭（需要时可一键开启并调节 48–140px 宽度）。</li>
         <li><strong>始终显示 Markdown 标记符号</strong>：如果你不喜欢实时编辑下光标移开时隐藏 <code>**</code>、<code>#</code> 等符号，开启此项可让标记常驻显示，行宽绝不跳动。</li>
         <li><strong>粘贴图片保存位置与默认显示宽度</strong>：可选共用 <code>_assets/</code>、每篇笔记独立 <code>.assets/</code> 或兼容 Typora 的 <code>./images/$&#123;filename&#125;/</code> 模板；并支持配置粘贴图片的默认显示宽度（如 60%、80% 或固定像素）及右键快速缩放图片。</li>
         <li><strong>代码块自动换行、代码块行号与语言补全提示</strong>：长代码行可软换行，输入 <code>```</code> 时可开关语言下拉提示。</li>
@@ -34,9 +35,10 @@ const { lang = 'en' } = Astro.props;
         <li><strong>Vim 模式、专注模式（<kbd>F8</kbd>）、打字机模式（<kbd>F9</kbd>）、光标不闪烁</strong>。</li>
       </ul>
 
-      <h2>三、外观与自定义主题</h2>
+      <h2>三、外观、多语言（35 种）与自定义主题</h2>
       <ul>
-        <li><strong>主题</strong>：浅色、深色或<strong>跟随操作系统外观</strong>；内置象牙珀光（Ivory Amber）等多款精选主题。</li>
+        <li><strong>35 种界面语言与 RTL 深度适配</strong>：内置 35 种语言包（按需懒加载，零首屏体积负担），完整支持阿拉伯语、希伯来语、波斯语、乌尔都语等从右到左（RTL）排版。</li>
+        <li><strong>主题</strong>：浅色、5 套深色主题或<strong>跟随操作系统外观</strong>；内置象牙珀光（Ivory Amber）等 17 套精选风格。</li>
         <li><strong>自定义 CSS（带开发者工具调试）</strong>：支持编写 <code>custom.css</code> 完全定制界面与排版，点击「打开开发者工具」（或按 <kbd>F12</kbd>）即可实时审查 DOM 元素样式。自定义主题与 CSS 在导出 HTML 与 PDF 时同样会自动生效。</li>
         <li><strong>字体与独立字号</strong>：正文与代码块可分别指定字体；编辑器字号、界面字号、预览字号各自独立，并支持 <kbd>Ctrl/⌘ + +/−/0</kbd> 全局百分比缩放（带居中胶囊百分比提示）。Android 端还支持直接加载手机本地字体文件（如 <code>/storage/emulated/0/Fonts</code>）。</li>
       </ul>
@@ -52,6 +54,7 @@ const { lang = 'en' } = Astro.props;
         <li><strong>同步</strong>：包含 WebDAV 端到端加密同步、本地个人网盘加密保险库、网盘 OpenAPI 免客户端直连加密同步，以及 GitHub 同步（详见 <a href="/zh/docs/sync/">同步与历史指南</a>）。</li>
         <li><strong>语言与检查</strong>：内置拼写检查、中文标点校对，以及可选的 <strong>LanguageTool 多语言语法与文风检查</strong>（支持公共 API 与自建服务器）。</li>
         <li><strong>AI</strong>：支持 14+ 家 BYOK 云端模型（含 DeepSeek、MiniMax M3.1-Flash、Claude、OpenAI、Gemini 等）与本地 Ollama（详见 <a href="/zh/docs/ai/">AI 功能</a>）。所有 API Key 与网盘 Token 均加密存储在系统钥匙串中。</li>
+        <li><strong>插件市场与多平台发布</strong>：按需安装社区插件、AI Skills 及 28+ 国内外内容平台发布器（详见 <a href="/zh/docs/plugins-publish/">插件市场与 28+ 平台一键发布</a>）。</li>
         <li><strong>PlantUML 图表</strong>：默认关闭。开启后 <code>```plantuml</code> 围栏会通过 PlantUML 服务器渲染，图表源码会发送到该服务器 —— 敏感内容请改为指向自建服务器。</li>
       </ul>
 

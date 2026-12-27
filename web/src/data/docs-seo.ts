@@ -26,8 +26,8 @@ export const DOC_SEO = {
       "description": "Draw sketches with the mouse and insert them as PNG, embed tldraw whiteboards, edit Markmap mind maps visually, and render Mermaid and PlantUML diagrams in SoloMD."
     },
     "getting-started": {
-      "title": "Getting Started with SoloMD — Install, Open a Folder, View Modes, Updates & Encrypted Sync",
-      "description": "Install SoloMD on macOS, Windows, Linux, iOS, or Android, open your first folder, switch between Live, Source, Split, and Preview modes, and keep your notes safe."
+      "title": "Getting Started with SoloMD — Install, Open a Folder, 5 View Modes, Mindmap & Encrypted Sync",
+      "description": "Install SoloMD on macOS, Windows, Linux, iOS, or Android, open your first folder, switch across Live, Source, Split, Preview, and Mindmap modes, and keep your notes safe."
     },
     "icloud": {
       "title": "Sync with iCloud — no setup, just put the folder in it",
@@ -48,6 +48,10 @@ export const DOC_SEO = {
     "mcp": {
       "title": "SoloMD MCP Server — Drive Your Notes from Claude Desktop, Codex, Cursor",
       "description": "SoloMD ships an MCP (Model Context Protocol) sidecar so any MCP-aware AI client can list, search, read, and write your notes."
+    },
+    "plugins-publish": {
+      "title": "Plugins & 28-Platform Publishing in SoloMD — Plugin Marketplace, Unzoo Bridge & AI Skills",
+      "description": "Install on-demand publishing plugins and AI Skills from the SoloMD Plugin Marketplace, batch-publish drafts to 28+ global and Chinese platforms with live login guidance and sanitized diagnostic logs."
     },
     "settings": {
       "title": "SoloMD Settings Reference — Every Option Explained",
@@ -96,8 +100,8 @@ export const DOC_SEO = {
       "description": "在 SoloMD 中用鼠标手绘并插入 PNG、嵌入 tldraw 白板、可视编辑 Markmap 思维导图，以及渲染 Mermaid 与 PlantUML 图表。"
     },
     "getting-started": {
-      "title": "SoloMD 快速上手 — 安装、打开文件夹、视图切换、一键升级与网盘加密同步",
-      "description": "在 macOS、Windows、Linux、iOS 或 Android 上安装 SoloMD，打开你的第一个文件夹，掌握实时/源码/分栏/预览四大模式、标签页切换、一键升级与数据安全机制。"
+      "title": "SoloMD 快速上手 — 安装、打开文件夹、五大视图模式、脑图与加密同步",
+      "description": "在 macOS、Windows、Linux、iOS 或 Android 上安装 SoloMD，打开你的第一个文件夹，掌握实时/源码/分栏/预览/脑图五大模式、标签页切换、一键升级与数据安全机制。"
     },
     "icloud": {
       "title": "用 iCloud 同步笔记 — 不需要配置，把文件夹放进去就行",
@@ -118,6 +122,10 @@ export const DOC_SEO = {
     "mcp": {
       "title": "SoloMD MCP 服务 — 让 Claude Desktop / Codex / Cursor 直接读写你的笔记",
       "description": "SoloMD 自带 MCP（Model Context Protocol）边车进程，任何兼容 MCP 的 AI 客户端都能列出、搜索、读写你的笔记。"
+    },
+    "plugins-publish": {
+      "title": "SoloMD 插件市场与 28+ 平台一键发布 — 微信公众号、掘金、CSDN、X、Reddit 与 AI Skills",
+      "description": "通过 SoloMD 独立插件市场按需安装插件与 AI Skills，一键将 Markdown 笔记分发草稿至 28+ 国内外博客与社媒平台，支持未登录实时引导与自动脱敏诊断日志。"
     },
     "settings": {
       "title": "SoloMD 设置参考 — 每个选项都讲清楚",

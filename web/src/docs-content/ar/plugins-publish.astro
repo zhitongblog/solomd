@@ -1,0 +1,61 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ar' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>سوق الإضافات والنشر لـ 28+ منصة</h1>
+  <p class="lead">
+    وسّع قدرات SoloMD حسب حاجتك فقط: ثبّت إضافات النشر ومهارات AI وأرسل مسودات منسّقة من ملاحظة Markdown واحدة إلى أكثر من 28 منصة عالمية وصينية مع إرشاد تسجيل دخول حيّ وسجلات تشخيص منزوعة البيانات الحساسة.
+  </p>
+
+  <h2>1. تصفّح وتثبيت الإضافات ومهارات AI</h2>
+  <ol>
+    <li>افتح <strong>الإعدادات → الإضافات</strong> داخل التطبيق أو تصفّح الدليل الإلكتروني على <a href="/plugins/">solomd.app/plugins</a>.</li>
+    <li>تُحمّل الإضافات عند الطلب فقط — الإضافات غير المثبّتة لا تضيف أي استهلاك للذاكرة أو وقت الإقلاع (~14 ميجابايت).</li>
+    <li>يتضمن السوق أيضًا <strong>مهارات AI Agent Skills</strong> لإعادة الصياغة والترجمة والتدقيق والنشر.</li>
+  </ol>
+
+  <h2>2. نشر المسودات دفعة واحدة إلى 28+ منصة (جسر Unzoo)</h2>
+  <p>
+    انقر على زر <strong>النشر</strong> في الشريط العلوي لاختيار منصة واحدة أو أكثر، حيث يتولّى SoloMD حقن العنوان والمحتوى المنسّق والصور تلقائيًا داخل محرر المسودات لكل منصة:
+  </p>
+  <table class="kb-table">
+    <thead>
+      <tr><th>الفئة</th><th>المنصات المدعومة</th><th>آلية العمل</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>المدونات والشبكات العالمية</th>
+        <td>X (Twitter)، Reddit، Hacker News، LinkedIn، Substack، Medium، Dev.to، Hashnode، Ghost، WordPress، Tumblr</td>
+        <td>تنسيق متوافق مع كل محرر أو واجهة API مع دعم الإرسال المتوازي لعدة منصات</td>
+      </tr>
+      <tr>
+        <th>المنصات الصينية</th>
+        <td>WeChat Official Account، Zhihu، Juejin، CSDN، Cnblogs، Xiaohongshu، Bilibili</td>
+        <td>تحويل HTML غني ورفع تلقائي للصور المحلية داخل المسودة</td>
+      </tr>
+      <tr>
+        <th>المواقع الساكنة وGit</th>
+        <td>Hugo، Hexo، Astro، VitePress، GitHub Pages</td>
+        <td>كتابة مباشرة في مجلد المستودع مع لقطات Git المدمجة</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>3. إرشاد تسجيل الدخول الحيّ وسجلات التشخيص الآمنة (v5.8.0)</h2>
+  <ul>
+    <li><strong>لافتة تسجيل دخول فورية وحماية OAuth</strong>: إذا أعادت المنصة التوجيه إلى صفحة تسجيل الدخول أو رمز QR، يعرض SoloMD لافتة إرشادية واضحة وينتظر بأمان حتى تُكمل الدخول ثم يواصل النشر تلقائيًا دون مقاطعة.</li>
+    <li><strong>سجلات تشخيص منزوعة الأسرار تلقائيًا</strong>: عند حدوث خطأ بسبب تغيّر واجهة أي منصة، يمكنك نسخ سجل التشخيص من نافذة النشر — تُحجب تلقائيًا ملفات Cookie ورموز Token ومفاتيح API قبل النسخ لضمان خصوصيتك.</li>
+  </ul>
+
+  <h2>4. شارك في تطوير الإضافات</h2>
+  <p>
+    تستطيع المساهمة بإضافة منصة جديدة أو مهارة AI عبر فتح Pull Request في <a href="https://github.com/zhitongblog/solomd-plugins" target="_blank" rel="noopener">zhitongblog/solomd-plugins</a>، ليُدرج اسمك في السوق وفي <a href="/thanks/">جدار الشكر المجتمعي</a>.
+  </p>
+
+  <Giscus lang={lang} />
+</article>

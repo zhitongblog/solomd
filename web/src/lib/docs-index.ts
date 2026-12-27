@@ -313,11 +313,15 @@ export function buildDocsSearchIndex(lang: Lang): DocsSearchIndex {
   if (cached) return cached;
 
   const msg = getDocsLocale(lang);
-  const contentLang: 'en' | 'zh' = lang === 'zh' ? 'zh' : 'en';
-  const contentDir = path.join(findContentDir(), contentLang);
+  const baseDir = findContentDir();
+  const contentLang: 'en' | 'zh' = lang === 'zh' || lang === 'zh-tw' ? 'zh' : 'en';
+  const fallbackDir = path.join(baseDir, contentLang);
 
   const docs: SearchDocEntry[] = DOC_DEFS.map((def) => {
-    const file = path.join(contentDir, `${def.slug}.astro`);
+    const nativeCandidate = path.join(baseDir, lang, `${def.slug}.astro`);
+    const file = existsSync(nativeCandidate)
+      ? nativeCandidate
+      : path.join(fallbackDir, `${def.slug}.astro`);
     const source = readFileSync(file, 'utf8');
     const meta = msg.docs[def.slug];
     const extracted = extractContent(source, def.slug, contentLang);

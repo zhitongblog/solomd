@@ -131,7 +131,7 @@ const homeConfig = JSON.stringify({
                   )}
                 </span>
                 <p>{msg.docs[d.slug].lead}</p>
-                <span class="docs-guide-cta">{ui.readGuide} →</span>
+                <span class="docs-guide-cta">{ui.readGuide} {lang === 'ar' || lang === 'he' || lang === 'fa' || lang === 'ur' ? '←' : '→'}</span>
               </a>
             ))}
           </div>

@@ -1,0 +1,76 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ja' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>機能マップ：どのガイドを見るべき？</h1>
+  <p class="lead">
+    SoloMD は多機能ですが、一度にすべて覚える必要はありません。やりたいことから該当するガイドへ直接ジャンプしましょう。
+  </p>
+
+  <h2>目的から探す</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>やりたいこと</th>
+        <th>SoloMD での機能</th>
+        <th>読むべきガイド</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>インストールして最初のノートを書く</th>
+        <td>インストーラー、ワークスペース、5 つの表示モード</td>
+        <td><a href="/ja/docs/getting-started/">はじめに</a></td>
+      </tr>
+      <tr>
+        <th>エディターの便利な書き方・外観設定を知る</th>
+        <td>ライブ WYSIWYG、スクロールバー 4 スタイル、折りたたみ、表・数式</td>
+        <td><a href="/ja/docs/editor/">エディター</a></td>
+      </tr>
+      <tr>
+        <th>ノート全体をマインドマップやホワイトボードで整理する</th>
+        <td>ノート全体マインドマップ、tldraw / Excalidraw、Mermaid / PlantUML</td>
+        <td><a href="/ja/docs/drawing-diagrams/">作図・ホワイトボード・マインドマップ</a></td>
+      </tr>
+      <tr>
+        <th>28 以上のブログ・SNS へ下書きを一括送信する</th>
+        <td>プラグイン市場、AI スキル、Unzoo 一括投稿、診断ログ自動マスキング</td>
+        <td><a href="/ja/docs/plugins-publish/">プラグイン市場と 28+ プラットフォーム投稿</a></td>
+      </tr>
+      <tr>
+        <th>PC・Mac・iPhone・iPad・Android 間で無料同期する</th>
+        <td>iCloud Drive、WebDAV 暗号化同期、フォルダー別 Git 同期</td>
+        <td><a href="/ja/docs/sync/">同期と履歴</a> / <a href="/ja/docs/icloud/">iCloud 同期</a></td>
+      </tr>
+      <tr>
+        <th>PDF・Word (.docx)・HTML・MDZip に書き出す</th>
+        <td>Pandoc 不要の 9 形式書き出し、Word 形式コピー</td>
+        <td><a href="/ja/docs/export/">書き出しとコピー</a></td>
+      </tr>
+      <tr>
+        <th>ローカル AI や MCP でノートを強化する</th>
+        <td>Ollama 自動検出、20+ BYOK プロバイダー、16 ツール MCP サーバー</td>
+        <td><a href="/ja/docs/ai/">AI 機能</a> / <a href="/ja/docs/mcp/">MCP サーバー</a></td>
+      </tr>
+      <tr>
+        <th>35 言語・テーマ・ショートカットをカスタマイズする</th>
+        <td>Typora / Word プリセット、カスタム CSS、35 言語 UI</td>
+        <td><a href="/ja/docs/settings/">設定リファレンス</a> / <a href="/ja/docs/shortcuts/">ショートカット</a></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>おすすめの 3 ステップ</h2>
+  <ol>
+    <li><strong><a href="/ja/docs/getting-started/">はじめに</a></strong> でフォルダーを開き、ライブ・分割・マインドマップの 5 モードを切り替えてみる。</li>
+    <li><strong><a href="/ja/docs/sync/">同期ガイド</a></strong> または <strong><a href="/ja/docs/icloud/">iCloud ガイド</a></strong> で手持ちの端末と同期する。</li>
+    <li>必要に応じて <strong><a href="/ja/docs/plugins-publish/">プラグイン市場</a></strong> や <strong><a href="/ja/docs/ai/">ローカル AI / MCP</a></strong> を有効化する。</li>
+  </ol>
+
+  <Giscus lang={lang} />
+</article>

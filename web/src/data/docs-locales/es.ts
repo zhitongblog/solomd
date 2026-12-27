@@ -69,6 +69,7 @@ const es: DocsLocaleMessages = {
   },
   tasks: {
     featureMap: 'Demasiadas funciones: ¿cuál uso?',
+    publish: "Publicar borradores en 28+ plataformas o instalar complementos",
     sync: 'Sincronizar mis notas con el móvil y otros ordenadores',
     export: 'Exportar a PDF, Word (.docx) o HTML',
     draw: 'Dibujar formas, pizarras o mapas mentales',
@@ -141,6 +142,11 @@ const es: DocsLocaleMessages = {
     'snippets-scripts': {
       title: 'Fragmentos y fragmentos de script',
       lead: 'Inserta fragmentos de texto reutilizables con variables o ejecuta scripts JavaScript con API de editor, diálogos, progreso y ventanas personalizadas.',
+    },
+    'plugins-publish': {
+      title: "Plugins y publicación en 28+ plataformas",
+      lead: "Instala plugins y AI Skills bajo demanda y envía borradores a 28+ plataformas (X, Reddit, Substack, Medium, Dev.to, Ghost) con guía de inicio de sesión y registros anonimizados.",
+      keywords: "plugins tienda skills publicar publish unzoo x reddit substack medium",
     },
     'drawing-diagrams': {
       title: 'Dibujo, pizarras y mapas mentales',

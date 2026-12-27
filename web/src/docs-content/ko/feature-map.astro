@@ -1,0 +1,76 @@
+---
+import Giscus from '../../components/Giscus.astro';
+import type { Lang } from '../../i18n/translations';
+
+interface Props { lang?: Lang }
+const { lang = 'ko' } = Astro.props;
+---
+
+<article class="container docs-article">
+  <h1>기능 지도: 어떤 가이드를 봐야 할까요?</h1>
+  <p class="lead">
+    SoloMD에는 다양한 기능이 있지만 한 번에 모두 익힐 필요는 없습니다. 지금 하려는 작업에서 바로 알맞은 가이드로 이동하세요.
+  </p>
+
+  <h2>목표별 바로가기</h2>
+  <table class="kb-table">
+    <thead>
+      <tr>
+        <th>하려는 작업</th>
+        <th>SoloMD 기능 위치</th>
+        <th>추천 가이드</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <th>설치하고 첫 노트 작성하기</th>
+        <td>설치 파일, 워크스페이스, 5가지 보기 모드</td>
+        <td><a href="/ko/docs/getting-started/">빠른 시작</a></td>
+      </tr>
+      <tr>
+        <th>에디터 기능과 화면 스타일 익히기</th>
+        <td>실시간 WYSIWYG, 4가지 스크롤바 스타일, 접기, 표·수식</td>
+        <td><a href="/ko/docs/editor/">에디터</a></td>
+      </tr>
+      <tr>
+        <th>문서를 마인드맵이나 화이트보드로 시각화하기</th>
+        <td>전체 문서 마인드맵, tldraw / Excalidraw, Mermaid / PlantUML</td>
+        <td><a href="/ko/docs/drawing-diagrams/">그리기·화이트보드·마인드맵</a></td>
+      </tr>
+      <tr>
+        <th>28+ 블로그·SNS로 초안 한 번에 발행하기</th>
+        <td>플러그인 마켓, AI 스킬, Unzoo 일괄 발행, 민감정보 마스킹 로그</td>
+        <td><a href="/ko/docs/plugins-publish/">플러그인 마켓과 28+ 플랫폼 발행</a></td>
+      </tr>
+      <tr>
+        <th>Mac·Windows·Linux·iOS·Android 무료 동기화</th>
+        <td>iCloud Drive, WebDAV E2EE 동기화, 폴더별 Git 동기화</td>
+        <td><a href="/ko/docs/sync/">동기화 및 기록</a> / <a href="/ko/docs/icloud/">iCloud 동기화</a></td>
+      </tr>
+      <tr>
+        <th>PDF·Word (.docx)·HTML·MDZip으로 내보내기</th>
+        <td>Pandoc 없는 9가지 포맷 내보내기, Word 형식 복사</td>
+        <td><a href="/ko/docs/export/">내보내기 및 복사</a></td>
+      </tr>
+      <tr>
+        <th>로컬 AI 및 MCP 서버 연동하기</th>
+        <td>Ollama 자동 탐지, 20+ BYOK 모델, 16개 도구 MCP 서버</td>
+        <td><a href="/ko/docs/ai/">AI 기능</a> / <a href="/ko/docs/mcp/">MCP 서버</a></td>
+      </tr>
+      <tr>
+        <th>35개 언어·테마·단축키 맞춤 설정하기</th>
+        <td>Typora / Word 단축키 프리셋, 사용자 CSS, 35개 언어 UI</td>
+        <td><a href="/ko/docs/settings/">설정 참조</a> / <a href="/ko/docs/shortcuts/">키보드 단축키</a></td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>처음 사용자를 위한 3단계</h2>
+  <ol>
+    <li><strong><a href="/ko/docs/getting-started/">빠른 시작</a></strong>에서 폴더를 열고 실시간·분할·마인드맵 모드를 전환해 보세요.</li>
+    <li><strong><a href="/ko/docs/sync/">동기화 가이드</a></strong> 또는 <strong><a href="/ko/docs/icloud/">iCloud 가이드</a></strong>로 모바일 기기와 연결하세요.</li>
+    <li>필요할 때 <strong><a href="/ko/docs/plugins-publish/">플러그인 마켓</a></strong>과 <strong><a href="/ko/docs/ai/">로컬 AI / MCP</a></strong>를 켜면 됩니다.</li>
+  </ol>
+
+  <Giscus lang={lang} />
+</article>
