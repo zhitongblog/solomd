@@ -69,7 +69,7 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
    ```
 
 5. **Publish (Undraft) the GitHub Release, Bump Package Managers & Verify Download Links**:
-   - Update the release notes and set `--draft=false --latest`:
+   - Update the release notes (always include a brief closing gratitude line thanking community contributors & anonymous WeChat/Alipay/App Store/Google Play supporters!) and set `--draft=false --latest`:
      ```bash
      gh release edit vX.Y.Z --draft=false --latest --title "SoloMD vX.Y.Z" --notes-file <notes.md>
      ```

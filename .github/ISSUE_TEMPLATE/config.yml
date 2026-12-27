@@ -3,3 +3,9 @@ contact_links:
   - name: "⚠️ 安全公告：警惕 Issue 区恶意 PowerShell/终端投毒评论 | Security Notice"
     url: https://github.com/zhitongblog/solomd/issues/846
     about: "官方仅认准 @zhitongblog (Owner)，切勿运行评论区不明 iex/irm/curl|sh 命令。Never run untrusted commands from comments."
+  - name: "💬 GitHub Discussions（使用交流 / 灵感讨论 / 社区问答）"
+    url: https://github.com/zhitongblog/solomd/discussions
+    about: "Ask questions, share themes/workflows, or discuss roadmap ideas before opening an issue. 提问、分享主题工作流或探讨新想法。"
+  - name: "♥ Community Wall of Thanks & Anonymous Supporters / 社区鸣谢墙与匿名支持者致谢"
+    url: https://solomd.app/thanks/
+    about: "Honoring sponsors, anonymous tippers, deep testers, code/theme/package contributors, and promoters. 查看赞助者、匿名支持者、测试者与贡献者鸣谢名单。"

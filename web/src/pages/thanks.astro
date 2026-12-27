@@ -16,19 +16,28 @@ const lang = 'en' as const;
 interface Donor {
   name: string;
   date: string;
-  platform: 'wechat' | 'alipay' | 'paypal' | 'github' | 'other';
+  platform: 'wechat' | 'alipay' | 'inapp' | 'paypal' | 'github' | 'other';
   amount?: string;
   message?: string;
 }
 
 // Newest first.
 const donors: Donor[] = [...(thanksData.donors as Donor[])].sort(
-  (a, b) => (a.date < b.date ? 1 : -1),
+  (a, b) => b.date.localeCompare(a.date),
 );
+
+const anon = (thanksData as {
+  anonymousGratitude?: { noteEn?: string; channelsEn?: string[] };
+}).anonymousGratitude;
+const sponsorCheckinUrl =
+  'https://github.com/zhitongblog/solomd/issues/new?template=sponsor-thanks.yml';
+const sponsorMailUrl =
+  'mailto:slushy@139.com?subject=SoloMD%20Thank-You%20Wall%20Check-In&body=Display%20name%20(or%20Anonymous)%3A%0AChannel%20(WeChat%2FAlipay%2FApp%20Store%2FGoogle%20Play%2FPayPal)%3A%0AOptional%20message%3A';
 
 const platformLabel: Record<Donor['platform'], string> = {
   wechat: 'WeChat Pay',
   alipay: 'Alipay',
+  inapp: '✨ In-App Supporter',
   paypal: 'PayPal',
   github: 'GitHub Sponsors',
   other: 'Other',
@@ -89,12 +98,35 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
           </p>
         </div>
 
-        <div class="incomplete-notice">
-          <strong>📌 Note on Incomplete Sponsor & Tip Records:</strong>
-          <p>
-            The list below only includes supporters who explicitly left a display name or opted in — <strong>many more people have supported SoloMD anonymously</strong>. WeChat Pay and Alipay QR tips mask full names and provide no reply channel, and Mac App Store / iOS App Store / Google Play in-app tip jar purchases (✨ Supporter Badge) are processed completely anonymously by Apple and Google without sharing any user identity with the developer. Thank you equally to every named and anonymous supporter! If you've tipped or unlocked the Supporter Badge and would like your name and message added here, please open a <a href="https://github.com/zhitongblog/solomd/issues" target="_blank" rel="noopener">GitHub issue</a>, <a href="https://gitee.com/zhitong45/solomd/issues" target="_blank" rel="noopener">Gitee issue</a>, or email <a href="mailto:slushy@139.com">slushy@139.com</a> anytime.
-          </p>
-        </div>
+        {anon && (
+          <div class="anon-honor-card" id="anonymous-supporters">
+            <div class="anon-honor-card__head">
+              <span class="anon-honor-card__badge">🕯️ Special Tribute · Anonymous Supporters</span>
+              <h3>To Every Silent Supporter Who Never Left a Name</h3>
+            </div>
+            {anon.noteEn && <p class="anon-honor-card__body">{anon.noteEn}</p>}
+            {Array.isArray(anon.channelsEn) && anon.channelsEn.length > 0 && (
+              <div class="anon-honor-card__channels">
+                {anon.channelsEn.map((ch: string) => (
+                  <span class="anon-channel-pill">{ch}</span>
+                ))}
+              </div>
+            )}
+            <div class="anon-honor-card__actions">
+              <a
+                href={sponsorCheckinUrl}
+                target="_blank"
+                rel="noopener"
+                class="anon-cta anon-cta--primary"
+              >
+                ✨ Tipped anonymously? Optional 10-sec check-in →
+              </a>
+              <a href={sponsorMailUrl} class="anon-cta anon-cta--ghost">
+                📧 No GitHub? Send a quick email
+              </a>
+            </div>
+          </div>
+        )}
 
         {sponsors.length > 0 && (
           <div class="sponsor-badges">
@@ -133,7 +165,7 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
                 </div>
                 <div class="donor__meta">
                   <time>{d.date}</time>
-                  <span class="donor__platform">· {platformLabel[d.platform]}</span>
+                  <span class="donor__platform">· {platformLabel[d.platform] ?? platformLabel.other}</span>
                 </div>
                 {d.message ? <p class="donor__message">“{d.message}”</p> : null}
               </li>
@@ -297,7 +329,7 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
         </p>
         <ul class="support-ways">
           <li>
-            <strong>☕ Sponsor or Tip</strong>: PayPal, WeChat Pay, Alipay, and the in-app "✨ Supporter Badge" are available in the <a href="/#sponsor">sponsor section on the home page</a>. After tipping, open a <a href="https://github.com/zhitongblog/solomd/issues" target="_blank" rel="noopener">GitHub issue</a> titled "Thanks list" with your preferred display name + optional message.
+            <strong>☕ Sponsor or Tip</strong>: PayPal, WeChat Pay, Alipay, and the in-app "✨ Supporter Badge" are available in the <a href="/#sponsor">sponsor section on the home page</a>. After tipping, use our <a href={sponsorCheckinUrl} target="_blank" rel="noopener">10-second Thanks Wall check-in form</a> or email <a href={sponsorMailUrl}>slushy@139.com</a> with your preferred display name (or "Anonymous") + optional message.
           </li>
           <li>
             <strong>💻 Contribute Code or Themes</strong>: Submit a pull request or custom CSS theme on GitHub — merged contributors are added here automatically.
@@ -414,21 +446,93 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
     gap: 12px;
     margin-bottom: 20px;
   }
-  .incomplete-notice {
-    margin: 0 0 18px;
-    padding: 14px 18px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--accent, #ff9f40) 6%, var(--bg-elev, #fafaf7));
-    border: 1px dashed color-mix(in srgb, var(--accent, #ff9f40) 45%, var(--border, #e6e4dd));
-    font-size: 0.9rem;
-    line-height: 1.65;
-    color: var(--text-muted, #555);
+  .anon-honor-card {
+    margin: 0 0 22px;
+    padding: 20px 22px;
+    border-radius: 14px;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent, #ff9f40) 9%, var(--bg-elev, #fafaf7)),
+      var(--bg-elev, #fafaf7)
+    );
+    border: 1px solid color-mix(in srgb, var(--accent, #ff9f40) 40%, var(--border, #e6e4dd));
   }
-  .incomplete-notice strong {
+  .anon-honor-card__head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .anon-honor-card__head h3 {
+    margin: 0;
+    font-size: 1.05rem;
     color: var(--text);
   }
-  .incomplete-notice p {
-    margin: 6px 0 0;
+  .anon-honor-card__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent, #ff9f40) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent, #ff9f40) 38%, transparent);
+  }
+  .anon-honor-card__body {
+    margin: 0 0 14px;
+    font-size: 0.92rem;
+    line-height: 1.72;
+    color: var(--text-muted, #555);
+  }
+  .anon-honor-card__channels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .anon-channel-pill {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--bg, #fff);
+    border: 1px solid var(--border, #e6e4dd);
+    color: var(--text-muted, #555);
+  }
+  .anon-honor-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .anon-cta {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s;
+  }
+  .anon-cta--primary {
+    background: var(--accent, #ff9f40);
+    color: #1a1a1a;
+  }
+  .anon-cta--primary:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+  .anon-cta--ghost {
+    background: var(--bg, #fff);
+    color: var(--text);
+    border: 1px solid var(--border, #e6e4dd);
+  }
+  .anon-cta--ghost:hover {
+    border-color: var(--accent, #ff9f40);
+    color: var(--accent, #ff9f40);
   }
   .sponsor-highlight {
     display: flex;

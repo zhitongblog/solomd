@@ -8,6 +8,7 @@ import { sponsors as sponsorList, promoters, featuredPromoters, testers, contrib
 const sponsors: string[] = sponsorList.map((x) => x.name);
 const promoteHref = lang === 'zh' || lang === 'zh-tw' ? '/zh/promote' : '/promote';
 const thanksHref = lang === 'zh' || lang === 'zh-tw' ? '/zh/thanks/' : '/thanks/';
+const sponsorCheckinUrl = 'https://github.com/zhitongblog/solomd/issues/new?template=sponsor-thanks.yml';
 
 // TODO: replace with real GitHub Sponsors URL once approved
 const githubSponsorUrl = 'https://github.com/sponsors/zhitongblog';
@@ -273,6 +274,25 @@ const inApp = IN_APP_COPY[lang] || (lang === 'zh-tw' ? IN_APP_COPY.zh : IN_APP_C
           <img src={wechatQr} alt={`${tr.sponsor.wechatTitle} ${tr.sponsor.scanQr}`} loading="lazy" width="294" height="400" />
         </div>
       </article>
+    </div>
+
+    <div class="silent-thanks-bar">
+      <span class="silent-thanks-bar__icon" aria-hidden="true">🕯️</span>
+      <p class="silent-thanks-bar__text">
+        {lang === 'zh' || lang === 'zh-tw' ? (
+          <>
+            <strong>致默默支持的匿名朋友：</strong>微信/支付宝扫码与应用内打赏默认匿名，无法逐一私信回复——我们会在每个版本的更新说明与<a href={thanksHref}>鸣谢墙</a>上公开致谢。如果你想留个昵称或寄语，随时
+            <a href={sponsorCheckinUrl} target="_blank" rel="noopener">10 秒登记上墙 →</a>
+            或 <a href="mailto:slushy@139.com?subject=SoloMD%20%E9%B8%A3%E8%B0%A2%E5%A2%99%E7%95%99%E5%90%8D">邮件私信</a>。
+          </>
+        ) : (
+          <>
+            <strong>To every anonymous supporter:</strong> WeChat, Alipay, and App Store / Google Play tips are anonymous by default — we honor every silent supporter in every release note and on our <a href={thanksHref}>Thank-You Wall</a>. Want your name or a message listed?{' '}
+            <a href={sponsorCheckinUrl} target="_blank" rel="noopener">Optional 10-sec check-in →</a>{' '}
+            or <a href="mailto:slushy@139.com?subject=SoloMD%20Thank-You%20Wall%20Check-In">email us</a>.
+          </>
+        )}
+      </p>
     </div>
 
     {sponsors.length > 0 && (
@@ -603,6 +623,41 @@ const inApp = IN_APP_COPY[lang] || (lang === 'zh-tw' ? IN_APP_COPY.zh : IN_APP_C
     max-width: 200px;
     height: auto;
     border-radius: 4px;
+  }
+
+  .silent-thanks-bar {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    text-align: start;
+    max-width: 820px;
+    margin: 0 auto 24px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev));
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  }
+  .silent-thanks-bar__icon {
+    font-size: 20px;
+    line-height: 1.3;
+    flex-shrink: 0;
+  }
+  .silent-thanks-bar__text {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: var(--text-muted);
+  }
+  .silent-thanks-bar__text strong {
+    color: var(--text);
+  }
+  .silent-thanks-bar__text a {
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .silent-thanks-bar__text a:hover {
+    text-decoration: underline;
   }
 
   .sponsor__thanks { margin: 8px auto 28px; max-width: 760px; }

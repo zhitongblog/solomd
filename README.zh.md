@@ -283,7 +283,7 @@ SoloMD 由一位人类维护者主导产品方向、架构设计与发版把关�
 
 感谢这些朋友对 SoloMD 的赞助：**tyysoft(太阳雨)** · **m*p** · ***和**
 
-*（注：此处仅展示主动登记署名的部分赞助者——微信/支付宝扫码打赏及 App Store / Google Play 应用内支持者徽章默认匿名。若您曾打赏支持并希望留名，欢迎随时通过 Issue 告知，完整名单见 [solomd.app/zh/thanks](https://solomd.app/zh/thanks)。）*
+*（注：此处仅展示主动登记署名的部分赞助者——微信/支付宝扫码打赏及 App Store / Google Play 应用内「✨ 支持者」徽章默认完全匿名，真心感谢每一位默默支持的匿名朋友！若你曾匿名打赏并希望留名或写句寄语，可随时通过 [10 秒鸣谢墙登记表](https://github.com/zhitongblog/solomd/issues/new?template=sponsor-thanks.yml) 告知，完整名单见 [solomd.app/zh/thanks](https://solomd.app/zh/thanks)。）*
 <!-- sponsors:end -->
 
 > **✨ 100% 永久免费与「支持者」徽章：** SoloMD 所有核心功能 100% 永久免费、无广告、无订阅墙。如果你想支持独立开源开发，除了通过 [GitHub Sponsors](https://github.com/sponsors/zhitongblog) 或 [官网支付宝 / 微信 / PayPal](https://solomd.app/zh/#sponsor) 赞助外，在 **Mac App Store、iOS App Store 与 Google Play** 版本中还可通过「设置 / 关于 → 支持 SoloMD」选择三档一次性自愿打赏（`☕ 请喝杯咖啡 ¥8/$0.99` · `🍜 请吃顿工作餐 ¥28/$2.99` · `🚀 强力支持 ¥68/$9.99`），并在应用内永久点亮专属 **「✨ 支持者」** 徽章。

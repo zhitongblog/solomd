@@ -225,6 +225,9 @@ async function visit(url: string) {
       <div v-if="sponsors.length" class="about__sponsors">
         <div class="about__sponsors-title">Thanks to our sponsors / 感谢赞助者</div>
         <div class="about__sponsors-names">{{ sponsors.join(' · ') }}</div>
+        <div class="about__sponsors-anon">
+          + 所有默默支持的匿名朋友 · + all anonymous supporters
+        </div>
       </div>
       <div v-if="testers.length" class="about__sponsors">
         <div class="about__sponsors-title">Thanks to our testers / 感谢测试者</div>
@@ -391,6 +394,11 @@ async function visit(url: string) {
 }
 .about__sponsors-names {
   color: var(--text-2);
+}
+.about__sponsors-anon {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-3);
 }
 .about__footer {
   font-size: 11px;

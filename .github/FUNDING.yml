@@ -1,0 +1,5 @@
+# GitHub Sponsor button configuration for zhitongblog/solomd
+github: [zhitongblog]
+custom:
+  - "https://solomd.app/#sponsor"
+  - "https://paypal.me/solomdapp"

@@ -1,0 +1,66 @@
+name: "❤️ Sponsor & Tip Thank-You Wall / 赞助与打赏留名登记"
+description: "Supported SoloMD via WeChat, Alipay, App Store / Google Play badge, PayPal, or GitHub? Optionally add your nickname & message to the Thank-You Wall. 通过微信/支付宝、应用内徽章或 PayPal 赞助了 SoloMD？欢迎留名或留下匿名寄语。"
+title: "❤️ Thanks Wall: "
+labels: ["sponsor-thanks"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **⚠️ 安全提醒 / Security Warning**：官方回复仅认准 **`@zhitongblog`**（`Owner` 标识），绝不会要求您在 PowerShell/终端运行任何外部脚本，谨防评论区恶意投毒。详情见 [#846](https://github.com/zhitongblog/solomd/issues/846)。
+
+        **Thank you so much for supporting SoloMD! / 非常感谢你支持 SoloMD 独立开发！**
+        WeChat Pay, Alipay, and Apple/Google in-app tip purchases (`✨ Supporter` badge) are anonymous by default — we cannot see who you are unless you leave a note here (or email `slushy@139.com`).
+        微信/支付宝扫码打赏以及 App Store / Google Play 应用内「✨ 支持者」徽章默认完全匿名。如果你想在官网 [鸣谢墙](https://solomd.app/zh/thanks)、应用「关于」窗口和 README 贡献者表格留名，填写下方表单即可；**如希望保持匿名，展示名直接填「匿名」即可**。
+  - type: input
+    id: name
+    attributes:
+      label: "Display name / 想展示的昵称"
+      description: "Nickname, real name, or '匿名' / 'Anonymous' if you prefer to stay anonymous. 昵称、网名或填「匿名」均可。"
+      placeholder: "e.g. 小明 / Alex / 匿名"
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: "Support channel / 支持渠道"
+      options:
+        - "WeChat Pay / 微信赞赏"
+        - "Alipay / 支付宝"
+        - "App Store / Google Play In-App Badge / 应用内支持者徽章"
+        - "PayPal"
+        - "GitHub Sponsors"
+        - "Other / 其他"
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: "Approximate date (optional) / 大致日期（选填）"
+      placeholder: "YYYY-MM-DD (e.g. 2026-12-27)"
+  - type: input
+    id: github
+    attributes:
+      label: "GitHub username (optional) / GitHub 用户名（选填）"
+      description: "For your avatar in the README All Contributors table. 用于 README 贡献者墙展示头像。"
+      placeholder: "username (without @)"
+  - type: input
+    id: url
+    attributes:
+      label: "Homepage or blog link (optional) / 个人主页或博客链接（选填）"
+      placeholder: "https://..."
+  - type: textarea
+    id: message
+    attributes:
+      label: "Message or dedication (optional) / 寄语或留言（选填）"
+      description: "A short note, feature wish, or encouragement — shown on solomd.app/thanks if provided. 一句鼓励或功能愿望，将在鸣谢墙展示（不填则留空）。"
+      placeholder: "加油！希望 SoloMD 越来越好 ☕"
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: "Display preferences / 展示偏好"
+      options:
+        - label: "I agree to display the nickname (or '匿名') and optional message on solomd.app/thanks, the in-app About dialog, and README.md. 同意将上述昵称（或「匿名」）与寄语展示在官网鸣谢墙、应用「关于」页和 README。"
+          required: true
+        - label: "Also ok to show the approximate tip amount if I mention it (unchecked by default — amounts are never published without explicit consent). 可公开展示金额（默认不勾选，未经同意绝不公开金额）。"
+          required: false

@@ -16,18 +16,27 @@ const lang = 'zh' as const;
 interface Donor {
   name: string;
   date: string;
-  platform: 'wechat' | 'alipay' | 'paypal' | 'github' | 'other';
+  platform: 'wechat' | 'alipay' | 'inapp' | 'paypal' | 'github' | 'other';
   amount?: string;
   message?: string;
 }
 
 const donors: Donor[] = [...(thanksData.donors as Donor[])].sort(
-  (a, b) => (a.date < b.date ? 1 : -1),
+  (a, b) => b.date.localeCompare(a.date),
 );
+
+const anon = (thanksData as {
+  anonymousGratitude?: { noteZh?: string; channelsZh?: string[] };
+}).anonymousGratitude;
+const sponsorCheckinUrl =
+  'https://github.com/zhitongblog/solomd/issues/new?template=sponsor-thanks.yml';
+const sponsorMailUrl =
+  'mailto:slushy@139.com?subject=SoloMD%20%E9%B8%A3%E8%B0%A2%E5%A2%99%E7%95%99%E5%90%8D&body=%E6%83%B3%E5%B1%95%E7%A4%BA%E7%9A%84%E6%98%B5%E7%A7%B0%EF%BC%88%E6%88%96%E5%A1%AB%E3%80%8C%E5%8C%BF%E5%90%8D%E3%80%8D%EF%BC%89%EF%BC%9A%0A%E6%94%AF%E6%8C%81%E6%B8%A0%E9%81%93%EF%BC%88%E5%BE%AE%E4%BF%A1%2F%E6%94%AF%E4%BB%98%E5%AE%9D%2F%E5%BA%94%E7%94%A8%E5%86%85%E5%BE%BD%E7%AB%A0%2FPayPal%EF%BC%89%EF%BC%9A%0A%E5%AF%84%E8%AF%AD%EF%BC%88%E9%80%89%E5%A1%AB%EF%BC%89%EF%BC%9A';
 
 const platformLabel: Record<Donor['platform'], string> = {
   wechat: '微信',
   alipay: '支付宝',
+  inapp: '✨ 应用内支持者',
   paypal: 'PayPal',
   github: 'GitHub Sponsors',
   other: '其他',
@@ -88,12 +97,35 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
           </p>
         </div>
 
-        <div class="incomplete-notice">
-          <strong>📌 关于赞助与打赏名单不完整的说明：</strong>
-          <p>
-            下方仅展示了主动留言或授权公开署名的部分朋友，<strong>实际支持者远不止于此</strong>：微信与支付宝扫码赞赏默认隐去全名且无回联渠道，Mac App Store / iOS App Store / Google Play 应用内打赏（✨ 支持者徽章）亦由平台完全匿名处理，开发者无法获知支持者的具体身份。感谢每一位具名与默默匿名支持的朋友！如果你曾打赏或点亮支持者徽章并希望在此留名，欢迎随时通过 <a href="https://github.com/zhitongblog/solomd/issues" target="_blank" rel="noopener">GitHub Issues</a>、<a href="https://gitee.com/zhitong45/solomd/issues" target="_blank" rel="noopener">Gitee Issues</a> 或邮件（<a href="mailto:slushy@139.com">slushy@139.com</a>）告知你想显示的昵称与寄语。
-          </p>
-        </div>
+        {anon && (
+          <div class="anon-honor-card" id="anonymous-supporters">
+            <div class="anon-honor-card__head">
+              <span class="anon-honor-card__badge">🕯️ 特别致敬 · 匿名支持者</span>
+              <h3>致每一位没有留下名字的默默同行者</h3>
+            </div>
+            {anon.noteZh && <p class="anon-honor-card__body">{anon.noteZh}</p>}
+            {Array.isArray(anon.channelsZh) && anon.channelsZh.length > 0 && (
+              <div class="anon-honor-card__channels">
+                {anon.channelsZh.map((ch: string) => (
+                  <span class="anon-channel-pill">{ch}</span>
+                ))}
+              </div>
+            )}
+            <div class="anon-honor-card__actions">
+              <a
+                href={sponsorCheckinUrl}
+                target="_blank"
+                rel="noopener"
+                class="anon-cta anon-cta--primary"
+              >
+                ✨ 我曾匿名赞赏，10 秒登记昵称/寄语 →
+              </a>
+              <a href={sponsorMailUrl} class="anon-cta anon-cta--ghost">
+                📧 不用 GitHub？点此邮件私信留名
+              </a>
+            </div>
+          </div>
+        )}
 
         {sponsors.length > 0 && (
           <div class="sponsor-badges">
@@ -132,7 +164,7 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
                 </div>
                 <div class="donor__meta">
                   <time>{d.date}</time>
-                  <span class="donor__platform">· {platformLabel[d.platform]}</span>
+                  <span class="donor__platform">· {platformLabel[d.platform] ?? platformLabel.other}</span>
                 </div>
                 {d.message ? <p class="donor__message">“{d.message}”</p> : null}
               </li>
@@ -296,7 +328,7 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
         </p>
         <ul class="support-ways">
           <li>
-            <strong>☕ 赞助或打赏</strong>：支持 PayPal、微信、支付宝及应用内「✨ 支持者徽章」（详见<a href="/zh/#sponsor">首页赞助区域</a>）。打赏后可在 <a href="https://github.com/zhitongblog/solomd/issues" target="_blank" rel="noopener">GitHub Issues</a> 或 <a href="https://gitee.com/zhitong45/solomd/issues" target="_blank" rel="noopener">Gitee Issues</a> 留言「鸣谢列表 + 你想展示的昵称与寄语」。
+            <strong>☕ 赞助或打赏</strong>：支持 PayPal、微信、支付宝及应用内「✨ 支持者徽章」（详见<a href="/zh/#sponsor">首页赞助区域</a>）。打赏后可随时通过 <a href={sponsorCheckinUrl} target="_blank" rel="noopener">赞助留名专用表单</a>、<a href="https://gitee.com/zhitong45/solomd/issues" target="_blank" rel="noopener">Gitee Issues</a> 或邮件（<a href={sponsorMailUrl}>slushy@139.com</a>）登记昵称与寄语（也可填「匿名」）。
           </li>
           <li>
             <strong>💻 提交代码或主题</strong>：欢迎在 GitHub 提交修复 PR、新插件或自定义 CSS 主题，合并后会自动收录至贡献者名单。
@@ -413,21 +445,93 @@ const kindBadge: Record<'code' | 'theme' | 'packaging', { icon: string; label: s
     gap: 12px;
     margin-bottom: 20px;
   }
-  .incomplete-notice {
-    margin: 0 0 18px;
-    padding: 14px 18px;
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--accent, #ff9f40) 6%, var(--bg-elev, #fafaf7));
-    border: 1px dashed color-mix(in srgb, var(--accent, #ff9f40) 45%, var(--border, #e6e4dd));
-    font-size: 0.9rem;
-    line-height: 1.65;
-    color: var(--text-muted, #555);
+  .anon-honor-card {
+    margin: 0 0 22px;
+    padding: 20px 22px;
+    border-radius: 14px;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent, #ff9f40) 9%, var(--bg-elev, #fafaf7)),
+      var(--bg-elev, #fafaf7)
+    );
+    border: 1px solid color-mix(in srgb, var(--accent, #ff9f40) 40%, var(--border, #e6e4dd));
   }
-  .incomplete-notice strong {
+  .anon-honor-card__head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .anon-honor-card__head h3 {
+    margin: 0;
+    font-size: 1.05rem;
     color: var(--text);
   }
-  .incomplete-notice p {
-    margin: 6px 0 0;
+  .anon-honor-card__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent, #ff9f40) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent, #ff9f40) 38%, transparent);
+  }
+  .anon-honor-card__body {
+    margin: 0 0 14px;
+    font-size: 0.92rem;
+    line-height: 1.72;
+    color: var(--text-muted, #555);
+  }
+  .anon-honor-card__channels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .anon-channel-pill {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--bg, #fff);
+    border: 1px solid var(--border, #e6e4dd);
+    color: var(--text-muted, #555);
+  }
+  .anon-honor-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .anon-cta {
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: all 0.15s;
+  }
+  .anon-cta--primary {
+    background: var(--accent, #ff9f40);
+    color: #1a1a1a;
+  }
+  .anon-cta--primary:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+  .anon-cta--ghost {
+    background: var(--bg, #fff);
+    color: var(--text);
+    border: 1px solid var(--border, #e6e4dd);
+  }
+  .anon-cta--ghost:hover {
+    border-color: var(--accent, #ff9f40);
+    color: var(--accent, #ff9f40);
   }
   .sponsor-highlight {
     display: flex;

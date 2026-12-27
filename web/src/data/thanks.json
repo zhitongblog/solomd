@@ -1,11 +1,28 @@
 {
-  "$comment": "Manually curated thank-you list. Add one entry per donor after verifying the WeChat / Alipay screenshot. Entries render newest-first on /thanks and /zh/thanks.",
+  "$comment": "Manually curated thank-you list. Add one entry per donor via `python3 scripts/add-supporter.py`. Entries render newest-first on /thanks and /zh/thanks.",
   "$schema": {
     "name": "string — display name, nickname, or '匿名' for anonymous. WeChat already masks with * (e.g. 'm*p', '*和'), keep as-is",
     "date": "string YYYY-MM-DD",
-    "platform": "wechat | alipay | paypal | github | other",
+    "platform": "wechat | alipay | inapp | paypal | github | other",
     "amount": "string — show as-is, e.g. '¥10' or '¥66.6'; leave empty to hide",
     "message": "optional string — donor's message or dedication"
+  },
+  "anonymousGratitude": {
+    "lastUpdated": "2026-12-27",
+    "channelsZh": [
+      "微信扫码赞赏",
+      "支付宝扫码赞赏",
+      "Mac / iOS App Store「✨ 支持者」徽章",
+      "Google Play「✨ 支持者」徽章"
+    ],
+    "channelsEn": [
+      "WeChat Pay QR Tips",
+      "Alipay QR Tips",
+      "Mac / iOS App Store ✨ Supporter Badge",
+      "Google Play ✨ Supporter Badge"
+    ],
+    "noteZh": "微信与支付宝扫码赞赏默认隐藏全名且没有回联方式，Mac / iOS App Store 与 Google Play 应用内「✨ 支持者」打赏也由商店完全匿名处理，开发者无法私信逐一回复。虽然看不见你的名字，但每一笔默默送达的支持我都认真记在心里——它们直接分担着 Apple 开发者年费、代码签名证书、域名与 AI 测试成本，让 SoloMD 的所有功能继续 100% 免费、无广告地迭代下去。真心感谢每一位不留名的同行者！",
+    "noteEn": "WeChat Pay and Alipay QR tips mask full names with no reply channel, and Mac / iOS App Store & Google Play in-app ✨ Supporter tips are processed completely anonymously by Apple and Google. Even though I can't message you personally, every silent coffee directly funds Apple Developer renewals, code-signing certificates, hosting, and keeping 100% of SoloMD free and ad-free forever. Thank you to every unnamed supporter!"
   },
   "donors": [
     {

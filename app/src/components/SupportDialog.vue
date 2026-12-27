@@ -3,6 +3,8 @@ import { ref, computed, watch } from 'vue';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { DsModal } from '../ui';
 import { useI18n } from '../i18n';
+import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { isMobile } from '../lib/platform';
 import {
   TIP_TIERS,
   supporterRecord,
@@ -29,6 +31,19 @@ const feedbackMsg = ref<string | null>(null);
 const feedbackKind = ref<'ok' | 'err'>('ok');
 
 const activeBadge = computed(() => badgeInfo(supporterRecord.value.active, isZh.value));
+// Store & mobile builds stay strictly inside native IAP (no external payment / rival-store references)
+const isStoreContext = computed(() => iapUseStoreFlow.value || IS_APP_STORE_BUILD || isMobile());
+const thanksWallUrl = computed(() =>
+  isZh.value ? 'https://solomd.app/zh/thanks/' : 'https://solomd.app/thanks/',
+);
+
+async function openThanksWall() {
+  try {
+    await openUrl(thanksWallUrl.value);
+  } catch {
+    /* ignore */
+  }
+}
 
 watch(
   () => props.open,
@@ -205,6 +220,37 @@ async function handleRestore() {
             <span v-if="busyProductId === tier.productId" class="support__tier-price">…</span>
             <span v-else class="support__tier-price">{{ displayPrice(tier) }}</span>
           </div>
+        </button>
+      </div>
+
+      <!-- Personal gratitude card for active (often anonymous) supporters -->
+      <div v-if="activeBadge" class="support__letter">
+        <div class="support__letter-title">
+          {{ isZh ? '🕯️ 致默默支持 SoloMD 的你' : '🕯️ A Note to You' }}
+        </div>
+        <p class="support__letter-body">
+          <template v-if="isStoreContext">
+            {{
+              isZh
+                ? '应用内打赏由平台匿名处理，开发者无法看到你的联系方式或逐一私信致谢——但每一份默默支持都在帮助 SoloMD 持续 100% 免费、无广告地打磨下去。真心感谢你！'
+                : 'In-app tips are anonymous by design, so I cannot see your contact info or thank you one-on-one — yet your quiet support keeps 100% of SoloMD free and ad-free. Thank you from the heart!'
+            }}
+          </template>
+          <template v-else>
+            {{
+              isZh
+                ? '扫码赞赏与应用内打赏默认匿名，开发者看不到你的联系方式，也无法逐一私信致谢——但每一份支持都在支撑 SoloMD 持续 100% 免费、无广告地打磨下去。真心感谢你！'
+                : 'QR and in-app tips are anonymous by design, so I cannot thank you one-on-one — yet your quiet support keeps 100% of SoloMD free and ad-free. Thank you from the heart!'
+            }}
+          </template>
+        </p>
+        <button
+          v-if="!isStoreContext"
+          type="button"
+          class="support__letter-link"
+          @click="openThanksWall"
+        >
+          {{ isZh ? '想去官网鸣谢墙留个昵称或寄语？（完全可选）→' : 'Optional: Add your name or a note on the Wall of Thanks →' }}
         </button>
       </div>
 
@@ -416,6 +462,44 @@ async function handleRestore() {
   font-weight: 600;
   color: #fff;
   background: var(--accent);
+}
+
+.support__letter {
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-elev));
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--hairline));
+  text-align: left;
+}
+
+.support__letter-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.support__letter-body {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+
+.support__letter-link {
+  margin-top: 7px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+
+.support__letter-link:hover {
+  text-decoration: underline;
 }
 
 .support__feedback {

@@ -285,7 +285,7 @@ SoloMD is developed under a human maintainer who owns architecture, product dire
 
 Thank you to everyone who sponsors SoloMD: **tyysoft(太阳雨)** · **m*p** · ***和**
 
-*(Note: This is a partial opt-in list — WeChat Pay, Alipay, and App Store / Google Play in-app tips are anonymous by default. If you supported SoloMD and would like your name listed, please open an issue or see [solomd.app/thanks](https://solomd.app/thanks).)*
+*(Note: This is a partial opt-in list — WeChat Pay, Alipay, and App Store / Google Play in-app `✨ Supporter` tips are anonymous by default. Heartfelt thanks to every silent supporter! Tipped anonymously and want to be listed? Use our [10-second Thanks Wall check-in](https://github.com/zhitongblog/solomd/issues/new?template=sponsor-thanks.yml) or visit [solomd.app/thanks](https://solomd.app/thanks).)*
 <!-- sponsors:end -->
 
 > **✨ 100% Free Forever &amp; Supporter Badge:** Every feature in SoloMD is 100% free forever — no paywalls, no subscriptions, no ads. To support independent open-source development, you can sponsor via [GitHub Sponsors](https://github.com/sponsors/zhitongblog) / [PayPal / Alipay / WeChat Pay](https://solomd.app/#sponsor), or use the 3 optional one-time in-app tip tiers on **Mac App Store, iOS App Store, and Google Play** (`☕ Buy a Coffee $0.99` · `🍜 Buy a Lunch $2.99` · `🚀 Generous Support $9.99`) to permanently unlock the exclusive **`✨ Supporter`** badge in Settings and About.
