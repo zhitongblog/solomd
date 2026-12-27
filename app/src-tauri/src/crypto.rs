@@ -207,36 +207,46 @@ fn read_key_from_keyring(workspace: &Path) -> Result<Option<[u8; 32]>, String> {
             return Ok(Some(*k));
         }
     }
-    let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_user_for(workspace))
-        .map_err(|e| e.to_string())?;
-    let key = match entry.get_password() {
-        Ok(hex) => {
-            let bytes = hex_decode(&hex)?;
-            if bytes.len() != 32 {
-                return Err("stored key is not 32 bytes".into());
-            }
-            let mut out = [0u8; 32];
-            out.copy_from_slice(&bytes);
-            Some(out)
-        }
-        Err(keyring::Error::NoEntry) => None,
-        Err(e) => return Err(e.to_string()),
-    };
-    if let (Ok(mut guard), Some(k)) = (KEY_CACHE.lock(), key.as_ref()) {
-        guard.insert(cache_key, *k);
+    #[cfg(test)]
+    {
+        return Ok(None);
     }
-    Ok(key)
+    #[cfg(not(test))]
+    {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_user_for(workspace))
+            .map_err(|e| e.to_string())?;
+        let key = match entry.get_password() {
+            Ok(hex) => {
+                let bytes = hex_decode(&hex)?;
+                if bytes.len() != 32 {
+                    return Err("stored key is not 32 bytes".into());
+                }
+                let mut out = [0u8; 32];
+                out.copy_from_slice(&bytes);
+                Some(out)
+            }
+            Err(keyring::Error::NoEntry) => None,
+            Err(e) => return Err(e.to_string()),
+        };
+        if let (Ok(mut guard), Some(k)) = (KEY_CACHE.lock(), key.as_ref()) {
+            guard.insert(cache_key, *k);
+        }
+        Ok(key)
+    }
 }
 
 fn write_key_to_keyring(workspace: &Path, key: &[u8; 32]) -> Result<(), String> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_user_for(workspace))
-        .map_err(|e| e.to_string())?;
-    entry
-        .set_password(&hex_encode(key))
-        .map_err(|e| e.to_string())?;
+    #[cfg(not(test))]
+    {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_user_for(workspace))
+            .map_err(|e| e.to_string())?;
+        entry
+            .set_password(&hex_encode(key))
+            .map_err(|e| e.to_string())?;
+    }
     // Prime the in-process cache so the very next encrypt/decrypt call
     // doesn't trigger another keychain prompt right after passphrase
-    // was just set.
+    // was just set (and keeps unit tests isolated from OS keychains / Windows SSH Session 0).
     if let Ok(mut guard) = KEY_CACHE.lock() {
         guard.insert(workspace.to_string_lossy().to_string(), *key);
     }
@@ -247,11 +257,18 @@ fn delete_key_from_keyring(workspace: &Path) -> Result<(), String> {
     if let Ok(mut guard) = KEY_CACHE.lock() {
         guard.remove(&workspace.to_string_lossy().to_string());
     }
-    let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_user_for(workspace))
-        .map_err(|e| e.to_string())?;
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
+    #[cfg(test)]
+    {
+        return Ok(());
+    }
+    #[cfg(not(test))]
+    {
+        let entry = keyring::Entry::new(KEYRING_SERVICE, &keyring_user_for(workspace))
+            .map_err(|e| e.to_string())?;
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 }
 
