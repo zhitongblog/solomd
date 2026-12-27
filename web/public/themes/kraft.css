@@ -1,0 +1,790 @@
+/*
+ * Kraft — warm graph-paper dark theme for SoloMD.
+ *
+ * Author: Salah Thabet (@SalahThabet1)
+ * License: MIT
+ *
+ * Espresso paper, cream ink, soft pastel headings and a quiet 40px grid.
+ * Bauhaus pops of red / blue / yellow. Inter for UI + prose, Cascadia Code
+ * for code.
+ */
+
+/* #region SoloMD tokens */
+:root,
+:root[data-theme="light"],
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces — deep base #1c1712 · secondary #26211c · paper #2e261f */
+  --bg: #2e261f;
+  --bg-elev: #26211c;
+  --bg-elevated: #26211c;
+  --bg-soft: #26211c;
+  --bg-sidebar: #26211c;
+  --bg-pop: #26211c;
+  --bg-hover: rgba(0, 0, 0, 0.26);
+  --bg-active: #51402f;
+
+  --border: #3b3026;
+  --hairline: rgba(235, 218, 198, 0.09);
+  --fill-1: rgba(235, 218, 198, 0.055);
+  --fill-2: rgba(235, 218, 198, 0.1);
+
+  --text: #d7c0a3;        /* d-gray-20 */
+  --text-muted: #ab916d;  /* d-gray-40 */
+  --text-faint: #917959;  /* d-gray-50 */
+  --text-2: #ab916d;
+  --text-3: #917959;
+
+  /* Kraft's red / blue / yellow accents. SoloMD needs one accent for
+     controls, so the yellow link colour takes that seat. */
+  --accent: #e5aa1f;      /* d-yellow-20 */
+  --accent-fg: #211b17;
+  --accent-text: #e5aa1f;
+  --accent-strong: #da9a1b; /* d-yellow-30 */
+  --accent-strong-fg: #211b17;
+  --accent-soft: rgba(229, 170, 31, 0.16);
+  --accent-ring: transparent;
+  --ring: 0 0 0 0 transparent;
+  --select-inactive: rgba(235, 218, 198, 0.09);
+
+  --danger: #f35044;      /* d-red-30 */
+  --danger-fg: #211b17;
+  --success: #2ea873;     /* d-green-20 */
+  --warning: #e5aa1f;
+
+  /* Selection, marks, search */
+  --mark-bg: rgba(255, 204, 0, 0.3);
+  --search-match-bg: rgba(255, 204, 0, 0.3);
+  --search-match-border: rgba(255, 204, 0, 0.55);
+  --search-match-current-bg: #e5aa1f;
+  --search-match-current-fg: #211b17;
+  --active-line-bg: #342c23; /* color-base-20 */
+
+  /* Windows, dialogs, shadows */
+  --scrim: rgba(12, 9, 6, 0.64);
+  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --sh-2: 0 4px 12px rgba(0, 0, 0, 0.36);
+  --sh-pop: 0 12px 32px rgba(0, 0, 0, 0.46), 0 0 0 1px rgba(235, 218, 198, 0.06);
+  --sh-modal: 0 28px 72px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(235, 218, 198, 0.07);
+  --sh-thumb: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(235, 218, 198, 0.09);
+
+  /* Kraft's corners are tighter than SoloMD's default */
+  --r-xs: 2px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 8px;
+  --r-xl: 12px;
+
+  /* Type section hues */
+  --type-orange: #ef8839;
+  --type-red: #f35044;
+  --type-purple: #8a87d9;
+  --type-blue: #4197b9;
+  --type-green: #2ea873;
+  --type-yellow: #e5aa1f;
+
+  /* Fonts — Kraft uses Inter + Cascadia Code */
+  --font-ui: "SoloMD Circled", "Inter", "Adwaita Sans", system-ui, -apple-system,
+    "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --font-sans: var(--font-ui);
+  --font-mono: "Cascadia Code", "CaskaydiaCove Nerd Font Mono",
+    "CaskaydiaCove Nerd Font", "JetBrainsMono Nerd Font Mono",
+    "JetBrains Mono", "Noto Sans Mono", monospace;
+
+  /* Markdown: headings are cream, bold is red, italic is blue,
+     links are yellow, external links green, inline code red on deep paper. */
+  /* Soft-pastel heading ink on warm paper */
+  --md-h1: #f3b0a4; /* coral */
+  --md-h2: #efcf8f; /* butter */
+  --md-h3: #a9d9b5; /* sage */
+  --md-h4: #9fcbe3; /* powder blue */
+  --md-h5: #c3b4e3; /* lilac */
+  --md-h6: #e3b4c7; /* dusty rose */
+  --md-strong: #f8665b;
+  --md-em: #4db2d1;
+  --md-link: #e5aa1f;
+  --md-url: #2ea873;
+  --md-code: #f7685e;
+  --md-code-bg: #211b17;
+  --md-quote: #d7c0a3;
+  --md-quote-bg: #26211c;
+  --md-quote-border: #6b563d;
+  --md-list: #917959;
+  --md-hr: #3b3026;
+
+  /* Graph-paper grid for the live editor (single, quiet grid) */
+  --paper-grid-size: 40px;
+  --paper-grid-line: rgba(235, 218, 198, 0.028);
+
+  /* Code syntax — Kraft's warm red / green / yellow / blue family */
+  --syn-keyword: #f35044;
+  --syn-string: #4ec68e;
+  --syn-number: #e5aa1f;
+  --syn-comment: #917959;
+  --syn-function: #4db2d1;
+  --syn-variable: #d7c0a3;
+  --syn-type: #8a87d9;
+  --syn-property: #ef8839;
+  --syn-operator: #6abfd2;
+}
+/* #endregion */
+
+/* #region Base typography */
+body {
+  font-family: var(--font-ui);
+  font-feature-settings: "calt" 1, "cv05" 1, "cv11" 1;
+  -webkit-font-smoothing: antialiased;
+}
+.preview-content,
+.cm-editor .cm-content {
+  font-feature-settings: "calt" 1, "cv05" 1, "cv11" 1;
+}
+/* Kraft's small UI labels are tracked out slightly */
+.rp-title,
+.rp-section,
+.sb__label,
+.ftree__section-label {
+  letter-spacing: 0.055em;
+}
+/* #endregion */
+
+/* #region Window chrome (SoloMD layout) */
+.toolbar {
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+.fmt-bar {
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+.pane-tabbar--pane {
+  background: var(--bg-elev);
+  border-bottom: 1px solid var(--border);
+}
+.statusbar {
+  background: var(--bg-elev);
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+.statusbar .seg--wide {
+  color: var(--text-muted);
+}
+.sb {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+}
+/* #endregion */
+
+/* #region Tabs — Kraft's raised active tab */
+:root .pane-tabbar .tab {
+  color: var(--text-faint);
+  border-radius: var(--r-sm);
+}
+:root .pane-tabbar .tab:hover {
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text-muted);
+}
+:root .pane-tabbar .tab--active,
+:root .pane-tabbar .tab--active:hover {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(235, 218, 198, 0.06),
+    inset 0 0 0 1px rgba(235, 218, 198, 0.04),
+    0 1px 2px rgba(0, 0, 0, 0.28);
+}
+:root .pane-tabbar .tab--active::after {
+  left: 10px;
+  right: 10px;
+  bottom: 1px;
+  height: 2px;
+  background: var(--accent);
+}
+/* #endregion */
+
+/* #region Sidebar */
+.sb__search,
+.sb__search-field {
+  background: #211b17;
+  border-radius: var(--r-sm);
+  color: var(--text-muted);
+}
+.sb__search:hover,
+.sb__search-field:hover {
+  background: #2a241e;
+}
+:root .sb__search-field:focus-within,
+:root .sb__search-field--open {
+  background: #211b17;
+  border-color: var(--border);
+  box-shadow: none;
+}
+.sb__search-item--active,
+.sb__search-item:hover {
+  background: rgba(65, 151, 185, 0.22);
+  color: #ebdac6;
+}
+/* Kraft's selected nav/file row is the blue wash, not the accent */
+:root .ftree__item {
+  border-radius: var(--r-sm);
+}
+:root .ftree__item:hover {
+  background: rgba(0, 0, 0, 0.22);
+}
+:root .ftree__item--selected,
+:root .ftree__item--selected:hover,
+:root .sb__row--active,
+:root .sb__row--active:hover {
+  background: rgba(65, 151, 185, 0.24);
+  color: #ebdac6;
+  box-shadow: inset 2px 0 0 #6abfd2, inset 0 0 0 1px rgba(65, 151, 185, 0.18);
+}
+:root .ftree__item--selected .ftree__icon,
+:root .ftree__item--selected .ftree__caret,
+:root .sb__row--active .sb__row-icon {
+  color: #6abfd2;
+}
+:root .ftree__item--drop {
+  background: rgba(65, 151, 185, 0.22);
+  box-shadow: inset 0 0 0 1px #4197b9;
+}
+/* Right-sidebar panels (Outline etc.) use the same blue selection wash */
+:root .rp-row.is-active,
+:root .rp-row[aria-selected='true'] {
+  background: rgba(65, 151, 185, 0.22);
+  color: #ebdac6;
+  box-shadow: inset 2px 0 0 #6abfd2, inset 0 0 0 1px rgba(65, 151, 185, 0.16);
+}
+:root .rp-row.is-active .rp-row__icon,
+:root .rp-row.is-active .rp-count {
+  color: #6abfd2;
+}
+/* Tag chips — Kraft's blue tags with an inset underline */
+:root .sb__chip {
+  border-radius: var(--r-sm);
+  background: rgba(0, 0, 0, 0.28);
+  color: #4197b9;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.2);
+}
+:root .sb__chip:hover {
+  background: rgba(0, 0, 0, 0.2);
+  color: #4db2d1;
+}
+/* Pastel tag cycle: sky → sage → butter → coral → lilac */
+:root .sb__chip:not(.sb__chip--all):nth-child(5n + 1) { color: #6abfd2; }
+:root .sb__chip:not(.sb__chip--all):nth-child(5n + 2) { color: #8fd3a8; }
+:root .sb__chip:not(.sb__chip--all):nth-child(5n + 3) { color: #e7c77a; }
+:root .sb__chip:not(.sb__chip--all):nth-child(5n + 4) { color: #f0a39b; }
+:root .sb__chip:not(.sb__chip--all):nth-child(5n + 5) { color: #bcaee8; }
+:root .sb__chip:not(.sb__chip--all):hover {
+  background: rgba(0, 0, 0, 0.2);
+  filter: brightness(1.12);
+}
+:root .sb__chip--all {
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+/* #endregion */
+
+/* #region Controls */
+.seg {
+  background: rgba(0, 0, 0, 0.24);
+  border-radius: var(--r-sm);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.36);
+}
+:root[data-theme="dark"] .seg__thumb {
+  background: #3b3026;
+  box-shadow: inset 0 1px 0 rgba(235, 218, 198, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 1px 2px rgba(0, 0, 0, 0.42);
+}
+.seg__btn.is-on {
+  color: #ebdac6;
+}
+.icon-btn,
+.fmt-bar__btn {
+  border-radius: var(--r-sm);
+}
+/* #endregion */
+
+/* #region Menus and dialogs */
+:root:not(#_) :is(
+  .dropdown__menu,
+  .ds-dropdown__menu,
+  .ds-popover__panel,
+  .ctx-menu,
+  .tab-menu,
+  .sidebar-ctx,
+  .ftree__ctx,
+  .ftree__menu,
+  .sb__menu,
+  .stats-pop,
+  .editor-ctx,
+  .vpanel__ctx,
+  .spellcheck-menu,
+  .pomo-pill__menu,
+  .pomo-popover,
+  .bases__col-menu,
+  .writing-goals__popover,
+  .math-edit-popover,
+  .cm-slash-popup
+) {
+  background: var(--bg-pop);
+  border-color: var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--sh-pop);
+}
+:root:not(#_) :is(
+  .dropdown__item,
+  .ds-dropdown__item,
+  .ctx-item,
+  .tab-menu button,
+  .sidebar-ctx__item,
+  .ftree__ctx-item,
+  .ftree__menu-item,
+  .sb__menu-item,
+  .editor-ctx__item,
+  .vpanel__ctx-item,
+  .spellcheck-menu__item,
+  .pomo-pill__menu-item,
+  .pomo-popover__row,
+  .bases__col-menu-item,
+  .cm-slash-row
+):hover {
+  background: var(--bg-hover);
+  color: #ebdac6;
+}
+/* #endregion */
+
+/* #region Editor & preview */
+.preview-host,
+.cm-editor {
+  background-color: var(--bg);
+  color: var(--text);
+}
+/* Kraft live editor paper: one quiet 40px grid that scrolls with the text.
+   The scroller is the paper surface; gutters stay opaque above it. */
+:root .cm-editor .cm-scroller {
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(to right, var(--paper-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--paper-grid-line) 1px, transparent 1px);
+  background-size: var(--paper-grid-size) var(--paper-grid-size);
+  background-attachment: local;
+  color: var(--text);
+}
+:root .cm-editor .cm-gutters {
+  background: var(--bg);
+  border-right-color: var(--border);
+  color: var(--text-faint);
+}
+:root .cm-editor .cm-activeLine {
+  background: var(--active-line-bg);
+}
+/* Inline code: deep espresso chip with red ink (Kraft) */
+:root .cm-editor .cm-md-code {
+  background-color: #211b17;
+  color: var(--md-code);
+  border-radius: 3px;
+}
+:root .preview-content :not(pre) > code,
+:root .plain-block__render :not(pre) > code {
+  background: #211b17;
+  color: var(--md-code);
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+}
+/* Code blocks: dark card on the paper, with Kraft's inset edge */
+:root .preview-content pre,
+:root .plain-block__render pre,
+:root .plain-block__render--pure {
+  background: var(--md-code-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18),
+    0 2px 6px rgba(0, 0, 0, 0.26);
+}
+:root .preview-content pre code {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+/* Blockquotes: quiet secondary panel with a single rule */
+:root .preview-content blockquote,
+:root .plain-block__render blockquote {
+  background: var(--md-quote-bg);
+  border-left: 2px solid var(--md-quote-border);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  color: var(--md-quote);
+  padding: 10px 14px;
+}
+/* Headings — Kraft keeps them cream and semibold, with a little more air */
+:root .preview-content h1,
+:root .preview-content h2,
+:root .preview-content h3,
+:root .cm-editor .cm-line[class*="cm-md-heading-line-"] {
+  letter-spacing: -0.01em;
+}
+:root .preview-content h1 {
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-h1) 42%, transparent);
+}
+:root .preview-content h2 {
+  padding-bottom: 0.15em;
+  border-bottom: 1px solid color-mix(in srgb, var(--md-h2) 30%, transparent);
+}
+/* Live editor: matching pastel rules under the two top headings */
+:root .cm-editor .cm-line.cm-md-heading-line-1 {
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--md-h1) 42%, transparent);
+}
+:root .cm-editor .cm-line.cm-md-heading-line-2 {
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--md-h2) 30%, transparent);
+}
+/* Links */
+:root .preview-content a {
+  color: var(--md-link);
+  text-decoration-color: rgba(229, 170, 31, 0.4);
+}
+:root .preview-content a:hover {
+  text-decoration-color: currentColor;
+}
+:root .preview-content a.md-url {
+  color: var(--md-url);
+  text-decoration-color: rgba(46, 168, 115, 0.4);
+}
+/* Lists, markers, rules, tables */
+:root .preview-content li::marker {
+  color: var(--md-list);
+}
+/* Horizontal rule — soft radial glow in the centre, transparent at both ends */
+:root .preview-content hr,
+:root .plain-block__render hr,
+:root .cm-editor hr.cm-md-hr {
+  width: 100%;
+  height: 2px;
+  margin: 2em 0;
+  border: 0;
+  border-top: 0 !important; /* the live-rule widget sets border-top inline */
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse 55% 100% at 50% 50%,
+    rgba(235, 218, 198, 0.46) 0%,
+    rgba(226, 189, 96, 0.24) 38%,
+    transparent 74%
+  );
+}
+:root .preview-content th {
+  background: #211b17;
+  color: #ebdac6;
+  font-weight: 650;
+  border-color: var(--border);
+}
+:root .preview-content td {
+  border-color: var(--border);
+}
+:root .preview-content tbody tr:nth-child(even) {
+  background: rgba(38, 33, 28, 0.5);
+}
+:root .preview-content table {
+  background: #2a241e;
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: var(--r-md);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
+:root .preview-content th,
+:root .preview-content td {
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px;
+}
+:root .preview-content th:last-child,
+:root .preview-content td:last-child {
+  border-right: 0;
+}
+:root .preview-content tbody tr:last-child td {
+  border-bottom: 0;
+}
+:root .preview-content tbody tr:nth-child(even) td {
+  background: rgba(38, 33, 28, 0.42);
+}
+:root .preview-content thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #211b17;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+:root .preview-content thead th:first-child {
+  border-top-left-radius: var(--r-md);
+}
+:root .preview-content thead th:last-child {
+  border-top-right-radius: var(--r-md);
+}
+:root .preview-content tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--r-md);
+}
+:root .preview-content tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--r-md);
+}
+:root .preview-content tbody tr:hover td {
+  background: rgba(235, 218, 198, 0.05);
+}
+/* Live-edit table widget gets the same opaque card so the grid stays out.
+   Selectors are deliberately more specific than CodeMirror's generated theme
+   rules, so no !important is needed here. */
+:root .cm-editor .cm-live-block--table table {
+  background: #2a241e;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
+:root .cm-editor .cm-live-block--table th,
+:root .cm-editor .cm-live-block--table td {
+  background-color: transparent;
+}
+:root .cm-editor .cm-live-block--table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: #211b17;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+:root .cm-editor .cm-live-block--table tbody tr:nth-child(even) td {
+  background-color: rgba(38, 33, 28, 0.42);
+}
+:root .cm-editor .cm-live-block--table tbody tr:hover td {
+  background-color: rgba(235, 218, 198, 0.05);
+}
+/* Highlights and selection */
+:root .preview-content mark,
+:root mark {
+  background: var(--mark-bg);
+  color: var(--text);
+  border-radius: 2px;
+}
+:root .preview-content ::selection,
+:root .cm-editor .cm-content ::selection {
+  background: rgba(229, 170, 31, 0.22);
+}
+/* Task checkboxes — Kraft's green tick (live editor + preview + plain blocks) */
+:root .cm-task-checkbox,
+:root input.task-list-item-checkbox,
+:root .plain-block__render input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin: 0 0.55em 0 0;
+  vertical-align: -2px;
+  border: 1.5px solid #6b563d;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  opacity: 1;
+}
+/* .cm-task-checkbox gets its inline style from cm-task-list.ts; leave its
+   spacing alone and only restyle the control itself. */
+:root .cm-task-checkbox:hover,
+:root input.task-list-item-checkbox:hover,
+:root .plain-block__render input[type="checkbox"]:hover {
+  border-color: #2ea873;
+}
+:root .cm-task-checkbox:checked,
+:root input.task-list-item-checkbox:checked,
+:root .plain-block__render input[type="checkbox"]:checked {
+  border-color: #2ea873;
+  background: #2ea873
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.6 2.5L12 5.5' fill='none' stroke='%23211b17' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+/* #endregion */
+
+/* #region Callouts — remapped to Kraft's hues */
+:root .md-callout {
+  border-radius: var(--r-md);
+  background: #26211c;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+:root .md-callout--note {
+  border-left-color: #4db2d1;
+  background: color-mix(in srgb, #4db2d1 10%, var(--bg));
+}
+:root .md-callout--note::before,
+:root .md-callout--note > .md-callout__custom-title { color: #4db2d1; }
+:root .md-callout--tip {
+  border-left-color: #2ea873;
+  background: color-mix(in srgb, #2ea873 10%, var(--bg));
+}
+:root .md-callout--tip::before,
+:root .md-callout--tip > .md-callout__custom-title { color: #4ec68e; }
+:root .md-callout--important {
+  border-left-color: #8a87d9;
+  background: color-mix(in srgb, #8a87d9 10%, var(--bg));
+}
+:root .md-callout--important::before,
+:root .md-callout--important > .md-callout__custom-title { color: #8a87d9; }
+:root .md-callout--warning {
+  border-left-color: #e5aa1f;
+  background: color-mix(in srgb, #e5aa1f 10%, var(--bg));
+}
+:root .md-callout--warning::before,
+:root .md-callout--warning > .md-callout__custom-title { color: #e5aa1f; }
+:root .md-callout--caution {
+  border-left-color: #f35044;
+  background: color-mix(in srgb, #f35044 10%, var(--bg));
+}
+:root .md-callout--caution::before,
+:root .md-callout--caution > .md-callout__custom-title { color: #f35044; }
+/* #endregion */
+
+/* #region Misc chrome polish */
+/* Code copy / fold buttons on the dark code card */
+.code-copy-button,
+.code-fold-button,
+.code-run-button {
+  background: #211b17;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+.code-copy-button:hover,
+.code-fold-button:hover,
+.code-run-button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* Search highlights */
+mark.ps-mark {
+  background: var(--search-match-bg);
+  box-shadow: inset 0 0 0 1px var(--search-match-border);
+}
+/* #endregion */
+
+/* #region Scrollbars — warm, thin, quiet until hover */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background-color: rgba(235, 218, 198, 0.14);
+  background-clip: padding-box;
+  border: 3px solid transparent;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(235, 218, 198, 0.28);
+}
+/* #endregion */
+
+/* #region Status bar & stats */
+.stats-pill {
+  color: var(--text-muted);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.18);
+  padding: 1px 8px;
+}
+/* #endregion */
+
+/* #region Extra polish */
+/* Code block chrome */
+:root .code-copy-button,
+:root .code-fold-button,
+:root .code-run-button {
+  border-radius: 4px;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+:root .preview-content pre {
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18), 0 2px 8px rgba(0, 0, 0, 0.24);
+}
+:root .cm-editor .cm-live-block--table .cm-live-table__cell--selected {
+  background-color: rgba(229, 170, 31, 0.1);
+}
+:root .cm-editor .cm-live-block--table .cm-live-table__cell--editing {
+  background-color: rgba(229, 170, 31, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(229, 170, 31, 0.35);
+}
+/* No yellow focus rings on inputs (search bars, command palette, quick switcher).
+   The app tokens already set --ring to transparent; these rules catch inputs
+   that draw their own outline. */
+:root input:focus,
+:root input:focus-visible,
+:root select:focus,
+:root select:focus-visible,
+:root textarea:focus,
+:root textarea:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+}
+:root .sp__input-wrap:focus-within {
+  box-shadow: none;
+}
+/* Search & selection marks */
+:root .preview-content mark.ps-mark {
+  border-radius: 3px;
+}
+/* Pastel accents under headings in reading mode */
+:root [data-reading-view] .preview-content h3 {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--md-h3) 28%, transparent);
+  text-underline-offset: 5px;
+  text-decoration-thickness: 1px;
+}
+/* #endregion */
+
+/* #region Requested polish — tasks, sidebar rules, external-link arrow */
+/* Completed checklist rows — live editor, preview, plain blocks */
+:root .cm-editor .cm-line:has(.cm-task-checkbox:checked) {
+  color: var(--text-faint);
+  text-decoration: line-through;
+  text-decoration-color: rgba(145, 121, 89, 0.7);
+}
+:root .preview-content li.task-list-item:has(> input.task-list-item-checkbox:checked),
+:root .plain-block__render li.task-list-item:has(input[type="checkbox"]:checked) {
+  color: var(--text-faint);
+  text-decoration: line-through;
+  text-decoration-color: rgba(145, 121, 89, 0.7);
+}
+/* Keep links inside a completed item readable, still dimmed */
+:root .preview-content li.task-list-item:has(> input.task-list-item-checkbox:checked) a {
+  opacity: 0.72;
+}
+
+/* Softer section labels */
+:root .sb__section-label,
+:root .ftree__section-label,
+:root .sb__label,
+:root .rp-title,
+:root .rp-section {
+  color: rgba(171, 145, 109, 0.8);
+}
+
+/* External link marker — preview / reading */
+:root .preview-content a[href^="http"]::after,
+:root .plain-block__render a[href^="http"]::after {
+  content: "↗";
+  display: inline-block;
+  margin-left: 0.24em;
+  font-size: 0.78em;
+  line-height: 1;
+  color: var(--md-url);
+  text-decoration: none;
+  opacity: 0.85;
+  transform: translateY(-0.08em);
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+:root .preview-content a[href^="http"]:hover::after,
+:root .plain-block__render a[href^="http"]:hover::after {
+  transform: translate(0.12em, -0.16em);
+  opacity: 1;
+}
+/* #endregion */
