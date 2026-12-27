@@ -99,6 +99,8 @@ pub struct UnzooFlowStep {
     #[serde(default)]
     pub text: Option<String>,
     #[serde(default)]
+    pub fallback_texts: Vec<String>,
+    #[serde(default)]
     pub exclude_text: Vec<String>,
     #[serde(default)]
     pub element_type: Option<String>,
@@ -120,6 +122,8 @@ pub struct UnzooFlowStep {
     pub confirm: bool,
     #[serde(default)]
     pub draft_only: bool,
+    #[serde(default)]
+    pub switch_to_new_tab: bool,
     #[serde(default)]
     pub url: Option<String>,
 }
@@ -876,7 +880,7 @@ pub async fn unzoo_run_flow(
         serde_json::json!({ "url": effective_publish_url }),
     )
     .await?;
-    let tab_id = tab_resp
+    let mut tab_id = tab_resp
         .get("data")
         .and_then(|d| d.get("tab_id"))
         .and_then(|v| v.as_i64());
@@ -936,7 +940,7 @@ pub async fn unzoo_run_flow(
     }
 
     // 4. Execute configured steps sequentially within overall deadline.
-    let pre_url = unzoo_eval(&client, &base, tab_id, "document.location.href")
+    let mut pre_url = unzoo_eval(&client, &base, tab_id, "document.location.href")
         .await
         .ok()
         .flatten()
@@ -962,17 +966,133 @@ pub async fn unzoo_run_flow(
             continue;
         }
 
+        let pre_tab_snapshot = if step.switch_to_new_tab {
+            match fetch_unzoo_tabs(&client, &base).await {
+                Ok(tabs) => Some(tabs),
+                Err(err) => {
+                    if step.optional {
+                        outcomes.push(UnzooStepOutcome {
+                            step: step.name.clone(),
+                            status: "skipped".into(),
+                            detail: Some(format!("optional step skipped (tabs snapshot failed): {err}")),
+                        });
+                        continue;
+                    }
+                    outcomes.push(UnzooStepOutcome {
+                        step: step.name.clone(),
+                        status: "failed".into(),
+                        detail: Some(format!("failed to snapshot Unzoo tabs before click: {err}")),
+                    });
+                    return Ok(UnzooRunResult {
+                        success: false,
+                        status: "failed".into(),
+                        message: format!("Step '{}' failed: unable to snapshot Unzoo tabs ({err})", step.name),
+                        url: Some(pre_url),
+                        steps: outcomes,
+                        raw_data: None,
+                    });
+                }
+            }
+        } else {
+            None
+        };
+
         let res = execute_single_flow_step(&client, &base, tab_id, step, &payload).await;
+        let mut step_skipped = false;
         match res {
-            Ok(detail) => {
-                outcomes.push(UnzooStepOutcome {
-                    step: step.name.clone(),
-                    status: "ok".into(),
-                    detail,
-                });
+            Ok(mut detail) => {
+                if detail
+                    .as_deref()
+                    .map(|d| d.starts_with("__skipped__:"))
+                    .unwrap_or(false)
+                {
+                    step_skipped = true;
+                    outcomes.push(UnzooStepOutcome {
+                        step: step.name.clone(),
+                        status: "skipped".into(),
+                        detail: detail.map(|d| d.trim_start_matches("__skipped__:").to_string()),
+                    });
+                } else {
+                    if let Some(ref pre_tabs) = pre_tab_snapshot {
+                        let mut existing_ids: Vec<i64> = pre_tabs
+                            .iter()
+                            .filter_map(extract_tab_id)
+                            .collect();
+                        if let Some(cur_tid) = tab_id {
+                            if !existing_ids.contains(&cur_tid) {
+                                existing_ids.push(cur_tid);
+                            }
+                        }
+                        let (origin_window_id, origin_profile_path) =
+                            extract_origin_tab_context(pre_tabs, tab_id);
+                        match wait_for_new_allowed_tab(
+                            &client,
+                            &base,
+                            &existing_ids,
+                            tab_id,
+                            origin_window_id,
+                            origin_profile_path.as_deref(),
+                            &manifest.permissions.allowed_domains,
+                            10_000,
+                            deadline,
+                        )
+                        .await
+                        {
+                            Some((new_tid, new_url)) => {
+                                tab_id = Some(new_tid);
+                                pre_url = new_url.clone();
+                                let _ = unzoo_api_post(
+                                    &client,
+                                    &base,
+                                    "/api/v1/tabs/switch",
+                                    serde_json::json!({ "tab_id": new_tid }),
+                                )
+                                .await;
+                                let _ = unzoo_eval(&client, &base, tab_id, "window.focus(); 'ok'").await;
+                                detail = Some(match detail {
+                                    Some(d) => format!("{d} -> switched to tab {new_tid} ({new_url})"),
+                                    None => format!("switched to tab {new_tid} ({new_url})"),
+                                });
+                            }
+                            None => {
+                                if step.optional {
+                                    step_skipped = true;
+                                    outcomes.push(UnzooStepOutcome {
+                                        step: step.name.clone(),
+                                        status: "skipped".into(),
+                                        detail: Some("optional switchToNewTab timed out waiting for allowed new tab".into()),
+                                    });
+                                } else {
+                                    let msg = "timed out waiting for new allowed tab after click".to_string();
+                                    outcomes.push(UnzooStepOutcome {
+                                        step: step.name.clone(),
+                                        status: "failed".into(),
+                                        detail: Some(msg.clone()),
+                                    });
+                                    return Ok(UnzooRunResult {
+                                        success: false,
+                                        status: "failed".into(),
+                                        message: format!("Step '{}' failed: {msg}", step.name),
+                                        url: Some(pre_url),
+                                        steps: outcomes,
+                                        raw_data: None,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    if !step_skipped {
+                        outcomes.push(UnzooStepOutcome {
+                            step: step.name.clone(),
+                            status: "ok".into(),
+                            detail,
+                        });
+                    }
+                }
             }
             Err(err) => {
                 if step.optional {
+                    step_skipped = true;
                     outcomes.push(UnzooStepOutcome {
                         step: step.name.clone(),
                         status: "skipped".into(),
@@ -996,7 +1116,7 @@ pub async fn unzoo_run_flow(
             }
         }
 
-        if step.wait_after > 0 {
+        if !step_skipped && step.wait_after > 0 {
             tokio::time::sleep(Duration::from_millis(step.wait_after.min(15_000))).await;
         }
     }
@@ -1152,19 +1272,14 @@ async fn execute_single_flow_step(
             Err("timed out waiting for selector".into())
         }
         "click_text" => {
-            let text = step
+            let primary_text = step
                 .text
                 .as_deref()
                 .ok_or_else(|| "click_text step missing text".to_string())?;
-            if step.use_real_click {
-                let mut body = serde_json::json!({ "text": text });
-                if let Some(tid) = tab_id {
-                    body["tab_id"] = serde_json::json!(tid);
-                }
-                if let Ok(resp) = unzoo_api_post(client, base, "/api/v1/click", body).await {
-                    if resp.get("success").and_then(|v| v.as_bool()) != Some(false) {
-                        return Ok(Some(format!("human-click '{text}'")));
-                    }
+            let mut candidates: Vec<&str> = vec![primary_text];
+            for ft in &step.fallback_texts {
+                if !ft.trim().is_empty() {
+                    candidates.push(ft.as_str());
                 }
             }
             let tag_filter = match step.element_type.as_deref().map(|s| s.trim()) {
@@ -1184,15 +1299,69 @@ async fn execute_single_flow_step(
                     .collect();
                 format!(" && {}", conds.join(" && "))
             };
-            let escaped_text = escape_js_single(text);
-            let js = format!(
-                "(function(){{var els=Array.from(document.querySelectorAll('a,button,div,span')).filter(function(el){{return {tag_filter}el.textContent&&el.textContent.trim()==='{escaped_text}'&&el.offsetHeight>0{exclude_js};}});var target=els.find(function(el){{return !els.some(function(other){{return other!==el&&el.contains(other);}});}})||els[0];if(!target)return null;var clickable=(typeof target.click==='function'&&(target.tagName==='BUTTON'||target.tagName==='A'||target.getAttribute('role')==='button'))?target:(target.closest&&target.closest('button,a,[role=\"button\"]'))||target;if(typeof clickable.click==='function'){{clickable.click();}}else{{clickable.dispatchEvent(new MouseEvent('click',{{bubbles:true,cancelable:true}}));}}return 'clicked';}})()"
-            );
-            if unzoo_eval(client, base, tab_id, &js).await?.as_deref() == Some("clicked") {
-                Ok(Some(format!("clicked '{text}'")))
-            } else {
-                Err(format!("button/text '{text}' not found"))
+            let scope_root_js = match step.selector.as_deref().map(|s| s.trim()) {
+                Some(s) if !s.is_empty() => {
+                    format!("(document.querySelector('{}') || null)", escape_js_single(s))
+                }
+                _ => "document".to_string(),
+            };
+            let has_filters = !step.exclude_text.is_empty()
+                || step.element_type.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false)
+                || step.selector.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false)
+                || !step.fallback_texts.is_empty();
+
+            for cand_text in &candidates {
+                let escaped_text = escape_js_single(cand_text);
+                if step.use_real_click && !has_filters {
+                    let mut body = serde_json::json!({ "text": cand_text });
+                    if let Some(tid) = tab_id {
+                        body["tab_id"] = serde_json::json!(tid);
+                    }
+                    if let Ok(resp) = unzoo_api_post(client, base, "/api/v1/click", body).await {
+                        if resp.get("success").and_then(|v| v.as_bool()) != Some(false) {
+                            return Ok(Some(format!("human-click '{cand_text}'")));
+                        }
+                    }
+                }
+
+                // Resolve exact innermost clickable target (respecting scope selector, elementType, excludeText).
+                let tag_js = format!(
+                    "(function(){{document.querySelectorAll('[data-solomd-click-target]').forEach(function(n){{n.removeAttribute('data-solomd-click-target');}});var root={scope_root_js};if(!root)return null;var els=Array.from(root.querySelectorAll('a,button,div,span')).filter(function(el){{return {tag_filter}el.textContent&&el.textContent.trim()==='{escaped_text}'&&el.offsetHeight>0{exclude_js};}});var target=els.find(function(el){{return !els.some(function(other){{return other!==el&&el.contains(other);}});}})||els[0];if(!target)return null;var clickable=(typeof target.click==='function'&&(target.tagName==='BUTTON'||target.tagName==='A'||target.getAttribute('role')==='button'))?target:(target.closest&&target.closest('button,a,[role=\"button\"]'))||target;clickable.setAttribute('data-solomd-click-target','1');return 'tagged';}})()"
+                );
+                if unzoo_eval(client, base, tab_id, &tag_js).await?.as_deref() != Some("tagged") {
+                    continue;
+                }
+
+                let mut clicked = false;
+                if step.use_real_click {
+                    let mut body = serde_json::json!({ "selector": "[data-solomd-click-target='1']" });
+                    if let Some(tid) = tab_id {
+                        body["tab_id"] = serde_json::json!(tid);
+                    }
+                    if let Ok(resp) = unzoo_api_post(client, base, "/api/v1/click", body).await {
+                        if resp.get("success").and_then(|v| v.as_bool()) != Some(false) {
+                            clicked = true;
+                        }
+                    }
+                }
+                if !clicked {
+                    let click_js = "(function(){var el=document.querySelector('[data-solomd-click-target=\"1\"]');if(!el)return null;if(typeof el.click==='function'){el.click();}else{el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}return 'clicked';})()";
+                    if unzoo_eval(client, base, tab_id, click_js).await?.as_deref() == Some("clicked") {
+                        clicked = true;
+                    }
+                }
+                let _ = unzoo_eval(
+                    client,
+                    base,
+                    tab_id,
+                    "document.querySelectorAll('[data-solomd-click-target]').forEach(function(n){n.removeAttribute('data-solomd-click-target');});'ok'",
+                )
+                .await;
+                if clicked {
+                    return Ok(Some(format!("clicked '{cand_text}'")));
+                }
             }
+            Err(format!("button/text '{}' not found", candidates.join("' / '")))
         }
         "click_selector" => {
             let sel = find_first_selector(client, base, tab_id, step)
@@ -1284,11 +1453,14 @@ async fn execute_single_flow_step(
             upload_res
         }
         "set_input_value" => {
+            let field_name = step.field.as_deref().unwrap_or("title");
+            let mut val = resolve_payload_field(payload, field_name);
+            if step.optional && val.trim().is_empty() {
+                return Ok(Some(format!("__skipped__:optional field '{field_name}' empty")));
+            }
             let sel = find_first_selector(client, base, tab_id, step)
                 .await?
                 .ok_or_else(|| "input selector not found".to_string())?;
-            let field_name = step.field.as_deref().unwrap_or("title");
-            let mut val = resolve_payload_field(payload, field_name);
             if let Some(max_len) = step.max_length {
                 val = val.chars().take(max_len).collect();
             }
@@ -1315,15 +1487,28 @@ async fn execute_single_flow_step(
             }
             let fmt = step.format.as_deref().unwrap_or("html_paragraphs");
             let html = format_contenteditable_html(&val, fmt);
-            // Handles: (1) Draft.js & Meta Lexical (Instagram/Threads/Ghost) via synthetic
-            // ClipboardEvent('paste'), (2) plain <textarea> via native value setter,
-            // (3) ProseMirror/Tiptap/Quill via innerHTML + InputEvent.
+            let plain_fallback = if field_name == "html" && !payload.plain_text.is_empty() {
+                if let Some(max_len) = step.max_length {
+                    payload.plain_text.chars().take(max_len).collect::<String>()
+                } else {
+                    payload.plain_text.clone()
+                }
+            } else {
+                val.clone()
+            };
+            // Handles:
+            // (1) Plain <textarea>/<input> via native value setter
+            // (2) StackEdit/cledit <pre class="editor__inner"> (CSDN MD) via raw `\n` insertText / plain paste
+            // (3) Draft.js & Meta Lexical (X/Instagram/Threads/Ghost) via selection collapse + synthetic paste
+            // (4) ProseMirror/Tiptap/Quill via innerHTML + InputEvent
             let js = format!(
-                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.focus();if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){{var proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));return 'ok:'+el.value.length;}}var isLexical=el.getAttribute('data-lexical-editor')==='true'||Boolean(el.closest&&el.closest('[data-lexical-editor=\"true\"]'));if((el.classList&&el.classList.contains('public-DraftEditor-content'))||isLexical){{var dt=new DataTransfer();dt.setData('text/html','{}');dt.setData('text/plain','{}');el.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:dt,bubbles:true,cancelable:true}}));return isLexical?'ok:lexical':'ok:draftjs';}}el.innerHTML='{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return 'ok:'+el.textContent.length;}})()",
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.focus();if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){{var proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));return 'ok:'+el.value.length;}}if(el.tagName==='PRE'||(el.classList&&el.classList.contains('editor__inner'))){{var r=document.createRange();r.selectNodeContents(el);var s=window.getSelection();if(s){{s.removeAllRanges();s.addRange(r);}}if(document.execCommand&&document.execCommand('insertText',false,'{}')){{return 'ok:pre:'+el.textContent.length;}}var pdt=new DataTransfer();pdt.setData('text/plain','{}');el.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:pdt,bubbles:true,cancelable:true}}));return 'ok:pre-paste:'+el.textContent.length;}}var isLexical=el.getAttribute('data-lexical-editor')==='true'||Boolean(el.closest&&el.closest('[data-lexical-editor=\"true\"]'));if((el.classList&&el.classList.contains('public-DraftEditor-content'))||isLexical){{var r2=document.createRange();r2.selectNodeContents(el);r2.collapse(false);var s2=window.getSelection();if(s2){{s2.removeAllRanges();s2.addRange(r2);}}var dt=new DataTransfer();dt.setData('text/html','{}');dt.setData('text/plain','{}');el.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:dt,bubbles:true,cancelable:true}}));return isLexical?'ok:lexical':'ok:draftjs';}}el.innerHTML='{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return 'ok:'+el.textContent.length;}})()",
                 escape_js_single(&sel),
                 escape_js_single(&val),
-                escape_js_single(&html),
                 escape_js_single(&val),
+                escape_js_single(&val),
+                escape_js_single(&html),
+                escape_js_single(&plain_fallback),
                 escape_js_single(&html),
             );
             let out = unzoo_eval(client, base, tab_id, &js).await?;
@@ -1357,6 +1542,136 @@ async fn execute_single_flow_step(
         }
         other => Err(format!("unsupported flow action '{other}'")),
     }
+}
+
+fn extract_tab_id(item: &serde_json::Value) -> Option<i64> {
+    item.get("tab_id")
+        .or_else(|| item.get("id"))
+        .and_then(|v| v.as_i64())
+}
+
+fn extract_origin_tab_context(
+    tabs: &[serde_json::Value],
+    origin_tab_id: Option<i64>,
+) -> (Option<i64>, Option<String>) {
+    let Some(tid) = origin_tab_id else {
+        return (None, None);
+    };
+    let Some(entry) = tabs.iter().find(|t| extract_tab_id(t) == Some(tid)) else {
+        return (None, None);
+    };
+    let win_id = entry.get("window_id").and_then(|v| v.as_i64());
+    let profile_path = entry
+        .get("profile_path")
+        .or_else(|| entry.get("profile_id"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    (win_id, profile_path)
+}
+
+async fn fetch_unzoo_tabs(
+    client: &reqwest::Client,
+    base: &str,
+) -> Result<Vec<serde_json::Value>, String> {
+    let resp = unzoo_api_get(client, base, "/api/v1/tabs").await?;
+    let arr = resp
+        .get("data")
+        .and_then(|d| d.get("tabs").and_then(|t| t.as_array()).or_else(|| d.as_array()))
+        .ok_or_else(|| "Unzoo /api/v1/tabs returned unexpected payload".to_string())?;
+    Ok(arr.clone())
+}
+
+fn select_new_allowed_tab(
+    tabs: &[serde_json::Value],
+    existing_ids: &[i64],
+    origin_tab_id: Option<i64>,
+    origin_window_id: Option<i64>,
+    origin_profile_path: Option<&str>,
+    allowed_domains: &[String],
+) -> Option<(i64, String)> {
+    let mut fallback: Option<(i64, String)> = None;
+    for item in tabs.iter().rev() {
+        let Some(tid) = extract_tab_id(item) else {
+            continue;
+        };
+        if existing_ids.contains(&tid) || origin_tab_id == Some(tid) {
+            continue;
+        }
+        if let Some(orig_win) = origin_window_id {
+            if let Some(tab_win) = item.get("window_id").and_then(|v| v.as_i64()) {
+                if tab_win != orig_win {
+                    continue;
+                }
+            }
+        }
+        if let Some(orig_prof) = origin_profile_path {
+            if let Some(tab_prof) = item
+                .get("profile_path")
+                .or_else(|| item.get("profile_id"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+            {
+                if tab_prof != orig_prof {
+                    continue;
+                }
+            }
+        }
+        let url = item
+            .get("url")
+            .and_then(|u| u.as_str())
+            .unwrap_or("")
+            .trim();
+        if url.is_empty() {
+            continue;
+        }
+        if super::plugin_host::validate_http_target(url, allowed_domains).is_err() {
+            continue;
+        }
+        let is_direct_child = origin_tab_id.is_some()
+            && item.get("opener_tab_id").and_then(|v| v.as_i64()) == origin_tab_id;
+        if is_direct_child {
+            return Some((tid, url.to_string()));
+        }
+        if fallback.is_none() {
+            fallback = Some((tid, url.to_string()));
+        }
+    }
+    fallback
+}
+
+async fn wait_for_new_allowed_tab(
+    client: &reqwest::Client,
+    base: &str,
+    existing_ids: &[i64],
+    origin_tab_id: Option<i64>,
+    origin_window_id: Option<i64>,
+    origin_profile_path: Option<&str>,
+    allowed_domains: &[String],
+    timeout_ms: u64,
+    deadline: Instant,
+) -> Option<(i64, String)> {
+    let wait_until = (Instant::now() + Duration::from_millis(timeout_ms)).min(deadline);
+    while Instant::now() < wait_until {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        if Instant::now() >= wait_until {
+            break;
+        }
+        if let Ok(tabs) = fetch_unzoo_tabs(client, base).await {
+            if let Some(found) = select_new_allowed_tab(
+                &tabs,
+                existing_ids,
+                origin_tab_id,
+                origin_window_id,
+                origin_profile_path,
+                allowed_domains,
+            ) {
+                return Some(found);
+            }
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -1399,6 +1714,7 @@ mod tests {
             selector: None,
             fallback_selectors: vec![],
             text: Some("发布".into()),
+            fallback_texts: vec![],
             exclude_text: vec![],
             element_type: Some("button".into()),
             field: None,
@@ -1410,6 +1726,7 @@ mod tests {
             optional: false,
             confirm: true,
             draft_only: false,
+            switch_to_new_tab: false,
             url: None,
         };
         let draft_step = UnzooFlowStep {
@@ -1430,5 +1747,28 @@ mod tests {
         assert_eq!(html, "<p>a &amp; b</p><p><br></p><p>&lt;script&gt;</p>");
         let esc = escape_js_single("it's \"ok\"\nline2");
         assert_eq!(esc, "it\\'s \\\"ok\\\"\\nline2");
+    }
+
+    #[test]
+    fn select_new_allowed_tab_enforces_domain_profile_and_window_isolation() {
+        let tabs = vec![
+            serde_json::json!({ "tab_id": 10, "window_id": 1, "profile_path": "/p/acctA", "url": "https://mp.weixin.qq.com/cgi-bin/home" }),
+            serde_json::json!({ "tab_id": 11, "window_id": 1, "profile_path": "/p/acctA", "url": "https://evil.example.com/phish" }),
+            serde_json::json!({ "tab_id": 12, "window_id": 2, "profile_path": "/p/acctB", "url": "https://mp.weixin.qq.com/cgi-bin/appmsg?t=other_acct" }),
+            serde_json::json!({ "tab_id": 13, "window_id": 1, "profile_path": "/p/acctA", "opener_tab_id": 10, "url": "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2" }),
+        ];
+        let allowed = vec!["mp.weixin.qq.com".to_string()];
+        // Picks same-profile, same-window child tab 13; ignores evil tab 11 & other-account tab 12.
+        let picked = select_new_allowed_tab(&tabs, &[10], Some(10), Some(1), Some("/p/acctA"), &allowed);
+        assert_eq!(
+            picked,
+            Some((
+                13,
+                "https://mp.weixin.qq.com/cgi-bin/appmsg?t=media/appmsg_edit_v2".into()
+            ))
+        );
+        // Rejects other-profile tab 12 and evil tab 11 when tab 13 is not present.
+        let blocked = select_new_allowed_tab(&tabs[..3], &[10], Some(10), Some(1), Some("/p/acctA"), &allowed);
+        assert_eq!(blocked, None);
     }
 }
