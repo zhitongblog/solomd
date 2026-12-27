@@ -12,17 +12,114 @@ const REPO_URL = 'https://github.com/zhitongblog/solomd-plugins';
 const SUBMIT_PLUGIN_URL = `${REPO_URL}/issues/new?template=submit-plugin.yml`;
 const SUBMIT_SKILL_URL = `${REPO_URL}/issues/new?template=submit-skill.yml`;
 const CONTRIBUTING_URL = `${REPO_URL}/blob/main/CONTRIBUTING.md`;
+const AI_PROMPT_URL = `${REPO_URL}/blob/main/AI_PLUGIN_PROMPT.md`;
+const WANTED_URL = `${REPO_URL}/blob/main/WANTED.md`;
 const SKILLS_BUNDLE_URL = `${REGISTRY_BASE}/skills/solomd-skills-all.zip`;
+
+interface WantedItem {
+  titleZh: string;
+  titleEn: string;
+  channel: 'OpenAPI' | 'Unzoo Flow' | 'YAML Skill';
+  difficulty: string;
+  descZh: string;
+  descEn: string;
+  claimUrl: string;
+}
+
+const WANTED_ITEMS: WantedItem[] = [
+  {
+    titleZh: '语雀 (Yuque)',
+    titleEn: 'Yuque Knowledge Base',
+    channel: 'OpenAPI',
+    difficulty: '⭐⭐',
+    descZh: '使用个人 Token API 一键同步文档至指定语雀知识库',
+    descEn: 'Push Markdown notes directly to a target Yuque repo via API token',
+    claimUrl: `${SUBMIT_PLUGIN_URL}&title=${encodeURIComponent('[Claim] Yuque Publisher')}`,
+  },
+  {
+    titleZh: 'Notion',
+    titleEn: 'Notion Pages & Databases',
+    channel: 'OpenAPI',
+    difficulty: '⭐⭐',
+    descZh: 'Integration Token 一键推送笔记与标签到 Notion Database',
+    descEn: 'Publish Markdown pages + properties to any Notion database via Integration Token',
+    claimUrl: `${SUBMIT_PLUGIN_URL}&title=${encodeURIComponent('[Claim] Notion Publisher')}`,
+  },
+  {
+    titleZh: '飞书文档 (Feishu / Lark)',
+    titleEn: 'Feishu / Lark Docs',
+    channel: 'OpenAPI',
+    difficulty: '⭐⭐⭐',
+    descZh: '导入 Markdown 到飞书云文档草稿并同步图片',
+    descEn: 'Import Markdown notes and images into Feishu / Lark cloud documents',
+    claimUrl: `${SUBMIT_PLUGIN_URL}&title=${encodeURIComponent('[Claim] Feishu Doc Publisher')}`,
+  },
+  {
+    titleZh: 'B 站专栏 (Bilibili)',
+    titleEn: 'Bilibili Article',
+    channel: 'Unzoo Flow',
+    difficulty: '⭐⭐',
+    descZh: '复用真实登录态自动填入专栏标题、富文本正文并存草稿',
+    descEn: 'Auto-fill Bilibili article title and rich HTML draft via Unzoo Browser',
+    claimUrl: `${SUBMIT_PLUGIN_URL}&title=${encodeURIComponent('[Claim] Bilibili Article Publisher')}`,
+  },
+  {
+    titleZh: '简书 / 思否 / 开源中国',
+    titleEn: 'Telegraph / Micro.blog',
+    channel: 'OpenAPI',
+    difficulty: '⭐',
+    descZh: '极简 Markdown 编辑器直填或轻量 API，非常适合第一个 PR',
+    descEn: 'Lightweight OpenAPI / Micropub publishing — ideal for your first PR!',
+    claimUrl: `${SUBMIT_PLUGIN_URL}&title=${encodeURIComponent('[Claim] First-PR Publisher')}`,
+  },
+  {
+    titleZh: '长文转小红书 / X Thread Skill',
+    titleEn: 'Longform → X Thread / Newsletter Skill',
+    channel: 'YAML Skill',
+    difficulty: '⭐',
+    descZh: '零代码 10 行 YAML，把长文自动拆分为平台适配的短文案卡片',
+    descEn: 'Zero-code 10-line YAML Skill that adapts long notes into crisp X threads or cards',
+    claimUrl: `${SUBMIT_SKILL_URL}&title=${encodeURIComponent('[Skill] Longform to Thread & Cards')}`,
+  },
+];
 
 interface PluginItem {
   id: string;
   name: string;
   version: string;
   author: string;
+  homepage?: string;
   description: string;
   requiresUnzoo: boolean;
   allowedDomains: string[];
   downloadUrl: string;
+}
+
+const IPV4_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+function safeHttps(raw?: string): string | null {
+  if (!raw) return null;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
+    const host = u.hostname.toLowerCase().replace(/\.+$/, '');
+    if (
+      !host ||
+      !host.includes('.') ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.startsWith('[') ||
+      host.includes(':') ||
+      IPV4_RE.test(host)
+    ) {
+      return null;
+    }
+    return u.toString();
+  } catch {
+    return null;
+  }
 }
 
 interface SkillItem {
@@ -146,23 +243,23 @@ prompt: |
       </p>
 
       <div class="mp__hero-actions">
-        <a href={SUBMIT_SKILL_URL} target="_blank" rel="noopener" class="mp__btn mp__btn--primary">
+        <a href={SUBMIT_SKILL_URL} target="_blank" rel="noopener noreferrer" class="mp__btn mp__btn--primary">
           ✨ {zh ? '投稿 Agent Skill（1 个 YAML 即可）' : 'Submit an Agent Skill (1 YAML file)'}
         </a>
-        <a href={SUBMIT_PLUGIN_URL} target="_blank" rel="noopener" class="mp__btn mp__btn--primary-soft">
+        <a href={SUBMIT_PLUGIN_URL} target="_blank" rel="noopener noreferrer" class="mp__btn mp__btn--primary-soft">
           🔌 {zh ? '投稿插件（发布器 / 效率工具）' : 'Submit a Plugin'}
         </a>
         <a href={SKILLS_BUNDLE_URL} class="mp__btn">
           ⬇ {zh ? `下载官方 ${skills.length} 合 1 Skill 包 (.zip)` : `Download ${skills.length}-in-1 Skill Pack (.zip)`}
         </a>
-        <a href={REPO_URL} target="_blank" rel="noopener" class="mp__btn">
+        <a href={REPO_URL} target="_blank" rel="noopener noreferrer" class="mp__btn">
           GitHub 仓库 →
         </a>
       </div>
 
       <div class="mp__endpoints">
-        <span><strong>Plugins Registry:</strong> <a href={`${REGISTRY_BASE}/registry.json`} target="_blank" rel="noopener"><code>{REGISTRY_BASE}/registry.json</code></a></span>
-        <span><strong>Skills Registry:</strong> <a href={`${REGISTRY_BASE}/skills-registry.json`} target="_blank" rel="noopener"><code>{REGISTRY_BASE}/skills-registry.json</code></a></span>
+        <span><strong>Plugins Registry:</strong> <a href={`${REGISTRY_BASE}/registry.json`} target="_blank" rel="noopener noreferrer"><code>{REGISTRY_BASE}/registry.json</code></a></span>
+        <span><strong>Skills Registry:</strong> <a href={`${REGISTRY_BASE}/skills-registry.json`} target="_blank" rel="noopener noreferrer"><code>{REGISTRY_BASE}/skills-registry.json</code></a></span>
       </div>
     </div>
 
@@ -205,10 +302,48 @@ prompt: |
             <li>{zh ? '由独立仓自动构建 SHA-256 校验包，一键推送给全球 5 端用户' : 'Automated SHA-256 packaging & instant hot-update delivery to all SoloMD users'}</li>
           </ul>
           <div class="mp__recruit-cta">
-            <a href={CONTRIBUTING_URL} target="_blank" rel="noopener" class="mp__btn">
-              📖 {zh ? '阅读贡献指南 (CONTRIBUTING.md)' : 'Read CONTRIBUTING.md'}
+            <a href={AI_PROMPT_URL} target="_blank" rel="noopener noreferrer" class="mp__btn mp__btn--primary-soft">
+              ⚡ {zh ? 'AI 3 分钟开发提示词包' : '3-Min AI Prompt Pack'}
+            </a>
+            <a href={CONTRIBUTING_URL} target="_blank" rel="noopener noreferrer" class="mp__btn">
+              📖 {zh ? '贡献指南' : 'CONTRIBUTING.md'}
             </a>
           </div>
+        </div>
+      </div>
+
+      <!-- Wanted / Bounty List -->
+      <div class="mp__wanted" id="wanted">
+        <div class="mp__wanted-head">
+          <div>
+            <h3>🎯 {zh ? '急缺认领悬赏榜（Wanted List）' : 'Wanted Plugins & Skills (Open to Claim)'}</h3>
+            <p class="mp__muted">
+              {zh ? (
+                <>运行 <code>npm run create</code> + AI 提示词包，3 分钟即可开工认领；前 20 位合入的创始共创者享 App 内卡片永久署名回链与专属标识。</>
+              ) : (
+                <>Run <code>npm run create</code> with our AI prompt pack to scaffold in 30s; Founding Creators get permanent clickable attribution inside the SoloMD app and Release Notes credit.</>
+              )}
+            </p>
+          </div>
+          <a href={WANTED_URL} target="_blank" rel="noopener noreferrer" class="mp__link">
+            {zh ? '查看全部 20+ 认领清单 →' : 'View full 20+ Wanted List →'}
+          </a>
+        </div>
+        <div class="mp__wanted-grid">
+          {WANTED_ITEMS.map((item) => (
+            <div class="mp__wanted-card">
+              <div class="mp__wanted-top">
+                <strong>{zh ? item.titleZh : item.titleEn}</strong>
+                <span class={`mp__badge ${item.channel === 'YAML Skill' ? 'mp__badge--skill' : item.channel === 'OpenAPI' ? 'mp__badge--api' : 'mp__badge--unzoo'}`}>
+                  {item.channel} · {item.difficulty}
+                </span>
+              </div>
+              <p class="mp__wanted-desc">{zh ? item.descZh : item.descEn}</p>
+              <a href={item.claimUrl} target="_blank" rel="noopener noreferrer" class="mp__link">
+                {zh ? '认领共建 →' : 'Claim & Build →'}
+              </a>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -244,11 +379,17 @@ prompt: |
             <p class="mp__desc">{p.description}</p>
             <div class="mp__tags">
               <code>{p.id}</code>
-              {p.allowedDomains.map((d) => <code>🌐 {d}</code>)}
+              {(p.allowedDomains ?? []).map((d) => <code>🌐 {d}</code>)}
             </div>
             <div class="mp__card-foot">
-              <span class="mp__author">{p.author}</span>
-              <a href={p.downloadUrl} class="mp__link">⬇ .solomd-plugin</a>
+              {safeHttps(p.homepage) ? (
+                <a href={safeHttps(p.homepage)!} target="_blank" rel="noopener noreferrer ugc" class="mp__author mp__author--link" title={p.author}>{p.author} ↗</a>
+              ) : (
+                <span class="mp__author" title={p.author}>{p.author}</span>
+              )}
+              {safeHttps(p.downloadUrl) && (
+                <a href={safeHttps(p.downloadUrl)!} class="mp__link">⬇ .solomd-plugin</a>
+              )}
             </div>
           </article>
         ))}
@@ -282,10 +423,10 @@ prompt: |
               <code>{s.file}</code>
             </div>
             <div class="mp__card-foot">
-              <span class="mp__author">{s.author}</span>
+              <span class="mp__author" title={s.author}>{s.author}</span>
               <div class="mp__foot-links">
-                <a href={s.downloadUrl} class="mp__link">⬇ YAML</a>
-                <a href={s.githubUrl} target="_blank" rel="noopener" class="mp__link">GitHub →</a>
+                {safeHttps(s.downloadUrl) && <a href={safeHttps(s.downloadUrl)!} class="mp__link">⬇ YAML</a>}
+                {safeHttps(s.githubUrl) && <a href={safeHttps(s.githubUrl)!} target="_blank" rel="noopener noreferrer" class="mp__link">GitHub →</a>}
               </div>
             </div>
           </article>
@@ -416,6 +557,66 @@ prompt: |
   }
   .mp__recruit-cta {
     margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .mp__wanted {
+    margin-top: 22px;
+    padding-top: 20px;
+    border-top: 1px dashed var(--border);
+  }
+  .mp__wanted-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .mp__wanted-head h3 {
+    margin: 0 0 4px;
+    font-size: 16px;
+  }
+  .mp__wanted-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 12px;
+  }
+  .mp__wanted-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.15s, transform 0.15s;
+  }
+  .mp__wanted-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-1px);
+  }
+  .mp__wanted-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .mp__wanted-desc {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--text-muted);
+    flex: 1 1 auto;
+  }
+  .mp__author--link {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .mp__author--link:hover {
+    text-decoration: underline;
   }
   .mp__template {
     margin-top: 18px;
@@ -546,15 +747,22 @@ prompt: |
   }
   .mp__author {
     color: var(--text-muted);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .mp__foot-links {
     display: flex;
     gap: 12px;
+    flex-shrink: 0;
   }
   .mp__link {
     color: var(--accent);
     text-decoration: none;
     font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .mp__link:hover {
     text-decoration: underline;

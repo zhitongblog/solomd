@@ -99,6 +99,7 @@ export interface PluginRegistryEntry {
   name: string;
   version: string;
   author?: string;
+  homepage?: string;
   description?: string;
   category?: string;
   requiresUnzoo?: boolean;

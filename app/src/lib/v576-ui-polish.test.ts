@@ -7,9 +7,11 @@ import {
   shouldTeleportTabsToTitlebar,
 } from './layout-chrome.ts';
 import {
+  buildSubmitPluginUrl,
   classifyPluginRegion,
   countMarketplaceCategories,
   filterMarketplaceEntries,
+  safeCreatorHomepageUrl,
 } from './plugin-marketplace-filter.ts';
 import type { PluginRegistryEntry } from './plugin-v2.ts';
 
@@ -278,4 +280,36 @@ test('#975 UI contracts: merged titlebar teleport, sidebar Recent/footer toggles
   assert.ok(dsModalVue.includes("active.type === 'search'"));
   assert.match(toolbarVue, /\.toolbar--titlebar-merged \.titlebar__toolbar-slot\s*\{[\s\S]*?flex:\s*0 1 auto;/);
   assert.ok(toolbarVue.includes('void nextTick(reportMaxBtnRect)'));
+});
+
+test('creator recruitment helpers: safeCreatorHomepageUrl enforces public https:// and buildSubmitPluginUrl pre-fills query', () => {
+  assert.equal(safeCreatorHomepageUrl('https://github.com/octocat'), 'https://github.com/octocat');
+  assert.equal(safeCreatorHomepageUrl('  https://example.org/blog  '), 'https://example.org/blog');
+  assert.equal(safeCreatorHomepageUrl('javascript:alert(1)'), null);
+  assert.equal(safeCreatorHomepageUrl('http://insecure.example.com'), null);
+  assert.equal(safeCreatorHomepageUrl('https://localhost:3000'), null);
+  assert.equal(safeCreatorHomepageUrl('https://localhost.'), null);
+  assert.equal(safeCreatorHomepageUrl('https://sub.localhost/test'), null);
+  assert.equal(safeCreatorHomepageUrl('https://printer.local/'), null);
+  assert.equal(safeCreatorHomepageUrl('https://intranet/docs'), null);
+  assert.equal(safeCreatorHomepageUrl('https://127.0.0.1/'), null);
+  assert.equal(safeCreatorHomepageUrl('https://169.254.169.254/latest'), null);
+  assert.equal(safeCreatorHomepageUrl('https://[::1]/'), null);
+  assert.equal(safeCreatorHomepageUrl('https://github.com@evil.example/'), null);
+  assert.equal(safeCreatorHomepageUrl('data:text/html,hi'), null);
+  assert.equal(safeCreatorHomepageUrl(''), null);
+
+  assert.equal(
+    buildSubmitPluginUrl('语雀'),
+    'https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-plugin.yml&title=%5BPlugin%20Request%5D%20%E8%AF%AD%E9%9B%80',
+  );
+  assert.equal(
+    buildSubmitPluginUrl('   '),
+    'https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-plugin.yml',
+  );
+
+  const pluginsVue = readFileSync(resolve(SRC_DIR, 'components/PluginsV2Section.vue'), 'utf8');
+  assert.ok(pluginsVue.includes('pv2-recruit-banner'));
+  assert.ok(pluginsVue.includes('safeCreatorHomepageUrl(entry.homepage)'));
+  assert.ok(pluginsVue.includes('buildSubmitPluginUrl(marketplaceSearch)'));
 });

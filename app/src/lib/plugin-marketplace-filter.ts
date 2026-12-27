@@ -140,3 +140,52 @@ export function countMarketplaceCategories(
   }
   return counts;
 }
+
+export const PLUGINS_REPO_URL = 'https://github.com/zhitongblog/solomd-plugins';
+export const PLUGINS_AI_GUIDE_URL = `${PLUGINS_REPO_URL}/blob/main/AI_PLUGIN_PROMPT.md`;
+export const PLUGINS_WANTED_URL = `${PLUGINS_REPO_URL}/blob/main/WANTED.md`;
+export const PLUGINS_SUBMIT_SKILL_URL = `${PLUGINS_REPO_URL}/issues/new?template=submit-skill.yml`;
+
+const IPV4_LITERAL_RE = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/**
+ * Only allow public https:// creator homepages (rejects javascript:, data:, http:,
+ * credentialed phishing URLs, IPv4/IPv6 literals, localhost, .local, .internal,
+ * and single-label intranet hostnames).
+ */
+export function safeCreatorHomepageUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+    if (!host || !host.includes('.')) return null;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return null;
+    }
+    if (host.startsWith('[') || host.includes(':') || IPV4_LITERAL_RE.test(host)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build a GitHub plugin-submission / platform-request URL, optionally pre-filling
+ * the user's unmatched search term as the suggested platform title.
+ */
+export function buildSubmitPluginUrl(searchTerm?: string): string {
+  const base = `${PLUGINS_REPO_URL}/issues/new?template=submit-plugin.yml`;
+  const clean = (searchTerm ?? '').trim().slice(0, 60);
+  if (!clean) return base;
+  return `${base}&title=${encodeURIComponent(`[Plugin Request] ${clean}`)}`;
+}
+

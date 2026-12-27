@@ -18,9 +18,14 @@ import {
   type PublishLogEntry,
 } from '../lib/publish-diagnostics';
 import {
+  buildSubmitPluginUrl,
   classifyPluginRegion,
   countMarketplaceCategories,
   filterMarketplaceEntries,
+  PLUGINS_AI_GUIDE_URL,
+  PLUGINS_SUBMIT_SKILL_URL,
+  PLUGINS_WANTED_URL,
+  safeCreatorHomepageUrl,
   type MarketplaceFilterCategory,
 } from '../lib/plugin-marketplace-filter';
 import {
@@ -208,6 +213,16 @@ async function openUnzooDownload() {
   if (isAppStoreRestricted.value) return;
   try {
     await openUrl(UNZOO_DOWNLOAD_URL);
+  } catch (err) {
+    toasts.error(err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function openExternalSafe(url?: string | null) {
+  const safe = safeCreatorHomepageUrl(url);
+  if (!safe) return;
+  try {
+    await openUrl(safe);
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : String(err));
   }
@@ -1018,10 +1033,41 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="filteredRegistryEntries.length === 0" class="pv2-empty-filter">
-          <span class="pv2-muted">{{ isZh ? '没有匹配的发布插件' : 'No matching plugins found' }}</span>
-          <button type="button" class="pv2-btn pv2-btn--xs" @click="resetMarketplaceFilters">
-            {{ isZh ? '重置筛选' : 'Reset Filters' }}
-          </button>
+          <div class="pv2-empty-filter__text">
+            <strong>
+              {{
+                marketplaceSearch.trim()
+                  ? (isZh ? `未找到「${marketplaceSearch.trim()}」相关插件` : `No plugin matching "${marketplaceSearch.trim()}" yet`)
+                  : (isZh ? '当前筛选下暂无插件' : 'No matching plugins in this category')
+              }}
+            </strong>
+            <span class="pv2-muted">
+              {{
+                isZh
+                  ? 'SoloMD 插件市场开放共创：1 个 JSON/JS 或 10 行 YAML Skill 即可上架，全端热更新分发并永久署名回链。'
+                  : 'Co-create with us: ship a publisher plugin or 10-line YAML Skill — auto-distributed to all users with permanent creator credit.'
+              }}
+            </span>
+          </div>
+          <div class="pv2-inline-btns">
+            <button type="button" class="pv2-btn pv2-btn--xs" @click="resetMarketplaceFilters">
+              {{ isZh ? '重置筛选' : 'Reset Filters' }}
+            </button>
+            <button
+              type="button"
+              class="pv2-btn pv2-btn--xs pv2-btn--primary"
+              @click="openExternalSafe(buildSubmitPluginUrl(marketplaceSearch))"
+            >
+              {{ isZh ? '提交平台需求 / 投稿' : 'Request / Submit Plugin' }}
+            </button>
+            <button
+              type="button"
+              class="pv2-btn pv2-btn--xs"
+              @click="openExternalSafe(PLUGINS_AI_GUIDE_URL)"
+            >
+              {{ isZh ? 'AI 3 分钟开发指南 →' : '3-Min AI Guide →' }}
+            </button>
+          </div>
         </div>
         <div v-else class="pv2-grid">
           <div
@@ -1053,6 +1099,24 @@ onBeforeUnmount(() => {
                 {{ classifyPluginRegion(entry) === 'china' ? (isZh ? '国内' : 'CN') : (isZh ? '海外' : 'Global') }}
               </span>
             </div>
+            <div class="pv2-item__author-row">
+              <button
+                v-if="safeCreatorHomepageUrl(entry.homepage)"
+                type="button"
+                class="pv2-author pv2-author--link"
+                :title="`${entry.author || 'SoloMD Official'} (${safeCreatorHomepageUrl(entry.homepage)})`"
+                @click="openExternalSafe(entry.homepage)"
+              >
+                by {{ entry.author || 'SoloMD Official' }} ↗
+              </button>
+              <span
+                v-else
+                class="pv2-author"
+                :title="entry.author || 'SoloMD Official'"
+              >
+                by {{ entry.author || 'SoloMD Official' }}
+              </span>
+            </div>
             <p v-if="entry.description" class="pv2-desc">{{ entry.description }}</p>
             <div class="pv2-item__foot">
               <div v-if="entry.allowedDomains && entry.allowedDomains.length" class="pv2-caps pv2-caps--compact">
@@ -1077,6 +1141,33 @@ onBeforeUnmount(() => {
                 }}
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Creator Recruitment Banner -->
+        <div v-if="registryEntries.length > 0" class="pv2-recruit-banner">
+          <div class="pv2-recruit-banner__copy">
+            <strong>
+              {{ isZh ? '🚀 招募插件与 Skill 共创者' : '🚀 Co-Create Plugins & Agent Skills' }}
+            </strong>
+            <span class="pv2-muted">
+              {{
+                isZh
+                  ? '用 AI 提示词 3 分钟即可生成新平台发布器或单文件 YAML Skill；合并即享全端热更新分发、卡片永久署名回链与官网鸣谢墙。'
+                  : 'Build a publisher or 10-line YAML Skill in 3 minutes with our AI prompt pack — get instant distribution, permanent card attribution, and Release Notes credit.'
+              }}
+            </span>
+          </div>
+          <div class="pv2-inline-btns">
+            <button type="button" class="pv2-btn pv2-btn--xs pv2-btn--primary" @click="openExternalSafe(PLUGINS_WANTED_URL)">
+              {{ isZh ? '查看认领悬赏榜' : 'Wanted List' }}
+            </button>
+            <button type="button" class="pv2-btn pv2-btn--xs" @click="openExternalSafe(PLUGINS_AI_GUIDE_URL)">
+              {{ isZh ? 'AI 开发指南' : 'AI Guide' }}
+            </button>
+            <button type="button" class="pv2-btn pv2-btn--xs" @click="openExternalSafe(PLUGINS_SUBMIT_SKILL_URL)">
+              {{ isZh ? '投稿 Skill' : 'Submit Skill' }}
+            </button>
           </div>
         </div>
       </div>
@@ -1381,6 +1472,7 @@ onBeforeUnmount(() => {
 .pv2-inline-btns {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .pv2-input {
@@ -1496,12 +1588,71 @@ onBeforeUnmount(() => {
 }
 .pv2-empty-filter {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 20px 12px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
+  padding: 20px 14px;
+  text-align: center;
+  border: 1px dashed color-mix(in srgb, var(--accent) 42%, var(--border));
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--accent) 4%, var(--bg));
+}
+.pv2-empty-filter__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 440px;
+  font-size: 12.5px;
+}
+.pv2-empty-filter .pv2-inline-btns {
+  justify-content: center;
+}
+.pv2-item__author-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.pv2-author {
+  font-size: 10.5px;
+  color: var(--text-3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.pv2-author--link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent-text, var(--accent));
+  cursor: pointer;
+  font-family: inherit;
+}
+.pv2-author--link:hover {
+  text-decoration: underline;
+}
+.pv2-recruit-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  padding: 11px 13px;
+  border-radius: var(--r-lg);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+  box-shadow: var(--sh-card);
+}
+.pv2-recruit-banner__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 260px;
+  min-width: 0;
+  font-size: 12px;
 }
 .pv2-grid {
   display: grid;
