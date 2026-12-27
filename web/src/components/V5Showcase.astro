@@ -220,11 +220,12 @@ const PILLARS = lang === 'zh'
     ];
 // The selection shot is a crop of the editor, so the bar reads at web size;
 // it gets a card instead of a window shadow.
+const SHOT_VER = 'v=580';
 const SHOTS = [
-  { src: `${imgPrefix}/mac-focus.webp`, dark: `${imgPrefix}/mac-focus-dark.webp`, w: 1600, h: 983 },
-  { src: `${imgPrefix}/mac-bubble.webp`, dark: `${imgPrefix}/mac-bubble-dark.webp`, w: 1680, h: 850, crop: true },
-  { src: `${imgPrefix}/mac-split.webp`, dark: `${imgPrefix}/mac-split-dark.webp`, w: 1600, h: 983 },
-  { src: `${imgPrefix}/mac-mindmap.webp`, dark: `${imgPrefix}/mac-mindmap-dark.webp`, w: 1600, h: 983 },
+  { src: `${imgPrefix}/mac-focus.webp?${SHOT_VER}`, dark: `${imgPrefix}/mac-focus-dark.webp?${SHOT_VER}`, w: 1600, h: 983 },
+  { src: `${imgPrefix}/mac-bubble.webp?${SHOT_VER}`, dark: `${imgPrefix}/mac-bubble-dark.webp?${SHOT_VER}`, w: 1680, h: 850, crop: true },
+  { src: `${imgPrefix}/mac-split.webp?${SHOT_VER}`, dark: `${imgPrefix}/mac-split-dark.webp?${SHOT_VER}`, w: 1600, h: 983 },
+  { src: `${imgPrefix}/mac-mindmap.webp?${SHOT_VER}`, dark: `${imgPrefix}/mac-mindmap-dark.webp?${SHOT_VER}`, w: 1600, h: 983 },
 ];
 ---
 
@@ -280,15 +281,15 @@ const SHOTS = [
     <p class="v5__lead">{c.platformsLead}</p>
     <div class="v5__devices">
       <figure class="v5__device v5__device--win">
-        <img src={`${imgPrefix}/windows-light.webp`} alt="SoloMD 5.0 on Windows" width="1496" height="815" loading="lazy" decoding="async" />
+        <img src={`${imgPrefix}/windows-light.webp?${SHOT_VER}`} alt="SoloMD 5.8 on Windows" width="1496" height="815" loading="lazy" decoding="async" />
         <figcaption>Windows</figcaption>
       </figure>
       <figure class="v5__device v5__device--pad">
-        <div class="v5__bezel v5__bezel--pad"><img src={`${imgPrefix}/ipad-portrait.webp`} alt="SoloMD 5.0 on iPad" width="951" height="1368" loading="lazy" decoding="async" /></div>
+        <div class="v5__bezel v5__bezel--pad"><img src={`${imgPrefix}/ipad-portrait.webp?${SHOT_VER}`} alt="SoloMD 5.8 on iPad" width="951" height="1368" loading="lazy" decoding="async" /></div>
         <figcaption>iPad</figcaption>
       </figure>
       <figure class="v5__device v5__device--phone">
-        <div class="v5__bezel v5__bezel--phone"><img src={`${imgPrefix}/phone-editor.webp`} alt="SoloMD 5.0 on iPhone" width="627" height="1363" loading="lazy" decoding="async" /></div>
+        <div class="v5__bezel v5__bezel--phone"><img src={`${imgPrefix}/phone-editor.webp?${SHOT_VER}`} alt="SoloMD 5.8 on iPhone" width="627" height="1363" loading="lazy" decoding="async" /></div>
         <figcaption>iPhone</figcaption>
       </figure>
     </div>

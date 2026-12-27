@@ -87,22 +87,32 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="web/public/v5/en/mac-split.webp"><img src="web/public/v5/en/mac-split.webp" alt="Synced Split View with live Markdown rendering" /></a>
-      <p align="center"><sub>Synced Split View (Live Edit / Pure WYSIWYG / Source / Preview / Mindmap)</sub></p>
+      <a href="web/public/v5/en/mac-mindmap.webp"><img src="web/public/v5/en/mac-mindmap.webp" alt="Whole-Note Lossless Mindmap View" /></a>
+      <p align="center"><sub>One-Click Whole-Note Mindmap View (Lossless Editing + PNG/SVG Export)</sub></p>
     </td>
     <td width="50%" valign="top">
-      <a href="web/public/v5/en/mac-dark.webp"><img src="web/public/v5/en/mac-dark.webp" alt="Dark mode workspace with sidebar & outline" /></a>
-      <p align="center"><sub>5 Dark Themes + 17 Built-in Styles &amp; Custom CSS</sub></p>
+      <a href="web/public/v5/en/mac-split.webp"><img src="web/public/v5/en/mac-split.webp" alt="Synced Split View with live Markdown rendering" /></a>
+      <p align="center"><sub>Synced Split View (Live / Source / Split / Preview / Mindmap)</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <a href="web/public/v5/en/mac-dark.webp"><img src="web/public/v5/en/mac-dark.webp" alt="Dark mode workspace with sidebar & outline" /></a>
+      <p align="center"><sub>5 Dark Themes + 17 Built-in Styles &amp; Custom CSS</sub></p>
+    </td>
+    <td width="50%" valign="top">
       <a href="web/public/v5/en/mac-bubble.webp"><img src="web/public/v5/en/mac-bubble.webp" alt="Floating selection formatting bubble & AI rewrite" /></a>
       <p align="center"><sub>Selection Formatting Bubble, Content Folding &amp; Anchored AI Rewrite</sub></p>
     </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <a href="web/public/v5/en/windows-light.webp"><img src="web/public/v5/en/windows-light.webp" alt="Windows native desktop build (~14 MB)" /></a>
       <p align="center"><sub>Windows Native (~14 MB MSI / Portable ZIP) with Full CJK IME Guard</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/en/mac-focus.webp"><img src="web/public/v5/en/mac-focus.webp" alt="Distraction-free focus window" /></a>
+      <p align="center"><sub>Distraction-Free Writing Window (Sidebar Hidden, Centered Column)</sub></p>
     </td>
   </tr>
   <tr>
@@ -121,7 +131,7 @@
 
 ## Quick Install
 
-Latest release (**v5.6.5**): [**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit China Mirror**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee China Mirror**](https://gitee.com/zhitong45/solomd/releases)
+Latest release (**v5.8.0**): [**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit China Mirror**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee China Mirror**](https://gitee.com/zhitong45/solomd/releases)
 
 | Platform | Package Manager / One-Liner | Direct Download / Store |
 |---|---|---|

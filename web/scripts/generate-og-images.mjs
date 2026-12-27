@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 /**
- * Generate crisp 1200x630 bilingual Open Graph / social share cards for SoloMD:
- *   - web/public/og-image.png    (English)
- *   - web/public/og-image-zh.png (Chinese)
+ * Generate crisp 1200x630 bilingual product-intro / Open Graph cards AND
+ * competitor comparison cards for SoloMD v5.8.0:
+ *   - web/public/og-image.png        (English product intro card)
+ *   - web/public/og-image-zh.png     (Chinese product intro card)
+ *   - web/public/comparison-en.png   (English comparison card)
+ *   - web/public/comparison-zh.png   (Chinese comparison card)
  *
  * Uses headless Google Chrome over CDP (zero external npm dependencies).
  *
@@ -49,29 +52,22 @@ function readDataUri(absPath, mime) {
   return `data:${mime};base64,${buf.toString('base64')}`;
 }
 
-function resolveScreenshot(lang) {
-  const candidates =
-    lang === 'zh'
-      ? [
-          path.join(REPO_ROOT, 'app-store', 'v5', 'screenshots-raw', 'macos', 'zh-Hans', '04-dark.png'),
-          path.join(REPO_ROOT, 'web', 'public', 'v5', 'mac-split-dark.webp'),
-          path.join(REPO_ROOT, 'web', 'public', 'demo', 'solomd-hero.png'),
-        ]
-      : [
-          path.join(REPO_ROOT, 'app-store', 'v5', 'screenshots-raw', 'macos', 'en-US', '04-dark.png'),
-          path.join(REPO_ROOT, 'web', 'public', 'v5', 'en', 'mac-split-dark.webp'),
-          path.join(REPO_ROOT, 'web', 'public', 'demo', 'solomd-hero.png'),
-        ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      const mime = p.endsWith('.webp') ? 'image/webp' : 'image/png';
-      return readDataUri(p, mime);
-    }
-  }
-  throw new Error(`No desktop screenshot found for lang=${lang}`);
+function resolveScreenshots(lang) {
+  const baseDir = lang === 'zh'
+    ? path.join(REPO_ROOT, 'web', 'public', 'v5')
+    : path.join(REPO_ROOT, 'web', 'public', 'v5', 'en');
+  const mainPath = path.join(baseDir, 'mac-dark.webp');
+  const mindmapPath = path.join(baseDir, 'mac-mindmap-dark.webp');
+  if (!fs.existsSync(mainPath)) throw new Error(`Missing ${mainPath}`);
+  if (!fs.existsSync(mindmapPath)) throw new Error(`Missing ${mindmapPath}`);
+  return {
+    mainUri: readDataUri(mainPath, 'image/webp'),
+    mindmapUri: readDataUri(mindmapPath, 'image/webp'),
+  };
 }
 
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="46" height="46">
+function logoSvg(size = 46) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="${size}" height="${size}">
   <rect width="1024" height="1024" rx="220" fill="#181512"/>
   <rect x="18" y="18" width="988" height="988" rx="204" fill="none" stroke="rgba(255,159,64,0.34)" stroke-width="24"/>
   <g fill="#FF9F40">
@@ -85,32 +81,35 @@ const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024
   <path d="M512 478 546 512 512 546 478 512Z" fill="#FF9F40"/>
   <circle cx="512" cy="512" r="10" fill="#FFF9EF"/>
 </svg>`;
+}
 
-const SPECS = {
+const OG_SPECS = {
   en: {
     file: 'og-image.png',
-    badge: 'FREE · OPEN SOURCE · MIT',
+    badge: 'v5.8 · FREE · OPEN SOURCE · MIT',
     titleLine1: 'The calm, native',
     titleAccent: 'Markdown editor.',
     subtitle:
-      'Typora-style Live WYSIWYG, 5-platform free encrypted sync, Mindmap View, local AI & MCP, and 28-platform publishing.',
-    pills: ['~14 MB Native', '5 Platforms', '0 Subscriptions', '28 Publishers'],
+      'Pure WYSIWYG editing, one-click lossless Mindmap View, 5-platform free E2EE sync, 9-format export, local AI & 16-tool MCP.',
+    pills: ['~14 MB Native', 'Whole-Note Mindmap', '5-Platform E2EE Sync', '35 Languages'],
+    mindmapTag: 'One-click Mindmap View',
     platforms: 'macOS · Windows · Linux · iOS · Android',
   },
   zh: {
     file: 'og-image-zh.png',
-    badge: '永久免费开源 · MIT 协议',
+    badge: 'v5.8 · 永久免费开源 · MIT 协议',
     titleLine1: '克制、原生的',
     titleAccent: '全平台 Markdown 编辑器',
     subtitle:
-      '所见即所得实时编辑 · 五端免费加密同步 · 双向思维导图<br/>本地 AI / MCP · 28 平台插件一键分发',
-    pills: ['~14 MB 原生极速', '五端通用', '0 订阅无账号', '28 平台分发'],
+      '纯正所见即所得 · 整篇无损思维导图 · 五端免费加密同步<br/>9 格式免 Pandoc 直出 · 本地 AI / MCP · 28 平台发布',
+    pills: ['~14 MB 原生极速', '整篇无损脑图', '五端免费同步', '35 种语言'],
+    mindmapTag: '整篇文档 · 秒变脑图',
     platforms: 'macOS · Windows · Linux · iOS · Android',
   },
 };
 
-function renderHtml(lang, screenshotUri) {
-  const s = SPECS[lang];
+function renderOgHtml(lang, { mainUri, mindmapUri }) {
+  const s = OG_SPECS[lang];
   const isZh = lang === 'zh';
   return `<!doctype html>
 <html lang="${isZh ? 'zh-CN' : 'en'}">
@@ -134,61 +133,61 @@ function renderHtml(lang, screenshotUri) {
     width: 1200px;
     height: 630px;
     background:
-      radial-gradient(680px 520px at 14% 18%, rgba(255, 159, 64, 0.16), transparent 68%),
-      radial-gradient(620px 520px at 88% 85%, rgba(255, 159, 64, 0.10), transparent 65%),
+      radial-gradient(700px 520px at 14% 18%, rgba(255, 159, 64, 0.16), transparent 68%),
+      radial-gradient(640px 520px at 86% 84%, rgba(88, 166, 255, 0.11), transparent 65%),
       linear-gradient(135deg, #13110F 0%, #191512 52%, #11100E 100%);
-    padding: 44px 44px 42px 52px;
+    padding: 42px 42px 40px 50px;
     display: flex;
     align-items: stretch;
-    gap: 32px;
+    gap: 28px;
   }
   .canvas::after {
     content: "";
     position: absolute;
-    inset: 16px;
+    inset: 14px;
     border-radius: 22px;
     border: 1px solid rgba(255, 240, 220, 0.08);
     pointer-events: none;
   }
   .left {
-    width: 520px;
-    flex: 0 0 520px;
+    width: 506px;
+    flex: 0 0 506px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     position: relative;
-    z-index: 2;
-    padding: 6px 0;
+    z-index: 3;
+    padding: 4px 0;
   }
   .brand-row {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 13px;
   }
   .brand-name {
-    font-size: 28px;
-    font-weight: 700;
+    font-size: 27px;
+    font-weight: 750;
     letter-spacing: -0.02em;
     color: #FFF9F2;
   }
   .badge {
-    margin-left: 6px;
-    padding: 5px 12px;
+    margin-left: 4px;
+    padding: 5px 11px;
     border-radius: 999px;
     background: rgba(255, 159, 64, 0.14);
     border: 1px solid rgba(255, 159, 64, 0.36);
     color: #FFB463;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 700;
-    letter-spacing: ${isZh ? '0.04em' : '0.08em'};
+    letter-spacing: ${isZh ? '0.03em' : '0.06em'};
   }
   .hero {
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 16px;
   }
   h1 {
-    font-size: ${isZh ? '43px' : '50px'};
+    font-size: ${isZh ? '42px' : '48px'};
     line-height: ${isZh ? '1.18' : '1.08'};
     font-weight: 800;
     letter-spacing: ${isZh ? '-0.02em' : '-0.035em'};
@@ -200,73 +199,102 @@ function renderHtml(lang, screenshotUri) {
     margin-top: 4px;
   }
   .subtitle {
-    font-size: ${isZh ? '18px' : '18px'};
-    line-height: 1.56;
-    color: rgba(245, 238, 228, 0.76);
+    font-size: 17px;
+    line-height: 1.58;
+    color: rgba(245, 238, 228, 0.78);
     font-weight: 400;
-    max-width: 500px;
   }
   .pills {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
   .pill {
-    padding: 6px 12px;
+    padding: 6px 11px;
     border-radius: 9px;
-    background: rgba(255, 255, 255, 0.055);
-    border: 1px solid rgba(255, 240, 220, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 240, 220, 0.13);
     color: #F4EDE4;
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
   }
   .footer {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 13px;
     padding-top: 10px;
     border-top: 1px solid rgba(255, 240, 220, 0.10);
   }
   .domain {
     font-size: 20px;
-    font-weight: 700;
+    font-weight: 750;
     color: #FF9F40;
     letter-spacing: -0.01em;
   }
   .dot { color: rgba(255, 240, 220, 0.28); }
   .platforms {
-    font-size: 14.5px;
-    color: rgba(245, 238, 228, 0.62);
+    font-size: 14px;
+    color: rgba(245, 238, 228, 0.64);
     font-weight: 500;
   }
   .right {
     flex: 1;
     position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     z-index: 2;
   }
-  .shot-frame {
-    position: relative;
-    width: 556px;
-    height: 350px;
-    border-radius: 14px;
+  .shot-back {
+    position: absolute;
+    top: 10px;
+    left: 0;
+    width: 492px;
+    height: 302px;
+    border-radius: 13px;
     overflow: hidden;
-    border: 1px solid rgba(255, 235, 210, 0.18);
-    box-shadow:
-      0 26px 64px rgba(0, 0, 0, 0.70),
-      0 0 80px rgba(255, 159, 64, 0.11);
+    border: 1px solid rgba(255, 235, 210, 0.16);
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62);
     background: #1B1B1B;
   }
-  .shot-frame img {
+  .shot-back img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: center center;
-    transform: scale(1.082);
+    object-position: left top;
     display: block;
+  }
+  .shot-front {
+    position: absolute;
+    right: 0;
+    bottom: 12px;
+    width: 468px;
+    height: 288px;
+    border-radius: 13px;
+    overflow: hidden;
+    border: 1.5px solid rgba(255, 159, 64, 0.45);
+    box-shadow:
+      0 28px 66px rgba(0, 0, 0, 0.78),
+      0 0 60px rgba(255, 159, 64, 0.14);
+    background: #1B1B1B;
+  }
+  .shot-front img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: right top;
+    display: block;
+  }
+  .shot-chip {
+    position: absolute;
+    right: 12px;
+    bottom: 10px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(18, 16, 14, 0.88);
+    border: 1px solid rgba(255, 159, 64, 0.42);
+    color: #FFB463;
+    font-size: 11.5px;
+    font-weight: 700;
+    backdrop-filter: blur(8px);
   }
 </style>
 </head>
@@ -274,7 +302,7 @@ function renderHtml(lang, screenshotUri) {
   <div class="canvas">
     <div class="left">
       <div class="brand-row">
-        ${LOGO_SVG}
+        ${logoSvg(46)}
         <span class="brand-name">SoloMD</span>
         <span class="badge">${s.badge}</span>
       </div>
@@ -298,9 +326,190 @@ function renderHtml(lang, screenshotUri) {
     </div>
 
     <div class="right">
-      <div class="shot-frame">
-        <img src="${screenshotUri}" alt="SoloMD desktop screenshot" />
+      <div class="shot-back">
+        <img src="${mainUri}" alt="SoloMD Live WYSIWYG" />
       </div>
+      <div class="shot-front">
+        <img src="${mindmapUri}" alt="SoloMD Whole-Note Mindmap View" />
+        <span class="shot-chip">✦ ${s.mindmapTag}</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+const COMP_SPECS = {
+  zh: {
+    file: 'comparison-zh.png',
+    title: 'Markdown 编辑器横向对比',
+    subtitle: '2026 主流桌面与跨平台 Markdown 编辑器 · SoloMD v5.8',
+    headers: ['核心能力', 'SoloMD v5.8', 'Typora', 'MarkText', 'Obsidian'],
+    rows: [
+      ['安装包体积', { text: '~14 MB 原生', kind: 'win' }, { text: '~80 MB', kind: 'mid' }, { text: '~90 MB', kind: 'mid' }, { text: '~250 MB', kind: 'bad' }],
+      ['授权与价格', { text: '永久免费开源 MIT', kind: 'win' }, { text: '$14.99 闭源', kind: 'mid' }, { text: '免费（已停更）', kind: 'bad' }, { text: '闭源 / 同步 $48/年', kind: 'bad' }],
+      ['纯正所见即所得 + 整篇脑图', { text: '✓ 一键无损切换', kind: 'yes' }, { text: '仅编辑', kind: 'mid' }, { text: '仅编辑', kind: 'mid' }, { text: '需装插件', kind: 'mid' }],
+      ['五端免费加密同步', { text: '✓ Win/Mac/Linux/iOS/Android', kind: 'yes' }, { text: '✗', kind: 'no' }, { text: '✗', kind: 'no' }, { text: '$48/年', kind: 'bad' }],
+      ['9 格式免 Pandoc 导出', { text: '✓ PDF/Word/HTML/MDZ', kind: 'yes' }, { text: '需装 Pandoc', kind: 'mid' }, { text: '基础导出', kind: 'mid' }, { text: '需装插件', kind: 'mid' }],
+      ['本地 AI · MCP · 28 平台发布', { text: '✓ 内置 · 35 种语言', kind: 'yes' }, { text: '✗', kind: 'no' }, { text: '✗', kind: 'no' }, { text: '需装插件', kind: 'mid' }],
+    ],
+  },
+  en: {
+    file: 'comparison-en.png',
+    title: 'Markdown Editor Comparison',
+    subtitle: '2026 Cross-Platform Markdown Editors · SoloMD v5.8',
+    headers: ['Capability', 'SoloMD v5.8', 'Typora', 'MarkText', 'Obsidian'],
+    rows: [
+      ['Installer Size', { text: '~14 MB Native', kind: 'win' }, { text: '~80 MB', kind: 'mid' }, { text: '~90 MB', kind: 'mid' }, { text: '~250 MB', kind: 'bad' }],
+      ['Pricing & License', { text: '100% Free · MIT', kind: 'win' }, { text: '$14.99 Closed', kind: 'mid' }, { text: 'Free (Stalled)', kind: 'bad' }, { text: 'Closed / $48/yr Sync', kind: 'bad' }],
+      ['Pure WYSIWYG + Mindmap', { text: '✓ One-Click Lossless', kind: 'yes' }, { text: 'Editor Only', kind: 'mid' }, { text: 'Editor Only', kind: 'mid' }, { text: 'Plugins Needed', kind: 'mid' }],
+      ['5-Platform Free E2EE Sync', { text: '✓ Mac/Win/Linux/iOS/Android', kind: 'yes' }, { text: '✗', kind: 'no' }, { text: '✗', kind: 'no' }, { text: '$48/yr Paid', kind: 'bad' }],
+      ['9-Format Export (No Pandoc)', { text: '✓ PDF/Word/HTML/MDZ', kind: 'yes' }, { text: 'Needs Pandoc', kind: 'mid' }, { text: 'Basic Only', kind: 'mid' }, { text: 'Plugins Needed', kind: 'mid' }],
+      ['Local AI · MCP · 28 Publishers', { text: '✓ Built-in · 35 Locales', kind: 'yes' }, { text: '✗', kind: 'no' }, { text: '✗', kind: 'no' }, { text: 'Plugins Needed', kind: 'mid' }],
+    ],
+  },
+};
+
+function renderComparisonHtml(lang) {
+  const s = COMP_SPECS[lang];
+  const isZh = lang === 'zh';
+  return `<!doctype html>
+<html lang="${isZh ? 'zh-CN' : 'en'}">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1200px;
+    height: 630px;
+    overflow: hidden;
+    background: #11100E;
+    color: #FAF6F0;
+    font-family: ${isZh
+      ? '"PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", -apple-system, BlinkMacSystemFont, sans-serif'
+      : '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif'};
+    -webkit-font-smoothing: antialiased;
+  }
+  .canvas {
+    position: relative;
+    width: 1200px;
+    height: 630px;
+    background:
+      radial-gradient(640px 440px at 50% 0%, rgba(255, 159, 64, 0.12), transparent 68%),
+      linear-gradient(180deg, #151310 0%, #100F0D 100%);
+    padding: 32px 46px 26px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .head {
+    text-align: center;
+  }
+  .head h1 {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: #FFFBF5;
+  }
+  .head p {
+    margin-top: 6px;
+    font-size: 15px;
+    color: rgba(245, 238, 228, 0.62);
+  }
+  .table-wrap {
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 240, 220, 0.12);
+    background: rgba(255, 255, 255, 0.025);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  th, td {
+    padding: 13px 16px;
+    font-size: 14.5px;
+    text-align: center;
+    border-bottom: 1px solid rgba(255, 240, 220, 0.08);
+  }
+  tr:last-child td { border-bottom: none; }
+  th:first-child, td:first-child {
+    text-align: left;
+    width: 24%;
+    padding-left: 22px;
+    color: rgba(245, 238, 228, 0.85);
+    font-weight: 600;
+  }
+  th:nth-child(2), td:nth-child(2) {
+    width: 28%;
+    background: rgba(255, 159, 64, 0.10);
+    border-left: 1px solid rgba(255, 159, 64, 0.25);
+    border-right: 1px solid rgba(255, 159, 64, 0.25);
+  }
+  thead th {
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 15.5px;
+    font-weight: 750;
+    color: #F6EFE7;
+    padding: 15px 16px;
+  }
+  thead th:nth-child(2) {
+    background: rgba(255, 159, 64, 0.20);
+    color: #FFB463;
+  }
+  .win { color: #FFF8EF; font-weight: 700; }
+  .yes { color: #4ADE80; font-weight: 700; }
+  .mid { color: rgba(245, 238, 228, 0.68); font-weight: 500; }
+  .bad { color: #F87171; font-weight: 600; }
+  .no { color: #F87171; font-size: 16px; font-weight: 700; }
+  .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+  }
+  .foot-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 17px;
+    font-weight: 750;
+    color: #FFF9F2;
+  }
+  .foot-url {
+    font-size: 17px;
+    font-weight: 700;
+    color: #FF9F40;
+  }
+</style>
+</head>
+<body>
+  <div class="canvas">
+    <div class="head">
+      <h1>${s.title}</h1>
+      <p>${s.subtitle}</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>${s.headers.map((h) => `<th>${h}</th>`).join('')}</tr>
+        </thead>
+        <tbody>
+          ${s.rows
+            .map(
+              ([label, ...cells]) =>
+                `<tr><td>${label}</td>${cells
+                  .map((c) => `<td class="${c.kind}">${c.text}</td>`)
+                  .join('')}</tr>`,
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="foot">
+      <div class="foot-brand">${logoSvg(28)}<span>SoloMD</span></div>
+      <span class="foot-url">solomd.app</span>
     </div>
   </div>
 </body>
@@ -366,15 +575,17 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
 
   const chromePath = findChrome();
-  const pages = {
-    en: renderHtml('en', resolveScreenshot('en')),
-    zh: renderHtml('zh', resolveScreenshot('zh')),
+  const routes = {
+    '/og-en': { file: OG_SPECS.en.file, html: renderOgHtml('en', resolveScreenshots('en')) },
+    '/og-zh': { file: OG_SPECS.zh.file, html: renderOgHtml('zh', resolveScreenshots('zh')) },
+    '/comp-en': { file: COMP_SPECS.en.file, html: renderComparisonHtml('en') },
+    '/comp-zh': { file: COMP_SPECS.zh.file, html: renderComparisonHtml('zh') },
   };
 
   const server = http.createServer((req, res) => {
-    const key = req.url?.includes('zh') ? 'zh' : 'en';
+    const item = routes[req.url || '/og-en'] || routes['/og-en'];
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-    res.end(pages[key]);
+    res.end(item.html);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const httpPort = server.address().port;
@@ -406,14 +617,14 @@ async function main() {
       mobile: false,
     });
 
-    for (const lang of ['en', 'zh']) {
-      await cdp.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}/${lang}` });
+    for (const [route, item] of Object.entries(routes)) {
+      await cdp.send('Page.navigate', { url: `http://127.0.0.1:${httpPort}${route}` });
       await sleep(700);
       const { data } = await cdp.send('Page.captureScreenshot', {
         format: 'png',
         clip: { x: 0, y: 0, width: 1200, height: 630, scale: 1 },
       });
-      const outPath = path.join(outDir, SPECS[lang].file);
+      const outPath = path.join(outDir, item.file);
       fs.writeFileSync(outPath, Buffer.from(data, 'base64'));
       console.log(`✅ Generated ${outPath} (${fs.statSync(outPath).size} bytes)`);
     }

@@ -59,7 +59,7 @@ const docsSubPath = path.match(/^(?:\/(?:[a-z]{2}|zh-tw))?(\/docs(?:\/.*)?)$/)?.
 const docsAltHref = (code: Lang) => `https://solomd.app${code === 'en' ? '' : '/' + code}${docsSubPath ?? ''}`;
 const docsLocale = getDocsLocale(lang);
 const ogLocale = OG_LOCALE[lang] ?? 'en_US';
-const ogImage = lang === 'zh' || lang === 'zh-tw' ? 'https://solomd.app/og-image-zh.png' : 'https://solomd.app/og-image.png';
+const ogImage = lang === 'zh' || lang === 'zh-tw' ? 'https://solomd.app/og-image-zh.png?v=580' : 'https://solomd.app/og-image.png?v=580';
 
 const breadcrumbItems: { "@type": string; position: number; name: string; item: string }[] = [
   { "@type": "ListItem", position: 1, name: "SoloMD", item: "https://solomd.app/" },

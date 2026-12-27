@@ -86,22 +86,32 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="web/public/v5/mac-split.webp"><img src="web/public/v5/mac-split.webp" alt="同步分屏与实时渲染" /></a>
-      <p align="center"><sub>五种视图模式（纯粹所见即所得 / 实时编辑 / 分屏源码 / 预览阅读 / 整篇笔记思维导图）</sub></p>
+      <a href="web/public/v5/mac-mindmap.webp"><img src="web/public/v5/mac-mindmap.webp" alt="整篇文档无损思维导图视图" /></a>
+      <p align="center"><sub>一键整篇思维导图（无损编辑 + PNG/SVG 导出 + 定位源码）</sub></p>
     </td>
     <td width="50%" valign="top">
-      <a href="web/public/v5/mac-dark.webp"><img src="web/public/v5/mac-dark.webp" alt="深色主题与目录大纲" /></a>
-      <p align="center"><sub>5 套深色主题 + 17 套内置风格与自定义主题 CSS</sub></p>
+      <a href="web/public/v5/mac-split.webp"><img src="web/public/v5/mac-split.webp" alt="同步分屏与实时渲染" /></a>
+      <p align="center"><sub>五种视图模式（实时编辑 / 源码 / 分栏 / 预览 / 整篇脑图）</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
+      <a href="web/public/v5/mac-dark.webp"><img src="web/public/v5/mac-dark.webp" alt="深色主题与目录大纲" /></a>
+      <p align="center"><sub>5 套深色主题 + 17 套内置风格与自定义主题 CSS</sub></p>
+    </td>
+    <td width="50%" valign="top">
       <a href="web/public/v5/mac-bubble.webp"><img src="web/public/v5/mac-bubble.webp" alt="选中气泡栏与行内 AI 改写" /></a>
       <p align="center"><sub>选中快捷气泡栏、全模式内容折叠与选区锚定 AI 改写</sub></p>
     </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <a href="web/public/v5/windows-light.webp"><img src="web/public/v5/windows-light.webp" alt="Windows 约 14MB 轻量原生客户端" /></a>
       <p align="center"><sub>Windows 原生（约 14 MB MSI / 便携版），深度适配中文输入法</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <a href="web/public/v5/mac-focus.webp"><img src="web/public/v5/mac-focus.webp" alt="专注写作模式窗口" /></a>
+      <p align="center"><sub>专注写作模式（隐藏侧栏、居中阅读栏、安静顶栏）</sub></p>
     </td>
   </tr>
   <tr>
@@ -120,7 +130,7 @@
 
 ## 快速安装
 
-最新版本（**v5.6.5**）：[**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速镜像**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee 国内镜像**](https://gitee.com/zhitong45/solomd/releases)
+最新版本（**v5.8.0**）：[**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速镜像**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee 国内镜像**](https://gitee.com/zhitong45/solomd/releases)
 
 | 平台 | 包管理器 / 一键安装 | 直链下载 / 应用商店 |
 |---|---|---|
