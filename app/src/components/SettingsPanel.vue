@@ -655,12 +655,13 @@ const searching = computed(() => normalize(searchQuery.value).length > 0);
 const searchHitCount = ref(0);
 const catsWithHits = ref<Set<string>>(new Set());
 const catOrder = new Map(categories.map((c, i) => [c.id as string, i]));
-let flatCache: { lang: string; en: Map<string, string>; cur: Map<string, string> } | null = null;
+let flatCache: { lang: string; rawCur: unknown; en: Map<string, string>; cur: Map<string, string> } | null = null;
 
 function dictsFor(lang: string) {
-  if (!flatCache || flatCache.lang !== lang) {
+  const rawCur = lang === 'en' ? getDict('en') : getDict(lang);
+  if (!flatCache || flatCache.lang !== lang || flatCache.rawCur !== rawCur) {
     const en = flatten(getDict('en'));
-    flatCache = { lang, en, cur: lang === 'en' ? en : flatten(getDict(lang)) };
+    flatCache = { lang, rawCur, en, cur: lang === 'en' ? en : flatten(rawCur) };
   }
   return flatCache;
 }
@@ -883,7 +884,7 @@ function navVisible(id: string) {
 // Blocks appear and disappear with settings (v-if), so re-filter on changes.
 let bodyObserver: MutationObserver | null = null;
 watch(
-  [searchQuery, () => props.open, () => settings.language],
+  [searchQuery, () => props.open, () => settings.language, () => getDict(settings.language)],
   async () => {
     await nextTick();
     clearCurrentHit(); // a new query (or language) starts stepping over

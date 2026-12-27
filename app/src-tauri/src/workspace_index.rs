@@ -54,6 +54,10 @@ pub struct IndexEntry {
     pub stem: String,
     /// Modification time (seconds since UNIX epoch).
     pub mtime: u64,
+    /// Sub-second modification timestamp (nanoseconds since UNIX epoch) used
+    /// for warm-cache & watcher dedup without missing same-second edits.
+    #[serde(default)]
+    pub mtime_ns: u128,
     /// File size in bytes.
     pub size: u64,
     /// Parsed YAML front matter (empty map if none).
@@ -169,18 +173,19 @@ fn workspace_index_init_inner(app: AppHandle, folder: String) -> Result<usize, S
         s._watcher = None;
     }
 
-    // Try cache first (fast warm start). If cache is missing or stale per-file
-    // mtimes are checked anyway during the rescan loop below, so no separate
-    // freshness logic needed here.
+    // Try cache first (fast warm start). Entries are keyed by `canonical_index_key`
+    // so `scan_into` can reuse unchanged `(mtime, size)` entries in O(1) without
+    // re-reading or re-parsing every markdown file from disk.
+    let mut cached_entries: HashMap<PathBuf, IndexEntry> = HashMap::new();
     if let Some(cached) = load_cache(&app, &root) {
-        let mut s = STATE.write().map_err(|e| e.to_string())?;
         for entry in cached {
-            s.entries.insert(PathBuf::from(&entry.path), entry);
+            let key = canonical_index_key(Path::new(&entry.path));
+            cached_entries.insert(key, entry);
         }
     }
 
-    // Full scan (this also corrects any drift from cache).
-    scan_into(&root)?;
+    // Incremental scan (reuses unchanged cached entries; prunes junk dirs).
+    scan_into(&root, &cached_entries)?;
 
     // Set up watcher.
     let app_for_watch = app.clone();
@@ -558,11 +563,11 @@ fn workspace_index_rescan_inner(app: AppHandle) -> Result<usize, String> {
             None => return Err("workspace not initialized".into()),
         }
     };
-    {
-        let mut s = STATE.write().map_err(|e| e.to_string())?;
-        s.entries.clear();
-    }
-    scan_into(&root)?;
+    // Explicit rescan bypasses warm-cache reuse so parser upgrades or
+    // manual refreshes always re-read disk, while keeping old entries
+    // readable until `scan_into` atomically swaps in the fresh map.
+    let empty = HashMap::new();
+    scan_into(&root, &empty)?;
     save_cache(&app, &root)?;
     let _ = app.emit("solomd://index-updated", &"rescan");
     let count = STATE.read().map_err(|e| e.to_string())?.entries.len();
@@ -573,54 +578,81 @@ fn workspace_index_rescan_inner(app: AppHandle) -> Result<usize, String> {
 // Internals
 // ---------------------------------------------------------------------------
 
+/// Skip files larger than 2 MB in the workspace metadata index to prevent
+/// memory bloat and CPU spikes when a vault contains giant log/dump `.md` files.
+const MAX_INDEX_FILE_BYTES: u64 = 2 * 1024 * 1024;
+/// Hard ceiling on indexed `.md` files per workspace so accidentally opening
+/// `C:\` or a home directory can never pin CPU or exhaust RAM.
+const MAX_INDEXED_FILES: usize = 25_000;
+
+/// Directory names excluded from both recursive workspace scans and file-watch
+/// events. Only unambiguously tool/system directories are pruned (never generic
+/// prose folder names like `build` or `out`).
+pub(crate) fn should_ignore_dir_name(name: &str) -> bool {
+    matches!(
+        name,
+        ".git"
+            | "node_modules"
+            | ".solomd"
+            | ".solomd-sync"
+            | "target"
+            | "dist"
+            | ".next"
+            | ".nuxt"
+            | ".cache"
+            | "__pycache__"
+            | ".venv"
+            | "venv"
+            | ".idea"
+            | ".vscode"
+    ) || name.eq_ignore_ascii_case("$recycle.bin")
+        || name.eq_ignore_ascii_case("system volume information")
+}
+
 fn normalize_index_key(path: &Path) -> PathBuf {
     let raw = path.to_string_lossy();
     let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
     PathBuf::from(stripped)
 }
 
-fn path_same_file(a: &Path, b: &Path) -> bool {
-    let na = normalize_index_key(a);
-    let nb = normalize_index_key(b);
+/// Canonical O(1) HashMap key for `STATE.entries`: strips Windows `\\?\` prefix
+/// and normalizes path separators + case on Windows/macOS so `upsert_entry` and
+/// `remove_entry` run in O(1) instead of O(N) linear scans (eliminating O(N^2)
+/// CPU blowup during workspace scans). `IndexEntry.path` still stores the real
+/// display path returned by `normalize_index_key`.
+fn canonical_index_key(path: &Path) -> PathBuf {
+    let norm = normalize_index_key(path);
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
-        na.to_string_lossy().replace('\\', "/").to_lowercase()
-            == nb.to_string_lossy().replace('\\', "/").to_lowercase()
+        PathBuf::from(norm.to_string_lossy().replace('\\', "/").to_lowercase())
     }
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        na == nb
+        norm
     }
 }
 
 fn upsert_entry(entries: &mut HashMap<PathBuf, IndexEntry>, path: &Path, mut idx: IndexEntry) {
-    let key = normalize_index_key(path);
-    let dup_keys: Vec<PathBuf> = entries
-        .keys()
-        .filter(|k| *k != &key && path_same_file(k, &key))
-        .cloned()
-        .collect();
-    for dk in dup_keys {
-        entries.remove(&dk);
-    }
-    idx.path = key.to_string_lossy().to_string();
+    let display = normalize_index_key(path);
+    let key = canonical_index_key(&display);
+    idx.path = display.to_string_lossy().to_string();
     entries.insert(key, idx);
 }
 
 fn remove_entry(entries: &mut HashMap<PathBuf, IndexEntry>, path: &Path) -> bool {
-    let key = normalize_index_key(path);
-    let mut removed = entries.remove(&key).is_some();
-    let dup_keys: Vec<PathBuf> = entries
-        .keys()
-        .filter(|k| path_same_file(k, &key))
-        .cloned()
-        .collect();
-    for dk in dup_keys {
-        if entries.remove(&dk).is_some() {
-            removed = true;
-        }
-    }
-    removed
+    let key = canonical_index_key(path);
+    entries.remove(&key).is_some()
+}
+
+fn file_mtime_ns_and_size(path: &Path) -> Option<(u128, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    Some((mtime_ns, meta.len()))
 }
 
 /// Immediately re-index a single file after an in-app write/delete so tag,
@@ -639,6 +671,9 @@ pub fn reindex_path(app: &AppHandle, path: &Path) {
         Some(r) => r,
         None => return,
     };
+    if should_ignore_watch_path(&root, path) {
+        return;
+    }
     let norm_root = normalize_index_key(&root);
     let norm_path = normalize_index_key(path);
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -655,7 +690,14 @@ pub fn reindex_path(app: &AppHandle, path: &Path) {
     }
     let mut changed = false;
     if norm_path.is_file() {
-        if let Ok(idx) = scan_file(&norm_path) {
+        let oversized = fs::metadata(&norm_path)
+            .map(|m| m.len() > MAX_INDEX_FILE_BYTES)
+            .unwrap_or(false);
+        if oversized {
+            if let Ok(mut s) = STATE.write() {
+                changed = remove_entry(&mut s.entries, &norm_path);
+            }
+        } else if let Ok(idx) = scan_file(&norm_path) {
             if let Ok(mut s) = STATE.write() {
                 upsert_entry(&mut s.entries, &norm_path, idx);
                 changed = true;
@@ -670,13 +712,32 @@ pub fn reindex_path(app: &AppHandle, path: &Path) {
     }
 }
 
-fn scan_into(root: &Path) -> Result<(), String> {
+/// Pure workspace directory scanner that reuses unchanged `(mtime_ns, size)`
+/// entries from `cached`, prunes tool/system directories, and skips files
+/// larger than `MAX_INDEX_FILE_BYTES`.
+fn scan_entries(root: &Path, cached: &HashMap<PathBuf, IndexEntry>) -> HashMap<PathBuf, IndexEntry> {
     let mut new_entries: HashMap<PathBuf, IndexEntry> = HashMap::new();
     for entry in WalkDir::new(root)
         .follow_links(false)
         .into_iter()
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            if e.file_type().is_dir() {
+                if let Some(name) = e.file_name().to_str() {
+                    if should_ignore_dir_name(name) {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
         .filter_map(|e| e.ok())
     {
+        if new_entries.len() >= MAX_INDEXED_FILES {
+            break;
+        }
         let path = entry.path();
         if !path.is_file() {
             continue;
@@ -689,24 +750,47 @@ fn scan_into(root: &Path) -> Result<(), String> {
         if lower != "md" && lower != "markdown" && lower != "mdown" {
             continue;
         }
+        let Some((mtime_ns, size)) = file_mtime_ns_and_size(path) else {
+            continue;
+        };
+        if size > MAX_INDEX_FILE_BYTES {
+            continue;
+        }
+        let key = canonical_index_key(path);
+        if let Some(prev) = cached.get(&key) {
+            if prev.mtime_ns != 0 && prev.mtime_ns == mtime_ns && prev.size == size {
+                let mut reused = prev.clone();
+                reused.path = normalize_index_key(path).to_string_lossy().to_string();
+                new_entries.insert(key, reused);
+                continue;
+            }
+        }
         if let Ok(idx) = scan_file(path) {
             upsert_entry(&mut new_entries, path, idx);
         }
     }
+    new_entries
+}
+
+fn scan_into(root: &Path, cached: &HashMap<PathBuf, IndexEntry>) -> Result<(), String> {
+    let new_entries = scan_entries(root, cached);
     let mut s = STATE.write().map_err(|e| e.to_string())?;
     s.entries = new_entries;
     Ok(())
 }
 
 fn scan_file(path: &Path) -> Result<IndexEntry, String> {
-    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let meta = fs::metadata(path).map_err(|e| e.to_string())?;
-    let mtime = meta
+    if meta.len() > MAX_INDEX_FILE_BYTES {
+        return Err(format!("file too large to index ({} bytes)", meta.len()));
+    }
+    let raw = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let modified_dur = meta
         .modified()
         .ok()
-        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok());
+    let mtime = modified_dur.map(|d| d.as_secs()).unwrap_or(0);
+    let mtime_ns = modified_dur.map(|d| d.as_nanos()).unwrap_or(0);
     let name = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -750,6 +834,7 @@ fn scan_file(path: &Path) -> Result<IndexEntry, String> {
         name,
         stem,
         mtime,
+        mtime_ns,
         size: meta.len(),
         frontmatter: frontmatter_json,
         wikilinks,
@@ -1278,6 +1363,7 @@ mod tests {
                 name: format!("{stem}.md"),
                 stem: stem.to_string(),
                 mtime: 0,
+                mtime_ns: 0,
                 size: 0,
                 relationships: extract_relationships(&fmv),
                 frontmatter: fmv,
@@ -1323,6 +1409,7 @@ mod tests {
                 name: format!("{stem}.md"),
                 stem: stem.to_string(),
                 mtime: 0,
+                mtime_ns: 0,
                 size: 0,
                 relationships: extract_relationships(&fmv),
                 frontmatter: fmv,
@@ -1351,6 +1438,79 @@ mod tests {
 
         // Cleanup so we don't leak state into other tests.
         STATE.write().unwrap().entries.clear();
+    }
+
+    #[test]
+    fn scan_entries_prunes_junk_dirs_skips_oversized_and_reuses_cache() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("note.md"), "# Real Note\nHello #tag1").unwrap();
+        // Generic prose folder names like `build` and `out` MUST still be indexed.
+        fs::create_dir_all(root.join("build")).unwrap();
+        fs::write(root.join("build").join("roadmap.md"), "# Build Roadmap").unwrap();
+
+        // Unambiguously tool/system directories that must NEVER be walked or indexed.
+        for junk in [".git", "node_modules/pkg", "target/debug", ".solomd/versions", ".venv/lib", "dist"] {
+            let dir = root.join(junk);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("README.md"), "# Junk README #should_not_index").unwrap();
+        }
+
+        // Oversized file (> 2 MB) must be skipped cleanly.
+        let huge = "x".repeat((MAX_INDEX_FILE_BYTES as usize) + 128);
+        fs::write(root.join("huge.md"), huge).unwrap();
+
+        let empty = HashMap::new();
+        let first_pass = scan_entries(root, &empty);
+        assert_eq!(first_pass.len(), 2, "expected note.md and build/roadmap.md, got {:?}", first_pass.keys());
+        assert!(first_pass.values().all(|e| !e.tags.contains(&"should_not_index".to_string())));
+
+        // Warm-cache pass: mutate cached summary sentinel while keeping matching (mtime_ns, size)
+        // and verify `scan_entries` reuses the cached entry without re-reading disk.
+        let mut warm = first_pass.clone();
+        for v in warm.values_mut() {
+            v.summary = "CACHE_HIT_SENTINEL".to_string();
+        }
+        let second_pass = scan_entries(root, &warm);
+        assert_eq!(second_pass.len(), 2);
+        assert!(
+            second_pass.values().all(|e| e.summary == "CACHE_HIT_SENTINEL"),
+            "expected unchanged files to reuse warm cache entries"
+        );
+    }
+
+    #[test]
+    fn canonical_upsert_and_remove_dedup_o1() {
+        let mut map: HashMap<PathBuf, IndexEntry> = HashMap::new();
+        let mk = |p: &str| IndexEntry {
+            path: p.to_string(),
+            name: "Note.md".to_string(),
+            stem: "Note".to_string(),
+            mtime: 1,
+            mtime_ns: 1_000_000_000,
+            size: 10,
+            frontmatter: serde_json::Value::Null,
+            wikilinks: vec![],
+            tags: vec![],
+            headings: vec![],
+            tasks: vec![],
+            summary: String::new(),
+            title: None,
+            relationships: HashMap::new(),
+        };
+        upsert_entry(&mut map, Path::new("/tmp/Vault/Note.md"), mk("/tmp/Vault/Note.md"));
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            upsert_entry(&mut map, Path::new("/tmp/vault/note.md"), mk("/tmp/vault/note.md"));
+            assert_eq!(map.len(), 1, "case-variant upsert must replace in O(1)");
+            assert!(remove_entry(&mut map, Path::new("/TMP/VAULT/NOTE.MD")));
+            assert!(map.is_empty());
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            assert!(remove_entry(&mut map, Path::new("/tmp/Vault/Note.md")));
+            assert!(map.is_empty());
+        }
     }
 }
 
@@ -1480,22 +1640,16 @@ static WATCHER_FLUSH_RUNNING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 fn should_ignore_watch_path(root: &Path, path: &Path) -> bool {
-    let rel = path.strip_prefix(root).unwrap_or(path);
+    let norm_root = canonical_index_key(root);
+    let norm_path = canonical_index_key(path);
+    let rel = match norm_path.strip_prefix(&norm_root) {
+        Ok(r) => r,
+        Err(_) => path.strip_prefix(root).unwrap_or(path),
+    };
     for comp in rel.components() {
         if let std::path::Component::Normal(os) = comp {
             if let Some(name) = os.to_str() {
-                if matches!(
-                    name,
-                    ".git"
-                        | "node_modules"
-                        | ".solomd"
-                        | ".solomd-sync"
-                        | "target"
-                        | "dist"
-                        | ".next"
-                        | ".cache"
-                        | "__pycache__"
-                ) {
+                if should_ignore_dir_name(name) {
                     return true;
                 }
             }
@@ -1591,6 +1745,32 @@ fn handle_event(app: &AppHandle, root: &Path, event: Event) {
             for (path, _) in &ready_paths {
                 let norm = normalize_index_key(path);
                 if norm.is_file() {
+                    // Skip redundant re-scan when `reindex_path` on save already
+                    // indexed this exact `(mtime_ns, size)` milliseconds earlier;
+                    // remove stale entry if file grew past `MAX_INDEX_FILE_BYTES`.
+                    if let Some((mtime_ns, size)) = file_mtime_ns_and_size(&norm) {
+                        if size > MAX_INDEX_FILE_BYTES {
+                            if let Ok(mut s) = STATE.write() {
+                                if remove_entry(&mut s.entries, &norm) {
+                                    changed = true;
+                                }
+                            }
+                            continue;
+                        }
+                        let key = canonical_index_key(&norm);
+                        let unchanged = STATE
+                            .read()
+                            .ok()
+                            .and_then(|s| {
+                                s.entries.get(&key).map(|e| {
+                                    e.mtime_ns != 0 && e.mtime_ns == mtime_ns && e.size == size
+                                })
+                            })
+                            .unwrap_or(false);
+                        if unchanged {
+                            continue;
+                        }
+                    }
                     if let Ok(idx) = scan_file(&norm) {
                         if let Ok(mut s) = STATE.write() {
                             upsert_entry(&mut s.entries, &norm, idx);
@@ -1646,14 +1826,33 @@ fn cache_path(app: &AppHandle, root: &Path) -> Option<PathBuf> {
     Some(dir.join(format!("{}.json", &hash[..16])))
 }
 
+/// Bump whenever `IndexEntry` schema or extraction logic changes so warm
+/// disk caches cleanly invalidate and re-scan once on upgrade.
+const CACHE_SCHEMA_VERSION: u32 = 2;
+
+#[derive(Serialize)]
+struct CacheEnvelopeRef<'a> {
+    version: u32,
+    entries: Vec<&'a IndexEntry>,
+}
+
+#[derive(Deserialize)]
+struct CacheEnvelopeOwned {
+    version: u32,
+    entries: Vec<IndexEntry>,
+}
+
 fn save_cache(app: &AppHandle, root: &Path) -> Result<(), String> {
     let path = match cache_path(app, root) {
         Some(p) => p,
         None => return Ok(()),
     };
     let s = STATE.read().map_err(|e| e.to_string())?;
-    let entries: Vec<&IndexEntry> = s.entries.values().collect();
-    let json = serde_json::to_vec(&entries).map_err(|e| e.to_string())?;
+    let env = CacheEnvelopeRef {
+        version: CACHE_SCHEMA_VERSION,
+        entries: s.entries.values().collect(),
+    };
+    let json = serde_json::to_vec(&env).map_err(|e| e.to_string())?;
     fs::write(path, json).map_err(|e| e.to_string())
 }
 
@@ -1663,7 +1862,11 @@ fn load_cache(app: &AppHandle, root: &Path) -> Option<Vec<IndexEntry>> {
         return None;
     }
     let raw = fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    let env: CacheEnvelopeOwned = serde_json::from_str(&raw).ok()?;
+    if env.version != CACHE_SCHEMA_VERSION {
+        return None;
+    }
+    Some(env.entries)
 }
 
 // Helper for backlink context.

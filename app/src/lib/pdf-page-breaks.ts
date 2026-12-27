@@ -85,10 +85,35 @@ function estimateImageHeightPx(lineText: string, maxPrintableHeight: number): nu
   return Math.min(maxPrintableHeight * 0.45, 220);
 }
 
+const PDF_BREAKS_CACHE_MAX = 4;
+const pdfBreaksMemo = new Map<string, PdfPageBreakResult>();
+
 /**
  * Compute PDF page breaks and per-line page numbers for `markdown`.
+ * Memoized in a small LRU cache so StatsPill and CodeMirror's page-break
+ * extension share a single pass per document edit.
  */
 export function computePdfPageBreaks(
+  markdown: string,
+  pdfDefaults: PdfDefaults = defaultPdfDefaults(),
+): PdfPageBreakResult {
+  const cacheKey = `${JSON.stringify(pdfDefaults)}\0${markdown}`;
+  const cached = pdfBreaksMemo.get(cacheKey);
+  if (cached) {
+    pdfBreaksMemo.delete(cacheKey);
+    pdfBreaksMemo.set(cacheKey, cached);
+    return cached;
+  }
+  const result = computePdfPageBreaksUncached(markdown, pdfDefaults);
+  if (pdfBreaksMemo.size >= PDF_BREAKS_CACHE_MAX) {
+    const oldest = pdfBreaksMemo.keys().next().value;
+    if (oldest !== undefined) pdfBreaksMemo.delete(oldest);
+  }
+  pdfBreaksMemo.set(cacheKey, result);
+  return result;
+}
+
+function computePdfPageBreaksUncached(
   markdown: string,
   pdfDefaults: PdfDefaults = defaultPdfDefaults(),
 ): PdfPageBreakResult {

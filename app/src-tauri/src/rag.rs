@@ -433,19 +433,34 @@ fn db_path_for(folder: &Path) -> PathBuf {
 // Indexing
 // ---------------------------------------------------------------------------
 
+const MAX_RAG_FILE_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_RAG_FILES: usize = 25_000;
+
 fn list_markdown(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in WalkDir::new(root)
         .follow_links(false)
         .into_iter()
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            if e.file_type().is_dir() {
+                if let Some(name) = e.file_name().to_str() {
+                    if super::workspace_index::should_ignore_dir_name(name) {
+                        return false;
+                    }
+                }
+            }
+            true
+        })
         .filter_map(|e| e.ok())
     {
+        if out.len() >= MAX_RAG_FILES {
+            break;
+        }
         let p = entry.path();
         if !p.is_file() {
-            continue;
-        }
-        // Skip our own DB and any `.solomd/` machinery.
-        if p.components().any(|c| c.as_os_str() == ".solomd") {
             continue;
         }
         let lower = p
@@ -453,9 +468,13 @@ fn list_markdown(root: &Path) -> Vec<PathBuf> {
             .and_then(|s| s.to_str())
             .map(|s| s.to_lowercase())
             .unwrap_or_default();
-        if matches!(lower.as_str(), "md" | "markdown" | "mdown" | "txt") {
-            out.push(p.to_path_buf());
+        if !matches!(lower.as_str(), "md" | "markdown" | "mdown" | "txt") {
+            continue;
         }
+        if entry.metadata().map(|m| m.len() > MAX_RAG_FILE_BYTES).unwrap_or(false) {
+            continue;
+        }
+        out.push(p.to_path_buf());
     }
     out
 }
@@ -1010,5 +1029,23 @@ mod tests {
         assert!(chunks.iter().all(|c| !c.text.contains("title:")));
         assert!(chunks.iter().any(|c| c.text.contains("first para")));
         assert!(chunks.iter().any(|c| c.text.contains("second para")));
+    }
+
+    #[test]
+    fn list_markdown_prunes_junk_dirs_and_oversized() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::write(root.join("keep.md"), "# Keep").unwrap();
+        fs::write(root.join("notes.txt"), "Plain note").unwrap();
+        for junk in [".git", "node_modules/pkg", "target/debug", ".solomd", ".venv", "dist"] {
+            let dir = root.join(junk);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("README.md"), "# Junk").unwrap();
+        }
+        let huge = "a".repeat((MAX_RAG_FILE_BYTES as usize) + 64);
+        fs::write(root.join("huge.md"), huge).unwrap();
+
+        let listed = list_markdown(root);
+        assert_eq!(listed.len(), 2, "expected only keep.md and notes.txt, got {:?}", listed);
     }
 }

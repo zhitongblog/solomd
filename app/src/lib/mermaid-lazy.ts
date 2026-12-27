@@ -293,26 +293,41 @@ export interface CachedMermaidSvg {
   error: string | null;
 }
 
-const MERMAID_CACHE_LIMIT = 200;
+const MERMAID_CACHE_LIMIT = 80;
+const MERMAID_CACHE_MAX_CHARS = 16 * 1024 * 1024;
 const mermaidSvgCache = new Map<string, CachedMermaidSvg>();
+let mermaidSvgCacheChars = 0;
 const mermaidSvgInflight = new Map<string, Promise<CachedMermaidSvg>>();
 const mermaidCacheKey = (style: MermaidRenderStyle, theme: string, code: string) =>
   `${style}\u0000${theme}\u0000${code}`;
 
 function storeMermaidSvg(key: string, value: CachedMermaidSvg): void {
-  // Re-insert so the Map's iteration order doubles as an eviction order.
-  mermaidSvgCache.delete(key);
+  const prev = mermaidSvgCache.get(key);
+  if (prev) {
+    mermaidSvgCacheChars = Math.max(0, mermaidSvgCacheChars - (prev.svg?.length ?? 0));
+    mermaidSvgCache.delete(key);
+  }
+  const addChars = value.svg?.length ?? 0;
   mermaidSvgCache.set(key, value);
-  while (mermaidSvgCache.size > MERMAID_CACHE_LIMIT) {
+  mermaidSvgCacheChars += addChars;
+  while (
+    mermaidSvgCache.size > MERMAID_CACHE_LIMIT ||
+    (mermaidSvgCache.size > 1 && mermaidSvgCacheChars > MERMAID_CACHE_MAX_CHARS)
+  ) {
     const oldest = mermaidSvgCache.keys().next().value;
     if (oldest === undefined) break;
+    const evicted = mermaidSvgCache.get(oldest);
     mermaidSvgCache.delete(oldest);
+    if (evicted?.svg) {
+      mermaidSvgCacheChars = Math.max(0, mermaidSvgCacheChars - evicted.svg.length);
+    }
   }
 }
 
 /** Clears the in-memory Mermaid SVG cache (used in tests or forced refreshes). */
 export function clearMermaidSvgCache(): void {
   mermaidSvgCache.clear();
+  mermaidSvgCacheChars = 0;
 }
 
 /** Synchronous read for widgets that must decide placeholder vs finished SVG. */

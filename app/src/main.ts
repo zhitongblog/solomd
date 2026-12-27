@@ -1,7 +1,8 @@
 import { createApp, defineAsyncComponent } from 'vue';
 import { createPinia } from 'pinia';
 import App from './App.vue';
-import { followHtmlLang } from './i18n';
+import { ensureLocaleLoaded, followHtmlLang } from './i18n';
+import { useSettingsStore } from './stores/settings';
 import { reanchorIosContainerPaths } from './lib/ios-container';
 import { isIOS, isMobile, isWindowsDesktop } from './lib/platform';
 import { installNativeMenuGuard } from './lib/native-menu-guard';
@@ -60,16 +61,24 @@ function mountApp(): void {
   if (rootComponent === App) preloadRenderDeps();
 }
 
-// iOS: point stored paths at the current app container before any store reads
-// them (lib/ios-container). Windows: read WebView2 version before Editor.vue
-// picks an engine. Android/macOS/Linux need neither, so mount synchronously on
-// the very first tick (#550).
+// Preload the active UI locale chunk (when non-English) so the first painted
+// frame renders directly in the user's language without flashing English, while
+// keeping the other 34 locale packs out of the entry bundle and V8 heap.
+const initialLang = useSettingsStore().language;
+const startupTasks: Array<Promise<unknown>> = [];
+if (initialLang && initialLang !== 'en') {
+  startupTasks.push(ensureLocaleLoaded(initialLang).catch(() => {}));
+}
 if (isIOS() || isWindowsDesktop()) {
+  startupTasks.push(
+    reanchorIosContainerPaths().catch(() => {}),
+    readWebviewVersion().catch(() => {}),
+  );
+}
+
+if (startupTasks.length > 0) {
   void Promise.race([
-    Promise.all([
-      reanchorIosContainerPaths().catch(() => {}),
-      readWebviewVersion().catch(() => {}),
-    ]),
+    Promise.all(startupTasks),
     new Promise((r) => setTimeout(r, 1500)),
   ]).then(mountApp);
 } else {

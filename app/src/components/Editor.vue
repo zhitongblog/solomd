@@ -1250,7 +1250,7 @@ function plainTocFingerprint(source: string): string {
   return `${sig.length}:${(hash >>> 0).toString(36)}`;
 }
 
-const PLAIN_RENDER_CACHE_MAX = 4000;
+const PLAIN_RENDER_CACHE_MAX = 1000;
 function putPlainRenderCache(key: string, html: string): void {
   if (plainRenderCache.has(key)) plainRenderCache.delete(key);
   plainRenderCache.set(key, html);
@@ -2652,9 +2652,14 @@ function handlePlainInput(event: Event) {
 
 // ---- Plain editor: document-level undo/redo (the WebView2-safe textarea path
 // has no CodeMirror history). Snapshots are the whole document + an absolute
-// caret offset, with rapid edits coalesced into one step. ----
+// caret offset, with rapid edits coalesced into one step and bounded by total
+// character budget so editing a large file cannot retain >100 MB in RAM. ----
 type PlainSnapshot = { content: string; caret: number };
+const PLAIN_UNDO_MAX_ENTRIES = 150;
+const PLAIN_UNDO_MAX_CHARS = 16_000_000;
+const PLAIN_UNDO_MIN_KEEP = 10;
 const plainUndoStack: PlainSnapshot[] = [];
+let plainUndoChars = 0;
 let plainRedoStack: PlainSnapshot[] = [];
 let plainHistoryTs = 0;
 
@@ -2669,6 +2674,31 @@ function plainAbsoluteCaret(): number {
   return el ? el.selectionStart ?? el.value.length : plainText.value.length;
 }
 
+function pushPlainUndo(snap: PlainSnapshot) {
+  plainUndoStack.push(snap);
+  plainUndoChars += snap.content.length;
+  while (
+    plainUndoStack.length > PLAIN_UNDO_MAX_ENTRIES ||
+    (plainUndoStack.length > PLAIN_UNDO_MIN_KEEP && plainUndoChars > PLAIN_UNDO_MAX_CHARS)
+  ) {
+    const dropped = plainUndoStack.shift();
+    if (dropped) plainUndoChars = Math.max(0, plainUndoChars - dropped.content.length);
+  }
+}
+
+function popPlainUndo(): PlainSnapshot | undefined {
+  const item = plainUndoStack.pop();
+  if (item) plainUndoChars = Math.max(0, plainUndoChars - item.content.length);
+  return item;
+}
+
+function clearPlainUndoHistory() {
+  plainUndoStack.length = 0;
+  plainUndoChars = 0;
+  plainRedoStack = [];
+  plainHistoryTs = 0;
+}
+
 function recordPlainHistory() {
   const now = Date.now();
   const top = plainUndoStack[plainUndoStack.length - 1];
@@ -2681,8 +2711,7 @@ function recordPlainHistory() {
     plainHistoryTs = now;
     return;
   }
-  plainUndoStack.push({ content: plainText.value, caret: plainAbsoluteCaret() });
-  if (plainUndoStack.length > 300) plainUndoStack.shift();
+  pushPlainUndo({ content: plainText.value, caret: plainAbsoluteCaret() });
   plainRedoStack = [];
   plainHistoryTs = now;
 }
@@ -2715,11 +2744,12 @@ function plainUndo() {
     plainUndoStack.length &&
     plainUndoStack[plainUndoStack.length - 1].content === plainText.value
   ) {
-    plainUndoStack.pop();
+    popPlainUndo();
   }
   if (!plainUndoStack.length) return;
   plainRedoStack.push({ content: plainText.value, caret: plainAbsoluteCaret() });
-  const prev = plainUndoStack.pop() as PlainSnapshot;
+  if (plainRedoStack.length > PLAIN_UNDO_MAX_ENTRIES) plainRedoStack.shift();
+  const prev = popPlainUndo() as PlainSnapshot;
   plainHistoryTs = 0;
   applyPlainContent(prev.content, prev.caret);
 }
@@ -2732,7 +2762,7 @@ function plainRedo() {
     plainRedoStack.pop();
   }
   if (!plainRedoStack.length) return;
-  plainUndoStack.push({ content: plainText.value, caret: plainAbsoluteCaret() });
+  pushPlainUndo({ content: plainText.value, caret: plainAbsoluteCaret() });
   const next = plainRedoStack.pop() as PlainSnapshot;
   plainHistoryTs = 0;
   applyPlainContent(next.content, next.caret);
@@ -7884,9 +7914,7 @@ watch(
       // re-focus — otherwise the new doc shows stale text and can't be typed in.
       plainSelectAll.value = false;
       plainSelectAllPending = false;
-      plainUndoStack.length = 0;
-      plainRedoStack = [];
-      plainHistoryTs = 0;
+      clearPlainUndoHistory();
       closePlainFind();
       // Update plainText first so `plainBlocks` recomputes for the incoming tab,
       // then select the target active block BEFORE syncing DOM to avoid mounting
@@ -8168,7 +8196,12 @@ watch(
 );
 
 watch(
-  [() => settings.showPdfPageBreaks, () => settings.pdfDefaults, () => settings.language],
+  [
+    () => settings.showPdfPageBreaks,
+    () => settings.pdfDefaults,
+    () => settings.language,
+    () => t('settings.pdfPageBreakLabel'),
+  ],
   () => {
     view?.dispatch({
       effects: pdfPageBreaksCompartment.reconfigure(

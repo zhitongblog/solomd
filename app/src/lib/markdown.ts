@@ -84,6 +84,70 @@ let lastFrontMatterRaw: string | null = null;
 // ./sanitize-html.ts to keep KaTeX MathML, inline SVG, highlight.js spans and
 // our data-* plumbing), and tauri.conf.json carries a CSP that blocks inline
 // script even if the sanitizer is bypassed.
+const PLAIN_CODE_LANGS = new Set([
+  'mermaid',
+  'markmap',
+  'mm',
+  'excalidraw',
+  'tldraw',
+  'plantuml',
+  'puml',
+  'text',
+  'plaintext',
+  'plain',
+  'txt',
+  'none',
+  'log',
+  'csv',
+  'tsv',
+  'raw',
+]);
+const HLJS_AUTO_DETECT_MAX_CHARS = 2_000;
+const HLJS_CACHE_MAX = 256;
+const HLJS_CACHE_MAX_CODE_CHARS = 32_000;
+const hljsHtmlCache = new Map<string, string>();
+
+function cachedHighlightCode(
+  hl: NonNullable<ReturnType<typeof getHljs>>,
+  code: string,
+  lang: string,
+): string {
+  const normLang = (lang || '').trim().toLowerCase();
+  if (normLang && PLAIN_CODE_LANGS.has(normLang)) return '';
+  const hasExplicitLang = Boolean(normLang && hl.getLanguage(normLang));
+  if (!hasExplicitLang) {
+    // Only auto-detect short code blocks; running 35+ hljs grammars over large
+    // untagged/unknown logs or dumps burns hundreds of milliseconds per render.
+    if (code.length > HLJS_AUTO_DETECT_MAX_CHARS) return '';
+  }
+  const cacheable = code.length <= HLJS_CACHE_MAX_CODE_CHARS;
+  const cacheKey = cacheable ? `${hasExplicitLang ? normLang : ''}\0${code}` : '';
+  if (cacheable) {
+    const hit = hljsHtmlCache.get(cacheKey);
+    if (hit !== undefined) {
+      hljsHtmlCache.delete(cacheKey);
+      hljsHtmlCache.set(cacheKey, hit);
+      return hit;
+    }
+  }
+  let out = '';
+  try {
+    out = hasExplicitLang
+      ? hl.highlight(code, { language: normLang, ignoreIllegals: true }).value
+      : hl.highlightAuto(code).value;
+  } catch {
+    return '';
+  }
+  if (cacheable) {
+    if (hljsHtmlCache.size >= HLJS_CACHE_MAX) {
+      const oldest = hljsHtmlCache.keys().next().value;
+      if (oldest !== undefined) hljsHtmlCache.delete(oldest);
+    }
+    hljsHtmlCache.set(cacheKey, out);
+  }
+  return out;
+}
+
 export const md = new MarkdownIt({
   html: true,
   linkify: true,
@@ -96,26 +160,14 @@ export const md = new MarkdownIt({
   // live editor hardcoded `true` — the app disagreed with itself (#141).
   breaks: true,
   highlight: (code: string, lang: string): string => {
-    // Mermaid blocks are handled after-render (processMermaid in Preview.vue)
-    // and must keep the `language-mermaid` class untouched. Return '' so
-    // markdown-it falls through to its default HTML-escape path for this
-    // lang; the class is still emitted via langPrefix on the <code> tag.
+    // Mermaid and diagram/plain blocks fall through to markdown-it's default
+    // HTML-escape path so their `language-*` class stays intact.
     if (lang === 'mermaid') return '';
     // Not loaded yet (render-deps.ts): plain escaped code now, colours on the
     // re-render that follows the load.
     const hl = getHljs();
     if (!hl) return '';
-    if (lang && hl.getLanguage(lang)) {
-      try {
-        return hl.highlight(code, { language: lang, ignoreIllegals: true }).value;
-      } catch {}
-    }
-    // Unknown language: let hljs auto-detect for a best-effort highlight.
-    try {
-      return hl.highlightAuto(code).value;
-    } catch {
-      return '';
-    }
+    return cachedHighlightCode(hl, code, lang);
   },
 })
   // front-matter must run first so it's stripped from the body before

@@ -64,6 +64,10 @@ interface State {
 }
 
 let unlisten: UnlistenFn | null = null;
+let statusRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let statusSeq = 0;
+let statusRefreshInFlightSeq: number | null = null;
+let statusRefreshQueued = false;
 
 export const useGitHistoryStore = defineStore('gitHistory', {
   state: (): State => ({
@@ -90,34 +94,74 @@ export const useGitHistoryStore = defineStore('gitHistory', {
      * the Rust side only inspects the index, not the whole tree.
      */
     async refreshStatus(folder: string | null): Promise<void> {
+      const folderChanged = folder !== this.folder;
+      if (folderChanged) {
+        if (statusRefreshTimer) {
+          clearTimeout(statusRefreshTimer);
+          statusRefreshTimer = null;
+        }
+        statusRefreshQueued = false;
+      }
       // #230 — `git_*` is compiled out of the Android binary (no git2 there).
       // Without this the version-history panel probes on every folder open and
       // parks a `Command git_workspace_status not found` in `lastError`.
       if (!hasGitBackend()) {
+        statusSeq += 1;
         this.folder = folder;
         this.status = null;
         return;
       }
       if (!folder) {
+        statusSeq += 1;
         this.folder = null;
         this.status = null;
         return;
       }
+      if (!folderChanged && statusRefreshInFlightSeq === statusSeq) {
+        statusRefreshQueued = true;
+        return;
+      }
+      statusSeq += 1;
+      const mySeq = statusSeq;
       this.folder = folder;
+      statusRefreshInFlightSeq = mySeq;
       try {
-        this.status = await invoke<WorkspaceStatus>('git_workspace_status', { folder });
+        const res = await invoke<WorkspaceStatus>('git_workspace_status', { folder });
+        if (mySeq !== statusSeq || this.folder !== folder) return;
+        this.status = res;
       } catch (e) {
+        if (mySeq !== statusSeq || this.folder !== folder) return;
         this.lastError = String(e);
         this.status = null;
+      } finally {
+        if (statusRefreshInFlightSeq === mySeq) {
+          statusRefreshInFlightSeq = null;
+        }
+        if (statusRefreshQueued && mySeq === statusSeq && this.folder === folder) {
+          statusRefreshQueued = false;
+          void this.refreshStatus(folder);
+        }
       }
-      // Set up the auto-refresh listener once.
+      // Set up the auto-refresh listener once. Debounce bursts and skip
+      // non-git workspaces so routine `.md` saves never spawn libgit2 scans.
       if (!unlisten) {
         try {
           unlisten = await listen('solomd://index-updated', () => {
-            // Invalidate cached histories — the file under cursor likely
-            // got a new commit.
             this.history = {};
-            if (this.folder) this.refreshStatus(this.folder).catch(() => {});
+            if (!this.folder || !this.status?.initialized) return;
+            if (statusRefreshTimer) clearTimeout(statusRefreshTimer);
+            const targetFolder = this.folder;
+            const scheduledSeq = statusSeq;
+            statusRefreshTimer = setTimeout(() => {
+              statusRefreshTimer = null;
+              if (
+                scheduledSeq === statusSeq &&
+                this.folder === targetFolder &&
+                this.status?.initialized
+              ) {
+                this.refreshStatus(targetFolder).catch(() => {});
+              }
+            }, 800);
           });
         } catch {
           /* ignore */

@@ -96,8 +96,31 @@ const liveSyncSpinning = computed(
 
 // ---- Counts (same tokenizer as the old status bar, lib/chinese.ts) ----
 const content = computed(() => tabs.activeTab?.content ?? '');
-const stats = computed(() => cjkWordCount(content.value));
-const lineCount = computed(() => (content.value ? content.value.split('\n').length : 0));
+// Debounce heavy full-document stats (CJK tokenization + line counting + PDF
+// pagination) on large notes (>8 KB) so typing doesn't rescan 100 KB on every
+// reactive flush; small notes and tab switches update immediately.
+const STATS_DEBOUNCE_THRESHOLD = 8_000;
+const settledContent = ref(content.value);
+let statsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  [() => tabs.activeId, content],
+  ([newId, nextContent], [oldId]) => {
+    if (statsDebounceTimer) {
+      clearTimeout(statsDebounceTimer);
+      statsDebounceTimer = null;
+    }
+    if (newId !== oldId || nextContent.length <= STATS_DEBOUNCE_THRESHOLD) {
+      settledContent.value = nextContent;
+      return;
+    }
+    statsDebounceTimer = setTimeout(() => {
+      statsDebounceTimer = null;
+      settledContent.value = content.value;
+    }, 250);
+  },
+);
+const stats = computed(() => cjkWordCount(settledContent.value));
+const lineCount = computed(() => (settledContent.value ? settledContent.value.split('\n').length : 0));
 const selStats = computed(() => (props.selectionText ? cjkWordCount(props.selectionText) : null));
 /** "Mostly CJK": more CJK characters than Latin words. Such a text is counted
  *  the way CJK writers count — every character a unit — and labelled 字. */
@@ -114,7 +137,7 @@ const pillLabel = computed(() =>
 // the entire document on every `ArrowUp` / `ArrowDown` / click!
 const pdfBreaks = computed(() => {
   if (!settings.showPdfPageBreaks || tabs.activeTab?.language !== 'markdown') return null;
-  return computePdfPageBreaks(content.value, settings.pdfDefaults);
+  return computePdfPageBreaks(settledContent.value, settings.pdfDefaults);
 });
 const pdfPagination = computed(() => {
   const res = pdfBreaks.value;
@@ -265,6 +288,7 @@ onBeforeUnmount(() => {
   window.removeEventListener(SYNC_AUTH_ISSUE_EVENT, onSyncAuthIssueEvent as EventListener);
   attachNear(false);
   if (raf) cancelAnimationFrame(raf);
+  if (statsDebounceTimer) clearTimeout(statsDebounceTimer);
   if (cloudSyncClearTimer) clearTimeout(cloudSyncClearTimer);
   if (cloudSyncStaleTimer) clearTimeout(cloudSyncStaleTimer);
   unlistenSyncProgress?.();
@@ -442,14 +466,13 @@ watch(
   padding: 4px 10px;
   border: 1px solid color-mix(in srgb, #d97706 48%, transparent);
   border-radius: var(--r-full);
-  background: color-mix(in srgb, #f59e0b 14%, var(--bg));
+  background: color-mix(in srgb, #f59e0b 16%, var(--bg));
   color: #b45309;
   font: inherit;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
   transition: background var(--dur) var(--ease-out), border-color var(--dur) var(--ease-out);
 }
 .stats-pill__auth-alert:hover {
@@ -468,9 +491,8 @@ watch(
   padding: 4px 10px;
   border: var(--hair-w) solid transparent;
   border-radius: var(--r-full);
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
   color: var(--text-3);
   font: inherit;
   font-size: 12px;

@@ -92,6 +92,10 @@ interface State {
 }
 
 let unlistenIndex: UnlistenFn | null = null;
+let refreshDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let folderEpoch = 0;
+let refreshInFlightEpoch: number | null = null;
+let refreshPendingAfterFlight = false;
 
 export const useWorkspaceIndexStore = defineStore('workspaceIndex', {
   state: (): State => ({
@@ -130,6 +134,13 @@ export const useWorkspaceIndexStore = defineStore('workspaceIndex', {
     /** Called by the workspace store whenever the folder changes. */
     async setFolder(folder: string | null) {
       if (folder === this.folder) return;
+      folderEpoch += 1;
+      const myEpoch = folderEpoch;
+      refreshPendingAfterFlight = false;
+      if (refreshDebounceTimer) {
+        clearTimeout(refreshDebounceTimer);
+        refreshDebounceTimer = null;
+      }
       this.folder = folder;
       this.ready = false;
       this.entries = [];
@@ -137,29 +148,62 @@ export const useWorkspaceIndexStore = defineStore('workspaceIndex', {
       if (!folder) return;
       try {
         await invoke<number>('workspace_index_init', { folder });
+        if (myEpoch !== folderEpoch || this.folder !== folder) return;
         await this.refresh();
+        if (myEpoch !== folderEpoch || this.folder !== folder) return;
         if (!unlistenIndex) {
           unlistenIndex = await listen('solomd://index-updated', () => {
-            this.refresh().catch(() => {});
+            this.scheduleRefresh();
           });
         }
+        if (myEpoch !== folderEpoch || this.folder !== folder) return;
         this.ready = true;
       } catch (e) {
+        if (myEpoch !== folderEpoch) return;
         this.lastError = String(e);
         console.warn('workspace_index_init failed', e);
       }
     },
 
+    /** Coalesce rapid `solomd://index-updated` bursts into a single IPC refresh. */
+    scheduleRefresh(delayMs = 350): void {
+      if (!this.folder) return;
+      if (refreshDebounceTimer) clearTimeout(refreshDebounceTimer);
+      const scheduledEpoch = folderEpoch;
+      refreshDebounceTimer = setTimeout(() => {
+        refreshDebounceTimer = null;
+        if (scheduledEpoch !== folderEpoch || !this.folder) return;
+        void this.refresh();
+      }, delayMs);
+    },
+
     async refresh(): Promise<void> {
+      const targetFolder = this.folder;
+      if (!targetFolder) return;
+      const myEpoch = folderEpoch;
+      if (refreshInFlightEpoch === myEpoch) {
+        refreshPendingAfterFlight = true;
+        return;
+      }
+      refreshInFlightEpoch = myEpoch;
       try {
         const [files, tags] = await Promise.all([
           invoke<IndexEntry[]>('workspace_index_files'),
           invoke<TagCount[]>('workspace_index_tags'),
         ]);
+        if (myEpoch !== folderEpoch || this.folder !== targetFolder) return;
         this.entries = files;
         this.tags = tags;
       } catch (e) {
         // Probably not initialized yet; quietly retry on next event.
+      } finally {
+        if (refreshInFlightEpoch === myEpoch) {
+          refreshInFlightEpoch = null;
+        }
+        if (refreshPendingAfterFlight && myEpoch === folderEpoch && this.folder === targetFolder) {
+          refreshPendingAfterFlight = false;
+          this.scheduleRefresh(200);
+        }
       }
     },
 

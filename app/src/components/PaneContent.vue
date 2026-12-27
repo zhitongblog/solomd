@@ -211,10 +211,41 @@ const isSplit = computed(() => showEditor.value && showPreview.value);
 const contentEl = ref<HTMLElement | null>(null);
 
 // #377 — Split mode hover line sync highlight between editor and preview.
+// Coalesce high-frequency pointermove events (up to 1000Hz–8000Hz on gaming
+// mice) into a single rAF per frame and reuse the cached preview line index.
 const editorHoverBand = ref<{ top: number; height: number } | null>(null);
 let lastHoveredPreviewEl: HTMLElement | null = null;
+let splitHoverRaf = 0;
+let pendingEditorHover: { x: number; y: number } | null = null;
+let pendingPreviewHoverTarget: HTMLElement | null = null;
+let cachedPreviewLinesEl: HTMLElement | null = null;
+let cachedPreviewLinesAt = 0;
+let cachedPreviewLinesList: Array<{ line: number; el: HTMLElement }> = [];
+
+function getCachedPreviewElementsByLine(preview: HTMLElement): Array<{ line: number; el: HTMLElement }> {
+  const now = performance.now();
+  if (
+    cachedPreviewLinesEl === preview &&
+    now - cachedPreviewLinesAt < 250 &&
+    cachedPreviewLinesList.length > 0 &&
+    cachedPreviewLinesList[0].el.isConnected
+  ) {
+    return cachedPreviewLinesList;
+  }
+  const list = getPreviewElementsByLine(preview);
+  cachedPreviewLinesEl = preview;
+  cachedPreviewLinesAt = now;
+  cachedPreviewLinesList = list;
+  return list;
+}
 
 function clearSplitHover() {
+  if (splitHoverRaf) {
+    cancelAnimationFrame(splitHoverRaf);
+    splitHoverRaf = 0;
+  }
+  pendingEditorHover = null;
+  pendingPreviewHoverTarget = null;
   editorHoverBand.value = null;
   if (lastHoveredPreviewEl) {
     lastHoveredPreviewEl.classList.remove('split-hover-block');
@@ -222,30 +253,77 @@ function clearSplitHover() {
   }
 }
 
-function onEditorPointerMove(e: PointerEvent) {
-  if (!isSplit.value || isHtml.value) return;
-  const ed = editorRef.value as unknown as {
-    lineAtCoords?: (x: number, y: number) => number | null;
-    lineBandRect?: (fromLine: number, toLine?: number) => { top: number; height: number } | null;
-  } | null;
-  if (!ed?.lineAtCoords || !ed.lineBandRect) return;
-  const line = ed.lineAtCoords(e.clientX, e.clientY);
-  if (!line) {
-    clearSplitHover();
+function flushSplitHover() {
+  splitHoverRaf = 0;
+  if (!isSplit.value || isHtml.value) {
+    pendingEditorHover = null;
+    pendingPreviewHoverTarget = null;
     return;
   }
-  editorHoverBand.value = ed.lineBandRect(line, line);
-  const paneEl = contentEl.value;
-  const preview = paneEl?.querySelector('.pane--preview .preview-host') as HTMLElement | null;
-  if (!preview) return;
-  const previewLines = getPreviewElementsByLine(preview);
-  const idx = findAnchorIndex(previewLines, line);
-  const targetEl = idx >= 0 ? previewLines[idx].el : null;
-  if (targetEl !== lastHoveredPreviewEl) {
-    lastHoveredPreviewEl?.classList.remove('split-hover-block');
-    targetEl?.classList.add('split-hover-block');
-    lastHoveredPreviewEl = targetEl;
+  if (pendingEditorHover) {
+    const { x, y } = pendingEditorHover;
+    pendingEditorHover = null;
+    const ed = editorRef.value as unknown as {
+      lineAtCoords?: (cx: number, cy: number) => number | null;
+      lineBandRect?: (fromLine: number, toLine?: number) => { top: number; height: number } | null;
+    } | null;
+    if (!ed?.lineAtCoords || !ed.lineBandRect) return;
+    const line = ed.lineAtCoords(x, y);
+    if (!line) {
+      clearSplitHover();
+      return;
+    }
+    editorHoverBand.value = ed.lineBandRect(line, line);
+    const paneEl = contentEl.value;
+    const preview = paneEl?.querySelector('.pane--preview .preview-host') as HTMLElement | null;
+    if (!preview) return;
+    const previewLines = getCachedPreviewElementsByLine(preview);
+    const idx = findAnchorIndex(previewLines, line);
+    const targetEl = idx >= 0 ? previewLines[idx].el : null;
+    if (targetEl !== lastHoveredPreviewEl) {
+      lastHoveredPreviewEl?.classList.remove('split-hover-block');
+      targetEl?.classList.add('split-hover-block');
+      lastHoveredPreviewEl = targetEl;
+    }
+    return;
   }
+  if (pendingPreviewHoverTarget) {
+    const target = pendingPreviewHoverTarget;
+    pendingPreviewHoverTarget = null;
+    if (!target.isConnected) {
+      clearSplitHover();
+      return;
+    }
+    if (target !== lastHoveredPreviewEl) {
+      lastHoveredPreviewEl?.classList.remove('split-hover-block');
+      target.classList.add('split-hover-block');
+      lastHoveredPreviewEl = target;
+    }
+    const startLine = Number(target.getAttribute('data-source-line') || 0);
+    if (!startLine) {
+      editorHoverBand.value = null;
+      return;
+    }
+    const paneEl = contentEl.value;
+    const preview = paneEl?.querySelector('.pane--preview .preview-host') as HTMLElement | null;
+    let endLine = startLine;
+    if (preview) {
+      const previewLines = getCachedPreviewElementsByLine(preview);
+      const next = previewLines.find((item) => item.line > startLine);
+      if (next) endLine = Math.max(startLine, next.line - 1);
+    }
+    const ed = editorRef.value as unknown as {
+      lineBandRect?: (fromLine: number, toLine?: number) => { top: number; height: number } | null;
+    } | null;
+    editorHoverBand.value = ed?.lineBandRect?.(startLine, endLine) ?? null;
+  }
+}
+
+function onEditorPointerMove(e: PointerEvent) {
+  if (!isSplit.value || isHtml.value) return;
+  pendingPreviewHoverTarget = null;
+  pendingEditorHover = { x: e.clientX, y: e.clientY };
+  if (!splitHoverRaf) splitHoverRaf = requestAnimationFrame(flushSplitHover);
 }
 
 function onPreviewPointerMove(e: PointerEvent) {
@@ -255,33 +333,27 @@ function onPreviewPointerMove(e: PointerEvent) {
     clearSplitHover();
     return;
   }
-  if (target !== lastHoveredPreviewEl) {
-    lastHoveredPreviewEl?.classList.remove('split-hover-block');
-    target.classList.add('split-hover-block');
-    lastHoveredPreviewEl = target;
-  }
-  const startLine = Number(target.getAttribute('data-source-line') || 0);
-  if (!startLine) {
-    editorHoverBand.value = null;
-    return;
-  }
-  const paneEl = contentEl.value;
-  const preview = paneEl?.querySelector('.pane--preview .preview-host') as HTMLElement | null;
-  let endLine = startLine;
-  if (preview) {
-    const previewLines = getPreviewElementsByLine(preview);
-    const next = previewLines.find((item) => item.line > startLine);
-    if (next) endLine = Math.max(startLine, next.line - 1);
-  }
-  const ed = editorRef.value as unknown as {
-    lineBandRect?: (fromLine: number, toLine?: number) => { top: number; height: number } | null;
-  } | null;
-  editorHoverBand.value = ed?.lineBandRect?.(startLine, endLine) ?? null;
+  pendingEditorHover = null;
+  pendingPreviewHoverTarget = target;
+  if (!splitHoverRaf) splitHoverRaf = requestAnimationFrame(flushSplitHover);
 }
 
 watch(isSplit, (split) => {
-  if (!split) clearSplitHover();
+  if (!split) {
+    clearSplitHover();
+    cachedPreviewLinesEl = null;
+    cachedPreviewLinesList = [];
+    cachedPreviewLinesAt = 0;
+  }
 });
+watch(
+  () => props.tab?.id,
+  () => {
+    cachedPreviewLinesEl = null;
+    cachedPreviewLinesList = [];
+    cachedPreviewLinesAt = 0;
+  },
+);
 // Live value while dragging; committed (and persisted) on pointerup so a drag
 // writes localStorage once instead of on every pointermove.
 const dragRatio = ref<number | null>(null);
@@ -895,6 +967,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  clearSplitHover();
+  cachedPreviewLinesEl = null;
+  cachedPreviewLinesList = [];
   cancelMindmapJump();
   if (mountRestoreTimer) {
     clearTimeout(mountRestoreTimer);
