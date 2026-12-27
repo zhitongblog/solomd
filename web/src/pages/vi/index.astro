@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Hero from '../../components/Hero.astro';
+import V5Showcase from '../../components/V5Showcase.astro';
+import BuiltByClaude from '../../components/BuiltByClaude.astro';
+import UseCases from '../../components/UseCases.astro';
+import Principles from '../../components/Principles.astro';
+import Features from '../../components/Features.astro';
+import Compare from '../../components/Compare.astro';
+import Download from '../../components/Download.astro';
+import Faq from '../../components/Faq.astro';
+import Contact from '../../components/Contact.astro';
+import Sponsor from '../../components/Sponsor.astro';
+import Footer from '../../components/Footer.astro';
+
+const lang = 'vi' as const;
+---
+
+<Layout
+  title={"SoloMD — Trọn sự tĩnh tại của Typora + đồng bộ 5 nền tảng miễn phí & AI cục bộ (Trình soạn thảo Markdown mã nguồn mở)"}
+  description={"Viết WYSIWYG thuần túy như Typora, kết hợp đồng bộ mã hóa miễn phí trên 5 nền tảng (macOS, Windows, Linux, iOS & Android), xuất 9 định dạng tích hợp sẵn (không cần Pandoc), sơ đồ tư duy hai chiều, tìm kiếm RAG cục bộ, 20+ nhà cung cấp AI BYOK/cục bộ (Ollama, LM Studio) & máy chủ MCP 16 công cụ. ~14–30 MB, MIT, $0."}
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <Hero lang={lang} />
+    <V5Showcase lang={lang} />
+    <BuiltByClaude lang={lang} />
+    <UseCases lang={lang} />
+    <Principles lang={lang} />
+    <Features lang={lang} />
+    <Compare lang={lang} />
+    <Download lang={lang} />
+    <Faq lang={lang} />
+    <Contact lang={lang} />
+    <Sponsor lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

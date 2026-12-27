@@ -21,6 +21,11 @@ import {
 } from '../lib/ai-rewrite-shortcuts';
 
 export const SETTINGS_STORAGE_KEY = 'solomd.settings.v1';
+
+export type AppLanguage =
+  | 'en' | 'zh' | 'zh-TW' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it'
+  | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar' | 'vi' | 'id' | 'th'
+  | 'hi' | 'cs' | 'he' | 'no' | 'da' | 'fi';
 const LS_KEY = SETTINGS_STORAGE_KEY;
 const DEVICE_ID_KEY = 'solomd.deviceId.v1';
 
@@ -417,7 +422,7 @@ interface Settings {
    *  'native' without this flag is not a choice and becomes 'auto'. */
   windowsEditorEngineExplicit: boolean;
   uiFontSize: number;
-  language: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar';
+  language: AppLanguage;
   autoCheckUpdate: boolean;
   /** Discussion #816 — Automatically relaunch SoloMD and restore pre-upgrade session after installing an update (default ON). */
   autoRelaunchAfterUpdate: boolean;
@@ -1139,28 +1144,25 @@ function defaults(): Settings {
     autoCheckUpdate: true,
     autoRelaunchAfterUpdate: true,
     language: (() => {
-      // Detect browser language on first run. Maps navigator BCP-47 tag
-      // to one of the 16 shipped UI locales; everything else → 'en'.
+      // Detect browser language on first run. Matches exact BCP-47 primary
+      // subtag so 3-letter codes like `fil-PH` never collide with `fi`.
       try {
         const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
-        if (/^zh/i.test(nav)) return 'zh';
-        if (/^ja/i.test(nav)) return 'ja';
-        if (/^ko/i.test(nav)) return 'ko';
-        if (/^de/i.test(nav)) return 'de';
-        if (/^fr/i.test(nav)) return 'fr';
-        if (/^es/i.test(nav)) return 'es';
-        if (/^pt/i.test(nav)) return 'pt';
-        if (/^it/i.test(nav)) return 'it';
-        if (/^pl/i.test(nav)) return 'pl';
-        if (/^nl/i.test(nav)) return 'nl';
-        if (/^tr/i.test(nav)) return 'tr';
-        if (/^sv/i.test(nav)) return 'sv';
-        if (/^uk/i.test(nav)) return 'uk';
-        if (/^ru/i.test(nav)) return 'ru';
-        if (/^ar/i.test(nav)) return 'ar';
-        return 'en';
+        const parts = nav.trim().toLowerCase().split(/[-_]/).filter(Boolean);
+        const base = parts[0] ?? '';
+        const rest = parts.slice(1);
+        if (base === 'zh') {
+          return rest.some((p) => p === 'tw' || p === 'hk' || p === 'mo' || p === 'hant') ? 'zh-TW' : 'zh';
+        }
+        const direct: Record<string, AppLanguage> = {
+          ja: 'ja', ko: 'ko', de: 'de', fr: 'fr', es: 'es', pt: 'pt', it: 'it',
+          pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk', ru: 'ru', ar: 'ar',
+          vi: 'vi', id: 'id', th: 'th', hi: 'hi', cs: 'cs', he: 'he', iw: 'he',
+          no: 'no', nb: 'no', nn: 'no', da: 'da', fi: 'fi',
+        };
+        return direct[base] ?? 'en';
       } catch { return 'en'; }
-    })() as 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar',
+    })() as AppLanguage,
     previewFitWidth: false,
     previewMaxWidth: 680,
     plantumlEnabled: false,
@@ -2794,7 +2796,7 @@ export const useSettingsStore = defineStore('settings', {
       this.uiFontSize = Math.max(10, Math.min(20, n));
       this.persist();
     },
-    setLanguage(lang: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar') {
+    setLanguage(lang: AppLanguage) {
       this.language = lang;
       this.persist();
     },

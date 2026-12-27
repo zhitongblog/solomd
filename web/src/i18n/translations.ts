@@ -1,8 +1,25 @@
-export type Lang = 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk';
+import { ru } from './extra/ru';
+import { ar } from './extra/ar';
+import { zhTw } from './extra/zh-tw';
+import { vi } from './extra/vi';
+import { id } from './extra/id';
+import { th } from './extra/th';
+import { hi } from './extra/hi';
+import { cs } from './extra/cs';
+import { he } from './extra/he';
+import { no } from './extra/no';
+import { da } from './extra/da';
+import { fi } from './extra/fi';
+
+export type Lang =
+  | 'en' | 'zh' | 'zh-tw' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it'
+  | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar' | 'vi' | 'id' | 'th'
+  | 'hi' | 'cs' | 'he' | 'no' | 'da' | 'fi';
 
 export const LANGS: { code: Lang; label: string; href: string }[] = [
   { code: 'en', label: 'English', href: '/' },
-  { code: 'zh', label: '中文', href: '/zh/' },
+  { code: 'zh', label: '简体中文', href: '/zh/' },
+  { code: 'zh-tw', label: '繁體中文', href: '/zh-tw/' },
   { code: 'ja', label: '日本語', href: '/ja/' },
   { code: 'ko', label: '한국어', href: '/ko/' },
   { code: 'de', label: 'Deutsch', href: '/de/' },
@@ -14,7 +31,18 @@ export const LANGS: { code: Lang; label: string; href: string }[] = [
   { code: 'nl', label: 'Nederlands', href: '/nl/' },
   { code: 'tr', label: 'Türkçe', href: '/tr/' },
   { code: 'sv', label: 'Svenska', href: '/sv/' },
+  { code: 'no', label: 'Norsk', href: '/no/' },
+  { code: 'da', label: 'Dansk', href: '/da/' },
+  { code: 'fi', label: 'Suomi', href: '/fi/' },
+  { code: 'cs', label: 'Čeština', href: '/cs/' },
   { code: 'uk', label: 'Українська', href: '/uk/' },
+  { code: 'ru', label: 'Русский', href: '/ru/' },
+  { code: 'ar', label: 'العربية', href: '/ar/' },
+  { code: 'he', label: 'עברית', href: '/he/' },
+  { code: 'vi', label: 'Tiếng Việt', href: '/vi/' },
+  { code: 'id', label: 'Bahasa Indonesia', href: '/id/' },
+  { code: 'th', label: 'ภาษาไทย', href: '/th/' },
+  { code: 'hi', label: 'हिन्दी', href: '/hi/' },
 ];
 
 export const t = {
@@ -200,7 +228,7 @@ export const t = {
         },
         {
           q: 'What languages does SoloMD support?',
-          a: 'The UI ships in 14 languages: English, Simplified Chinese (zh-CN), Japanese, Korean, German, French, Spanish, Portuguese, Italian, Polish, Dutch, Turkish, Swedish, and Ukrainian. Auto-detected from your OS locale on first launch, switchable in Settings. The document content itself is encoding-agnostic — SoloMD auto-detects UTF-8 / UTF-16 / GBK / GB18030 / Big5 / Shift_JIS files.',
+          a: 'The UI ships in 26 languages: English, Simplified & Traditional Chinese, Japanese, Korean, German, French, Spanish, Portuguese, Italian, Polish, Dutch, Turkish, Swedish, Norwegian, Danish, Finnish, Czech, Ukrainian, Russian, Arabic (full RTL), Hebrew (full RTL), Vietnamese, Indonesian, Thai, and Hindi. Auto-detected from your OS locale on first launch, switchable in Settings. The document content itself is encoding-agnostic — SoloMD auto-detects UTF-8 / UTF-16 / GBK / GB18030 / Big5 / Shift_JIS files.',
         },
         {
           q: 'How does SoloMD handle CJK / Chinese files?',
@@ -561,7 +589,7 @@ export const t = {
         },
         {
           q: 'SoloMD 支持哪些语言？',
-          a: 'UI 支持 14 种语言:英文、简体中文(zh-CN)、日文、韩文、德文、法文、西班牙文、葡萄牙文、意大利文、波兰文、荷兰文、土耳其文、瑞典文、乌克兰文。首次启动按系统 locale 自动识别,Settings 里可手动切换。文档本身编码无关 —— SoloMD 自动识别 UTF-8 / UTF-16 / GBK / GB18030 / Big5 / Shift_JIS。',
+          a: 'UI 支持 26 种语言：简体中文、繁體中文、英文、日文、韩文、德文、法文、西班牙文、葡萄牙文、意大利文、波兰文、荷兰文、土耳其文、瑞典文、挪威文、丹麦文、芬兰文、捷克文、乌克兰文、俄文、阿拉伯文（完整 RTL）、希伯来文（完整 RTL）、越南文、印尼文、泰文与印地文。首次启动按系统 locale 自动识别，设置里可随时切换。文档本身编码无关 —— SoloMD 自动识别 UTF-8 / UTF-16 / GBK / GB18030 / Big5 / Shift_JIS。',
         },
         {
           q: 'SoloMD 对中文/CJK 支持怎么样？',
@@ -3872,6 +3900,18 @@ export const t = {
     langSwitch: 'Українська',
     langSwitchHref: '/uk/',
   },
+  ru,
+  ar,
+  'zh-tw': zhTw,
+  vi,
+  id,
+  th,
+  hi,
+  cs,
+  he,
+  no,
+  da,
+  fi,
 } as const;
 
 export function getT(lang: Lang) {

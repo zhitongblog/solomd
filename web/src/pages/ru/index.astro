@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Hero from '../../components/Hero.astro';
+import V5Showcase from '../../components/V5Showcase.astro';
+import BuiltByClaude from '../../components/BuiltByClaude.astro';
+import UseCases from '../../components/UseCases.astro';
+import Principles from '../../components/Principles.astro';
+import Features from '../../components/Features.astro';
+import Compare from '../../components/Compare.astro';
+import Download from '../../components/Download.astro';
+import Faq from '../../components/Faq.astro';
+import Contact from '../../components/Contact.astro';
+import Sponsor from '../../components/Sponsor.astro';
+import Footer from '../../components/Footer.astro';
+
+const lang = 'ru' as const;
+---
+
+<Layout
+  title={"SoloMD — Спокойствие Typora + бесплатная синхронизация на 5 платформах и локальный ИИ (Open-Source Markdown-редактор)"}
+  description={"Чистый WYSIWYG как в Typora в сочетании с бесплатной зашифрованной синхронизацией на 5 платформах (macOS, Windows, Linux, iOS и Android), встроенным экспортом в 9 форматов (без Pandoc), двусторонней интеллект-картой, локальным RAG-поиском, 20+ BYOK и локальными ИИ-провайдерами (Ollama, LM Studio) и MCP-сервером с 16 инструментами. ~14–30 МБ, MIT, $0."}
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <Hero lang={lang} />
+    <V5Showcase lang={lang} />
+    <BuiltByClaude lang={lang} />
+    <UseCases lang={lang} />
+    <Principles lang={lang} />
+    <Features lang={lang} />
+    <Compare lang={lang} />
+    <Download lang={lang} />
+    <Faq lang={lang} />
+    <Contact lang={lang} />
+    <Sponsor lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

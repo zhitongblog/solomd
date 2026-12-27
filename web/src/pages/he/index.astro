@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Hero from '../../components/Hero.astro';
+import V5Showcase from '../../components/V5Showcase.astro';
+import BuiltByClaude from '../../components/BuiltByClaude.astro';
+import UseCases from '../../components/UseCases.astro';
+import Principles from '../../components/Principles.astro';
+import Features from '../../components/Features.astro';
+import Compare from '../../components/Compare.astro';
+import Download from '../../components/Download.astro';
+import Faq from '../../components/Faq.astro';
+import Contact from '../../components/Contact.astro';
+import Sponsor from '../../components/Sponsor.astro';
+import Footer from '../../components/Footer.astro';
+
+const lang = 'he' as const;
+---
+
+<Layout
+  title={"SoloMD — כל השלווה של Typora + סנכרון חינמי ל-5 פלטפורמות ו-AI מקומי (עורך Markdown בקוד פתוח)"}
+  description={"כתיבת WYSIWYG נקייה כמו ב-Typora, בשילוב סנכרון מוצפן וחינמי ל-5 פלטפורמות (macOS, Windows, Linux, iOS ו-Android), ייצוא מובנה ל-9 פורמטים (ללא Pandoc), מפת חשיבה דו-כיוונית, חיפוש RAG מקומי, 20+ ספקי AI מקומיים ו-BYOK (Ollama, LM Studio) ושרת MCP עם 16 כלים. כ-14–30 MB, רישיון MIT, $0."}
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <Hero lang={lang} />
+    <V5Showcase lang={lang} />
+    <BuiltByClaude lang={lang} />
+    <UseCases lang={lang} />
+    <Principles lang={lang} />
+    <Features lang={lang} />
+    <Compare lang={lang} />
+    <Download lang={lang} />
+    <Faq lang={lang} />
+    <Contact lang={lang} />
+    <Sponsor lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

@@ -14,7 +14,7 @@ import { inlineDiagramsInHtml } from './diagram-export';
 import { hasKatex, standaloneKatexCss } from './katex-standalone';
 import { loadRenderDeps } from './render-deps';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
-import { detectRtlContent } from './rtl';
+import { detectRtlLang } from './rtl';
 
 export interface HtmlNavOptions {
   navTreeHtml: string;
@@ -952,12 +952,13 @@ export const HTML_TEMPLATE = (
         ? 'none'
         : `${Math.round(contentWidth)}px`
       : '960px';
-  const isRtlDoc = detectRtlContent(body);
-  const htmlLang = isRtlDoc ? 'ar' : (navOptions?.isZh ? 'zh-CN' : 'en');
+  const rtlLang = detectRtlLang(body);
+  const isRtlDoc = rtlLang !== null;
+  const htmlLang = rtlLang ?? (navOptions?.isZh ? 'zh-CN' : 'en');
   const rtlExportCss = isRtlDoc
     ? `
   html[dir="rtl"] body {
-    font-family: "SF Arabic", "Geeza Pro", "Segoe UI", "Tahoma", "Noto Sans Arabic", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: ${rtlLang === 'he' ? '"SF Hebrew", "Arial Hebrew", "Segoe UI", "Tahoma", "Noto Sans Hebrew", "Heebo"' : '"SF Arabic", "Geeza Pro", "Segoe UI", "Tahoma", "Noto Sans Arabic", "IBM Plex Sans Arabic"'}, -apple-system, BlinkMacSystemFont, sans-serif;
   }
   html[dir="rtl"] :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th, figcaption) { unicode-bidi: plaintext; text-align: start; }
   html[dir="rtl"] blockquote:not(.md-callout) { border-left: 0; border-right: 4px solid var(--quote-border); border-radius: 4px 0 0 4px; padding-left: 14px; padding-right: 16px; }
@@ -1646,7 +1647,7 @@ export async function buildStandaloneHtml(input: StandaloneHtmlInput): Promise<s
   if (input.withNav) {
     const isZh =
       input.lang !== undefined
-        ? input.lang === 'zh'
+        ? input.lang.toLowerCase().startsWith('zh')
         : /[\u4e00-\u9fff]/.test(`${input.title} ${input.content.slice(0, 500)}`);
     const prepared = prepareHtmlNavSidebar(
       body,

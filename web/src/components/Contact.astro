@@ -3,7 +3,16 @@ import type { Lang } from '../i18n/translations';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 
-const STR = {
+const STR_MAP: Partial<Record<Lang, {
+  heading: string;
+  lead: string;
+  wechatLabel: string;
+  wechatHint: string;
+  telegramLabel: string;
+  telegramHint: string;
+  discussionsLabel: string;
+  discussionsHint: string;
+}>> = {
   en: {
     heading: 'Contact / Join the room',
     lead: 'One maintainer, two front doors. WeChat for the Chinese community, Telegram channel for everyone else. GitHub Discussions works too — link below.',
@@ -144,7 +153,8 @@ const STR = {
     discussionsLabel: 'GitHub Discussions',
     discussionsHint: 'Async, публічно, з пошуком — той самий підтримувач, DM не потрібен.',
   },
-}[lang];
+};
+const STR = STR_MAP[lang] ?? (lang === 'zh-tw' ? STR_MAP.zh! : STR_MAP.en!);
 const { heading, lead, wechatLabel, wechatHint, telegramLabel, telegramHint, discussionsLabel, discussionsHint } = STR;
 ---
 

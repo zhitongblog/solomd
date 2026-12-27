@@ -345,7 +345,7 @@ test('#613: tables stretch to width: 100% across Live Edit, Windows Plain Live E
   assert.ok(previewTableBlock.includes('width: 100%;'), 'Preview table must have width: 100%');
 });
 
-test('#612: lineHeight and paragraphSpacing settings clamp, persist, reset, and exist in all 16 locales', () => {
+test('#612: lineHeight and paragraphSpacing settings clamp, persist, reset, and exist in all 26 locales', () => {
   setActivePinia(createPinia());
   const settings = useSettingsStore();
 

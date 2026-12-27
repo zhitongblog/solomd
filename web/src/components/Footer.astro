@@ -6,9 +6,9 @@ const { lang } = Astro.props;
 const tr = getT(lang);
 const year = new Date().getFullYear();
 // Sub-pages currently exist only in en + zh; ja/ko fall back to en.
-const langPrefix = lang === 'zh' ? '/zh' : '';
+const langPrefix = lang === 'zh' || lang === 'zh-tw' ? '/zh' : '';
 const docsHref = docsHomeHref(lang);
-const FL = {
+const FL_MAP: Partial<Record<Lang, { plugins: string; compare: string; docs: string; blog: string; thanks: string; security: string }>> = {
   en: { plugins: 'Plugins & Skills', compare: 'Compare', docs: 'Docs', blog: 'Blog', thanks: 'Thanks', security: 'Security' },
   zh: { plugins: '插件与 Skill 共创', compare: '对比', docs: '文档', blog: '博客', thanks: '鸣谢', security: '安全' },
   ja: { plugins: 'Plugins & Skills', compare: '比較', docs: 'ドキュメント', blog: 'ブログ', thanks: '謝辞', security: 'セキュリティ' },
@@ -23,7 +23,20 @@ const FL = {
   tr: { plugins: 'Eklenti & Skill', compare: 'Karşılaştır', docs: 'Dokümanlar', blog: 'Blog', thanks: 'Teşekkürler', security: 'Güvenlik' },
   sv: { plugins: 'Plugins & Skills', compare: 'Jämför', docs: 'Docs', blog: 'Blog', thanks: 'Tack', security: 'Säkerhet' },
   uk: { plugins: 'Плагіни й Skills', compare: 'Порівняння', docs: 'Документи', blog: 'Блог', thanks: 'Подяки', security: 'Безпека' },
-}[lang];
+  ru: { plugins: 'Плагины и Skills', compare: 'Сравнение', docs: 'Документация', blog: 'Блог', thanks: 'Благодарности', security: 'Безопасность' },
+  ar: { plugins: 'الإضافات وSkills', compare: 'مقارنة', docs: 'التوثيق', blog: 'المدونة', thanks: 'الشكر', security: 'الأمان' },
+  'zh-tw': { plugins: '外掛與 Skill 共創', compare: '對比', docs: '文件', blog: '部落格', thanks: '鳴謝', security: '安全' },
+  vi: { plugins: 'Plugin & Skills', compare: 'So sánh', docs: 'Tài liệu', blog: 'Blog', thanks: 'Cảm ơn', security: 'Bảo mật' },
+  id: { plugins: 'Plugin & Skills', compare: 'Bandingkan', docs: 'Dokumen', blog: 'Blog', thanks: 'Terima kasih', security: 'Keamanan' },
+  th: { plugins: 'ปลั๊กอิน & Skills', compare: 'เปรียบเทียบ', docs: 'เอกสาร', blog: 'บล็อก', thanks: 'ขอบคุณ', security: 'ความปลอดภัย' },
+  hi: { plugins: 'प्लगइन व Skills', compare: 'तुलना', docs: 'दस्तावेज़', blog: 'ब्लॉग', thanks: 'धन्यवाद', security: 'सुरक्षा' },
+  cs: { plugins: 'Pluginy a Skills', compare: 'Srovnání', docs: 'Dokumentace', blog: 'Blog', thanks: 'Poděkování', security: 'Bezpečnost' },
+  he: { plugins: 'תוספים ו-Skills', compare: 'השוואה', docs: 'תיעוד', blog: 'בלוג', thanks: 'תודות', security: 'אבטחה' },
+  no: { plugins: 'Plugins & Skills', compare: 'Sammenlign', docs: 'Dokumentasjon', blog: 'Blogg', thanks: 'Takk', security: 'Sikkerhet' },
+  da: { plugins: 'Plugins & Skills', compare: 'Sammenlign', docs: 'Dokumentation', blog: 'Blog', thanks: 'Tak', security: 'Sikkerhed' },
+  fi: { plugins: 'Liitännäiset & Skills', compare: 'Vertailu', docs: 'Ohjeet', blog: 'Blogi', thanks: 'Kiitokset', security: 'Tietoturva' },
+};
+const FL = FL_MAP[lang] ?? FL_MAP.en!;
 ---
 
 <footer class="footer">

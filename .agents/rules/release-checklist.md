@@ -93,8 +93,13 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
      pnpm --dir web build && (cd web && npx wrangler pages deploy dist --project-name solomd --branch main)
      ```
 
-7. **Build, Upload & Submit to Apple App Store (iOS — Mac App Store PAUSED While Review Pending)**:
-   - Prepare localized release notes in `app-store/release-notes/X.Y.Z/` (`zh-Hans.txt`, `zh-Hant.txt`, `en-US.txt`, `de-DE.txt`, `es-ES.txt`, `fr-FR.txt`, `it.txt`, `ja.txt`, `ko.txt`, `nl-NL.txt`, `pl.txt`, `pt-BR.txt`, `ru.txt`, `sv.txt`, `tr.txt`, `uk.txt`).
+7. **Build, Upload & Submit to Apple App Store & Google Play (iOS — Mac App Store PAUSED While Review Pending)**:
+   - Prepare localized release notes in `app-store/release-notes/X.Y.Z/` for **every locale configured in `app-store/v5/shared.json`** (currently 32 locales: `ar-SA`, `cs`, `da`, `de-DE`, `en-AU`, `en-CA`, `en-GB`, `en-US`, `es-ES`, `es-MX`, `fi`, `fr-CA`, `fr-FR`, `he`, `hi`, `id`, `it`, `ja`, `ko`, `nl-NL`, `no`, `pl`, `pt-BR`, `pt-PT`, `ru`, `sv`, `th`, `tr`, `uk`, `vi`, `zh-Hans`, `zh-Hant`).
+   - Whenever new languages or store metadata are added, run `asc-apply-metadata.py` BEFORE `submit-for-review.sh` so App Store Connect creates the new locale listings automatically, and regenerate Google Play listings via `python3 scripts/sync-google-play-listings.py`:
+     ```bash
+     ./scripts/asc-apply-metadata.py --platform ios --version X.Y.Z --dir app-store/v5
+     python3 scripts/sync-google-play-listings.py
+     ```
    - **CRITICAL (Mac App Store Review Queue Guard)**: Do **NOT** run `build-mas.sh`, `submit-mas.sh`, or `submit-for-review.sh --platform macos` while a previous Mac App Store submission is still unapproved (`WAITING_FOR_REVIEW` / `IN_REVIEW`), because re-submitting resets Apple's macOS review queue! Standalone macOS DMG (`build-mac.sh`) and Homebrew continue releasing normally. Only submit macOS MAS again when the user explicitly confirms the previous MAS version has been approved.
    - Build, upload, and submit iOS `.ipa`:
      ```bash
@@ -103,6 +108,7 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
      ```
    - Only when explicitly requested by the user after prior MAS approval, also run macOS MAS:
      ```bash
+     ./scripts/asc-apply-metadata.py --platform macos --version X.Y.Z --dir app-store/v5
      ./scripts/build-mas.sh && ./scripts/submit-mas.sh
      ./scripts/submit-for-review.sh --platform macos --version X.Y.Z --notes-dir app-store/release-notes/X.Y.Z --yes
      ```

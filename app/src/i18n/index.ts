@@ -23,8 +23,45 @@ import { sv } from './sv';
 import { uk } from './uk';
 import { ru } from './ru';
 import { ar } from './ar';
+import { zhTW } from './zh-TW';
+import { vi } from './vi';
+import { id } from './id';
+import { th } from './th';
+import { hi } from './hi';
+import { cs } from './cs';
+import { he } from './he';
+import { no } from './no';
+import { da } from './da';
+import { fi } from './fi';
 
-const dicts = { en, zh, ja, ko, de, fr, es, pt, it, pl, nl, tr, sv, uk, ru, ar } as const;
+const dicts = {
+  en,
+  zh,
+  'zh-TW': zhTW,
+  ja,
+  ko,
+  de,
+  fr,
+  es,
+  pt,
+  it,
+  pl,
+  nl,
+  tr,
+  sv,
+  uk,
+  ru,
+  ar,
+  vi,
+  id,
+  th,
+  hi,
+  cs,
+  he,
+  no,
+  da,
+  fi,
+} as const;
 type Lang = keyof typeof dicts;
 
 /** The raw dictionaries, for features that search translations (#352 settings
@@ -65,9 +102,12 @@ export function useI18n() {
   return { t, lang: computed(() => settings.language) };
 }
 
-/** BCP 47 tag for `<html lang>`; only Chinese needs a region (Simplified). */
+/** BCP 47 tag for `<html lang>`; normalize Simplified Chinese and Norwegian Bokmål. */
 export function htmlLangFor(lang: string): string {
-  return lang === 'zh' ? 'zh-CN' : lang || 'en';
+  if (lang === 'zh') return 'zh-CN';
+  if (lang === 'zh-TW') return 'zh-TW';
+  if (lang === 'no') return 'nb';
+  return lang || 'en';
 }
 
 /**

@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Hero from '../../components/Hero.astro';
+import V5Showcase from '../../components/V5Showcase.astro';
+import BuiltByClaude from '../../components/BuiltByClaude.astro';
+import UseCases from '../../components/UseCases.astro';
+import Principles from '../../components/Principles.astro';
+import Features from '../../components/Features.astro';
+import Compare from '../../components/Compare.astro';
+import Download from '../../components/Download.astro';
+import Faq from '../../components/Faq.astro';
+import Contact from '../../components/Contact.astro';
+import Sponsor from '../../components/Sponsor.astro';
+import Footer from '../../components/Footer.astro';
+
+const lang = 'zh-tw' as const;
+---
+
+<Layout
+  title={"SoloMD — Typora 般的靜謐專注 + 免費五平台同步與本地 AI（開源 Markdown 編輯器）"}
+  description={"如 Typora 般純粹的所見即所得寫作體驗，結合免費加密五平台同步（macOS、Windows、Linux、iOS 與 Android）、內建 9 種格式匯出（無需 Pandoc）、雙向心智圖、本地 RAG 搜尋、20+ 種 BYOK／本地 AI 服務（Ollama、LM Studio）與 16 項工具 MCP 伺服器。僅約 14–30 MB，MIT 授權，完全免費（$0）。"}
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <Hero lang={lang} />
+    <V5Showcase lang={lang} />
+    <BuiltByClaude lang={lang} />
+    <UseCases lang={lang} />
+    <Principles lang={lang} />
+    <Features lang={lang} />
+    <Compare lang={lang} />
+    <Download lang={lang} />
+    <Faq lang={lang} />
+    <Contact lang={lang} />
+    <Sponsor lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

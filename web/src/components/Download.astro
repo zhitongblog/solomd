@@ -406,9 +406,9 @@ const platforms = [
   }
   .note {
     background: var(--bg-soft);
-    border-left: 3px solid var(--accent);
+    border-inline-start: 3px solid var(--accent);
     padding: 14px 18px;
-    border-radius: 0 6px 6px 0;
+    border-radius: 6px;
     font-size: 13px;
     color: var(--text-muted);
   }
@@ -466,7 +466,7 @@ const platforms = [
   @media (max-width: 520px) { .store-badge { min-width: 0; flex: 1 1 100%; } }
   .pm-item { position: relative; }
   .pm-copy {
-    position: absolute; top: 8px; right: 10px;
+    position: absolute; top: 8px; inset-inline-end: 10px;
     padding: 2px 10px; font-size: 11px; border-radius: 5px; cursor: pointer;
     border: 1px solid var(--border); background: transparent; color: var(--text-faint);
   }

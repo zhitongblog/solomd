@@ -6,12 +6,19 @@
  * read and edit naturally across all 5 SoloMD surfaces.
  */
 
-/* ── 1. Arabic UI & prose typography ─────────────────────────────────── */
+/* ── 1. Arabic & Hebrew UI & prose typography ────────────────────────── */
 :root[dir="rtl"],
 :root[lang="ar"] {
   --font-ui: "SoloMD Circled", "SF Arabic", "Geeza Pro",
     "Segoe UI Variable Text", "Segoe UI", "Tahoma",
     "Noto Sans Arabic", "IBM Plex Sans Arabic", "Cairo",
+    system-ui, -apple-system, BlinkMacSystemFont, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+}
+:root[lang="he"] {
+  --font-ui: "SoloMD Circled", "SF Hebrew", "Arial Hebrew",
+    "Segoe UI Variable Text", "Segoe UI", "Tahoma",
+    "Noto Sans Hebrew", "Heebo", "Rubik",
     system-ui, -apple-system, BlinkMacSystemFont, sans-serif,
     "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 }

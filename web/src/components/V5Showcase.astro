@@ -18,7 +18,7 @@ type Copy = {
   platformsLead: string;
 };
 
-const COPY: Record<Lang, Copy> = {
+const COPY: Partial<Record<Lang, Copy>> & { en: Copy } = {
   en: {
     eyebrow: 'SoloMD 5.7',
     title: 'Writing first. Tools out of the way.',

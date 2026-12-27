@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Hero from '../../components/Hero.astro';
+import V5Showcase from '../../components/V5Showcase.astro';
+import BuiltByClaude from '../../components/BuiltByClaude.astro';
+import UseCases from '../../components/UseCases.astro';
+import Principles from '../../components/Principles.astro';
+import Features from '../../components/Features.astro';
+import Compare from '../../components/Compare.astro';
+import Download from '../../components/Download.astro';
+import Faq from '../../components/Faq.astro';
+import Contact from '../../components/Contact.astro';
+import Sponsor from '../../components/Sponsor.astro';
+import Footer from '../../components/Footer.astro';
+
+const lang = 'cs' as const;
+---
+
+<Layout
+  title={"SoloMD — Veškerý klid Typory + bezplatná synchronizace pro 5 platforem a lokální AI (open-source Markdown editor)"}
+  description={"Čisté WYSIWYG psaní jako v Typoře v kombinaci s bezplatnou šifrovanou synchronizací pro 5 platforem (macOS, Windows, Linux, iOS a Android), vestavěným exportem do 9 formátů (bez Pandocu), obousměrnou myšlenkovou mapou, lokálním RAG vyhledáváním, více než 20 poskytovateli BYOK/lokální AI (Ollama, LM Studio) a MCP serverem se 16 nástroji. ~14–30 MB, MIT, 0 $."}
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <Hero lang={lang} />
+    <V5Showcase lang={lang} />
+    <BuiltByClaude lang={lang} />
+    <UseCases lang={lang} />
+    <Principles lang={lang} />
+    <Features lang={lang} />
+    <Compare lang={lang} />
+    <Download lang={lang} />
+    <Faq lang={lang} />
+    <Contact lang={lang} />
+    <Sponsor lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

@@ -35,6 +35,28 @@
   --content-width: 1100px;
 }
 
+/* Deep RTL support for Arabic (/ar/) and Hebrew (/he/) website pages */
+html[dir="rtl"] {
+  --font-serif: "SF Arabic", "Geeza Pro",
+    "Segoe UI Variable Display", "Segoe UI", "Tahoma",
+    "Noto Sans Arabic", system-ui, sans-serif;
+  --font-ui: "SF Arabic", "Geeza Pro",
+    "Segoe UI Variable Text", "Segoe UI", "Tahoma",
+    "Noto Sans Arabic", system-ui, sans-serif;
+}
+html[lang="he"] {
+  --font-serif: "SF Hebrew", "Arial Hebrew",
+    "Segoe UI Variable Display", "Segoe UI", "Tahoma",
+    "Noto Sans Hebrew", "Heebo", system-ui, sans-serif;
+  --font-ui: "SF Hebrew", "Arial Hebrew",
+    "Segoe UI Variable Text", "Segoe UI", "Tahoma",
+    "Noto Sans Hebrew", "Heebo", system-ui, sans-serif;
+}
+html[dir="rtl"] :is(pre, code, kbd) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #1c1c1e;

@@ -52,10 +52,15 @@ const GISCUS_CATEGORY = category;
 const GISCUS_CATEGORY_ID = ''; // <-- TODO: paste from giscus.app after running their wizard
 
 const isConfigured = GISCUS_REPO_ID !== '' && GISCUS_CATEGORY_ID !== '';
-const giscusLang = ({ en: 'en', zh: 'zh-CN', ja: 'ja', ko: 'ko', de: 'de', fr: 'fr', es: 'es', pt: 'pt', it: 'it', pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk' } as const)[lang];
-const openLabel = {
+const giscusLang = ({
+  en: 'en', zh: 'zh-CN', 'zh-tw': 'zh-TW', ja: 'ja', ko: 'ko', de: 'de', fr: 'fr', es: 'es',
+  pt: 'pt', it: 'it', pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk', ru: 'ru', ar: 'ar',
+  vi: 'vi', id: 'id', th: 'th', hi: 'en', cs: 'cs', he: 'he', no: 'nb', da: 'da', fi: 'en',
+} as const)[lang] ?? 'en';
+const openLabelMap: Partial<Record<Lang, string>> = {
   en: 'Open on GitHub Discussions →',
   zh: '前往 GitHub Discussions →',
+  'zh-tw': '前往 GitHub Discussions →',
   ja: 'GitHub Discussions を開く →',
   ko: 'GitHub Discussions 열기 →',
   de: 'Auf GitHub Discussions öffnen →',
@@ -68,7 +73,11 @@ const openLabel = {
   tr: 'GitHub Discussions\'da aç →',
   sv: 'Öppna på GitHub Discussions →',
   uk: 'Відкрити на GitHub Discussions →',
-}[lang];
+  ru: 'Открыть на GitHub Discussions →',
+  ar: 'افتح على GitHub Discussions ←',
+  he: 'פתח ב-GitHub Discussions ←',
+};
+const openLabel = openLabelMap[lang] ?? openLabelMap.en!;
 const discussionsUrl = `https://github.com/${GISCUS_REPO}/discussions`;
 ---
 

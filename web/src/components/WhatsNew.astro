@@ -27,7 +27,7 @@ const home = lang === 'en' ? '/' : `/${lang}/`;
 const v5Sections = data.sections.filter((html) => html.includes('>v5.'));
 const v4Sections = data.sections.filter((html) => !html.includes('>v5.'));
 
-const TAB_LABELS: Record<Lang, { v5: string; v4: string; all: string }> = {
+const TAB_LABELS: Partial<Record<Lang, { v5: string; v4: string; all: string }>> & { en: { v5: string; v4: string; all: string } } = {
   en: { v5: 'SoloMD 5.x (Latest)', v4: 'SoloMD 4.x Archive', all: 'All Releases' },
   zh: { v5: 'SoloMD 5.x 新版专区', v4: 'SoloMD 4.x 历史版本', all: '全部版本' },
   ja: { v5: 'SoloMD 5.x (最新)', v4: 'SoloMD 4.x 履歴', all: 'すべて' },

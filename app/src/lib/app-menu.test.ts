@@ -20,8 +20,21 @@ import { sv } from '../i18n/sv.ts';
 import { uk } from '../i18n/uk.ts';
 import { ru } from '../i18n/ru.ts';
 import { ar } from '../i18n/ar.ts';
+import { zhTW } from '../i18n/zh-TW.ts';
+import { vi } from '../i18n/vi.ts';
+import { id } from '../i18n/id.ts';
+import { th } from '../i18n/th.ts';
+import { hi } from '../i18n/hi.ts';
+import { cs } from '../i18n/cs.ts';
+import { he } from '../i18n/he.ts';
+import { no } from '../i18n/no.ts';
+import { da } from '../i18n/da.ts';
+import { fi } from '../i18n/fi.ts';
 
-const DICTS: Record<string, unknown> = { en, zh, ja, ko, de, fr, es, pt, it: itDict, pl, nl, tr, sv, uk, ru, ar };
+const DICTS: Record<string, unknown> = {
+  en, zh, 'zh-TW': zhTW, ja, ko, de, fr, es, pt, it: itDict, pl, nl, tr, sv, uk, ru, ar,
+  vi, id, th, hi, cs, he, no, da, fi,
+};
 
 /** A `t` that fails loudly on a key the locale does not have. */
 function strictT(dict: unknown, lang: string) {
@@ -181,7 +194,7 @@ test('every menu id is something App.vue can dispatch', () => {
   }
 });
 
-test('labels exist in all 16 locales', () => {
+test('labels exist in all 26 locales', () => {
   for (const [lang, dict] of Object.entries(DICTS)) {
     for (const platform of ['windows', 'mac', 'linux'] as const) {
       assert.doesNotThrow(() => buildAppMenu(ctx({ t: strictT(dict, lang), platform })), `${lang}/${platform}`);

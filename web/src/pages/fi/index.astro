@@ -1,0 +1,40 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Hero from '../../components/Hero.astro';
+import V5Showcase from '../../components/V5Showcase.astro';
+import BuiltByClaude from '../../components/BuiltByClaude.astro';
+import UseCases from '../../components/UseCases.astro';
+import Principles from '../../components/Principles.astro';
+import Features from '../../components/Features.astro';
+import Compare from '../../components/Compare.astro';
+import Download from '../../components/Download.astro';
+import Faq from '../../components/Faq.astro';
+import Contact from '../../components/Contact.astro';
+import Sponsor from '../../components/Sponsor.astro';
+import Footer from '../../components/Footer.astro';
+
+const lang = 'fi' as const;
+---
+
+<Layout
+  title={"SoloMD — Typoran rauhallisuus + ilmainen 5 alustan synkronointi & paikallinen tekoäly (avoimen lähdekoodin Markdown-editori)"}
+  description={"Puhdasta WYSIWYG-kirjoittamista Typoran tapaan – mukana ilmainen salattu 5 alustan synkronointi (macOS, Windows, Linux, iOS & Android), sisäänrakennettu 9 muodon vienti (ilman Pandocia), kaksisuuntainen miellekartta, paikallinen RAG-haku, yli 20 BYOK- ja paikallista tekoälytarjoajaa (Ollama, LM Studio) sekä 16 työkalun MCP-palvelin. ~14–30 Mt, MIT, 0 €."}
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main">
+    <Hero lang={lang} />
+    <V5Showcase lang={lang} />
+    <BuiltByClaude lang={lang} />
+    <UseCases lang={lang} />
+    <Principles lang={lang} />
+    <Features lang={lang} />
+    <Compare lang={lang} />
+    <Download lang={lang} />
+    <Faq lang={lang} />
+    <Contact lang={lang} />
+    <Sponsor lang={lang} />
+  </main>
+  <Footer lang={lang} />
+</Layout>

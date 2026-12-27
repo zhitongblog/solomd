@@ -15,7 +15,7 @@ import tr from './docs-locales/tr';
 import sv from './docs-locales/sv';
 import uk from './docs-locales/uk';
 
-export const DOCS_I18N: Record<Lang, DocsLocaleMessages> = {
+export const DOCS_I18N: Partial<Record<Lang, DocsLocaleMessages>> & { en: DocsLocaleMessages } = {
   en,
   zh,
   ja,

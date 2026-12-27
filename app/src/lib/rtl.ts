@@ -6,7 +6,7 @@
  * and unit tests.
  */
 
-export const RTL_LOCALES: ReadonlySet<string> = new Set(['ar', 'he', 'fa', 'ur']);
+export const RTL_LOCALES: ReadonlySet<string> = new Set(['ar', 'he', 'iw', 'fa', 'ur']);
 
 export function isRtlLocale(lang?: string | null): boolean {
   if (!lang || typeof lang !== 'string') return false;
@@ -18,17 +18,14 @@ export function htmlDirFor(lang?: string | null): 'rtl' | 'ltr' {
   return isRtlLocale(lang) ? 'rtl' : 'ltr';
 }
 
-// Arabic (U+0600-06FF, U+0750-077F, U+08A0-08FF, Presentation Forms), Hebrew (U+0590-05FF)
-const STRONG_RTL_RE = /[\u0590-\u05FF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
-const STRONG_LTR_RE = /[A-Za-z\u00C0-\u024F\u0400-\u04FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g;
+// Arabic (U+0600-06FF, U+0750-077F, U+08A0-08FF, Presentation Forms), Hebrew (U+0590-05FF, U+FB1D-FB4F)
+const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g;
+const HEBREW_RE = /[\u0590-\u05FF\uFB1D-\uFB4F]/g;
+// Strong LTR scripts: Latin (+ Vietnamese Ext Additional), Greek, Cyrillic, Indic/Devanagari/Thai, CJK, Hangul
+const STRONG_LTR_RE = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u0900-\u0E7F\u1E00-\u1EFF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/g;
 
-/**
- * Strip code fences, inline code, HTML tags, and URLs, then determine whether
- * the prose of a Markdown/HTML document is predominantly Right-to-Left (e.g. Arabic).
- */
-export function detectRtlContent(raw: string): boolean {
-  if (!raw || typeof raw !== 'string') return false;
-  const cleaned = raw
+function stripNonProse(raw: string): string {
+  return raw
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/~~~[\s\S]*?~~~/g, ' ')
     .replace(/`[^`\n]+`/g, ' ')
@@ -36,9 +33,29 @@ export function detectRtlContent(raw: string): boolean {
     .replace(/<code\b[\s\S]*?<\/code>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/https?:\/\/\S+/gi, ' ');
+}
 
-  const rtlCount = (cleaned.match(STRONG_RTL_RE) ?? []).length;
-  if (rtlCount < 4) return false;
+/**
+ * Determine whether the prose of a Markdown/HTML document is predominantly
+ * Right-to-Left, returning `'ar'` for Arabic/Persian/Urdu or `'he'` for Hebrew,
+ * or `null` for LTR content.
+ */
+export function detectRtlLang(raw: string): 'ar' | 'he' | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const cleaned = stripNonProse(raw);
+  const arCount = (cleaned.match(ARABIC_RE) ?? []).length;
+  const heCount = (cleaned.match(HEBREW_RE) ?? []).length;
+  const rtlCount = arCount + heCount;
+  if (rtlCount < 4) return null;
   const ltrCount = (cleaned.match(STRONG_LTR_RE) ?? []).length;
-  return rtlCount >= ltrCount;
+  if (rtlCount < ltrCount) return null;
+  return heCount > arCount ? 'he' : 'ar';
+}
+
+/**
+ * Strip code fences, inline code, HTML tags, and URLs, then determine whether
+ * the prose of a Markdown/HTML document is predominantly Right-to-Left (e.g. Arabic or Hebrew).
+ */
+export function detectRtlContent(raw: string): boolean {
+  return detectRtlLang(raw) !== null;
 }

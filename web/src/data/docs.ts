@@ -118,7 +118,9 @@ export function getDocsLocale(lang: Lang): DocsLocaleMessages {
 }
 
 export function docsBase(lang: Lang): string {
-  return lang === 'en' ? '/docs/' : `/${lang}/docs/`;
+  if (lang === 'zh' || lang === 'zh-tw') return '/zh/docs/';
+  if (OTHER_LANGS.includes(lang)) return `/${lang}/docs/`;
+  return '/docs/';
 }
 
 export function docsHomeHref(lang: Lang): string {

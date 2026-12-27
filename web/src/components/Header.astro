@@ -1,6 +1,6 @@
 ---
 import { getT, LANGS, type Lang } from '../i18n/translations';
-import { docsHomeHref } from '../data/docs';
+import { docsHomeHref, OTHER_LANGS } from '../data/docs';
 interface Props { lang: Lang }
 const { lang } = Astro.props;
 const tr = getT(lang);
@@ -8,13 +8,16 @@ const tr = getT(lang);
 const langPrefix = lang === 'en' ? '' : `/${lang}`;
 const homeHref = langPrefix + '/';
 const docsHref = docsHomeHref(lang);
+const WHATS_NEW_LANGS = new Set(['en', 'zh', 'ja', 'ko', 'de', 'fr', 'es', 'pt', 'it', 'pl', 'nl', 'tr', 'sv', 'uk']);
+const whatsNewHref = lang === 'zh-tw' ? '/zh/whats-new/' : WHATS_NEW_LANGS.has(lang) ? `${langPrefix}/whats-new/` : '/whats-new/';
 // Sub-pages currently exist only in en + zh. Other locales fall back to en.
-const subPrefix = lang === 'zh' ? '/zh' : '';
+const subPrefix = lang === 'zh' || lang === 'zh-tw' ? '/zh' : '';
 // On docs pages, keep the reader on the same guide when switching languages.
-const docsSubpath = Astro.url.pathname.match(/^(?:\/[a-z]{2})?(\/docs(?:\/.*)?)$/)?.[1] ?? null;
+const docsSubpath = Astro.url.pathname.match(/^(?:\/(?:[a-z]{2}|zh-tw))?(\/docs(?:\/.*)?)$/)?.[1] ?? null;
+const hasDocsFor = (code: Lang) => code === 'en' || code === 'zh' || OTHER_LANGS.includes(code);
 const langHref = (code: Lang, fallback: string) =>
-  docsSubpath ? (code === 'en' ? '' : `/${code}`) + docsSubpath : fallback;
-const NAV = {
+  docsSubpath && hasDocsFor(code) ? (code === 'en' ? '' : `/${code}`) + docsSubpath : fallback;
+const NAV_MAP: Partial<Record<Lang, { whatsNew: string; more: string; plugins: string; agents: string; sync: string; compare: string; docs: string; blog: string; contact: string; sponsor: string; supportTitle: string; menuLabel: string }>> = {
   en: { whatsNew: 'What’s New', more: 'More', plugins: 'Plugins & Skills', agents: 'Agents & MCP', sync: 'Cloud Sync', compare: 'Compare', docs: 'Docs', blog: 'Blog', contact: 'Contact', sponsor: 'Sponsor', supportTitle: 'Support the developer', menuLabel: 'Toggle menu' },
   zh: { whatsNew: '更新日志', more: '更多', plugins: '插件 & Skill', agents: 'AI 与 Agent', sync: '五端同步', compare: '竞品对比', docs: '使用文档', blog: '博客', contact: '联系我们', sponsor: '赞助支持', supportTitle: '支持开发者', menuLabel: '切换导航菜单' },
   ja: { whatsNew: '新機能', more: 'その他', plugins: 'Plugins & Skills', agents: 'Agents', sync: '同期', compare: '比較', docs: 'ドキュメント', blog: 'ブログ', contact: 'お問い合わせ', sponsor: 'スポンサー', supportTitle: '開発者をサポート', menuLabel: 'メニュー' },
@@ -29,9 +32,22 @@ const NAV = {
   tr: { whatsNew: 'Yenilikler', more: 'Diğer', plugins: 'Eklenti & Skill', agents: 'Ajan', sync: 'Sync', compare: 'Karşılaştır', docs: 'Dokümanlar', blog: 'Blog', contact: 'İletişim', sponsor: 'Destek Ol', supportTitle: 'Geliştiriciyi destekle', menuLabel: 'Menü' },
   sv: { whatsNew: 'Nyheter', more: 'Mer', plugins: 'Plugins & Skills', agents: 'Agents', sync: 'Sync', compare: 'Jämför', docs: 'Docs', blog: 'Blog', contact: 'Kontakt', sponsor: 'Stöd', supportTitle: 'Stöd utvecklaren', menuLabel: 'Meny' },
   uk: { whatsNew: 'Нове', more: 'Ще', plugins: 'Плагіни й Skills', agents: 'Агент', sync: 'Sync', compare: 'Порівняння', docs: 'Документи', blog: 'Блог', contact: 'Контакт', sponsor: 'Підтримати', supportTitle: 'Підтримати розробника', menuLabel: 'Меню' },
-}[lang];
+  ru: { whatsNew: 'Новое', more: 'Ещё', plugins: 'Плагины и Skills', agents: 'Агенты и MCP', sync: 'Синхронизация', compare: 'Сравнение', docs: 'Документация', blog: 'Блог', contact: 'Контакты', sponsor: 'Поддержать', supportTitle: 'Поддержать разработчика', menuLabel: 'Меню' },
+  ar: { whatsNew: 'الجديد', more: 'المزيد', plugins: 'الإضافات وSkills', agents: 'الوكلاء وMCP', sync: 'المزامنة', compare: 'مقارنة', docs: 'التوثيق', blog: 'المدونة', contact: 'تواصل', sponsor: 'ادعمنا', supportTitle: 'ادعم المطوّر', menuLabel: 'القائمة' },
+  'zh-tw': { whatsNew: '更新日誌', more: '更多', plugins: '外掛與 Skill', agents: 'AI 與 Agent', sync: '五端同步', compare: '競品對比', docs: '使用文件', blog: '部落格', contact: '聯絡我們', sponsor: '贊助支持', supportTitle: '支持開發者', menuLabel: '切換選單' },
+  vi: { whatsNew: 'Có gì mới', more: 'Thêm', plugins: 'Plugin & Skills', agents: 'Agents & MCP', sync: 'Đồng bộ', compare: 'So sánh', docs: 'Tài liệu', blog: 'Blog', contact: 'Liên hệ', sponsor: 'Tài trợ', supportTitle: 'Ủng hộ tác giả', menuLabel: 'Menu' },
+  id: { whatsNew: 'Yang Baru', more: 'Lainnya', plugins: 'Plugin & Skills', agents: 'Agent & MCP', sync: 'Sinkronisasi', compare: 'Bandingkan', docs: 'Dokumen', blog: 'Blog', contact: 'Kontak', sponsor: 'Sponsor', supportTitle: 'Dukung pengembang', menuLabel: 'Menu' },
+  th: { whatsNew: 'มีอะไรใหม่', more: 'เพิ่มเติม', plugins: 'ปลั๊กอิน & Skills', agents: 'Agents & MCP', sync: 'ซิงค์', compare: 'เปรียบเทียบ', docs: 'เอกสาร', blog: 'บล็อก', contact: 'ติดต่อ', sponsor: 'สนับสนุน', supportTitle: 'สนับสนุนผู้พัฒนา', menuLabel: 'เมนู' },
+  hi: { whatsNew: 'नया क्या है', more: 'और', plugins: 'प्लगइन व Skills', agents: 'Agents & MCP', sync: 'सिंक', compare: 'तुलना', docs: 'दस्तावेज़', blog: 'ब्लॉग', contact: 'संपर्क', sponsor: 'स्पॉन्सर', supportTitle: 'डेवलपर को सपोर्ट करें', menuLabel: 'मेनू' },
+  cs: { whatsNew: 'Novinky', more: 'Více', plugins: 'Pluginy a Skills', agents: 'Agenti a MCP', sync: 'Sync', compare: 'Srovnání', docs: 'Dokumentace', blog: 'Blog', contact: 'Kontakt', sponsor: 'Podpořit', supportTitle: 'Podpořit vývojáře', menuLabel: 'Menu' },
+  he: { whatsNew: 'מה חדש', more: 'עוד', plugins: 'תוספים ו-Skills', agents: 'סוכנים ו-MCP', sync: 'סנכרון', compare: 'השוואה', docs: 'תיעוד', blog: 'בלוג', contact: 'יצירת קשר', sponsor: 'תמיכה', supportTitle: 'תמכו במפתח', menuLabel: 'תפריט' },
+  no: { whatsNew: 'Nyheter', more: 'Mer', plugins: 'Plugins & Skills', agents: 'Agenter & MCP', sync: 'Synk', compare: 'Sammenlign', docs: 'Dokumentasjon', blog: 'Blogg', contact: 'Kontakt', sponsor: 'Støtt', supportTitle: 'Støtt utvikleren', menuLabel: 'Meny' },
+  da: { whatsNew: 'Nyheder', more: 'Mere', plugins: 'Plugins & Skills', agents: 'Agenter & MCP', sync: 'Synk', compare: 'Sammenlign', docs: 'Dokumentation', blog: 'Blog', contact: 'Kontakt', sponsor: 'Støt', supportTitle: 'Støt udvikleren', menuLabel: 'Menu' },
+  fi: { whatsNew: 'Uutta', more: 'Lisää', plugins: 'Liitännäiset & Skills', agents: 'Agentit & MCP', sync: 'Synkronointi', compare: 'Vertailu', docs: 'Ohjeet', blog: 'Blogi', contact: 'Yhteystiedot', sponsor: 'Tue', supportTitle: 'Tue kehittäjää', menuLabel: 'Valikko' },
+};
+const NAV = NAV_MAP[lang] ?? NAV_MAP.en!;
 
-const TOPBAR = {
+const TOPBAR_MAP: Partial<Record<Lang, string>> = {
   en: 'Become an AI-era PM — words → product',
   zh: '言出法随一句话，AI 就给你做出来',
   ja: 'AI 時代の PM になる — 一言で AI がプロダクトを作る',
@@ -46,7 +62,20 @@ const TOPBAR = {
   tr: 'AI çağının PM\'i ol — söyle, AI inşa etsin',
   sv: 'Bli PM i AI-eran — säg det, AI bygger det',
   uk: 'Стань PM-ом ери AI — скажи, AI побудує',
-}[lang];
+  ru: 'Стань PM эпохи ИИ — слова → продукт',
+  ar: 'كن مدير منتج في عصر الذكاء الاصطناعي — الكلمات ← منتج',
+  'zh-tw': '言出法隨一句話，AI 就幫你做出來',
+  vi: 'Trở thành PM thời đại AI — lời nói → sản phẩm',
+  id: 'Jadi PM era AI — kata-kata → produk',
+  th: 'ก้าวสู่ PM ยุค AI — คำพูด → ผลิตภัณฑ์',
+  hi: 'AI युग के PM बनें — शब्द → उत्पाद',
+  cs: 'Staňte se PM éry AI — slova → produkt',
+  he: 'הפכו ל-PM של עידן ה-AI — מילים ← מוצר',
+  no: 'Bli PM i AI-æraen — ord → produkt',
+  da: 'Bliv PM i AI-æraen — ord → produkt',
+  fi: 'Ryhdy tekoälyaikakauden PM:ksi — sanat → tuote',
+};
+const TOPBAR = TOPBAR_MAP[lang] ?? TOPBAR_MAP.en!;
 ---
 
 <div class="topbar">
@@ -69,7 +98,7 @@ const TOPBAR = {
       <a href={subPrefix + '/plugins/'}>{NAV.plugins}</a>
       <a href={subPrefix + '/compare/'}>{NAV.compare}</a>
       <a href={docsHref}>{NAV.docs}</a>
-      <a href={langPrefix + '/whats-new/'} class="header__nav-new">
+      <a href={whatsNewHref} class="header__nav-new">
         {NAV.whatsNew} <sup>v5.7.5</sup>
       </a>
 
@@ -79,7 +108,7 @@ const TOPBAR = {
         </button>
         <div class="header__menu" role="menu">
           <a href={subPrefix + '/promote'} role="menuitem" class="header__menu-promote">
-            ✨ {lang === 'zh' ? '推广者计划' : 'Promoter Program'}
+            ✨ {lang === 'zh' ? '推广者计划' : lang === 'zh-tw' ? '推廣者計畫' : 'Promoter Program'}
           </a>
           <a href={subPrefix + '/agents/'} role="menuitem">{NAV.agents}</a>
           <a href={subPrefix + '/sync/'} role="menuitem">{NAV.sync}</a>
@@ -134,8 +163,8 @@ const TOPBAR = {
       <a href={subPrefix + '/plugins/'}>{NAV.plugins}</a>
       <a href={subPrefix + '/compare/'}>{NAV.compare}</a>
       <a href={docsHref}>{NAV.docs}</a>
-      <a href={langPrefix + '/whats-new/'}>{NAV.whatsNew} <sup class="mobile-drawer__sup">v5.7.5</sup></a>
-      <a href={subPrefix + '/promote'}>✨ {lang === 'zh' ? '推广者计划' : 'Promoter Program'}</a>
+      <a href={whatsNewHref}>{NAV.whatsNew} <sup class="mobile-drawer__sup">v5.7.5</sup></a>
+      <a href={subPrefix + '/promote'}>✨ {lang === 'zh' ? '推广者计划' : lang === 'zh-tw' ? '推廣者計畫' : 'Promoter Program'}</a>
       <a href={subPrefix + '/agents/'}>{NAV.agents}</a>
       <a href={subPrefix + '/sync/'}>{NAV.sync}</a>
       <a href={subPrefix + '/blog/'}>{NAV.blog}</a>
@@ -406,7 +435,7 @@ const TOPBAR = {
   .header__menu {
     position: absolute;
     top: calc(100% + 8px);
-    right: 0;
+    inset-inline-end: 0;
     min-width: 156px;
     background: var(--bg-elev);
     border: 1px solid var(--border);
@@ -417,6 +446,11 @@ const TOPBAR = {
     gap: 2px;
     box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.18);
     z-index: 60;
+  }
+  .header__lang-menu {
+    max-height: min(70vh, 440px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .header__menu.is-open { display: flex; }
   .header__menu a {

@@ -14,7 +14,7 @@ import {
   serializeSnippetsJson,
   type SnippetItem,
 } from './snippets.ts';
-import { detectRtlContent, htmlDirFor, isRtlLocale } from './rtl.ts';
+import { detectRtlContent, detectRtlLang, htmlDirFor, isRtlLocale } from './rtl.ts';
 import { HTML_TEMPLATE } from './html-export.ts';
 
 const SRC_DIR = resolve(import.meta.dirname, '..');
@@ -195,4 +195,33 @@ test('#853 deep Arabic RTL support: locale directionality, BiDi detection, RTL s
   assert.ok(rtlCss.includes(':root:not(#_)[dir="rtl"] .sb__inset'));
   assert.ok(rtlCss.includes(':root:not(#_)[dir="rtl"] .toolbar--mac'));
   assert.ok(rtlCss.includes(':root:not(#_)[dir="rtl"] .win-controls'));
+});
+
+test('global 26-locale i18n, Hebrew RTL, Info.plist & 32-locale store coverage', () => {
+  assert.equal(isRtlLocale('he'), true);
+  assert.equal(isRtlLocale('iw'), true);
+  assert.equal(htmlDirFor('he'), 'rtl');
+  assert.equal(detectRtlLang('# שלום עולם\n\nזהו טקסט בעברית לבדיקת כיווניות.\n'), 'he');
+  assert.equal(detectRtlLang('# مرحباً بالعالم\n\nهذا نص عربي للتجربة.\n'), 'ar');
+  // Hindi / Thai prose quoting a short Arabic or Hebrew word must remain LTR
+  assert.equal(detectRtlLang('यह एक हिंदी दस्तावेज़ है जिसमें مرحبا शब्द का उल्लेख है।'), null);
+  assert.equal(detectRtlLang('นี่คือเอกสารภาษาไทยที่มีคำว่า שלום อยู่ด้วย'), null);
+
+  const heHtml = HTML_TEMPLATE('הערה', '<p>שלום עולם בעורך מארקדאון מודרני</p>');
+  assert.match(heHtml, /<html lang="he" dir="rtl">/);
+
+  const infoPlist = readFileSync(resolve(SRC_DIR, '../src-tauri/Info.plist'), 'utf8');
+  for (const code of ['zh-Hant', 'ru', 'ar', 'he', 'vi', 'id', 'th', 'hi', 'cs', 'nb', 'da', 'fi']) {
+    assert.ok(infoPlist.includes(`<string>${code}</string>`), `Info.plist missing CFBundleLocalizations entry: ${code}`);
+  }
+
+  const sharedPath = resolve(SRC_DIR, '../../app-store/v5/shared.json');
+  const shared = JSON.parse(readFileSync(sharedPath, 'utf8')) as Record<string, { name: string; subtitle: string; keywords: string; promotionalText: string }>;
+  assert.ok(Object.keys(shared).length >= 32, `expected >= 32 App Store locales, got ${Object.keys(shared).length}`);
+  for (const [loc, entry] of Object.entries(shared)) {
+    assert.ok(entry.name.length <= 30, `App Store ${loc} name > 30`);
+    assert.ok(entry.subtitle.length <= 30, `App Store ${loc} subtitle > 30`);
+    assert.ok(entry.keywords.length <= 100, `App Store ${loc} keywords > 100`);
+    assert.ok(entry.promotionalText.length <= 170, `App Store ${loc} promotionalText > 170`);
+  }
 });

@@ -25,7 +25,7 @@ import { renderTldrawBlocksInContainer } from './diagram-export';
 import { buildPagedCanvas, searchWindowPx } from './pdf-paginate';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
 import { resolvePdfDocumentTitle } from './pdf-title';
-import { detectRtlContent } from './rtl';
+import { detectRtlLang } from './rtl';
 
 const EXPORT_TIMEOUT_MS = 30_000;
 
@@ -72,7 +72,7 @@ const PDF_CSS = `
     background: var(--bg, #ffffff);
     font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto,
       "Helvetica Neue", Arial,
-      "SF Arabic", "Geeza Pro", "Tahoma", "Noto Sans Arabic",
+      "SF Arabic", "Geeza Pro", "SF Hebrew", "Arial Hebrew", "Tahoma", "Noto Sans Arabic", "Noto Sans Hebrew",
       "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
       "Noto Sans CJK SC", "WenQuanYi Micro Hei",
       system-ui, sans-serif;
@@ -1138,9 +1138,10 @@ export async function capturePdfRaster(
   page.className = ['pdf-page', 'preview-content', codeBlockLineNumbers ? 'cb-numbered-on' : '']
     .filter(Boolean)
     .join(' ');
-  if (detectRtlContent(html)) {
+  const rtlLang = detectRtlLang(html);
+  if (rtlLang) {
     page.setAttribute('dir', 'rtl');
-    page.setAttribute('lang', 'ar');
+    page.setAttribute('lang', rtlLang);
   }
   page.innerHTML = html;
 

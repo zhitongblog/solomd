@@ -292,8 +292,11 @@ describe('publish diagnostics, log redaction, config validation & i18n', () => {
     assert.ok(!report.includes('tok_xyz'));
   });
 
-  it('defines localized cmd.publish.open and publish diagnostic keys across all 16 locales and wires UI', () => {
-    const locales = ['en', 'zh', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'nl', 'pl', 'pt', 'ru', 'sv', 'tr', 'uk', 'ar'];
+  it('defines localized cmd.publish.open and publish diagnostic keys across all 26 locales and wires UI', () => {
+    const locales = [
+      'en', 'zh', 'zh-TW', 'ja', 'ko', 'de', 'fr', 'es', 'it', 'nl', 'pl', 'pt',
+      'ru', 'sv', 'tr', 'uk', 'ar', 'vi', 'id', 'th', 'hi', 'cs', 'he', 'no', 'da', 'fi',
+    ];
     for (const loc of locales) {
       const src = readFileSync(join(APP_SRC, 'i18n', `${loc}.ts`), 'utf8');
       assert.match(src, /publish:\s*\{\s*\n\s*open:/, `${loc}.ts must define cmd.publish.open`);

@@ -5,8 +5,8 @@ const { lang } = Astro.props;
 const tr = getT(lang);
 
 // /compare/ sub-pages exist only in en + zh; other locales link to en.
-const compareIndex = lang === 'zh' ? '/zh/compare/' : '/compare/';
-const moreLabel = {
+const compareIndex = lang === 'zh' || lang === 'zh-tw' ? '/zh/compare/' : '/compare/';
+const moreLabelMap: Partial<Record<Lang, string>> = {
   en: 'See each editor side-by-side →',
   zh: '看每款逐项对比 →',
   ja: 'エディタごとに横並び比較 →',
@@ -21,9 +21,22 @@ const moreLabel = {
   tr: 'Her editörü yan yana görün →',
   sv: 'Se varje editor sida vid sida →',
   uk: 'Подивитися кожен редактор поруч →',
-}[lang];
+  ru: 'Сравнить каждый редактор подробно →',
+  ar: 'قارن كل محرر جنبًا إلى جنب ←',
+  'zh-tw': '查看每款編輯器逐項對比 →',
+  vi: 'So sánh chi tiết từng trình soạn thảo →',
+  id: 'Lihat perbandingan tiap editor →',
+  th: 'ดูการเปรียบเทียบแต่ละตัว →',
+  hi: 'हर एडिटर की तुलना देखें →',
+  cs: 'Porovnat každý editor vedle sebe →',
+  he: 'השוו כל עורך זה לצד זה ←',
+  no: 'Se hver editor side ved side →',
+  da: 'Se hver editor side om side →',
+  fi: 'Vertaa kutakin editoria rinnakkain →',
+};
+const moreLabel = moreLabelMap[lang] ?? moreLabelMap.en!;
 
-const winsAll: Record<Lang, { icon: 'export' | 'sync' | 'ai'; title: string; desc: string }[]> = {
+const winsAll: Partial<Record<Lang, { icon: 'export' | 'sync' | 'ai'; title: string; desc: string }[]>> = {
   en: [
     { icon: 'export', title: 'Built-in 9-format export', desc: 'Export PDF, Word (.docx), EPUB, HTML & LaTeX out of the box with live preview — unlike Typora or Obsidian, zero external Pandoc install needed.' },
     { icon: 'sync', title: 'Free 5-platform vault sync', desc: 'Sync across macOS, Windows, Linux, iOS & Android via iCloud, OneDrive, WebDAV, S3, or Git with E2EE — no $96/yr Obsidian Sync subscription.' },
@@ -95,7 +108,7 @@ const winsAll: Record<Lang, { icon: 'export' | 'sync' | 'ai'; title: string; des
     { icon: 'ai', title: 'Локальний ШІ та MCP-сервер (16 інструментів)', desc: 'Автовиявлення Ollama / LM Studio, 20+ провайдерів BYOK, локальний RAG-пошук і вбудований MCP-сервер.' },
   ],
 };
-const wins = winsAll[lang];
+const wins = winsAll[lang] ?? winsAll.en!;
 ---
 
 <section id="compare">

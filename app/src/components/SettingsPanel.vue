@@ -5,7 +5,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { shortcutLabel } from '../lib/keybindings';
 import { invoke } from '@tauri-apps/api/core';
-import { useSettingsStore } from '../stores/settings';
+import { useSettingsStore, type AppLanguage } from '../stores/settings';
 import { useCloudSyncStore } from '../stores/cloudSync';
 import { useTabsStore } from '../stores/tabs';
 import { useToastsStore } from '../stores/toasts';
@@ -1646,10 +1646,11 @@ function onSelectPdfFont(v: string) {
           <label>{{ t('settings.language') }}</label>
           <select
             :value="settings.language"
-            @change="settings.setLanguage(($event.target as HTMLSelectElement).value as 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar')"
+            @change="settings.setLanguage(($event.target as HTMLSelectElement).value as AppLanguage)"
           >
             <option value="en">English</option>
-            <option value="zh">中文</option>
+            <option value="zh">简体中文</option>
+            <option value="zh-TW">繁體中文</option>
             <option value="ja">日本語</option>
             <option value="ko">한국어</option>
             <option value="de">Deutsch</option>
@@ -1661,9 +1662,18 @@ function onSelectPdfFont(v: string) {
             <option value="nl">Nederlands</option>
             <option value="tr">Türkçe</option>
             <option value="sv">Svenska</option>
+            <option value="no">Norsk</option>
+            <option value="da">Dansk</option>
+            <option value="fi">Suomi</option>
+            <option value="cs">Čeština</option>
             <option value="uk">Українська</option>
             <option value="ru">Русский</option>
             <option value="ar">العربية</option>
+            <option value="he">עברית</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="id">Bahasa Indonesia</option>
+            <option value="th">ภาษาไทย</option>
+            <option value="hi">हिन्दी</option>
           </select>
         </section>
 

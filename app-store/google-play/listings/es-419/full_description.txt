@@ -1,0 +1,28 @@
+SoloMD es un editor de Markdown local 100% gratis para siempre, de código abierto, con mapa mental bidireccional, asistente de IA y pizarra para Android. Abre y escribe al instante: sin cuenta, sin suscripciones y sin anuncios.
+
+Tus notas se guardan como archivos .md y .txt en WebDAV, el almacenamiento local o cualquier carpeta local. Incluye edición WYSIWYG en vivo, mapa mental interactivo, asistente de escritura con IA, fórmulas KaTeX, diagramas Mermaid, exportación en 9 formatos y sincronización cifrada.
+
+ESCRITURA PRIMERO
+
+- Edición en vivo: oculta los símbolos Markdown automáticamente o mantén los marcadores visibles para editar con precisión.
+- Tipografía cuidada, modo enfoque, modo máquina de escribir, 5 temas oscuros, barra de formato en teclado y búsqueda con expresiones regulares.
+
+MAPA MENTAL, PIZARRA Y ASISTENTE IA
+
+- Vista de Mapa Mental bidireccional: convierte cualquier nota en un mapa mental editable que actualiza el Markdown original sin perder código, tablas ni fórmulas.
+- Pizarra libre para bocetos y diagramas integrados en tus notas.
+- Asistente de IA opcional con tu propia clave API o modelos locales para resumir, reescribir y consultar tus notas con [[enlaces internos]].
+
+MARKDOWN AVANZADO, EXPORTACIÓN Y SINCRONIZACIÓN
+
+- Fórmulas matemáticas KaTeX, diagramas Mermaid, tablas visuales editables, listas de tareas, Callouts y resaltado de 13+ lenguajes.
+- Sincronización cifrada multi-nube con WebDAV, WebDAV, OneDrive, Dropbox y Cloudflare R2.
+- Exporta a PDF vectorial con índice, Word (.docx), HTML offline y presentaciones.
+
+PRIVACIDAD DESDE EL DISEÑO
+
+SoloMD no recopila ningún dato. Sin cuentas, sin analíticas, sin anuncios ni rastreo. Código abierto bajo licencia MIT: github.com/zhitongblog/solomd
+
+100% GRATIS PARA SIEMPRE E INSIGNIA DE APOYO
+
+Todas las funciones de SoloMD son 100% gratis para siempre, sin suscripciones ni funciones bloqueadas. Las compras únicas opcionales dentro de la app son propinas voluntarias para apoyar el desarrollo independiente y desbloquean la insignia «Supporter» en Ajustes y Acerca de.

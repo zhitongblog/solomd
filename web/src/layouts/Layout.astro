@@ -32,30 +32,42 @@ const {
   noindex = false,
 } = Astro.props;
 
-const HTML_LANG = { en: 'en', zh: 'zh-CN', ja: 'ja', ko: 'ko', de: 'de', fr: 'fr', es: 'es', pt: 'pt', it: 'it', pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk' } as const;
-const OG_LOCALE = { en: 'en_US', zh: 'zh_CN', ja: 'ja_JP', ko: 'ko_KR', de: 'de_DE', fr: 'fr_FR', es: 'es_ES', pt: 'pt_BR', it: 'it_IT', pl: 'pl_PL', nl: 'nl_NL', tr: 'tr_TR', sv: 'sv_SE', uk: 'uk_UA' } as const;
-const htmlLang = HTML_LANG[lang];
+const HTML_LANG: Record<Lang, string> = {
+  en: 'en', zh: 'zh-CN', 'zh-tw': 'zh-TW', ja: 'ja', ko: 'ko', de: 'de', fr: 'fr', es: 'es',
+  pt: 'pt', it: 'it', pl: 'pl', nl: 'nl', tr: 'tr', sv: 'sv', uk: 'uk', ru: 'ru', ar: 'ar',
+  vi: 'vi', id: 'id', th: 'th', hi: 'hi', cs: 'cs', he: 'he', no: 'nb', da: 'da', fi: 'fi',
+};
+const OG_LOCALE: Record<Lang, string> = {
+  en: 'en_US', zh: 'zh_CN', 'zh-tw': 'zh_TW', ja: 'ja_JP', ko: 'ko_KR', de: 'de_DE', fr: 'fr_FR',
+  es: 'es_ES', pt: 'pt_BR', it: 'it_IT', pl: 'pl_PL', nl: 'nl_NL', tr: 'tr_TR', sv: 'sv_SE',
+  uk: 'uk_UA', ru: 'ru_RU', ar: 'ar_SA', vi: 'vi_VN', id: 'id_ID', th: 'th_TH', hi: 'hi_IN',
+  cs: 'cs_CZ', he: 'he_IL', no: 'nb_NO', da: 'da_DK', fi: 'fi_FI',
+};
+const htmlLang = HTML_LANG[lang] ?? 'en';
+const isRtl = lang === 'ar' || lang === 'he';
 const path = Astro.url.pathname.endsWith('/')
   ? Astro.url.pathname
   : `${Astro.url.pathname}/`;
-const isLangHome = path === '/' || /^\/[a-z]{2}\/$/.test(path);
+const isLangHome = path === '/' || /^\/(?:[a-z]{2}|zh-tw)\/$/.test(path);
 const enSubPath = path.startsWith('/zh/') ? path.slice(3) : path;
 const zhSubPath = path.startsWith('/zh/') ? path : `/zh${path}`;
 const hasBilingualSubpage = !isLangHome && routeExists(enSubPath) && routeExists(zhSubPath);
-const docsSubPath = path.match(/^(?:\/[a-z]{2})?(\/docs(?:\/.*)?)$/)?.[1] ?? null;
+const docsSubPath = path.match(/^(?:\/(?:[a-z]{2}|zh-tw))?(\/docs(?:\/.*)?)$/)?.[1] ?? null;
 const docsAltHref = (code: Lang) => `https://solomd.app${code === 'en' ? '' : '/' + code}${docsSubPath ?? ''}`;
 const docsLocale = getDocsLocale(lang);
-const ogLocale = OG_LOCALE[lang];
-const ogImage = lang === 'zh' ? 'https://solomd.app/og-image-zh.png' : 'https://solomd.app/og-image.png';
+const ogLocale = OG_LOCALE[lang] ?? 'en_US';
+const ogImage = lang === 'zh' || lang === 'zh-tw' ? 'https://solomd.app/og-image-zh.png' : 'https://solomd.app/og-image.png';
 
 const breadcrumbItems: { "@type": string; position: number; name: string; item: string }[] = [
   { "@type": "ListItem", position: 1, name: "SoloMD", item: "https://solomd.app/" },
 ];
 if (lang !== 'en') {
   const langNames: Record<string, string> = {
-    zh: '中文', ja: '日本語', ko: '한국어', de: 'Deutsch', fr: 'Français',
+    zh: '简体中文', 'zh-tw': '繁體中文', ja: '日本語', ko: '한국어', de: 'Deutsch', fr: 'Français',
     es: 'Español', pt: 'Português', it: 'Italiano', pl: 'Polski', nl: 'Nederlands',
-    tr: 'Türkçe', sv: 'Svenska', uk: 'Українська',
+    tr: 'Türkçe', sv: 'Svenska', uk: 'Українська', ru: 'Русский', ar: 'العربية',
+    vi: 'Tiếng Việt', id: 'Bahasa Indonesia', th: 'ภาษาไทย', hi: 'हिन्दी',
+    cs: 'Čeština', he: 'עברית', no: 'Norsk', da: 'Dansk', fi: 'Suomi',
   };
   breadcrumbItems.push({
     "@type": "ListItem",
@@ -93,7 +105,7 @@ if (!isLangHome) {
 ---
 
 <!doctype html>
-<html lang={htmlLang}>
+<html lang={htmlLang} dir={isRtl ? 'rtl' : undefined}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -110,6 +122,7 @@ if (!isLangHome) {
         <>
         <link rel="alternate" hreflang="en" href="https://solomd.app/" />
         <link rel="alternate" hreflang="zh-CN" href="https://solomd.app/zh/" />
+        <link rel="alternate" hreflang="zh-TW" href="https://solomd.app/zh-tw/" />
         <link rel="alternate" hreflang="ja" href="https://solomd.app/ja/" />
         <link rel="alternate" hreflang="ko" href="https://solomd.app/ko/" />
         <link rel="alternate" hreflang="de" href="https://solomd.app/de/" />
@@ -122,6 +135,17 @@ if (!isLangHome) {
         <link rel="alternate" hreflang="tr" href="https://solomd.app/tr/" />
         <link rel="alternate" hreflang="sv" href="https://solomd.app/sv/" />
         <link rel="alternate" hreflang="uk" href="https://solomd.app/uk/" />
+        <link rel="alternate" hreflang="ru" href="https://solomd.app/ru/" />
+        <link rel="alternate" hreflang="ar" href="https://solomd.app/ar/" />
+        <link rel="alternate" hreflang="he" href="https://solomd.app/he/" />
+        <link rel="alternate" hreflang="vi" href="https://solomd.app/vi/" />
+        <link rel="alternate" hreflang="id" href="https://solomd.app/id/" />
+        <link rel="alternate" hreflang="th" href="https://solomd.app/th/" />
+        <link rel="alternate" hreflang="hi" href="https://solomd.app/hi/" />
+        <link rel="alternate" hreflang="cs" href="https://solomd.app/cs/" />
+        <link rel="alternate" hreflang="nb" href="https://solomd.app/no/" />
+        <link rel="alternate" hreflang="da" href="https://solomd.app/da/" />
+        <link rel="alternate" hreflang="fi" href="https://solomd.app/fi/" />
         <link rel="alternate" hreflang="x-default" href="https://solomd.app/" />
         </>
         )}
@@ -256,7 +280,7 @@ if (!isLangHome) {
         "Multi-window + tabs + file tree + ripgrep global search",
         "Offline-first: no accounts, no cloud lock-in, notes stay on your device",
       ],
-      "inLanguage": ["en", "zh-CN", "ja", "ko", "de", "fr", "es", "pt", "it", "pl", "nl", "tr", "sv", "uk"],
+      "inLanguage": ["en", "zh-CN", "zh-TW", "ja", "ko", "de", "fr", "es", "pt", "it", "pl", "nl", "tr", "sv", "no", "da", "fi", "cs", "uk", "ru", "ar", "he", "vi", "id", "th", "hi"],
     })} />
 
     <!-- JSON-LD: HowTo (install SoloMD) — helps Google + LLMs cite install steps -->

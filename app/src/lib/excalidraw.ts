@@ -110,6 +110,7 @@ const EXCALIDRAW_LOCALE_MAP: Record<string, string> = {
   zh: 'zh-CN',
   'zh-cn': 'zh-CN',
   'zh-tw': 'zh-TW',
+  'zh-hant': 'zh-TW',
   'zh-hk': 'zh-HK',
   de: 'de-DE',
   es: 'es-ES',
@@ -125,6 +126,15 @@ const EXCALIDRAW_LOCALE_MAP: Record<string, string> = {
   tr: 'tr-TR',
   uk: 'uk-UA',
   ar: 'ar-SA',
+  vi: 'vi-VN',
+  id: 'id-ID',
+  th: 'th-TH',
+  hi: 'hi-IN',
+  cs: 'cs-CZ',
+  he: 'he-IL',
+  no: 'nb-NO',
+  da: 'da-DK',
+  fi: 'fi-FI',
 };
 
 /**
@@ -132,7 +142,7 @@ const EXCALIDRAW_LOCALE_MAP: Record<string, string> = {
  * locale code (`en`, `zh-CN`, `de-DE`, …).
  */
 export function excalidrawLangCodeFor(appLang?: string | null): string {
-  const key = (appLang || 'en').trim().toLowerCase();
+  const key = (appLang || 'en').trim().toLowerCase().replace(/_/g, '-');
   if (EXCALIDRAW_LOCALE_MAP[key]) return EXCALIDRAW_LOCALE_MAP[key];
   const prefix = key.split('-')[0];
   return EXCALIDRAW_LOCALE_MAP[prefix] ?? 'en';
