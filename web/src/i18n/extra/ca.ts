@@ -6,7 +6,7 @@ export const ca = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.7.5 · acabat de sortir · MIT · 5 plataformes",
+    "badge": "v5.8.0 · acabat de sortir · MIT · 5 plataformes",
     "title1": "Tota la calma de Typora.",
     "title2": "Més sincronització en 5 plataformes i IA local. Gratuït.",
     "subtagline": "WYSIWYG pur i previsualització en directe, exportació integrada a 9 formats (sense configurar Pandoc), sincronització xifrada per a cada espai entre macOS, Windows, Linux, iOS i Android, i IA local sense configuració + servidor MCP de 16 eines. Llicència MIT, ~14–30 MB — sense compte, sense subscripció, sense peatge de connectors.",

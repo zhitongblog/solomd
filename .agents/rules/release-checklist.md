@@ -113,3 +113,8 @@ When the user asks to `release` a new version (e.g. `X.Y.Z`), **NEVER** consider
      ./scripts/submit-for-review.sh --platform macos --version X.Y.Z --notes-dir app-store/release-notes/X.Y.Z --yes
      ```
 
+8. **Post-Release Live Website Download Verification (`solomd.app` — macOS / Windows / Linux)**:
+   - After deploying `web/` to Cloudflare Pages, fetch the live download page (`https://solomd.app/` & `https://solomd.app/zh/`) and extract every `vX.Y.Z` download URL across **macOS** (`.dmg`), **Windows** (`.msi`, `-portable.zip`), and **Linux** (`.AppImage`, `.deb`, `.rpm`, `.flatpak`) on both **GitHub Releases** and **China Mirrors (Gitee / AtomGit)**.
+   - Verify with `curl -fsIL` (following redirects) that **every single link returns HTTP 200** with a real non-zero `Content-Length` (> 1 MB for desktop installers), and spot-download + verify SHA256 against `SHA256SUMS.txt` on macOS, Windows, and Linux artifacts so users NEVER hit a 404 or truncated download on `solomd.app`.
+
+

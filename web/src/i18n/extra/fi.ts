@@ -6,7 +6,7 @@ export const fi = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.7.5 · juuri julkaistu · MIT · 5 alustaa",
+    "badge": "v5.8.0 · juuri julkaistu · MIT · 5 alustaa",
     "title1": "Kaikki Typoran rauha.",
     "title2": "Lisäksi 5 alustan synkronointi ja paikallinen tekoäly. Ilmaiseksi.",
     "subtagline": "Puhdas WYSIWYG ja live-esikatselu, sisäänrakennettu 9 muodon vienti (ei Pandoc-asennusta), holvikohtainen salattu synkronointi macOS-, Windows-, Linux-, iOS- ja Android-laitteille sekä ilman konfigurointia toimiva paikallinen tekoäly + 16 työkalun MCP-palvelin. MIT-lisensoitu, ~14–30 MB — ei tiliä, ei tilausmaksua, ei lisäosaveroa.",

@@ -6,7 +6,7 @@ export const hr = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.7.5 · upravo objavljeno · MIT · 5 platformi",
+    "badge": "v5.8.0 · upravo objavljeno · MIT · 5 platformi",
     "title1": "Sva smirenost Typore.",
     "title2": "Plus sinkronizacija na 5 platformi i lokalni AI. Besplatno.",
     "subtagline": "Čisti WYSIWYG i pregled uživo, ugrađeni izvoz u 9 formata (bez postavljanja Pandoca), šifrirana sinkronizacija na razini trezora na sustavima macOS, Windows, Linux, iOS i Android te lokalni AI bez konfiguracije + MCP poslužitelj sa 16 alata. Licenca MIT, ~14–30 MB — bez računa, bez pretplate, bez poreza na dodatke.",

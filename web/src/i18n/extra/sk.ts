@@ -6,7 +6,7 @@ export const sk = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.7.5 · práve vydané · MIT · 5 platforiem",
+    "badge": "v5.8.0 · práve vydané · MIT · 5 platforiem",
     "title1": "Celý pokoj Typory.",
     "title2": "Plus synchronizácia pre 5 platforiem a lokálna AI. Zadarmo.",
     "subtagline": "Čistý WYSIWYG a živý náhľad, vstavaný export do 9 formátov (bez nastavovania Pandocu), šifrovaná synchronizácia na úrovni trezoru naprieč macOS, Windows, Linux, iOS a Android a lokálna AI bez konfigurácie + 16-nástrojový MCP server. Licencia MIT, ~14–30 MB — bez účtu, bez predplatného, bez dane za pluginy.",
