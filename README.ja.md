@@ -14,6 +14,16 @@
 
 ![SoloMD エディタ](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 28のプラットフォームへ配信 — SoloMD プラグインマーケットプレイスを共創しよう
+>
+> SHA-256 検証、OS Keychain によるシークレット分離、即時ホットアップデートを備えた独立ホスティング基盤。グローバル＆中国向けの28のパブリッシャーと、YAML 1ファイルで構成された11の Agent Skill を標準搭載。新しいパブリッシャーや10行の YAML スキルを作成し、すべての SoloMD ライターへ直接届けましょう。
+>
+> - ⚡ 30秒スキャフォルダー（npm run create）+ AI プロンプトパック — Rust の再ビルドなしでローカル・ホットリロード
+> - ✨ コード不要：わずか10行の YAML ファイル1つで再利用可能な Agent Skill を公開できます
+> - 🏅 SoloMD アプリ内、/thanks ウォール、Release Notes にクリック可能なクリエイタークレジットを永久掲載
+>
+> 🎯 **[募集中のバウンティ一覧を見る →](https://solomd.app/plugins/#wanted)** · 🔌 **[全28種のプラグイン & スキルを見る](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3分 AI 開発ガイド](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[スキルを投稿](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Claude が開発・メンテナンスしています
 >
 > SoloMD のコード、テスト、リリースはそのほとんどを Anthropic のコーディングエージェント

@@ -14,6 +14,16 @@
 
 ![SoloMD Editor](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 Publikuj na 28 platformach — współtwórz rynek wtyczek SoloMD
+>
+> Niezależny hosting z weryfikacją SHA-256, izolacją sekretów w OS Keychain i natychmiastowymi aktualizacjami na gorąco — od razu z 28 globalnymi i chińskimi wydawcami oraz 11 Agent Skills w pojedynczym pliku YAML. Stwórz nowego wydawcę lub 10-linijkowy Skill w YAML i udostępnij go każdemu autorowi w SoloMD.
+>
+> - ⚡ Generator w 30 s (npm run create) + paczka promptów AI — lokalny hot-reload bez ponownej kompilacji Rust
+> - ✨ Bez pisania kodu: dodaj wielokrotnego użytku Agent Skill w jednym 10-linijkowym pliku YAML
+> - 🏅 Stałe, klikalne uznanie autora w aplikacji SoloMD, na ścianie /thanks i wzmianka w Release Notes
+>
+> 🎯 **[Przeglądaj listę poszukiwanych zleceń →](https://solomd.app/plugins/#wanted)** · 🔌 **[Zobacz wszystkie 28 wtyczek i Skills](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3-minutowy poradnik AI Dev](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Prześlij Skill](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Tworzone i utrzymywane przez Claude
 >
 > SoloMD jest pisane, testowane i wydawane niemal w całości przez **Claude Code**, agenta

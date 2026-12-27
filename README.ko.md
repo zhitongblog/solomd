@@ -14,6 +14,16 @@
 
 ![SoloMD 에디터](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 28개 플랫폼으로 한 번에 발행 — SoloMD 플러그인 마켓플레이스를 함께 만드세요
+>
+> SHA-256 무결성 검증, OS Keychain 보안 키 격리, 즉시 핫 업데이트를 지원하는 독립 호스팅 구조로 글로벌·중국 28개 퍼블리셔와 11개의 단일 YAML Agent Skill을 제공합니다. 새로운 퍼블리셔나 10줄짜리 YAML 스킬을 만들어 모든 SoloMD 작성자에게 바로 배포해 보세요.
+>
+> - ⚡ 30초 스캐폴더(npm run create) + AI 프롬프트 팩 — Rust 재빌드 없이 로컬에서 즉시 핫 리로드
+> - ✨ 코딩 불필요: 10줄짜리 YAML 파일 하나로 재사용 가능한 Agent Skill 기여
+> - 🏅 SoloMD 앱 내 클릭 가능한 영구 제작자 크레딧, /thanks 페이지 및 Release Notes 소개
+>
+> 🎯 **[모집 중인 바운티 목록 보기 →](https://solomd.app/plugins/#wanted)** · 🔌 **[28개 플러그인 & 스킬 전체 보기](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3분 AI 개발 가이드](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[스킬 제출하기](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Claude가 개발하고 유지보수합니다
 >
 > SoloMD의 코드, 테스트, 릴리스는 대부분 Anthropic의 코딩 에이전트 **Claude Code**가

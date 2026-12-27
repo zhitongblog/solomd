@@ -28,6 +28,7 @@ import {
   safeCreatorHomepageUrl,
   type MarketplaceFilterCategory,
 } from '../lib/plugin-marketplace-filter';
+import { getInAppPluginsRecruitCopy } from '../lib/plugins-recruit-i18n';
 import {
   deletePluginSecret,
   fetchPluginRegistry,
@@ -69,6 +70,7 @@ const settings = useSettingsStore();
 const toasts = useToastsStore();
 const { t } = useI18n();
 const isZh = computed(() => (settings.language || '').startsWith('zh'));
+const recruitCopy = computed(() => getInAppPluginsRecruitCopy(settings.language));
 
 interface PluginTestResultState {
   ok: boolean;
@@ -1058,17 +1060,11 @@ onBeforeUnmount(() => {
             <strong>
               {{
                 marketplaceSearch.trim()
-                  ? (isZh ? `未找到「${marketplaceSearch.trim()}」相关插件` : `No plugin matching "${marketplaceSearch.trim()}" yet`)
-                  : (isZh ? '当前筛选下暂无插件' : 'No matching plugins in this category')
+                  ? (isZh ? `未找到「${marketplaceSearch.trim()}」相关插件` : `${recruitCopy.inAppEmptyTitle}: "${marketplaceSearch.trim()}"`)
+                  : recruitCopy.inAppEmptyTitle
               }}
             </strong>
-            <span class="pv2-muted">
-              {{
-                isZh
-                  ? 'SoloMD 插件市场开放共创：1 个 JSON/JS 或 10 行 YAML Skill 即可上架，全端热更新分发并永久署名回链。'
-                  : 'Co-create with us: ship a publisher plugin or 10-line YAML Skill — auto-distributed to all users with permanent creator credit.'
-              }}
-            </span>
+            <span class="pv2-muted">{{ recruitCopy.inAppEmptyDesc }}</span>
           </div>
           <div class="pv2-inline-btns">
             <button type="button" class="pv2-btn pv2-btn--xs" @click="resetMarketplaceFilters">
@@ -1079,14 +1075,14 @@ onBeforeUnmount(() => {
               class="pv2-btn pv2-btn--xs pv2-btn--primary"
               @click="openExternalSafe(buildSubmitPluginUrl(marketplaceSearch))"
             >
-              {{ isZh ? '提交平台需求 / 投稿' : 'Request / Submit Plugin' }}
+              {{ recruitCopy.inAppSubmitBtn }}
             </button>
             <button
               type="button"
               class="pv2-btn pv2-btn--xs"
               @click="openExternalSafe(PLUGINS_AI_GUIDE_URL)"
             >
-              {{ isZh ? 'AI 3 分钟开发指南 →' : '3-Min AI Guide →' }}
+              {{ recruitCopy.inAppAiGuideBtn }} →
             </button>
           </div>
         </div>
@@ -1168,26 +1164,18 @@ onBeforeUnmount(() => {
         <!-- Creator Recruitment Banner -->
         <div v-if="registryEntries.length > 0" class="pv2-recruit-banner">
           <div class="pv2-recruit-banner__copy">
-            <strong>
-              {{ isZh ? '🚀 招募插件与 Skill 共创者' : '🚀 Co-Create Plugins & Agent Skills' }}
-            </strong>
-            <span class="pv2-muted">
-              {{
-                isZh
-                  ? '用 AI 提示词 3 分钟即可生成新平台发布器或单文件 YAML Skill；合并即享全端热更新分发、卡片永久署名回链与官网鸣谢墙。'
-                  : 'Build a publisher or 10-line YAML Skill in 3 minutes with our AI prompt pack — get instant distribution, permanent card attribution, and Release Notes credit.'
-              }}
-            </span>
+            <strong>🚀 {{ recruitCopy.inAppTitle }}</strong>
+            <span class="pv2-muted">{{ recruitCopy.inAppDesc }}</span>
           </div>
           <div class="pv2-inline-btns">
             <button type="button" class="pv2-btn pv2-btn--xs pv2-btn--primary" @click="openExternalSafe(PLUGINS_WANTED_URL)">
-              {{ isZh ? '查看认领悬赏榜' : 'Wanted List' }}
+              {{ recruitCopy.inAppWantedBtn }}
             </button>
             <button type="button" class="pv2-btn pv2-btn--xs" @click="openExternalSafe(PLUGINS_AI_GUIDE_URL)">
-              {{ isZh ? 'AI 开发指南' : 'AI Guide' }}
+              {{ recruitCopy.inAppAiGuideBtn }}
             </button>
             <button type="button" class="pv2-btn pv2-btn--xs" @click="openExternalSafe(PLUGINS_SUBMIT_SKILL_URL)">
-              {{ isZh ? '投稿 Skill' : 'Submit Skill' }}
+              {{ recruitCopy.inAppSkillBtn }}
             </button>
           </div>
         </div>

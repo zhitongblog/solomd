@@ -14,6 +14,16 @@
 
 ![SoloMD Editor](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 Публікуйте на 28 платформах — створюйте маркетплейс плагінів SoloMD разом із нами
+>
+> Незалежний хостинг із перевіркою SHA-256, ізоляцією секретів в OS Keychain та миттєвими гарячими оновленнями — уже доступні 28 глобальних і китайських платформ публікації та 11 Agent Skills з одного YAML-файлу. Створіть нову платформу чи 10-рядковий YAML Skill і доставте його напряму кожному автору SoloMD.
+>
+> - ⚡ Генератор за 30 с (npm run create) + набір AI-промптів — локальний hot-reload без перезбірки Rust
+> - ✨ Без програмування: додайте багаторазовий Agent Skill за допомогою одного 10-рядкового YAML-файлу
+> - 🏅 Постійна клікабельна згадка автора в додатку SoloMD, на стіні /thanks та в Release Notes
+>
+> 🎯 **[Список запитів із винагородами →](https://solomd.app/plugins/#wanted)** · 🔌 **[Оглянути всі 28 плагінів і Skills](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3-хвилинний AI-гайд розробника](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Надіслати Skill](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Розробляється й підтримується Claude
 >
 > SoloMD майже повністю пише, тестує та випускає **Claude Code**, програмувальний агент

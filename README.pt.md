@@ -180,3 +180,14 @@ Um mantenedor, duas portas de entrada. Assíncrono no [GitHub Discussions](https
 ## Licença e créditos
 
 [MIT](LICENSE) © 2026 xiangdong li. O SoloMD se apoia em Tauri 2, Vue 3, CodeMirror 6, markdown-it, KaTeX, Mermaid, libgit2, Pandoc, Hunspell, `keyring-rs` e `rmcp`. Patrocine no [GitHub Sponsors](https://github.com/sponsors/zhitongblog) ou via [solomd.app/#sponsor](https://solomd.app/#sponsor).
+
+
+> ### 🔌 Publique em 28 plataformas — Cocrie o Marketplace de Plugins do SoloMD
+>
+> Hospedado de forma independente com verificação SHA-256, isolamento de segredos no OS Keychain e atualizações instantâneas a quente — trazendo 28 publicadores globais e chineses além de 11 Agent Skills em um único YAML. Crie um novo publicador ou uma Skill em YAML de 10 linhas e entregue diretamente a cada escritor no SoloMD.
+>
+> - ⚡ Gerador em 30s (npm run create) + pacote de prompts de IA — hot-reload local sem recompilar Rust
+> - ✨ Sem precisar programar: contribua com uma Agent Skill reutilizável em um único arquivo YAML de 10 linhas
+> - 🏅 Crédito permanente e clicável de criador dentro do app SoloMD, no mural /thanks e destaque nas Release Notes
+>
+> 🎯 **[Explorar lista de recompensas →](https://solomd.app/plugins/#wanted)** · 🔌 **[Explorar todos os 28 plugins e Skills](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[Guia de dev com IA em 3 min](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Enviar uma Skill](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**

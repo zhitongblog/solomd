@@ -14,6 +14,16 @@
 
 ![SoloMD Editor](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 Publicera till 28 plattformar — Medskapa SoloMD:s marknadsplats för plugins
+>
+> Driftas fristående med SHA-256-verifiering, OS Keychain-isolering av hemligheter och direkta snabbuppdateringar — med 28 globala och kinesiska publicerare samt 11 Agent Skills i en enda YAML-fil. Bygg en ny publicerare eller en 10-raders YAML Skill och skicka ut den direkt till varje SoloMD-skribent.
+>
+> - ⚡ 30s-generator (npm run create) + AI-promptpaket — lokal hot-reload helt utan Rust-ombyggnad
+> - ✨ Ingen kod krävs: bidra med en återanvändbar Agent Skill i en enda 10-raders YAML-fil
+> - 🏅 Permanent klickbar skaparkreditering i SoloMD-appen, på /thanks-väggen & omnämnande i Release Notes
+>
+> 🎯 **[Utforska efterlysta belöningar →](https://solomd.app/plugins/#wanted)** · 🔌 **[Utforska alla 28 plugins & skills](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3-minuters AI-utvecklarguide](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Skicka in en Skill](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Byggd och underhållen av Claude
 >
 > SoloMD skrivs, testas och släpps nästan helt av **Claude Code**, Anthropics kodagent,

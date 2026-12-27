@@ -14,6 +14,16 @@
 
 ![SoloMD Editor](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 Auf 28 Plattformen veröffentlichen — Gestalte den SoloMD Plugin-Marktplatz mit
+>
+> Unabhängig gehostet mit SHA-256-Verifizierung, Secret-Isolierung über OS Keychain und sofortigen Hot-Updates — mit 28 globalen & chinesischen Publishern sowie 11 Single-YAML Agent Skills. Entwickle einen neuen Publisher oder 10-zeiligen YAML Skill und liefere ihn direkt an alle SoloMD-Autoren aus.
+>
+> - ⚡ 30-Sek.-Scaffolder (npm run create) + KI-Prompt-Paket — lokales Hot-Reload ganz ohne Rust-Rebuild
+> - ✨ Kein Code nötig: Steuere einen wiederverwendbaren Agent Skill mit einer einzigen 10-zeiligen YAML-Datei bei
+> - 🏅 Dauerhafte, klickbare Creator-Nennung in der SoloMD-App, auf der /thanks-Wall & Erwähnung in den Release Notes
+>
+> 🎯 **[Gesuchte Bounties ansehen →](https://solomd.app/plugins/#wanted)** · 🔌 **[Alle 28 Plugins & Skills entdecken](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3-Min.-KI-Dev-Guide](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Skill einreichen](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Von Claude entwickelt und gepflegt
 >
 > SoloMD wird fast vollständig von **Claude Code** geschrieben, getestet und veröffentlicht,

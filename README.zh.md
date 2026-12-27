@@ -6,6 +6,7 @@
 
 <p>
   <a href="README.md">English</a> ·
+  <a href="https://solomd.app/zh-tw/">繁體中文</a> ·
   <a href="README.ja.md">日本語</a> ·
   <a href="README.ko.md">한국어</a> ·
   <a href="README.de.md">Deutsch</a> ·
@@ -17,7 +18,18 @@
   <a href="README.nl.md">Nederlands</a> ·
   <a href="README.tr.md">Türkçe</a> ·
   <a href="README.sv.md">Svenska</a> ·
-  <a href="README.uk.md">Українська</a>
+  <a href="README.uk.md">Українська</a> ·
+  <a href="https://solomd.app/ru/">Русский</a> ·
+  <a href="https://solomd.app/ar/">العربية</a> ·
+  <a href="https://solomd.app/he/">עברית</a> ·
+  <a href="https://solomd.app/vi/">Tiếng Việt</a> ·
+  <a href="https://solomd.app/id/">Bahasa Indonesia</a> ·
+  <a href="https://solomd.app/th/">ภาษาไทย</a> ·
+  <a href="https://solomd.app/hi/">हिन्दी</a> ·
+  <a href="https://solomd.app/cs/">Čeština</a> ·
+  <a href="https://solomd.app/no/">Norsk</a> ·
+  <a href="https://solomd.app/da/">Dansk</a> ·
+  <a href="https://solomd.app/fi/">Suomi</a>
 </p>
 
 <p>

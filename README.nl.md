@@ -14,6 +14,16 @@
 
 ![SoloMD Editor](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 Publiceer naar 28 platformen — Bouw mee aan de SoloMD-pluginmarktplaats
+>
+> Onafhankelijk gehost met SHA-256-verificatie, OS Keychain-sleutelisolatie en directe hot-updates — inclusief 28 internationale en Chinese publishers plus 11 Agent Skills in één YAML-bestand. Bouw een nieuwe publisher of een YAML-Skill van 10 regels en lever deze direct uit aan elke SoloMD-schrijver.
+>
+> - ⚡ 30s-scaffolder (npm run create) + AI-promptpakket — lokaal hot-reloaden zonder Rust opnieuw te compileren
+> - ✨ Geen code nodig: draag een herbruikbare Agent Skill bij met één YAML-bestand van 10 regels
+> - 🏅 Permanente klikbare makersvermelding in de SoloMD-app, op de /thanks-muur en in de Release Notes
+>
+> 🎯 **[Bekijk gezochte bounties →](https://solomd.app/plugins/#wanted)** · 🔌 **[Ontdek alle 28 plugins & skills](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[AI-devgids van 3 min](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Skill indienen](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Gebouwd en onderhouden door Claude
 >
 > SoloMD wordt vrijwel volledig geschreven, getest en uitgebracht door **Claude Code**, de

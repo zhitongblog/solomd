@@ -14,6 +14,16 @@
 
 ![SoloMD Editor](web/public/demo/solomd-demo.svg)
 
+> ### 🔌 28 Platformda Yayınlayın — SoloMD Eklenti Pazarını Birlikte Oluşturun
+>
+> SHA-256 doğrulaması, OS Keychain gizli anahtar izolasyonu ve anlık sıcak güncellemelerle bağımsız olarak barındırılır; 28 küresel ve Çinli yayıncı ile 11 tek YAML dosyalı Agent Skill sunar. Yeni bir yayıncı veya 10 satırlık YAML Skill oluşturup doğrudan tüm SoloMD yazarlarına ulaştırın.
+>
+> - ⚡ 30 sn'lik iskele aracı (npm run create) + AI prompt paketi — sıfır Rust derlemesiyle yerelde anında yeniden yükleme
+> - ✨ Kod gerekmez: tek bir 10 satırlık YAML dosyasıyla yeniden kullanılabilir bir Agent Skill katkısında bulunun
+> - 🏅 SoloMD uygulaması içinde kalıcı tıklanabilir üretici künyesi, /thanks duvarı ve Release Notes teşekkürü
+>
+> 🎯 **[Aranan Ödül Listesine Göz At →](https://solomd.app/plugins/#wanted)** · 🔌 **[Tüm 28 Eklenti ve Skill'i Keşfet](https://github.com/zhitongblog/solomd-plugins)** · ⚡ **[3 Dk AI Geliştirme Rehberi](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md)** · ✨ **[Skill Gönder](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)**
+
 > ### 🤖 Claude tarafından geliştirilip sürdürülüyor
 >
 > SoloMD neredeyse tamamen Anthropic'in kodlama ajanı **Claude Code** tarafından yazılıyor,
