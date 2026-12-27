@@ -296,7 +296,24 @@ function onKeydown(e: KeyboardEvent) {
   if (openModalStack.length > 0 && openModalStack[openModalStack.length - 1] !== modalToken) {
     return;
   }
+  // Never dismiss a modal while an IME composition candidate popup is active.
+  if (e.isComposing || e.keyCode === 229) {
+    return;
+  }
   if (e.key === 'Escape') {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLInputElement &&
+      panelRef.value?.contains(active) &&
+      (active.type === 'search' || active.hasAttribute('data-escape-clear')) &&
+      active.value.length > 0
+    ) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      active.value = '';
+      active.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
     e.preventDefault();
     e.stopImmediatePropagation();
     close();
@@ -468,7 +485,20 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
   background: var(--scrim);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   animation: sm-fade-in var(--dur) var(--ease-out);
+}
+/* Drop full-viewport blur while dragging/resizing so WebView2/WebKitGTK stays 60fps. */
+.ds-modal:has(.ds-modal__panel--interacting) .ds-modal__backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ds-modal__backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }
 .ds-modal__panel {
   position: relative;
@@ -500,7 +530,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: var(--sp-3);
   padding: 12px var(--sp-5);
-  background: var(--bg-sub, var(--bg-pop));
+  background: color-mix(in srgb, var(--bg-elev) 48%, var(--bg-pop));
   border-bottom: var(--bd-hair);
 }
 .ds-modal__head--draggable {

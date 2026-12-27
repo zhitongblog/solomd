@@ -929,7 +929,7 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .pane-tabbar--pane {
-  height: 40px;
+  height: 38px;
   background: var(--bg);
   border-bottom: var(--bd-hair);
 }
@@ -994,23 +994,24 @@ onBeforeUnmount(() => {
 }
 .tab--active {
   position: relative;
-  background: transparent;
+  background: var(--bg);
   color: var(--text);
   font-weight: 600;
-  box-shadow: none;
+  box-shadow: var(--sh-tab);
 }
 .tab--active::after {
   content: '';
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: 10px;
+  right: 10px;
   bottom: 1px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .tab--active:hover {
-  background: var(--fill-1);
+  background: var(--bg);
   color: var(--text);
 }
 .tab--dragging {
@@ -1062,7 +1063,8 @@ onBeforeUnmount(() => {
   width: 6px;
   height: 6px;
   border-radius: var(--r-full);
-  background: var(--text-3);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 .tab__close {
   position: absolute;
@@ -1179,6 +1181,7 @@ onBeforeUnmount(() => {
 }
 .tabbar__btn:active {
   background: var(--fill-2);
+  transform: scale(0.95);
 }
 
 /* §6 menu style (teleported to <body>; scoped attributes still apply). */

@@ -18,6 +18,12 @@ import {
   type PublishLogEntry,
 } from '../lib/publish-diagnostics';
 import {
+  classifyPluginRegion,
+  countMarketplaceCategories,
+  filterMarketplaceEntries,
+  type MarketplaceFilterCategory,
+} from '../lib/plugin-marketplace-filter';
+import {
   deletePluginSecret,
   fetchPluginRegistry,
   getCustomRegistryUrl,
@@ -87,6 +93,8 @@ const registryError = ref('');
 const installingId = ref<string | null>(null);
 const batchInstallProgress = ref<{ done: number; total: number; currentName: string } | null>(null);
 const customRegistryInput = ref(getCustomRegistryUrl());
+const marketplaceSearch = ref('');
+const marketplaceCategory = ref<MarketplaceFilterCategory>('all');
 
 const unzoo = ref<UnzooStatus | null>(null);
 const unzooEndpointInput = ref(getUnzooEndpoint());
@@ -232,9 +240,44 @@ async function handleInstallFromRegistry(entry: PluginRegistryEntry) {
   }
 }
 
+const installedVersionMap = computed(() => {
+  const m = new Map<string, string>();
+  for (const p of installed.value) {
+    m.set(p.manifest.id, p.manifest.version);
+  }
+  return m;
+});
+
 const uninstalledRegistryEntries = computed(() =>
-  registryEntries.value.filter((entry) => installedVersionOf(entry.id) !== entry.version),
+  registryEntries.value.filter((entry) => installedVersionMap.value.get(entry.id) !== entry.version),
 );
+
+const marketplaceCounts = computed(() =>
+  countMarketplaceCategories(registryEntries.value, installedVersionMap.value),
+);
+
+const filteredRegistryEntries = computed(() =>
+  filterMarketplaceEntries(registryEntries.value, {
+    query: marketplaceSearch.value,
+    category: marketplaceCategory.value,
+    installedVersions: installedVersionMap.value,
+  }),
+);
+
+const marketplaceFilterPills = computed<Array<{ id: MarketplaceFilterCategory; label: string; count: number }>>(() => [
+  { id: 'all', label: isZh.value ? '全部' : 'All', count: marketplaceCounts.value.all },
+  { id: 'global', label: isZh.value ? '海外平台' : 'Global', count: marketplaceCounts.value.global },
+  { id: 'china', label: isZh.value ? '国内平台' : 'China', count: marketplaceCounts.value.china },
+  { id: 'openapi', label: isZh.value ? 'OpenAPI 直连' : 'OpenAPI', count: marketplaceCounts.value.openapi },
+  { id: 'unzoo', label: isZh.value ? 'Unzoo 浏览器' : 'Unzoo', count: marketplaceCounts.value.unzoo },
+  { id: 'installed', label: isZh.value ? '已安装' : 'Installed', count: marketplaceCounts.value.installed },
+  { id: 'available', label: isZh.value ? '未安装/可更新' : 'Available', count: marketplaceCounts.value.available },
+]);
+
+function resetMarketplaceFilters() {
+  marketplaceSearch.value = '';
+  marketplaceCategory.value = 'all';
+}
 
 async function handleInstallAllFromRegistry() {
   const targets = [...uninstalledRegistryEntries.value];
@@ -698,7 +741,9 @@ function installedVersionOf(id: string): string | null {
 
 const showInstalledPane = computed(() => props.activeTab !== 'marketplace');
 const showMarketplacePane = computed(
-  () => props.activeTab === 'marketplace' || (props.activeTab === 'all' && marketplaceOpen.value),
+  () =>
+    props.activeTab === 'marketplace' ||
+    (props.activeTab === 'all' && (marketplaceOpen.value || registryEntries.value.length > 0)),
 );
 
 function handleBrowseMarketplaceClick() {
@@ -936,34 +981,103 @@ onBeforeUnmount(() => {
             }}
           </button>
         </div>
-        <div v-for="entry in registryEntries" :key="entry.id" class="pv2-item">
-          <div class="pv2-item__info">
-            <div>
-              <strong>{{ entry.name }}</strong>
-              <span class="pv2-tag">v{{ entry.version }}</span>
-              <span v-if="entry.requiresUnzoo" class="pv2-tag pv2-tag--accent">Unzoo</span>
+        <!-- Search + Category Filter Pills for 28+ publishers -->
+        <div v-if="registryEntries.length > 0" class="pv2-market-toolbar">
+          <div class="pv2-market-search-wrap">
+            <input
+              v-model="marketplaceSearch"
+              type="search"
+              class="pv2-input pv2-market-search"
+              :placeholder="isZh ? `搜索 ${registryEntries.length} 个插件（如 X、小红书、微信公众号、CSDN…）` : `Search ${registryEntries.length} publishers (X, Instagram, Substack, WeChat…)`"
+              :aria-label="isZh ? '搜索插件市场' : 'Search plugin marketplace'"
+              spellcheck="false"
+            />
+            <button
+              v-if="marketplaceSearch"
+              type="button"
+              class="pv2-market-clear"
+              :aria-label="isZh ? '清空搜索' : 'Clear search'"
+              @click="marketplaceSearch = ''"
+            >✕</button>
+          </div>
+          <div class="pv2-filter-pills" role="tablist" :aria-label="isZh ? '插件分类筛选' : 'Filter plugins'">
+            <button
+              v-for="pill in marketplaceFilterPills"
+              :key="pill.id"
+              type="button"
+              role="tab"
+              class="pv2-pill"
+              :class="{ 'pv2-pill--active': marketplaceCategory === pill.id }"
+              :aria-selected="marketplaceCategory === pill.id"
+              @click="marketplaceCategory = pill.id"
+            >
+              <span>{{ pill.label }}</span>
+              <span class="pv2-pill__count">{{ pill.count }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="filteredRegistryEntries.length === 0" class="pv2-empty-filter">
+          <span class="pv2-muted">{{ isZh ? '没有匹配的发布插件' : 'No matching plugins found' }}</span>
+          <button type="button" class="pv2-btn pv2-btn--xs" @click="resetMarketplaceFilters">
+            {{ isZh ? '重置筛选' : 'Reset Filters' }}
+          </button>
+        </div>
+        <div v-else class="pv2-grid">
+          <div
+            v-for="entry in filteredRegistryEntries"
+            :key="entry.id"
+            class="pv2-item pv2-item--grid"
+            :class="{ 'pv2-item--installed': installedVersionOf(entry.id) === entry.version }"
+          >
+            <div class="pv2-item__head">
+              <div class="pv2-item__title-wrap">
+                <strong class="pv2-item__name">{{ entry.name }}</strong>
+                <span class="pv2-tag">v{{ entry.version }}</span>
+              </div>
+              <span
+                v-if="installedVersionOf(entry.id) === entry.version"
+                class="pv2-badge pv2-badge--ok"
+              >
+                {{ isZh ? '已安装 ✓' : 'Installed ✓' }}
+              </span>
+            </div>
+            <div class="pv2-item__badges">
+              <span
+                class="pv2-badge"
+                :class="entry.requiresUnzoo ? 'pv2-badge--unzoo' : 'pv2-badge--openapi'"
+              >
+                {{ entry.requiresUnzoo ? 'Unzoo' : 'OpenAPI' }}
+              </span>
+              <span class="pv2-badge pv2-badge--region">
+                {{ classifyPluginRegion(entry) === 'china' ? (isZh ? '国内' : 'CN') : (isZh ? '海外' : 'Global') }}
+              </span>
             </div>
             <p v-if="entry.description" class="pv2-desc">{{ entry.description }}</p>
-            <div v-if="entry.allowedDomains && entry.allowedDomains.length" class="pv2-caps">
-              <code v-for="d in entry.allowedDomains" :key="d">{{ d }}</code>
+            <div class="pv2-item__foot">
+              <div v-if="entry.allowedDomains && entry.allowedDomains.length" class="pv2-caps pv2-caps--compact">
+                <code v-for="d in entry.allowedDomains.slice(0, 2)" :key="d">{{ d }}</code>
+                <code v-if="entry.allowedDomains.length > 2">+{{ entry.allowedDomains.length - 2 }}</code>
+              </div>
+              <button
+                type="button"
+                class="pv2-btn"
+                :class="installedVersionOf(entry.id) === entry.version ? '' : 'pv2-btn--primary'"
+                :disabled="installingId !== null || batchInstallProgress !== null"
+                @click="handleInstallFromRegistry(entry)"
+              >
+                {{
+                  installingId === entry.id
+                    ? (isZh ? '安装中…' : 'Installing…')
+                    : installedVersionOf(entry.id) === entry.version
+                      ? (isZh ? '重装' : 'Reinstall')
+                      : installedVersionOf(entry.id)
+                        ? (isZh ? '更新' : 'Update')
+                        : (isZh ? '安装' : 'Install')
+                }}
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            class="pv2-btn pv2-btn--primary"
-            :disabled="installingId !== null"
-            @click="handleInstallFromRegistry(entry)"
-          >
-            {{
-              installingId === entry.id
-                ? (isZh ? '安装中…' : 'Installing…')
-                : installedVersionOf(entry.id) === entry.version
-                  ? (isZh ? '重装' : 'Reinstall')
-                  : installedVersionOf(entry.id)
-                    ? (isZh ? '更新' : 'Update')
-                    : (isZh ? '安装' : 'Install')
-            }}
-          </button>
         </div>
       </div>
     </div>
@@ -1172,26 +1286,37 @@ onBeforeUnmount(() => {
 }
 .pv2-btn {
   font-size: 11.5px;
+  font-weight: 500;
   padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  border: var(--bd-hair);
   background: var(--bg-elev, var(--bg));
   color: var(--text);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .pv2-btn:hover:not(:disabled) {
   background: var(--fill-1);
 }
+.pv2-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
 .pv2-btn--primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg, #fff);
+  background: var(--accent-strong, var(--accent));
+  border-color: transparent;
+  color: var(--accent-strong-fg, var(--accent-fg, #fff));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 3px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+.pv2-btn--primary:hover:not(:disabled) {
+  background: var(--accent-strong, var(--accent));
+  filter: brightness(1.06);
 }
 .pv2-card {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  padding: 12px 14px;
+  border: var(--bd-hair);
+  border-radius: var(--r-lg);
   background: var(--bg-elev, var(--bg));
+  box-shadow: var(--sh-card);
 }
 .pv2-card__row {
   display: flex;
@@ -1299,16 +1424,183 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
+  background: var(--bg);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.pv2-market-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pv2-market-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pv2-market-search {
+  padding-right: 28px;
+}
+.pv2-market-clear {
+  position: absolute;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  font-size: 11px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pv2-market-clear:hover {
+  background: var(--fill-1);
+  color: var(--text);
+}
+.pv2-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.pv2-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  border: var(--bd-hair);
+  background: var(--bg);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.pv2-pill:hover {
+  background: var(--fill-1);
+  color: var(--text);
+}
+.pv2-pill--active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+}
+.pv2-pill__count {
+  font-size: 10.5px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+.pv2-empty-filter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+}
+.pv2-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 8px;
+}
+.pv2-item--grid {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 11px 12px;
+  border: var(--bd-hair);
+  box-shadow: var(--sh-card);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.pv2-item--grid:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: var(--sh-2);
+  transform: translateY(-1px);
+}
+.pv2-item--installed {
+  border-color: color-mix(in srgb, var(--success, #3a9d4e) 40%, var(--border));
+  background: color-mix(in srgb, var(--success, #3a9d4e) 5%, var(--bg));
+}
+.pv2-item__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pv2-item__title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.pv2-item__name {
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.pv2-item__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pv2-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  white-space: nowrap;
+}
+.pv2-badge--ok {
+  background: color-mix(in srgb, var(--success, #3a9d4e) 16%, transparent);
+  color: var(--success, #3a9d4e);
+}
+.pv2-badge--openapi {
+  background: color-mix(in srgb, var(--success, #3a9d4e) 12%, transparent);
+  color: var(--success, #3a9d4e);
+}
+.pv2-badge--unzoo {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent-text, var(--accent));
+}
+.pv2-badge--region {
+  background: var(--fill-1);
+  color: var(--text-2);
+}
+.pv2-item__foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.pv2-caps--compact {
+  margin-top: 0;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .pv2-item__info {
   flex: 1;
   min-width: 0;
 }
 .pv2-desc {
-  margin: 3px 0 0;
+  margin: 2px 0 0;
   font-size: 11.5px;
+  line-height: 1.45;
   color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .pv2-tag {
   display: inline-block;

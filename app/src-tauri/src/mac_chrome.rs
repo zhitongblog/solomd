@@ -8,7 +8,7 @@ use std::ptr;
 use tokio::sync::oneshot;
 
 // Matches --header-h in tokens.css, in CSS pixels before WebKit page zoom.
-const HEADER_HEIGHT: f64 = 52.0;
+const HEADER_HEIGHT: f64 = 46.0;
 const TRAFFIC_LIGHT_LEFT: f64 = 20.0;
 const FULL_SCREEN_STYLE: usize = 1 << 14;
 

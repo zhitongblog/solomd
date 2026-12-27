@@ -4604,6 +4604,7 @@ export const FileTreeNode = defineComponent({
   border-radius: 7px;
   /* Anchors the indent guides drawn by indentGuides(). */
   position: relative;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 :deep(.ftree__item:hover) {
   background: var(--fill-1);
@@ -4629,6 +4630,17 @@ export const FileTreeNode = defineComponent({
 :deep(.ftree__item--selected:hover) {
   background: var(--accent-soft);
   color: var(--accent-text);
+  font-weight: 540;
+}
+:deep(.ftree__item--selected)::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: var(--r-full);
+  background: var(--accent);
 }
 :deep(.ftree__item--selected .ftree__icon),
 :deep(.ftree__item--selected .ftree__caret) {

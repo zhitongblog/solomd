@@ -36,6 +36,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { isIOS, isMobile, isWindowsDesktop, usesCommandKey } from '../lib/platform';
 import { macTitleBar, winTitleBar } from '../lib/chrome';
+import { shouldCollapseMergedHeader, shouldTeleportTabsToTitlebar } from '../lib/layout-chrome';
 import { displayTabTitle } from '../lib/tab-title';
 import { isHtmlTab } from '../lib/html-preview';
 import { isExcalidrawTab } from '../lib/excalidraw';
@@ -55,7 +56,14 @@ const { t } = useI18n();
  *  - `titlebar`: Windows only — the 44px frameless title bar above
  *    everything: app icon, the in-app menus, the title, caption buttons.
  */
-const props = withDefaults(defineProps<{ variant?: 'header' | 'titlebar' }>(), { variant: 'header' });
+const props = withDefaults(
+  defineProps<{
+    variant?: 'header' | 'titlebar';
+    /** #975 — False while an overlay view (Bases/Inbox/TypeLens/Views) unmounts TileRoot. */
+    tabsMounted?: boolean;
+  }>(),
+  { variant: 'header', tabsMounted: true },
+);
 const isTitlebar = computed(() => props.variant === 'titlebar');
 
 defineEmits<{
@@ -148,11 +156,32 @@ function builtinIconFor(id: ToolbarItemId, fallback: string): string {
 function runCustomToolbarCommand(item: { run?: () => void | Promise<void> }) {
   void item.run?.();
 }
+const mergedMenuTabBar = computed(() =>
+  props.tabsMounted &&
+  shouldTeleportTabsToTitlebar({
+    winTitleBar,
+    mergeMenuAndTabBar: settings.mergeMenuAndTabBar,
+    separateTabBarRow: settings.separateTabBarRow,
+    isNarrow: isNarrow.value,
+    isSinglePane: tiles.root.type === 'leaf',
+  }),
+);
+const mergedHeaderActive = computed(() =>
+  shouldCollapseMergedHeader({
+    winTitleBar,
+    mergeMenuAndTabBar: settings.mergeMenuAndTabBar,
+    separateTabBarRow: settings.separateTabBarRow,
+    isNarrow: isNarrow.value,
+  }),
+);
+const hideMergedHeader = computed(
+  () => !isTitlebar.value && mergedHeaderActive.value,
+);
 const dockInTitlebar = computed(
   () =>
     !isTitlebar.value &&
     winTitleBar &&
-    settings.toolbarInTitlebar &&
+    (settings.toolbarInTitlebar || mergedHeaderActive.value) &&
     !isNarrow.value,
 );
 function onOpenCustomizeEvent() {
@@ -861,6 +890,19 @@ onMounted(async () => {
     /* browser dev preview — no Tauri events */
   }
 });
+watch(
+  () => [
+    mergedMenuTabBar.value,
+    mergedHeaderActive.value,
+    settings.hideMenuBar,
+    settings.toolbarItems,
+  ],
+  () => {
+    if (isTitlebar.value && winTitleBar) {
+      void nextTick(reportMaxBtnRect);
+    }
+  },
+);
 onBeforeUnmount(() => {
   if (!isTitlebar.value || !winTitleBar) return;
   window.removeEventListener('resize', reportMaxBtnRect);
@@ -1107,10 +1149,22 @@ onBeforeUnmount(() => {
     v-if="isTitlebar"
     ref="toolbarRef"
     class="toolbar toolbar--titlebar"
+    :class="{ 'toolbar--titlebar-merged': mergedMenuTabBar }"
     @mousedown.capture="onTitleBarMouseDown"
     @dblclick="onTitleBarDblClick"
   >
     <span class="titlebar__icon" aria-hidden="true"><BrandMark :size="18" /></span>
+    <button
+      v-if="mergedHeaderActive && !settings.showFileTree"
+      class="icon-btn titlebar__sidebar-btn"
+      type="button"
+      data-no-drag
+      @click="settings.toggleFileTree"
+      :title="tip('header.showSidebar', 'view.toggleFileTree')"
+      :aria-label="t('header.showSidebar')"
+    >
+      <Icon name="sidebar" :size="15" />
+    </button>
     <nav v-if="!settings.hideMenuBar && !isNarrow" class="menubar" data-no-drag :aria-label="t('menubar.file')">
       <button
         v-for="m in menubarTree"
@@ -1181,10 +1235,23 @@ onBeforeUnmount(() => {
         </div>
       </Teleport>
     </nav>
-    <!-- #622 — Slot right after the menubar where the header's toolbar docks
-         when `toolbarInTitlebar` is enabled on Windows. -->
+    <!-- #975 — When `mergeMenuAndTabBar` is active on Windows, PaneHost teleports
+         the single-pane tab strip directly into this slot so menubar, tabs, and
+         controls share a single sleek titlebar row. Empty filler space inside
+         the strip stays draggable (tabs/buttons are interactive). -->
+    <div
+      id="titlebar-tabs"
+      class="titlebar__tabs"
+      :class="{
+        'titlebar__tabs--active': mergedMenuTabBar,
+        'titlebar__tabs--with-divider': mergedMenuTabBar && !settings.hideMenuBar,
+      }"
+    ></div>
+    <!-- #622 — Slot right after the menubar (or after merged tabs) where the
+         header's toolbar docks when `toolbarInTitlebar` / `mergeMenuAndTabBar`
+         is enabled on Windows. -->
     <div id="titlebar-toolbar-slot" class="titlebar__toolbar-slot" data-no-drag></div>
-    <span class="titlebar__title" aria-hidden="true">{{ activeTabDisplayTitle ? `${activeTabDisplayTitle} — SoloMD` : 'SoloMD' }}</span>
+    <span v-if="!mergedMenuTabBar" class="titlebar__title" aria-hidden="true">{{ activeTabDisplayTitle ? `${activeTabDisplayTitle} — SoloMD` : 'SoloMD' }}</span>
     <div class="win-controls" data-no-drag>
       <button
         class="win-controls__btn"
@@ -1235,6 +1302,7 @@ onBeforeUnmount(() => {
       'toolbar--minimal': settings.toolbarHidden,
       'toolbar--narrow': isNarrow,
       'toolbar--with-labels': settings.toolbarShowLabels && !isNarrow,
+      'toolbar--merged-hidden': hideMergedHeader,
     }"
     @mousedown.capture="onTitleBarMouseDown"
     @dblclick="onTitleBarDblClick"
@@ -1326,7 +1394,7 @@ onBeforeUnmount(() => {
         class="toolbar__dock-wrap"
         :class="{
           'toolbar__dock-wrap--in-titlebar': dockInTitlebar,
-          'toolbar__dock-wrap--with-divider': dockInTitlebar && !settings.hideMenuBar && !isNarrow,
+          'toolbar__dock-wrap--with-divider': dockInTitlebar && (!settings.hideMenuBar || mergedMenuTabBar) && !isNarrow,
           'toolbar--with-labels': settings.toolbarShowLabels && !isNarrow && !dockInTitlebar,
         }"
         data-no-drag
@@ -2086,6 +2154,16 @@ onBeforeUnmount(() => {
 .toolbar--minimal .toolbar__tabs {
   justify-content: center;
 }
+/* #975 — Collapse the secondary header row visually when merged into the Windows
+   titlebar while keeping the component mounted for Teleports and event listeners. */
+.toolbar--merged-hidden {
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  border-bottom: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 .toolbar__sidebar-btn {
   margin-right: 2px;
 }
@@ -2181,13 +2259,17 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text-2);
   cursor: default;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .icon-btn:hover {
   background: var(--fill-1);
   color: var(--text);
 }
-.icon-btn:active,
+.icon-btn:active {
+  background: var(--fill-2);
+  color: var(--text);
+  transform: scale(0.95);
+}
 .icon-btn.active {
   background: var(--fill-2);
   color: var(--text);
@@ -2267,6 +2349,7 @@ onBeforeUnmount(() => {
   gap: 0;
   border-radius: var(--r-md);
   background: var(--fill-1);
+  box-shadow: var(--sh-well);
   flex-shrink: 0;
   margin: 0 6px;
 }
@@ -2282,8 +2365,14 @@ onBeforeUnmount(() => {
   transform: translateX(calc(var(--seg-i) * 100%));
   transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast);
 }
-:root[data-theme="dark"] .seg__thumb {
-  background: var(--fill-2);
+:root:is(
+  [data-theme="dark"],
+  [data-theme="nord"],
+  [data-theme="solarized-dark"],
+  [data-theme="monokai"],
+  [data-theme="dracula"]
+) .seg__thumb {
+  background: color-mix(in srgb, var(--bg-pop) 88%, var(--text) 12%);
 }
 .seg--none .seg__thumb {
   opacity: 0;
@@ -2406,20 +2495,78 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .titlebar__icon {
-  width: 44px;
+  width: 40px;
   height: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+.titlebar__sidebar-btn {
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+.titlebar__tabs {
+  display: none;
+}
+.titlebar__tabs--active {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 64px;
+  height: 100%;
+  margin: 0 4px 0 4px;
+  overflow: hidden;
+}
+.titlebar__tabs--with-divider {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--hairline);
+}
+.titlebar__tabs--active :deep(.pane-tabbar--header) {
+  height: 100%;
+}
+.titlebar__tabs--active :deep(.tab) {
+  height: 28px;
+  padding: 0 4px 0 10px;
+  font-size: 12.5px;
+}
+.titlebar__tabs--active :deep(.tabbar__btn) {
+  width: 26px;
+  height: 26px;
+}
 .titlebar__toolbar-slot {
   display: inline-flex;
   align-items: center;
-  flex-shrink: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   margin-left: 6px;
+}
+.toolbar--titlebar-merged .menubar {
+  flex-shrink: 0;
+}
+.toolbar--titlebar-merged .titlebar__toolbar-slot {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  margin-left: 4px;
+  margin-right: 4px;
+}
+.toolbar--titlebar-merged .titlebar__toolbar-slot .toolbar__dock-wrap--with-divider {
+  padding-left: 6px;
+}
+/* In merged Windows titlebar mode, menubar + tabs + view switch + buttons +
+   caption controls share one row, so collapse the segmented switch earlier. */
+@media (max-width: 1280px) {
+  .toolbar--titlebar-merged :deep(.seg) {
+    display: none;
+  }
+  .toolbar--titlebar-merged :deep(.seg-compact) {
+    display: inline-flex;
+  }
 }
 .toolbar__dock-wrap {
   display: inline-flex;

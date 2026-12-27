@@ -569,8 +569,8 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  min-height: 38px;
-  padding: 4px var(--sp-2);
+  min-height: 34px;
+  padding: 3px var(--sp-2);
   background: var(--bg);
   border-bottom: var(--bd-hair);
   user-select: none;
@@ -580,20 +580,25 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--text-2);
   cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .fbar__btn:hover {
   background: var(--fill-1);
   color: var(--text);
 }
-.fbar__btn:active,
+.fbar__btn:active {
+  background: var(--fill-2);
+  color: var(--text);
+  transform: scale(0.94);
+}
 .fbar__btn--on {
   background: var(--fill-2);
   color: var(--text);

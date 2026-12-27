@@ -3199,6 +3199,7 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
       v-if="winTitleBar"
       v-show="settings.viewMode !== 'reading'"
       variant="titlebar"
+      :tabs-mounted="!basesOpen && !inboxViewOpen && !typeLensOpen && !viewPaneVisible"
       @open-palette="paletteOpen = true"
       @open-settings="openSettingsAt()"
       @open-help="helpOpen = true"

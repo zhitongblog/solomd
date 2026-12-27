@@ -49,9 +49,9 @@
   --dur: 180ms;
   --dur-slow: 220ms;
 
-  /* Header / chrome geometry */
-  --header-h: 52px;
-  --win-titlebar-h: 44px;
+  /* Header / chrome geometry (sync --header-h with src-tauri/src/mac_chrome.rs HEADER_HEIGHT) */
+  --header-h: 46px;
+  --win-titlebar-h: 40px;
   --sidebar-w: 260px;
   --measure: 680px;
 
@@ -75,11 +75,14 @@
   --search-match-current-fg: #ffffff;
   --active-line-bg: color-mix(in srgb, var(--accent) 7%, transparent);
 
-  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.06);
-  --sh-2: 0 4px 12px rgba(0, 0, 0, 0.08);
-  --sh-pop: 0 12px 32px rgba(0, 0, 0, 0.14), 0 1px 3px rgba(0, 0, 0, 0.08);
-  --sh-modal: 0 24px 64px rgba(0, 0, 0, 0.2), 0 2px 8px rgba(0, 0, 0, 0.08);
-  --sh-thumb: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 0 0 0.5px rgba(0, 0, 0, 0.03);
+  --sh-2: 0 6px 16px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --sh-card: 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --sh-tab: 0 1px 3px rgba(0, 0, 0, 0.07), 0 0 0 0.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --sh-well: inset 0 1px 2px rgba(0, 0, 0, 0.055);
+  --sh-pop: 0 14px 36px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  --sh-modal: 0 28px 72px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  --sh-thumb: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 
   /* Dialog backdrop (spec §6): .28 on light themes, .5 on dark ones (below). */
   --scrim: rgba(0, 0, 0, 0.28);
@@ -144,15 +147,9 @@
   --accent-strong-fg: #1a1a1a;
   --accent-soft: rgba(240, 150, 90, 0.18);
   --select-inactive: rgba(255, 255, 255, 0.1);
-
-  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --sh-2: 0 4px 12px rgba(0, 0, 0, 0.3);
-  --sh-pop: 0 12px 32px rgba(0, 0, 0, 0.36), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-  --sh-modal: 0 24px 64px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.08);
-  --sh-thumb: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-/* Every dark built-in theme dims the window behind a dialog harder. */
+/* Every dark built-in theme shares crisp elevated shadows & specular highlights. */
 :root:is(
   [data-theme="dark"],
   [data-theme="nord"],
@@ -160,13 +157,21 @@
   [data-theme="monokai"],
   [data-theme="dracula"]
 ) {
-  --scrim: rgba(0, 0, 0, 0.5);
+  --scrim: rgba(0, 0, 0, 0.52);
   --mark-bg: rgba(255, 212, 59, 0.42);
   --search-match-bg: rgba(255, 204, 0, 0.38);
   --search-match-border: rgba(255, 204, 0, 0.58);
   --search-match-current-bg: #ff922b;
   --search-match-current-fg: #1a1a1a;
   --active-line-bg: color-mix(in srgb, var(--accent) 11%, transparent);
+  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --sh-2: 0 6px 18px rgba(0, 0, 0, 0.38);
+  --sh-card: 0 1px 3px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --sh-tab: 0 1px 4px rgba(0, 0, 0, 0.42), 0 0 0 0.5px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --sh-well: inset 0 1px 2px rgba(0, 0, 0, 0.34);
+  --sh-pop: 0 16px 40px rgba(0, 0, 0, 0.48), 0 0 0 0.5px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --sh-modal: 0 30px 76px rgba(0, 0, 0, 0.62), 0 0 0 0.5px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --sh-thumb: 0 1px 3px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
 @media (prefers-reduced-motion: reduce) {

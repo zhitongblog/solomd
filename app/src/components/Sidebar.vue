@@ -24,6 +24,7 @@ import { useWorkspaceStore } from '../stores/workspace';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
 import { useTabsStore } from '../stores/tabs';
 import { useGitHistoryStore } from '../stores/gitHistory';
+import { useGithubSyncStore } from '../stores/githubSync';
 import { useFiles } from '../composables/useFiles';
 import { useInbox } from '../composables/useInbox';
 import { useInboxView } from '../composables/useInboxView';
@@ -61,6 +62,7 @@ const inbox = useInbox();
 const inboxView = useInboxView();
 const daily = useDailyNotes();
 const gitHistory = useGitHistoryStore();
+const githubSync = useGithubSyncStore();
 const gitQuick = useGitQuickActions();
 const { t } = useI18n();
 
@@ -235,7 +237,19 @@ const recentList = computed(() =>
     return { path, name, folder };
   }),
 );
-const showRecentCard = computed(() => recentList.value.length > 0);
+const showRecentCard = computed(() => settings.showSidebarRecent && recentList.value.length > 0);
+const hasSyncFooter = computed(() => hasFolder.value && Boolean(githubSync.status?.linked));
+const showSidebarFooter = computed(
+  () =>
+    !phone.value &&
+    (hasSyncFooter.value || gitQuick.isGitRepo.value || settings.showSidebarFooterSettings),
+);
+watch(
+  () => settings.showSidebarRecent,
+  (visible) => {
+    if (!visible) recentOpen.value = false;
+  },
+);
 const showPhoneCards = computed(
   () =>
     showRecentCard.value ||
@@ -464,6 +478,16 @@ onBeforeUnmount(() => {
       data-tauri-drag-region=""
     >
       <button
+        v-if="!settings.showSidebarFooterSettings"
+        class="sb__icon-btn"
+        type="button"
+        :title="t('sidebar.settings')"
+        :aria-label="t('sidebar.settings')"
+        @click="emit('open-settings')"
+      >
+        <Icon name="settings" :size="15" />
+      </button>
+      <button
         class="sb__icon-btn"
         type="button"
         :title="t('sidebar.collapse')"
@@ -502,8 +526,18 @@ onBeforeUnmount(() => {
           @keydown="onInlineSearchKey"
           @focus="inlineSearchOpen = true"
         />
-        <kbd v-if="switcherChord && !inlineQuery" class="sb__chord">{{ switcherChord }}</kbd>
+        <kbd v-if="switcherChord && !inlineQuery && (props.macInset || settings.fileTreeWidth >= 220)" class="sb__chord">{{ switcherChord }}</kbd>
       </div>
+      <button
+        v-if="!phone && !props.macInset && !settings.showSidebarFooterSettings"
+        class="sb__icon-btn sb__collapse-inline"
+        type="button"
+        :title="t('sidebar.settings')"
+        :aria-label="t('sidebar.settings')"
+        @click="emit('open-settings')"
+      >
+        <Icon name="settings" :size="15" />
+      </button>
       <button
         v-if="!phone && !props.macInset"
         class="sb__icon-btn sb__collapse-inline"
@@ -596,6 +630,7 @@ onBeforeUnmount(() => {
           <span v-if="inbox.inboxCount.value > 0" class="sb__count">{{ inbox.inboxCount.value }}</span>
         </div>
         <button
+          v-if="settings.showSidebarRecent"
           class="sb__row"
           :class="{ 'sb__row--open': recentOpen }"
           type="button"
@@ -782,7 +817,7 @@ onBeforeUnmount(() => {
       <Icon name="pencil" :size="24" />
     </button>
 
-    <footer v-if="!phone" class="sb__foot">
+    <footer v-if="showSidebarFooter" class="sb__foot">
       <div class="sb__foot-sync">
         <!-- Sync belongs to the open folder: nothing to report without one. -->
         <SyncStatusPill v-if="hasFolder" variant="footer" />
@@ -824,6 +859,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <button
+        v-if="settings.showSidebarFooterSettings"
         class="sb__icon-btn"
         type="button"
         :title="t('sidebar.settings')"
@@ -892,6 +928,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 2px;
   padding: 0 var(--sp-2) 0 80px;
 }
 .sb__pad {
@@ -903,11 +940,11 @@ onBeforeUnmount(() => {
   flex: none;
   padding: 0 var(--sp-2) var(--sp-2);
 }
-/* #973 — On Windows/Linux, keep search and collapse toggle on one compact row. */
+/* #973 / #975 — On Windows/Linux, keep search, settings, and collapse on one compact row. */
 .sb__search-wrap--win {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding-top: var(--sp-2);
 }
 .sb__search-wrap--win .sb__search-field {
@@ -948,8 +985,10 @@ onBeforeUnmount(() => {
   border: 1px solid transparent;
   border-radius: var(--r-md);
   background: var(--fill-1);
+  box-shadow: var(--sh-well);
   color: var(--text-3);
   font-size: 13px;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .sb__search-field:hover {
   background: var(--fill-2);
@@ -1100,6 +1139,7 @@ onBeforeUnmount(() => {
   font-size: var(--ui-font-size, 13px);
   text-align: left;
   cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .sb__row:hover,
 .sb__row--open {
@@ -1107,8 +1147,20 @@ onBeforeUnmount(() => {
 }
 .sb__row--active,
 .sb__row--active:hover {
+  position: relative;
   background: var(--accent-soft);
   color: var(--accent-text);
+  font-weight: 540;
+}
+.sb__row--active::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: var(--r-full);
+  background: var(--accent);
 }
 .sb__row--active .sb__row-icon {
   color: var(--accent-text);
@@ -1274,16 +1326,19 @@ onBeforeUnmount(() => {
   border-radius: var(--r-md);
   background: var(--accent-strong);
   color: var(--accent-strong-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 2px 6px color-mix(in srgb, var(--accent) 28%, transparent);
   font: inherit;
   font-size: 13px;
   font-weight: 550;
   cursor: default;
+  transition: filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .sb__primary:hover {
   filter: brightness(1.05);
 }
 .sb__primary:active {
   filter: brightness(0.95);
+  transform: scale(0.98);
 }
 .sb__unsaved {
   padding: 0 16px 16px;
@@ -1317,15 +1372,16 @@ onBeforeUnmount(() => {
   border-top: 0;
 }
 
-/* ── footer (fixed) ── */
+/* ── footer (fixed, shown only when sync / git / explicit footer settings are active) ── */
 .sb__foot {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
-  height: 44px;
-  padding: 0 var(--sp-2) 0 var(--sp-2);
+  height: 38px;
+  padding: 0 var(--sp-2);
+  border-top: var(--bd-hair);
 }
 .sb__foot-sync {
   min-width: 0;
@@ -1344,6 +1400,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--text-2);
   cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .sb__icon-btn:hover {
   background: var(--fill-1);

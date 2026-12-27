@@ -5,6 +5,9 @@ import PaneContent from './PaneContent.vue';
 import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useSettingsStore } from '../stores/settings';
+import { useViewport } from '../composables/useViewport';
+import { winTitleBar } from '../lib/chrome';
+import { shouldTeleportTabsToTitlebar } from '../lib/layout-chrome';
 import type { SplitDirection } from '../types';
 
 const props = defineProps<{
@@ -21,13 +24,28 @@ const emit = defineEmits<{
 const tabs = useTabsStore();
 const tiles = useTilesStore();
 const settings = useSettingsStore();
+const { isNarrow } = useViewport();
 
 const activeTab = computed(() => tabs.tabs.find((t) => t.id === props.activeTabId));
 
 // 5.0 (spec §3) — with one pane its tabs live in the window header (unless the
 // user opted into a dedicated tab bar row via #519); with a split each pane
 // keeps its own strip so it's clear which tabs are whose.
+// #975 — when the user merges the Windows menu bar and tab bar, teleport the
+// single-pane tab strip directly into `#titlebar-tabs` instead of `#header-tabs`.
 const tabsInHeader = computed(() => tiles.root.type === 'leaf' && !settings.separateTabBarRow);
+const tabsInTitlebar = computed(() =>
+  shouldTeleportTabsToTitlebar({
+    winTitleBar,
+    mergeMenuAndTabBar: settings.mergeMenuAndTabBar,
+    separateTabBarRow: settings.separateTabBarRow,
+    isNarrow: isNarrow.value,
+    isSinglePane: tiles.root.type === 'leaf',
+  }),
+);
+const tabTeleportTarget = computed(() =>
+  tabsInTitlebar.value ? '#titlebar-tabs' : '#header-tabs',
+);
 const paneContentRef = ref<InstanceType<typeof PaneContent> | null>(null);
 
 // ---- Drop-zone overlay for drag-to-split ----
@@ -59,7 +77,7 @@ function onSelection(text: string) {
     @focusin="onFocusIn"
     @click="tiles.setFocusedPane(paneId)"
   >
-    <Teleport to="#header-tabs" :disabled="!tabsInHeader" defer>
+    <Teleport :to="tabTeleportTarget" :disabled="!tabsInHeader" defer>
       <PaneTabBar
         :pane-id="paneId"
         :active-tab-id="activeTabId"

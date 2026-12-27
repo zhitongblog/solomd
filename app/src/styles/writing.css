@@ -65,9 +65,10 @@ input.task-list-item-checkbox:checked {
 .cm-live-table tbody tr:nth-child(even) {
   background: color-mix(in srgb, var(--bg-elev) 55%, transparent);
 }
-/* #384 — subtle paper elevation in Reading mode */
+/* #384 — subtle paper elevation in Reading mode across light & all 5 dark themes */
 [data-reading-view] .preview-content--reading {
   background: var(--bg);
-  border-radius: 12px;
-  box-shadow: 0 2px 24px rgba(0, 0, 0, 0.045);
+  border: var(--bd-hair);
+  border-radius: var(--r-xl);
+  box-shadow: var(--sh-2);
 }

@@ -369,6 +369,15 @@ interface Settings {
   /** #622: on Windows custom-titlebar, place the toolbar right after the menubar
    *  so the tab bar row has 100% width for open tabs. */
   toolbarInTitlebar: boolean;
+  /** #975: on Windows custom-titlebar, merge the open tab strip directly into
+   *  the titlebar alongside the menubar & controls, reclaiming a full chrome row. */
+  mergeMenuAndTabBar: boolean;
+  /** #975: show the "最近 / Recent" entry in the left sidebar (default on). */
+  showSidebarRecent: boolean;
+  /** #975: keep a dedicated Settings gear button row at the bottom of the left
+   *  sidebar (default off — Settings is placed compactly in the sidebar top bar
+   *  so an otherwise empty 44px footer doesn't waste vertical space). */
+  showSidebarFooterSettings: boolean;
   /** #622 / #665: ordered list of visible toolbar action IDs (built-in or `cmd:<id>`). */
   toolbarItems: string[];
   /** #665: optional user-selected custom icon name per toolbar item ID. */
@@ -1105,6 +1114,9 @@ function defaults(): Settings {
     hideMenuBar: false,
     toolbarShowLabels: false,
     toolbarInTitlebar: true,
+    mergeMenuAndTabBar: false,
+    showSidebarRecent: true,
+    showSidebarFooterSettings: false,
     toolbarItems: ['viewMode', 'search', 'export', 'rightSidebar', 'more'],
     toolbarItemIcons: {} as Record<string, string>,
     showSnippetsPanel: false,
@@ -1430,6 +1442,9 @@ function load(): Settings {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Settings>;
       const merged: Settings = { ...defaults(), ...parsed };
+      if (merged.mergeMenuAndTabBar && merged.separateTabBarRow) {
+        merged.mergeMenuAndTabBar = false;
+      }
       // pdfDefaults is a nested object: do a clamping merge so a missing
       // sub-key (older settings blob) doesn't yield `undefined` and a
       // tampered numeric stays in range.
@@ -2168,6 +2183,21 @@ export const useSettingsStore = defineStore('settings', {
       this.toolbarInTitlebar = !this.toolbarInTitlebar;
       this.persist();
     },
+    toggleMergeMenuAndTabBar() {
+      this.mergeMenuAndTabBar = !this.mergeMenuAndTabBar;
+      if (this.mergeMenuAndTabBar) {
+        this.separateTabBarRow = false;
+      }
+      this.persist();
+    },
+    toggleShowSidebarRecent() {
+      this.showSidebarRecent = !this.showSidebarRecent;
+      this.persist();
+    },
+    toggleShowSidebarFooterSettings() {
+      this.showSidebarFooterSettings = !this.showSidebarFooterSettings;
+      this.persist();
+    },
     toggleToolbarItem(id: string) {
       const cur = Array.isArray(this.toolbarItems) ? [...this.toolbarItems] : [];
       const idx = cur.indexOf(id);
@@ -2596,6 +2626,9 @@ export const useSettingsStore = defineStore('settings', {
     },
     toggleSeparateTabBarRow() {
       this.separateTabBarRow = !this.separateTabBarRow;
+      if (this.separateTabBarRow) {
+        this.mergeMenuAndTabBar = false;
+      }
       this.persist();
     },
     setAiBaseUrl(u: string) {

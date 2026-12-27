@@ -61,7 +61,9 @@
   .math-edit-popover,
   .cm-slash-popup
 ) {
-  background: var(--bg-pop);
+  background: color-mix(in srgb, var(--bg-pop) 95%, transparent);
+  backdrop-filter: blur(12px) saturate(1.12);
+  -webkit-backdrop-filter: blur(12px) saturate(1.12);
   color: var(--text);
   border: var(--bd-hair);
   border-radius: var(--r-lg);
@@ -76,6 +78,37 @@
   animation: sm-menu-in var(--dur-fast) var(--ease-out);
 }
 /* Popovers that hold content rather than rows get room to breathe. */
+:root:not(#_) .cm-slash-popup {
+  background: var(--bg-pop);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root:not(#_) :is(
+    .dropdown__menu,
+    .ds-dropdown__menu,
+    .ds-popover__panel,
+    .ctx-menu,
+    .tab-menu,
+    .sidebar-ctx,
+    .ftree__ctx,
+    .ftree__menu,
+    .sb__menu,
+    .stats-pop,
+    .editor-ctx,
+    .vpanel__ctx,
+    .spellcheck-menu,
+    .pomo-pill__menu,
+    .pomo-popover,
+    .bases__col-menu,
+    .writing-goals__popover,
+    .math-edit-popover
+  ) {
+    background: var(--bg-pop);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
 :root:not(#_) :is(.ds-popover__panel, .writing-goals__popover) {
   padding: var(--sp-3);
   user-select: text;
@@ -155,7 +188,7 @@
   text-align: left;
   cursor: default;
   opacity: 1;
-  transition: none;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 /* Single-line rows: label left, everything else pushed right. */
 :root:not(#_) :is(

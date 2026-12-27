@@ -2704,13 +2704,29 @@ function onSelectPdfFont(v: string) {
         </section>
 
         <section v-if="!isMobile()" data-cat="basics" data-basics="layout">
-          <label>
+          <label v-if="winTitleBar">
+            <input type="checkbox" :checked="settings.mergeMenuAndTabBar" @change="settings.toggleMergeMenuAndTabBar()" />
+            {{ settings.language === 'zh' ? '菜单栏与标签栏合并（将打开的标签页合并到顶栏同一行，释放垂直编辑空间）' : 'Merge Menu Bar & Tab Bar (place open tabs in the top titlebar row to save vertical space)' }}
+          </label>
+          <label :style="winTitleBar ? 'margin-top: 6px;' : undefined">
             <input type="checkbox" :checked="settings.separateTabBarRow" @change="settings.toggleSeparateTabBarRow()" />
             {{ settings.language === 'zh' ? '独立标签栏行（将标签页置于顶栏下方独立一行）' : 'Separate Tab Bar Row (show tabs in a dedicated row below header)' }}
           </label>
           <label style="margin-top: 6px;">
             <input type="checkbox" :checked="settings.hideMenuBar" @change="settings.toggleHideMenuBar()" />
             {{ settings.language === 'zh' ? '隐藏顶部窗口菜单栏（Windows 标题栏中的 文件/编辑/段落 等菜单）' : 'Hide top in-window menu bar (File / Edit / Paragraph on Windows)' }}
+          </label>
+        </section>
+
+        <!-- #975 — Sidebar density & visibility toggles -->
+        <section data-cat="basics" data-basics="layout">
+          <label>
+            <input type="checkbox" :checked="settings.showSidebarRecent" @change="settings.toggleShowSidebarRecent()" />
+            {{ settings.language === 'zh' ? '侧边栏显示「最近」文档入口' : 'Show "Recent" entry in left sidebar' }}
+          </label>
+          <label v-if="!isMobile()" style="margin-top: 6px;">
+            <input type="checkbox" :checked="settings.showSidebarFooterSettings" @change="settings.toggleShowSidebarFooterSettings()" />
+            {{ settings.language === 'zh' ? '在侧边栏底部保留独立设置栏（关闭时设置入口收进侧边栏顶部，释放底部高度）' : 'Keep dedicated Settings button row at sidebar bottom (when off, Settings sits in sidebar header)' }}
           </label>
         </section>
 
@@ -2725,8 +2741,13 @@ function onSelectPdfFont(v: string) {
             <input type="checkbox" :checked="settings.toolbarShowLabels" @change="settings.toggleToolbarShowLabels()" />
             {{ settings.language === 'zh' ? '顶部工具栏按钮显示文字标签（搜索 / 导出 / 侧栏 / 更多）' : 'Show text labels on top toolbar buttons (Search / Export / Sidebar / More)' }}
           </label>
-          <label v-if="winTitleBar">
-            <input type="checkbox" :checked="settings.toolbarInTitlebar" @change="settings.toggleToolbarInTitlebar()" />
+          <label v-if="winTitleBar" :style="settings.mergeMenuAndTabBar ? 'opacity: 0.65;' : undefined">
+            <input
+              type="checkbox"
+              :checked="settings.toolbarInTitlebar || settings.mergeMenuAndTabBar"
+              :disabled="settings.mergeMenuAndTabBar"
+              @change="settings.toggleToolbarInTitlebar()"
+            />
             {{ t('toolbarCustom.dockInTitlebar') }}
           </label>
           <div style="margin-top: 6px;">
@@ -4361,6 +4382,7 @@ function onSelectPdfFont(v: string) {
   overflow-y: auto;
 }
 .settings__nav-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -4376,6 +4398,7 @@ function onSelectPdfFont(v: string) {
   border-radius: 7px;
   cursor: default;
   text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .settings__nav-item:hover {
   background: var(--fill-1);
@@ -4384,7 +4407,17 @@ function onSelectPdfFont(v: string) {
 .settings__nav-item--active:hover {
   background: var(--accent-soft);
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: 560;
+}
+.settings__nav-item--active::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 3px;
+  border-radius: var(--r-full);
+  background: var(--accent);
 }
 .settings__nav-icon {
   flex: none;
@@ -4608,36 +4641,36 @@ function onSelectPdfFont(v: string) {
 .settings__sync-subnav {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px;
-  margin-bottom: 8px;
-  border-radius: 8px;
-  background: var(--bg-muted, rgba(128, 128, 128, 0.08));
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 10px;
+  border-radius: var(--r-md);
+  background: var(--fill-1);
+  border: var(--bd-hair);
 }
 .settings__sync-subnav-tab {
   flex: 1 1 auto;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid transparent;
   background: transparent;
-  color: var(--text-muted, var(--text-2));
+  color: var(--text-2);
   font-size: 12px;
   font-weight: 500;
-  cursor: pointer;
-  transition: all 0.15s ease;
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
   text-align: center;
   white-space: nowrap;
 }
 .settings__sync-subnav-tab:hover {
   color: var(--text);
-  background: rgba(128, 128, 128, 0.08);
+  background: var(--fill-1);
 }
 .settings__sync-subnav-tab--active {
-  background: var(--bg-elevated, var(--bg, #fff));
-  color: var(--accent, #2563eb);
-  border-color: var(--border, rgba(37, 99, 235, 0.28));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  background: var(--bg);
+  color: var(--accent-text, var(--accent));
+  border-color: var(--hairline);
+  box-shadow: var(--sh-thumb);
   font-weight: 600;
 }
 
@@ -4686,30 +4719,29 @@ function onSelectPdfFont(v: string) {
   display: none !important;
 }
 
-/* ── search ──────────────────────────────────────────────────────────── */
+/* ── search (#975 symmetric top/bottom padding) ────────────────────────── */
 .settings__search {
   display: flex;
   align-items: center;
   gap: 10px;
-  /* 4px on top: the modal body scrolls (overflow-y: auto) with no padding,
-     which clipped the top edge of the input's focus ring. The header gives
-     the same 4px back (see .ds-modal.settings-modal .ds-modal__head). */
-  padding: 4px 24px 12px;
+  padding: 10px 24px 10px;
   border-bottom: var(--bd-hair);
 }
 .settings__search-input {
   flex: 0 1 340px;
   min-width: 0;
-  height: 28px;
+  height: 30px;
   box-sizing: border-box;
   padding: 0 10px;
   font: inherit;
   font-size: 13px;
   color: var(--text);
   background: var(--fill-1);
+  box-shadow: var(--sh-well);
   border: 0;
   border-radius: var(--r-md);
   outline: none;
+  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .settings__search-input::placeholder {
   color: var(--text-3);
@@ -4850,18 +4882,21 @@ function onSelectPdfFont(v: string) {
 .settings__body > * {
   flex-shrink: 0;
 }
-/* Every visible block is a card row. */
+/* Every visible block is a tactile card row with hairline edges. */
 .settings__body > [data-cat] {
   box-sizing: border-box;
   background: var(--bg-elev);
-  padding: 10px 14px;
+  padding: 11px 15px;
   border-top: var(--bd-hair);
+  border-left: var(--bd-hair);
+  border-right: var(--bd-hair);
 }
 .settings__body > [data-cat][data-gs] {
-  border-top: 0;
+  border-top: var(--bd-hair);
   border-top-left-radius: var(--r-lg);
   border-top-right-radius: var(--r-lg);
   margin-top: 16px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 12%, transparent);
 }
 .settings__body > [data-cat][data-gfirst] {
   margin-top: 0;
@@ -4870,8 +4905,10 @@ function onSelectPdfFont(v: string) {
   margin-top: 8px;
 }
 .settings__body > [data-cat][data-ge] {
+  border-bottom: var(--bd-hair);
   border-bottom-left-radius: var(--r-lg);
   border-bottom-right-radius: var(--r-lg);
+  box-shadow: var(--sh-1);
 }
 /* Whole sub-panels (AI, GitHub sync, proxy, …) get room inside their card. */
 .settings__body > div[data-cat] {
@@ -5273,9 +5310,8 @@ input[type='range']:disabled {
   max-height: calc(100% - 32px);
 }
 .ds-modal.settings-modal .ds-modal__head {
-  /* 10px total gap to the search row; 4px of it lives in .settings__search
-     so the focus ring is not clipped by the scrolling body. */
-  padding-bottom: 6px;
+  padding-bottom: 10px;
+  border-bottom: var(--bd-hair);
 }
 :root.narrow-viewport .ds-modal.settings-modal .ds-modal__head {
   padding-top: max(16px, calc(env(safe-area-inset-top, 0px) + 10px));

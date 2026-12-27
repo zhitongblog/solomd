@@ -159,10 +159,11 @@ const categories = computed(() => [
     <div class="tcm">
       <p class="tcm__hint">{{ t('toolbarCustom.hint') }}</p>
 
-      <label v-if="winTitleBar" class="tcm__dock">
+      <label v-if="winTitleBar" class="tcm__dock" :style="settings.mergeMenuAndTabBar ? 'opacity: 0.65;' : undefined">
         <input
           type="checkbox"
-          :checked="settings.toolbarInTitlebar"
+          :checked="settings.toolbarInTitlebar || settings.mergeMenuAndTabBar"
+          :disabled="settings.mergeMenuAndTabBar"
           @change="settings.toggleToolbarInTitlebar()"
         />
         <span>{{ t('toolbarCustom.dockInTitlebar') }}</span>
