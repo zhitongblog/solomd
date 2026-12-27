@@ -9,20 +9,20 @@ const year = new Date().getFullYear();
 const langPrefix = lang === 'zh' ? '/zh' : '';
 const docsHref = docsHomeHref(lang);
 const FL = {
-  en: { compare: 'Compare', docs: 'Docs', blog: 'Blog', thanks: 'Thanks', security: 'Security' },
-  zh: { compare: '对比', docs: '文档', blog: '博客', thanks: '鸣谢', security: '安全' },
-  ja: { compare: '比較', docs: 'ドキュメント', blog: 'ブログ', thanks: '謝辞', security: 'セキュリティ' },
-  ko: { compare: '비교', docs: '문서', blog: '블로그', thanks: '감사', security: '보안' },
-  de: { compare: 'Vergleich', docs: 'Docs', blog: 'Blog', thanks: 'Danksagungen', security: 'Sicherheit' },
-  fr: { compare: 'Comparer', docs: 'Docs', blog: 'Blog', thanks: 'Remerciements', security: 'Sécurité' },
-  es: { compare: 'Comparar', docs: 'Docs', blog: 'Blog', thanks: 'Agradecimientos', security: 'Seguridad' },
-  pt: { compare: 'Comparar', docs: 'Docs', blog: 'Blog', thanks: 'Agradecimentos', security: 'Segurança' },
-  it: { compare: 'Confronto', docs: 'Docs', blog: 'Blog', thanks: 'Ringraziamenti', security: 'Sicurezza' },
-  pl: { compare: 'Porównanie', docs: 'Dokumenty', blog: 'Blog', thanks: 'Podziękowania', security: 'Bezpieczeństwo' },
-  nl: { compare: 'Vergelijken', docs: 'Docs', blog: 'Blog', thanks: 'Dankbetuigingen', security: 'Beveiliging' },
-  tr: { compare: 'Karşılaştır', docs: 'Dokümanlar', blog: 'Blog', thanks: 'Teşekkürler', security: 'Güvenlik' },
-  sv: { compare: 'Jämför', docs: 'Docs', blog: 'Blog', thanks: 'Tack', security: 'Säkerhet' },
-  uk: { compare: 'Порівняння', docs: 'Документи', blog: 'Блог', thanks: 'Подяки', security: 'Безпека' },
+  en: { plugins: 'Plugins & Skills', compare: 'Compare', docs: 'Docs', blog: 'Blog', thanks: 'Thanks', security: 'Security' },
+  zh: { plugins: '插件与 Skill 共创', compare: '对比', docs: '文档', blog: '博客', thanks: '鸣谢', security: '安全' },
+  ja: { plugins: 'Plugins & Skills', compare: '比較', docs: 'ドキュメント', blog: 'ブログ', thanks: '謝辞', security: 'セキュリティ' },
+  ko: { plugins: 'Plugins & Skills', compare: '비교', docs: '문서', blog: '블로그', thanks: '감사', security: '보안' },
+  de: { plugins: 'Plugins & Skills', compare: 'Vergleich', docs: 'Docs', blog: 'Blog', thanks: 'Danksagungen', security: 'Sicherheit' },
+  fr: { plugins: 'Plugins & Skills', compare: 'Comparer', docs: 'Docs', blog: 'Blog', thanks: 'Remerciements', security: 'Sécurité' },
+  es: { plugins: 'Plugins y Skills', compare: 'Comparar', docs: 'Docs', blog: 'Blog', thanks: 'Agradecimientos', security: 'Seguridad' },
+  pt: { plugins: 'Plugins & Skills', compare: 'Comparar', docs: 'Docs', blog: 'Blog', thanks: 'Agradecimentos', security: 'Segurança' },
+  it: { plugins: 'Plugin e Skill', compare: 'Confronto', docs: 'Docs', blog: 'Blog', thanks: 'Ringraziamenti', security: 'Sicurezza' },
+  pl: { plugins: 'Wtyczki i Skills', compare: 'Porównanie', docs: 'Dokumenty', blog: 'Blog', thanks: 'Podziękowania', security: 'Bezpieczeństwo' },
+  nl: { plugins: 'Plugins & Skills', compare: 'Vergelijken', docs: 'Docs', blog: 'Blog', thanks: 'Dankbetuigingen', security: 'Beveiliging' },
+  tr: { plugins: 'Eklenti & Skill', compare: 'Karşılaştır', docs: 'Dokümanlar', blog: 'Blog', thanks: 'Teşekkürler', security: 'Güvenlik' },
+  sv: { plugins: 'Plugins & Skills', compare: 'Jämför', docs: 'Docs', blog: 'Blog', thanks: 'Tack', security: 'Säkerhet' },
+  uk: { plugins: 'Плагіни й Skills', compare: 'Порівняння', docs: 'Документи', blog: 'Блог', thanks: 'Подяки', security: 'Безпека' },
 }[lang];
 ---
 
@@ -33,6 +33,7 @@ const FL = {
       <span class="footer__name">SoloMD</span>
     </div>
     <div class="footer__links">
+      <a href={langPrefix + '/plugins/'}>{FL.plugins}</a>
       <a href={langPrefix + '/compare/'}>{FL.compare}</a>
       <a href={docsHref}>{FL.docs}</a>
       <a href={langPrefix + '/blog/'}>{FL.blog}</a>

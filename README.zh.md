@@ -26,6 +26,7 @@
   <a href="https://github.com/zhitongblog/solomd/releases"><img src="https://img.shields.io/github/downloads/zhitongblog/solomd/total?style=flat-square&label=下载量" alt="下载量" /></a>
   <a href="https://github.com/zhitongblog/solomd/stargazers"><img src="https://img.shields.io/github/stars/zhitongblog/solomd?style=flat-square&logo=github&color=yellow" alt="GitHub Stars" /></a>
   <a href="https://solomd.app/zh"><img src="https://img.shields.io/badge/官网-solomd.app-ff9f40?style=flat-square" alt="官网" /></a>
+  <a href="https://solomd.app/zh/plugins/#wanted"><img src="https://img.shields.io/badge/插件与Skill市场-28%2B_%C2%B7_招募共创者-10b981?style=flat-square" alt="插件与 Skill 市场 — 招募共创者" /></a>
 </p>
 
 <p>
@@ -37,8 +38,9 @@
 </p>
 
 <p>
-  <a href="https://github.com/zhitongblog/solomd/releases/latest"><strong>⬇ 下载 v5.6.5</strong></a> ·
+  <a href="https://github.com/zhitongblog/solomd/releases/latest"><strong>⬇ 下载最新版</strong></a> ·
   <a href="https://atomgit.com/zhitongblog/solomd/releases/latest"><strong>国内高速下载 (AtomGit)</strong></a> ·
+  <a href="https://solomd.app/zh/plugins/#wanted"><strong>🔌 插件与 Skill 市场（28+ · 招募共创者）</strong></a> ·
   <a href="https://solomd.app/zh/docs/"><strong>帮助中心文档</strong></a> ·
   <a href="https://solomd.app/zh/whats-new/"><strong>更新日志</strong></a> ·
   <a href="https://solomd.app/zh/compare/"><strong>对比 Obsidian &amp; Typora</strong></a>
@@ -194,6 +196,17 @@ solomd mcp-config
 ```bash
 solomd agent "把这周的 daily 笔记整理成周报并提交"
 ```
+
+---
+
+## 🔌 插件市场与 Agent Skill — 招募共创者
+
+> **🚀 诚邀社区共创者！** SoloMD 独立插件与 Skill 生态仓库（[**`zhitongblog/solomd-plugins`**](https://github.com/zhitongblog/solomd-plugins) · [**官网插件市场与认领悬赏榜**](https://solomd.app/zh/plugins/#wanted)）已内置 **28 个官方发布插件**（覆盖微信公众号 OpenAPI / 免白名单长文 / 小绿书、小红书、知乎、掘金、CSDN、腾讯云、博客园、微博动态/头条、今日头条、番茄小说，以及 X / X Articles、Instagram、Threads、LinkedIn、Reddit、Hacker News、Substack、Medium、Ghost、Dev.to、Hashnode、Bluesky、Mastodon、WordPress）和 **11 个单文件 Agent Skill**，支持 SHA-256 校验、操作系统钥匙串密钥隔离与 `https://plugins.solomd.app/` 全端热更新分发。
+
+- **⚡ AI 3 分钟开发插件**：在 [`solomd-plugins`](https://github.com/zhitongblog/solomd-plugins) 运行 `npm run create` 30 秒生成骨架，配合 [**AI 提示词包 (`AI_PLUGIN_PROMPT.md`)**](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md) 丢给 Cursor / Claude Code 即可生成合规插件；在 SoloMD 客户端「设置 → 插件与发布 → 挂载本地开发目录」实时热调试，无需重新编译 Rust。
+- **✨ 零代码也能共建**：写一个 **10 行 `.yml` 文件** 即可投稿写作润色、学术校对或周报复盘 Agent Skill（[直接投稿 Skill](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)）。
+- **🎯 急缺认领悬赏榜**：语雀、飞书文档、Notion、B 站专栏、简书、思否、开源中国、少数派、Telegraph、Confluence 等 20+ 高需求平台与 Skill 开放认领 👉 [**查看 `WANTED.md`**](https://github.com/zhitongblog/solomd-plugins/blob/main/WANTED.md)。
+- **🏅 创作者永久权益**：成功合入的插件与 Skill 均在 **SoloMD 客户端内插件卡片 + 官网市场** 永久展示可点击的作者署名与主页回链（`by @你的ID ↗`），列入 [solomd.app/zh/thanks](https://solomd.app/zh/thanks) 鸣谢墙与新版本 Release Notes 致谢。
 
 ---
 

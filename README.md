@@ -27,6 +27,7 @@
   <a href="https://github.com/zhitongblog/solomd/stargazers"><img src="https://img.shields.io/github/stars/zhitongblog/solomd?style=flat-square&logo=github&color=yellow" alt="GitHub stars" /></a>
   <a href="https://github.com/zhitongblog"><img src="https://img.shields.io/github/followers/zhitongblog?style=flat-square&logo=github&label=Follow%20%40zhitongblog&color=181717" alt="Follow @zhitongblog" /></a>
   <a href="https://solomd.app"><img src="https://img.shields.io/badge/Website-solomd.app-ff9f40?style=flat-square" alt="Website" /></a>
+  <a href="https://solomd.app/plugins/#wanted"><img src="https://img.shields.io/badge/Plugins_%26_Skills-28%2B_%C2%B7_Creators_Wanted-10b981?style=flat-square" alt="Plugins & Skills Marketplace — Creators Wanted" /></a>
 </p>
 
 <p>
@@ -38,7 +39,8 @@
 </p>
 
 <p>
-  <a href="https://github.com/zhitongblog/solomd/releases/latest"><strong>⬇ Download v5.6.5</strong></a> ·
+  <a href="https://github.com/zhitongblog/solomd/releases/latest"><strong>⬇ Download Latest</strong></a> ·
+  <a href="https://solomd.app/plugins/#wanted"><strong>🔌 Plugins &amp; Skills (28+ · Creators Wanted)</strong></a> ·
   <a href="https://solomd.app/docs/"><strong>Docs &amp; Help Center</strong></a> ·
   <a href="https://solomd.app/whats-new/"><strong>What's New</strong></a> ·
   <a href="https://solomd.app/compare/"><strong>vs Obsidian &amp; Typora</strong></a> ·
@@ -195,6 +197,17 @@ For multi-vault federation, repeat `--workspace`. Or run directly from your shel
 ```bash
 solomd agent "Summarize this week's daily notes into a weekly review and commit"
 ```
+
+---
+
+## 🔌 Plugins &amp; Agent Skills Marketplace — Call for Co-Creators
+
+> **🚀 Co-Create with Us!** SoloMD's standalone plugin &amp; skill registry ([**`zhitongblog/solomd-plugins`**](https://github.com/zhitongblog/solomd-plugins) · [**Web Marketplace &amp; Wanted List**](https://solomd.app/plugins/#wanted)) ships **28 official multi-platform publishers** (X, X Articles, Instagram, Threads, LinkedIn, Reddit, Hacker News, Substack, Medium, Ghost, Dev.to, Hashnode, Bluesky, Mastodon, WordPress, WeChat MP OpenAPI/Browser/Image-Text, Xiaohongshu, Zhihu, Juejin, CSDN, Tencent Cloud, CNBlogs, Weibo, Toutiao &amp; Fanqie) + **11 single-YAML Agent Skills** — with SHA-256 verification, OS Keychain secret isolation, and instant hot updates via `https://plugins.solomd.app/`.
+
+- **⚡ Build in 3 minutes with AI:** Run `npm run create` in [`solomd-plugins`](https://github.com/zhitongblog/solomd-plugins) + paste our [**AI Prompt Pack (`AI_PLUGIN_PROMPT.md`)**](https://github.com/zhitongblog/solomd-plugins/blob/main/AI_PLUGIN_PROMPT.md) into Cursor / Claude Code, then hot-reload locally via *Settings → Plugins &amp; Publish → Link Local Dev Folder* (zero Rust rebuild).
+- **✨ Zero-code contributions welcome:** Write a **10-line YAML Agent Skill** ([submit here](https://github.com/zhitongblog/solomd-plugins/issues/new?template=submit-skill.yml)) for writing polish, research workflows, or weekly reviews.
+- **🎯 Wanted Bounty List:** Claim high-demand platforms (**Notion, Confluence, Yuque, Feishu, Telegraph, Micro.blog, Tumblr, Bilibili**) in [**`WANTED.md`**](https://github.com/zhitongblog/solomd-plugins/blob/main/WANTED.md).
+- **🏅 Permanent Creator Credit:** Merged plugins &amp; skills receive clickable `by @handle ↗` attribution right inside the SoloMD desktop marketplace, on [solomd.app/plugins](https://solomd.app/plugins/) &amp; [solomd.app/thanks](https://solomd.app/thanks), and in Release Notes.
 
 ---
 
