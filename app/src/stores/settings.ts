@@ -417,7 +417,7 @@ interface Settings {
    *  'native' without this flag is not a choice and becomes 'auto'. */
   windowsEditorEngineExplicit: boolean;
   uiFontSize: number;
-  language: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru';
+  language: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar';
   autoCheckUpdate: boolean;
   /** Discussion #816 — Automatically relaunch SoloMD and restore pre-upgrade session after installing an update (default ON). */
   autoRelaunchAfterUpdate: boolean;
@@ -1140,7 +1140,7 @@ function defaults(): Settings {
     autoRelaunchAfterUpdate: true,
     language: (() => {
       // Detect browser language on first run. Maps navigator BCP-47 tag
-      // to one of the 15 shipped UI locales; everything else → 'en'.
+      // to one of the 16 shipped UI locales; everything else → 'en'.
       try {
         const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
         if (/^zh/i.test(nav)) return 'zh';
@@ -1157,9 +1157,10 @@ function defaults(): Settings {
         if (/^sv/i.test(nav)) return 'sv';
         if (/^uk/i.test(nav)) return 'uk';
         if (/^ru/i.test(nav)) return 'ru';
+        if (/^ar/i.test(nav)) return 'ar';
         return 'en';
       } catch { return 'en'; }
-    })() as 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru',
+    })() as 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar',
     previewFitWidth: false,
     previewMaxWidth: 680,
     plantumlEnabled: false,
@@ -2793,7 +2794,7 @@ export const useSettingsStore = defineStore('settings', {
       this.uiFontSize = Math.max(10, Math.min(20, n));
       this.persist();
     },
-    setLanguage(lang: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru') {
+    setLanguage(lang: 'en' | 'zh' | 'ja' | 'ko' | 'de' | 'fr' | 'es' | 'pt' | 'it' | 'pl' | 'nl' | 'tr' | 'sv' | 'uk' | 'ru' | 'ar') {
       this.language = lang;
       this.persist();
     },
