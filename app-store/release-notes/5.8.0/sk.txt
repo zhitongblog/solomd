@@ -1,0 +1,6 @@
+SoloMD v5.8.0 prináša veľkú aktualizáciu jazykov, výkonu a rozhrania:
+
+• 35 jazykov a plná podpora RTL: rozhranie v 35 jazykoch s plným rozložením sprava doľava pre arabčinu, hebrejčinu, perzštinu a urdčinu.
+• Výrazne lepší výkon a nižšia spotreba pamäte: lenivé načítanie jazykov zmenšilo hlavný balík o 61 % a znížilo záťaž CPU a RAM.
+• Vylepšené UI a 4 štýly posuvníka: Tenký, Klasický, Automaticky skrývať a Skrytý; minimapa editora je predvolene vypnutá.
+• Opravy vzorcov a vložených kariet: ochrana inline LaTeX vzorcov pred chybným formátovaním a funkčné Kopírovanie pravým tlačidlom vo vložených poznámkach.

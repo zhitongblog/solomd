@@ -1,0 +1,6 @@
+SoloMD v5.8.0 este o actualizare majoră pentru limbi, performanță și design:
+
+• 35 de limbi și suport RTL complet: interfață în 35 de limbi cu aspect complet dreapta-stânga pentru arabă, ebraică, persană și urdu.
+• Îmbunătățire majoră de performanță și memorie: încărcarea la cerere a pachetelor lingvistice reduce pachetul inițial cu 61% și scade consumul de CPU și RAM.
+• UI rafinat și 4 stiluri de bară de derulare: Subțire, Clasic, Ascundere automată și Ascunsă; miniharta editorului este dezactivată implicit.
+• Corecții pentru formule și carduri încorporate: protejează formulele LaTeX inline și activează Copierea cu clic dreapta în notele încorporate.

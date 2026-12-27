@@ -1,0 +1,6 @@
+SoloMD v5.8.0 è un importante aggiornamento per lingue, prestazioni e design:
+
+• 35 lingue e supporto RTL completo: interfaccia in 35 lingue con layout destro-sinistro completo per arabo, ebraico, persiano e urdu.
+• Prestazioni e memoria ottimizzate: il caricamento su richiesta delle lingue riduce il bundle iniziale del 61% e abbassa CPU e RAM.
+• UI rifinita e 4 stili di barra di scorrimento: Sottile, Classico, Nascondi automaticamente e Nascosta; la minimappa dell’editor è ora disattivata per impostazione predefinita.
+• Correzioni formule e note incorporate: protegge le formule LaTeX inline da falsi link/corsivi e abilita Copia con clic destro nelle schede incorporate.

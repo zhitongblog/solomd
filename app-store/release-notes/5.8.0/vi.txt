@@ -1,0 +1,6 @@
+SoloMD v5.8.0 là bản nâng cấp lớn về đa ngôn ngữ, hiệu năng và giao diện:
+
+• 35 ngôn ngữ & hỗ trợ RTL toàn diện: mở rộng giao diện lên 35 ngôn ngữ với bố cục phải-sang-trái đầy đủ cho tiếng Ả Rập, Do Thái, Ba Tư và Urdu.
+• Tối ưu mạnh hiệu năng & bộ nhớ: tải lười gói ngôn ngữ giảm 61% kích thước gói khởi đầu, giảm rõ rệt CPU và RAM khi chạy.
+• Giao diện tinh tế & 4 kiểu thanh cuộn: Mảnh, Cổ điển, Tự động ẩn và Ẩn hoàn toàn; bản đồ thu nhỏ trình soạn thảo mặc định tắt.
+• Sửa lỗi công thức & thẻ nhúng: bảo vệ công thức LaTeX nội dòng khỏi lỗi nhận nhầm Markdown và bật Sao chép bằng chuột phải trong thẻ ghi chú nhúng.

@@ -106,10 +106,11 @@ describe('v5.7.5 — #966 macOS slideshow exit, #968 plugins sub-tabs, #983 fixe
     assert.doesNotMatch(iconsBlock, /max-height:/);
   });
 
-  it('#985: MindmapToolbar collapses exports into 💾 dropdown, drops remove-icon button, and uses 😄 icon toggle', () => {
+  it('#985: MindmapToolbar collapses exports into monochrome share/export dropdown, drops remove-icon button, and uses 😄 icon toggle', () => {
     const tb = readFileSync(join(APP, 'src', 'components', 'MindmapToolbar.vue'), 'utf8');
     assert.match(tb, /data-mm-action="export-menu"/);
-    assert.match(tb, /💾/);
+    assert.match(tb, /<Icon name="share"/);
+    assert.doesNotMatch(tb, /💾/);
     assert.match(tb, /data-mm-action="copy-image"/);
     assert.match(tb, /data-mm-action="export-svg"/);
     assert.match(tb, /data-mm-action="export-png"/);

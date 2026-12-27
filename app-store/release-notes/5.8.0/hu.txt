@@ -1,0 +1,6 @@
+A SoloMD v5.8.0 jelentős nyelvi, teljesítmény- és felületfrissítés:
+
+• 35 nyelv és teljes RTL-támogatás: 35 nyelvű felület teljes jobbról balra elrendezéssel arab, héber, perzsa és urdu nyelvhez.
+• Nagy teljesítmény- és memóriaoptimalizálás: a nyelvek igény szerinti betöltése 61%-kal csökkentette az alapcsomagot és mérsékelte a CPU/RAM terhelést.
+• Finomított UI és 4 görgetősáv-stílus: Keskeny, Klasszikus, Automatikus elrejtés és Rejtett; a szerkesztő minitérképe alapértelmezés szerint kikapcsolva.
+• Képlet- és beágyazásjavítások: az inline LaTeX képletek védelme és jobb klikkes másolás a beágyazott jegyzetkártyákban.

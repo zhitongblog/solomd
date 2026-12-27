@@ -1,0 +1,6 @@
+SoloMD v5.8.0 is a major global, performance, and craft milestone:
+
+• 35 Languages & Full RTL Support: Expanded interface localisation to 35 languages with full Right-to-Left (RTL) layout support for Arabic, Hebrew, Persian, and Urdu across editor, preview, menus, and exports.
+• Major Performance & Memory Upgrade: Lazy-loaded language packs cut entry JS bundle size by 61% and drastically lower idle CPU and memory usage; workspace indexing and large-note rendering now scale linearly.
+• Tactile UI Polish & Configurable Scrollbars: Refined surface depth, layout density, and 4 selectable scrollbar styles (Slim, Classic, Auto-hide, Hidden) in Settings → Editor, with the right-edge minimap now off by default.
+• Inline Math & Embed Fixes: Protected LaTeX subscripts and brackets inside inline math ($...$, \(...\), \[...\]) from Markdown emphasis/link leaks, and enabled right-click Copy inside embedded note cards (![[...]]).

@@ -1,0 +1,6 @@
+SoloMD v5.8.0 donosi veliko unaprjeđenje jezika, performansi i dizajna:
+
+• 35 jezika i puna RTL podrška: sučelje na 35 jezika uz potpuni prikaz zdesna nalijevo za arapski, hebrejski, perzijski i urdu.
+• Znatno bolje performanse i manja potrošnja memorije: lijeno učitavanje jezika smanjilo je početni paket za 61 % i snizilo zauzeće CPU-a i RAM-a.
+• Profinjeno sučelje i 4 stila trake za pomicanje: Tanka, Klasična, Automatski sakrij i Skrivena; minikarta je sada zadano isključena.
+• Ispravci formula i ugrađenih bilješki: zaštita inline LaTeX formula od pogrešnog Markdown oblikovanja i omogućen Kopiraj desnim klikom u ugrađenim karticama.

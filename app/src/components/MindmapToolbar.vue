@@ -8,6 +8,7 @@
  * layout/theme selectors, zoom controls, and image/SVG/PNG export buttons.
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import Icon from './Icons.vue';
 import {
   MARKMAP_THEMES,
   type MarkmapLayoutMode,
@@ -455,7 +456,7 @@ const labels = computed(() =>
           :title="labels.exportMenuTip"
           @click="toggleExportMenu"
         >
-          <span aria-hidden="true">💾</span>
+          <Icon name="share" :size="15" aria-hidden="true" />
           <span class="mm-tb__caret">▾</span>
         </button>
         <div

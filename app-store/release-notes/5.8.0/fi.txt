@@ -1,0 +1,6 @@
+SoloMD v5.8.0 on merkittävä kieli-, suorituskyky- ja käyttöliittymäpäivitys:
+
+• 35 kieltä ja täysi RTL-tuki: käyttöliittymä 35 kielellä sekä täysi oikealta vasemmalle -asettelu arabialle, heprealle, persialle ja urdulle.
+• Selvästi kevyempi ja nopeampi: tarpeen mukaan ladattavat kielipaketit pienentävät aloituspakettia 61 % ja laskevat CPU- ja muistikuormaa.
+• Viimeistelty ulkoasu ja 4 vierityspalkkityyliä: Kapea, Klassinen, Piilota automaattisesti ja Piilotettu; minikartta on nyt oletuksena pois päältä.
+• Kaava- ja upotuskorjaukset: suojaa inline-LaTeX-kaavat virheelliseltä Markdown-korostukselta ja ottaa käyttöön hiiren kakkospainikkeen kopioinnin upotetuissa korteissa.

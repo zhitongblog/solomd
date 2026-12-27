@@ -1,0 +1,6 @@
+SoloMD v5.8.0 ist ein großes Update für Sprachen, Leistung und Design:
+
+• 35 Sprachen & volle RTL-Unterstützung: Benutzeroberfläche in 35 Sprachen mit vollständigem Rechts-nach-links-Layout für Arabisch, Hebräisch, Persisch und Urdu.
+• Deutlich mehr Leistung & weniger RAM: Dynamisch geladene Sprachpakete reduzieren das Einstiegspaket um 61 % und senken CPU- und Speicherverbrauch spürbar.
+• Feinschliff & 4 Bildlaufleisten-Stile: Schmal, Klassisch, Automatisch ausblenden und Ausgeblendet in den Editor-Einstellungen; die Editor-Minimap ist standardmäßig aus.
+• Inline-Mathe & Einbettungen korrigiert: Schützt LaTeX-Indizes und -Klammern vor fehlerhafter Markdown-Hervorhebung und aktiviert Rechtsklick-Kopieren in eingebetteten Notizen.

@@ -1,0 +1,6 @@
+SoloMD v5.8.0 ialah kemas kini besar untuk bahasa, prestasi dan reka bentuk:
+
+• 35 Bahasa & Sokongan RTL Penuh: antara muka dalam 35 bahasa dengan susun atur kanan-ke-kiri penuh untuk bahasa Arab, Ibrani, Parsi dan Urdu.
+• Lonjakan Prestasi & Memori: pemuatan bahasa atas permintaan mengurangkan saiz pakej awal sebanyak 61% serta merendahkan penggunaan CPU dan RAM.
+• UI Diperhalusi & 4 Gaya Bar Skrol: Nipis, Klasik, Sembunyi automatik dan Tersembunyi; peta mini editor kini dimatikan secara lalai.
+• Pembaikan Matematik & Kad Terbenam: melindungi formula LaTeX sebaris daripada pemformatan Markdown yang salah dan mengaktifkan Salin klik kanan dalam kad terbenam.

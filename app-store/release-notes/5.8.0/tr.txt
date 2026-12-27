@@ -1,0 +1,6 @@
+SoloMD v5.8.0 dil, performans ve arayüz kalitesinde büyük bir kilometre taşıdır:
+
+• 35 Dil ve Tam RTL Desteği: Arapça, İbranice, Farsça ve Urduca için tam sağdan sola (RTL) düzen desteğiyle 35 dile genişletildi.
+• Büyük Performans ve Bellek İyileştirmesi: İsteğe bağlı dil yükleme başlangıç paketini %61 küçülttü, boşta CPU ve RAM kullanımını önemli ölçüde düşürdü.
+• Rafine Arayüz ve 4 Kaydırma Çubuğu Stili: İnce, Klasik, Otomatik gizle ve Gizli; düzenleyici mini haritası artık varsayılan olarak kapalı.
+• Formül ve Gömülü Kart Düzeltmeleri: Satır içi LaTeX formülleri yanlış Markdown biçimlendirmesinden korundu ve gömülü not kartlarında sağ tık Kopyala etkinleştirildi.

@@ -1,0 +1,6 @@
+SoloMD v5.8.0 és una gran actualització de rendiment, idiomes i disseny:
+
+• 35 idiomes i suport RTL complet: interfície en 35 idiomes amb suport de dreta a esquerra per a àrab, hebreu, persa i urdú.
+• Gran millora de rendiment i memòria: càrrega diferida d’idiomes (-61% de mida inicial) i menor ús de CPU i RAM.
+• Interfície polida i 4 estils de barra de desplaçament: Fina, Clàssica, Amaga automàticament i Oculta, amb el minimapa desactivat per defecte.
+• Correccions de fórmules i incrustacions: protecció de fórmules LaTeX en línia i còpia amb clic dret dins de targetes incrustades.
