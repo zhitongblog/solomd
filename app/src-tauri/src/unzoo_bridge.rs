@@ -1161,9 +1161,10 @@ async fn execute_single_flow_step(
                 if let Some(tid) = tab_id {
                     body["tab_id"] = serde_json::json!(tid);
                 }
-                let res = unzoo_api_post(client, base, "/api/v1/click", body).await;
-                if res.is_ok() {
-                    return Ok(Some(format!("human-click '{text}'")));
+                if let Ok(resp) = unzoo_api_post(client, base, "/api/v1/click", body).await {
+                    if resp.get("success").and_then(|v| v.as_bool()) != Some(false) {
+                        return Ok(Some(format!("human-click '{text}'")));
+                    }
                 }
             }
             let tag_filter = match step.element_type.as_deref().map(|s| s.trim()) {
@@ -1183,9 +1184,9 @@ async fn execute_single_flow_step(
                     .collect();
                 format!(" && {}", conds.join(" && "))
             };
+            let escaped_text = escape_js_single(text);
             let js = format!(
-                "(function(){{var els=document.querySelectorAll('a,button,div,span');for(var el of els){{if({tag_filter}el.textContent&&el.textContent.trim()==='{}'&&el.offsetHeight>0{exclude_js}){{el.click();return 'clicked';}}}}return null;}})()",
-                escape_js_single(text)
+                "(function(){{var els=Array.from(document.querySelectorAll('a,button,div,span')).filter(function(el){{return {tag_filter}el.textContent&&el.textContent.trim()==='{escaped_text}'&&el.offsetHeight>0{exclude_js};}});var target=els.find(function(el){{return !els.some(function(other){{return other!==el&&el.contains(other);}});}})||els[0];if(!target)return null;var clickable=(typeof target.click==='function'&&(target.tagName==='BUTTON'||target.tagName==='A'||target.getAttribute('role')==='button'))?target:(target.closest&&target.closest('button,a,[role=\"button\"]'))||target;if(typeof clickable.click==='function'){{clickable.click();}}else{{clickable.dispatchEvent(new MouseEvent('click',{{bubbles:true,cancelable:true}}));}}return 'clicked';}})()"
             );
             if unzoo_eval(client, base, tab_id, &js).await?.as_deref() == Some("clicked") {
                 Ok(Some(format!("clicked '{text}'")))
@@ -1202,11 +1203,18 @@ async fn execute_single_flow_step(
                 if let Some(tid) = tab_id {
                     body["tab_id"] = serde_json::json!(tid);
                 }
-                unzoo_api_post(client, base, "/api/v1/click", body).await?;
+                let resp = unzoo_api_post(client, base, "/api/v1/click", body).await?;
+                if resp.get("success").and_then(|v| v.as_bool()) == Some(false) {
+                    let err_msg = resp
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Unzoo click returned success=false");
+                    return Err(format!("human-click '{sel}' failed: {err_msg}"));
+                }
                 return Ok(Some(format!("human-click {sel}")));
             }
             let js = format!(
-                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.click();return 'clicked';}})()",
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;var target=(typeof el.click==='function')?el:(el.closest&&el.closest('a,button,[role=\"button\"]'));if(target&&typeof target.click==='function'){{target.click();}}else{{el.dispatchEvent(new MouseEvent('click',{{bubbles:true,cancelable:true}}));}}return 'clicked';}})()",
                 escape_js_single(&sel)
             );
             if unzoo_eval(client, base, tab_id, &js).await?.as_deref() == Some("clicked") {
@@ -1307,10 +1315,11 @@ async fn execute_single_flow_step(
             }
             let fmt = step.format.as_deref().unwrap_or("html_paragraphs");
             let html = format_contenteditable_html(&val, fmt);
-            // Handles: (1) Draft.js via synthetic ClipboardEvent('paste'), (2) plain <textarea>
-            // via native value setter, (3) ProseMirror/Tiptap/Quill via innerHTML + InputEvent.
+            // Handles: (1) Draft.js & Meta Lexical (Instagram/Threads/Ghost) via synthetic
+            // ClipboardEvent('paste'), (2) plain <textarea> via native value setter,
+            // (3) ProseMirror/Tiptap/Quill via innerHTML + InputEvent.
             let js = format!(
-                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.focus();if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){{var proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));return 'ok:'+el.value.length;}}if(el.classList&&el.classList.contains('public-DraftEditor-content')){{var dt=new DataTransfer();dt.setData('text/html','{}');dt.setData('text/plain','{}');el.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:dt,bubbles:true,cancelable:true}}));return 'ok:draftjs';}}el.innerHTML='{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return 'ok:'+el.textContent.length;}})()",
+                "(function(){{var el=document.querySelector('{}');if(!el)return null;el.focus();if(el.tagName==='TEXTAREA'||el.tagName==='INPUT'){{var proto=el.tagName==='TEXTAREA'?window.HTMLTextAreaElement.prototype:window.HTMLInputElement.prototype;var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,'{}');el.dispatchEvent(new Event('input',{{bubbles:true}}));el.dispatchEvent(new Event('change',{{bubbles:true}}));return 'ok:'+el.value.length;}}var isLexical=el.getAttribute('data-lexical-editor')==='true'||Boolean(el.closest&&el.closest('[data-lexical-editor=\"true\"]'));if((el.classList&&el.classList.contains('public-DraftEditor-content'))||isLexical){{var dt=new DataTransfer();dt.setData('text/html','{}');dt.setData('text/plain','{}');el.dispatchEvent(new ClipboardEvent('paste',{{clipboardData:dt,bubbles:true,cancelable:true}}));return isLexical?'ok:lexical':'ok:draftjs';}}el.innerHTML='{}';el.dispatchEvent(new Event('input',{{bubbles:true}}));return 'ok:'+el.textContent.length;}})()",
                 escape_js_single(&sel),
                 escape_js_single(&val),
                 escape_js_single(&html),
