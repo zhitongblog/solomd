@@ -9,6 +9,7 @@
 @import "./menus.css";
 @import "./scrollbars.css";
 @import "./find.css";
+@import "./rtl.css";
 
 /* #662 — Uniform font for circled numbers ①–⑳ (U+2460–24FF, U+3251–32BF):
    Windows Microsoft YaHei only covers ①–⑩ (GB2312), causing ⑪–⑳ to fall back

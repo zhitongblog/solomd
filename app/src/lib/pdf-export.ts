@@ -25,6 +25,7 @@ import { renderTldrawBlocksInContainer } from './diagram-export';
 import { buildPagedCanvas, searchWindowPx } from './pdf-paginate';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
 import { resolvePdfDocumentTitle } from './pdf-title';
+import { detectRtlContent } from './rtl';
 
 const EXPORT_TIMEOUT_MS = 30_000;
 
@@ -71,6 +72,7 @@ const PDF_CSS = `
     background: var(--bg, #ffffff);
     font: 15px/1.75 -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto,
       "Helvetica Neue", Arial,
+      "SF Arabic", "Geeza Pro", "Tahoma", "Noto Sans Arabic",
       "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
       "Noto Sans CJK SC", "WenQuanYi Micro Hei",
       system-ui, sans-serif;
@@ -412,6 +414,33 @@ const PDF_CSS = `
   .pdf-page .katex:not(.katex-display .katex):has(.mfrac) {
     display: inline-block;
     margin: 0.2em 0;
+  }
+  /* #853 — RTL PDF overrides placed at end without :where() so specificity
+     beats the base :where(.pdf-page) blockquote / ul / ol / th / td rules. */
+  .pdf-page[dir="rtl"] :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th) {
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+  .pdf-page[dir="rtl"] blockquote:not(.md-callout) {
+    border-left: 0;
+    border-right: 4px solid var(--md-quote-border, #d0d7de);
+    padding-left: 12px;
+    padding-right: 16px;
+  }
+  .pdf-page[dir="rtl"] blockquote.md-callout {
+    border-left: 0;
+    border-right-width: 4px;
+    border-right-style: solid;
+    padding-left: 12px;
+    padding-right: 16px;
+  }
+  .pdf-page[dir="rtl"] :is(ul, ol) {
+    padding-left: 0;
+    padding-right: 1.8em;
+  }
+  .pdf-page[dir="rtl"] :is(pre, code, kbd, .katex, .katex-display, .mermaid) {
+    direction: ltr;
+    unicode-bidi: isolate;
   }
 `;
 
@@ -1082,7 +1111,7 @@ export async function capturePdfRaster(
   if (pdfOpts && pdfOpts.pageSizeMm && pdfOpts.marginMm) {
     extraStyle = document.createElement('style');
     const fontDecl = pdfOpts.fontFamily.trim()
-      ? `font-family: ${quoteFontFamily(pdfOpts.fontFamily)}, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif !important;`
+      ? `font-family: ${quoteFontFamily(pdfOpts.fontFamily)}, "SF Arabic", "Geeza Pro", "Tahoma", "Noto Sans Arabic", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif !important;`
       : '';
     const codeOverride =
       pdfOpts.codeTheme === 'light'
@@ -1109,6 +1138,10 @@ export async function capturePdfRaster(
   page.className = ['pdf-page', 'preview-content', codeBlockLineNumbers ? 'cb-numbered-on' : '']
     .filter(Boolean)
     .join(' ');
+  if (detectRtlContent(html)) {
+    page.setAttribute('dir', 'rtl');
+    page.setAttribute('lang', 'ar');
+  }
   page.innerHTML = html;
 
   root.appendChild(styleEl);

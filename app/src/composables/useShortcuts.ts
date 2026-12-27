@@ -6,8 +6,17 @@ import { useTabsStore } from '../stores/tabs';
 import { useTilesStore } from '../stores/tiles';
 import { useCommands } from './useCommands';
 import { useInbox } from './useInbox';
+import { useSnippetRunner } from './useSnippetRunner';
 import { usePomodoroStore, getLastPreset } from '../stores/pomodoro';
 import { STANDARD_EDITING_CHORDS, appRunsAfterEditor, eventToCombo, normalizeCombo, resolveBindings } from '../lib/keybindings';
+import {
+  SNIPPETS_UPDATED_EVENT,
+  eventToSnippetShortcut,
+  findSnippetByShortcut,
+  loadSnippets,
+  syncSnippetsWithDisk,
+  type SnippetItem,
+} from '../lib/snippets';
 import { isWindowsDesktop } from '../lib/platform';
 import { FORMAT_KINDS, type FormatKind } from '../lib/md-format';
 import { MARKDOWN_ONLY_COMMANDS, type EditorCommand } from '../lib/editor-commands';
@@ -38,6 +47,13 @@ export function useShortcuts(hooks: Hooks = {}) {
   const commands = useCommands();
   const inbox = useInbox();
   const pomodoro = usePomodoroStore();
+  const snippetRunner = useSnippetRunner();
+
+  // #986 — Keep snippet shortcut list cached & synced even while SnippetsPanel is closed.
+  let cachedSnippets: SnippetItem[] = loadSnippets();
+  function refreshSnippetCache() {
+    cachedSnippets = loadSnippets();
+  }
 
   function runById(id: string) {
     const cmd = commands.find((c) => c.id === id);
@@ -358,8 +374,45 @@ export function useShortcuts(hooks: Hooks = {}) {
         return;
       }
     }
+    function tryRunSnippetShortcut(): boolean {
+      if (e.repeat) return false;
+      if (e.type === 'keyup' && e.altKey && !e.ctrlKey) return false;
+      const snipCombo = eventToSnippetShortcut(e);
+      if (!snipCombo) return false;
+      const hitSnippet = findSnippetByShortcut(cachedSnippets, snipCombo);
+      if (!hitSnippet) return false;
+      if (tableEditor.session) return false;
+      if (
+        document.querySelector(
+          '[aria-modal="true"], .ds-modal, .pub-overlay, .mm-emgr__mask, .snippets-panel__modal-mask, .excalidraw-overlay, .wb-overlay, .mm-overlay, .fx-backdrop, [data-snippet-shortcut-recorder="true"].is-recording',
+        )
+      ) {
+        return false;
+      }
+      const targetEl = (e.target as HTMLElement | null) ?? (document.activeElement as HTMLElement | null);
+      const inEditorSurface = !!targetEl?.closest(
+        '.cm-content, textarea.plain-editor, textarea.plain-block__textarea',
+      );
+      const inOtherInput =
+        !!targetEl &&
+        !inEditorSurface &&
+        (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.isContentEditable);
+      if (inOtherInput) return false;
+      if (settings.viewMode === 'preview' || settings.viewMode === 'reading' || settings.viewMode === 'mindmap') {
+        return false;
+      }
+      if (!tabs.activeTab) return false;
+      e.preventDefault();
+      e.stopPropagation();
+      void snippetRunner.executeSnippet(hitSnippet);
+      return true;
+    }
+
     const raw = eventToCombo(e);
-    if (!raw) return;
+    if (!raw) {
+      tryRunSnippetShortcut();
+      return;
+    }
     // A key event without a `code` (synthetic input, some remote-desktop and
     // accessibility tools) spells punctuation as the character — "Mod+,"
     // for the table's "Mod+Comma". Normalizing maps it back.
@@ -369,7 +422,10 @@ export function useShortcuts(hooks: Hooks = {}) {
     if (e.metaKey && e.ctrlKey && /^Mod\+(Equal|Minus|0)$/.test(combo)) return;
     const bindings = resolveBindings(settings.keybindings);
     const actionId = bindings.get(combo);
-    if (!actionId) return;
+    if (!actionId) {
+      tryRunSnippetShortcut();
+      return;
+    }
     // Includes keys from the teleported close-confirmation dialog and the
     // Windows IME keyup fallback. Leave the table's source note/view intact.
     if (tableEditor.session) {
@@ -464,12 +520,19 @@ export function useShortcuts(hooks: Hooks = {}) {
   }
 
   onMounted(() => {
+    void syncSnippetsWithDisk(cachedSnippets)
+      .then((res) => {
+        cachedSnippets = res.items;
+      })
+      .catch(() => {});
+    window.addEventListener(SNIPPETS_UPDATED_EVENT, refreshSnippetCache);
     window.addEventListener('keydown', noteKeydown, true);
     window.addEventListener('keydown', handler);
     window.addEventListener('keyup', onKeyup);
     window.addEventListener('blur', onBlur);
   });
   onUnmounted(() => {
+    window.removeEventListener(SNIPPETS_UPDATED_EVENT, refreshSnippetCache);
     window.removeEventListener('keydown', noteKeydown, true);
     window.removeEventListener('keydown', handler);
     window.removeEventListener('keyup', onKeyup);

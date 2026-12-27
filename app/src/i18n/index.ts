@@ -5,6 +5,8 @@
 
 import { computed, watchEffect } from 'vue';
 import { useSettingsStore } from '../stores/settings';
+import { htmlDirFor, isRtlLocale } from '../lib/rtl';
+export { htmlDirFor, isRtlLocale };
 import { en } from './en';
 import { zh } from './zh';
 import { ja } from './ja';
@@ -78,6 +80,9 @@ export function htmlLangFor(lang: string): string {
 export function followHtmlLang(): void {
   const settings = useSettingsStore();
   watchEffect(() => {
+    const dir = htmlDirFor(settings.language);
     document.documentElement.lang = htmlLangFor(settings.language);
+    document.documentElement.dir = dir;
+    document.documentElement.dataset.dir = dir;
   });
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { writeText as writeClipboardTextPlugin } from '@tauri-apps/plugin-clipboard-manager';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
@@ -66,6 +66,7 @@ function saveRememberedKeys(keys: string[]) {
 }
 
 const open = defineModel<boolean>({ required: true });
+const dialogEl = ref<HTMLElement | null>(null);
 const tabs = useTabsStore();
 const workspace = useWorkspaceStore();
 const settings = useSettingsStore();
@@ -636,6 +637,7 @@ watch(
     if (isOpen) {
       hydrateFromActiveTab();
       void refreshState();
+      void nextTick(() => dialogEl.value?.focus());
     } else {
       publishAbort?.abort();
       if (launchRefreshTimer !== null) {
@@ -664,7 +666,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div v-if="open" class="pub-overlay" role="dialog" aria-modal="true" :aria-label="t('publish.title')">
-      <div class="pub-dialog">
+      <div ref="dialogEl" class="pub-dialog" tabindex="-1">
         <header class="pub-header">
           <div>
             <h2 class="pub-title">{{ t('publish.title') }}</h2>

@@ -12,10 +12,176 @@ export interface SnippetItem {
   updatedAt: number;
   /** #888 — `script` snippets run their content as JavaScript instead of inserting text. */
   type?: 'text' | 'script';
+  /** #986 — Optional global chord shortcut (normalized `Ctrl+Meta+Alt+Shift+<Key>`). */
+  shortcut?: string;
   /** #857 — pinned snippets sit above the unpinned list and keep their order. */
   pinned?: boolean;
   /** When the item was pinned; the most recent pin sits highest. */
   pinnedAt?: number;
+}
+
+export const SNIPPETS_UPDATED_EVENT = 'solomd:snippets-updated';
+
+const SNIPPET_MODIFIER_ORDER = ['Ctrl', 'Meta', 'Alt', 'Shift'] as const;
+
+const FORBIDDEN_SNIPPET_SHORTCUTS = new Set([
+  'Ctrl+C',
+  'Ctrl+V',
+  'Ctrl+X',
+  'Ctrl+A',
+  'Ctrl+Z',
+  'Ctrl+Y',
+  'Meta+C',
+  'Meta+V',
+  'Meta+X',
+  'Meta+A',
+  'Meta+Z',
+  'Meta+Q',
+  'Meta+W',
+]);
+
+const CODE_TO_KEY: Record<string, string> = {
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  Space: 'Space',
+  Enter: 'Enter',
+  Tab: 'Tab',
+  ArrowUp: 'ArrowUp',
+  ArrowDown: 'ArrowDown',
+  ArrowLeft: 'ArrowLeft',
+  ArrowRight: 'ArrowRight',
+  Insert: 'Insert',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+};
+
+function normalizeSnippetKeyToken(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  if (/^Key([A-Z])$/i.test(s)) return s.slice(3).toUpperCase();
+  if (/^Digit([0-9])$/i.test(s)) return s.slice(5);
+  if (/^Numpad([0-9])$/i.test(s)) return s.slice(6);
+  if (/^F([1-9]|1[0-9]|2[0-4])$/i.test(s)) return s.toUpperCase();
+  if (s in CODE_TO_KEY) return CODE_TO_KEY[s];
+  if (s.length === 1) return s.toUpperCase();
+  const lower = s.toLowerCase();
+  for (const v of Object.values(CODE_TO_KEY)) {
+    if (v.toLowerCase() === lower) return v;
+  }
+  return '';
+}
+
+/**
+ * #986 — Normalize a snippet shortcut string into canonical `Ctrl+Meta+Alt+Shift+<Key>`.
+ * Requires at least one non-Shift modifier (`Ctrl`, `Alt`, or `Meta`/`Win`) + a key.
+ */
+export function normalizeSnippetShortcut(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return '';
+  const parts = raw
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length < 2) return '';
+  const mods = new Set<string>();
+  let key = '';
+  for (const p of parts) {
+    const lower = p.toLowerCase();
+    if (lower === 'ctrl' || lower === 'control') mods.add('Ctrl');
+    else if (lower === 'meta' || lower === 'win' || lower === 'cmd' || lower === 'command' || lower === 'super') {
+      mods.add('Meta');
+    } else if (lower === 'alt' || lower === 'option' || lower === 'opt') mods.add('Alt');
+    else if (lower === 'shift') mods.add('Shift');
+    else key = normalizeSnippetKeyToken(p);
+  }
+  if (!key) return '';
+  // Forbid bare keys and Shift-only typing chords
+  if (!mods.has('Ctrl') && !mods.has('Alt') && !mods.has('Meta')) return '';
+  const ordered = SNIPPET_MODIFIER_ORDER.filter((m) => mods.has(m));
+  return [...ordered, key].join('+');
+}
+
+export function isForbiddenSnippetShortcut(combo: string): boolean {
+  const norm = normalizeSnippetShortcut(combo);
+  return !norm || FORBIDDEN_SNIPPET_SHORTCUTS.has(norm);
+}
+
+/**
+ * #986 — Convert a live KeyboardEvent into a normalized snippet shortcut combo.
+ * Uses `e.code` first so CJK IME or AltGr layouts on Windows match reliably.
+ * Returns `null` during IME composition, for standalone modifier presses,
+ * unmodified / Shift-only keys, or forbidden OS clipboard/undo chords.
+ */
+export function eventToSnippetShortcut(
+  e: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'key' | 'code' | 'isComposing' | 'keyCode'>,
+): string | null {
+  if (e.isComposing) return null;
+  if (!e.ctrlKey && !e.altKey && !e.metaKey) return null;
+  const rawKey = e.key || '';
+  // Under Windows CJK IME, Ctrl/Alt/Meta chords arrive with keyCode === 229 / key === 'Process'
+  // while e.code still carries the physical key (e.g. Digit1 / KeyK).
+  if (e.keyCode === 229 && !e.code) return null;
+  if (rawKey === 'Control' || rawKey === 'Shift' || rawKey === 'Alt' || rawKey === 'Meta') {
+    return null;
+  }
+  let keyToken = e.code ? normalizeSnippetKeyToken(e.code) : '';
+  if (!keyToken && rawKey && rawKey !== 'Process' && rawKey !== 'Dead' && rawKey !== 'Unidentified') {
+    keyToken = normalizeSnippetKeyToken(rawKey);
+  }
+  if (!keyToken) return null;
+  const parts: string[] = [];
+  if (e.ctrlKey) parts.push('Ctrl');
+  if (e.metaKey) parts.push('Meta');
+  if (e.altKey) parts.push('Alt');
+  if (e.shiftKey) parts.push('Shift');
+  parts.push(keyToken);
+  const norm = parts.join('+');
+  if (FORBIDDEN_SNIPPET_SHORTCUTS.has(norm)) return null;
+  return norm;
+}
+
+export function formatSnippetShortcut(combo: string | undefined | null, isMac: boolean): string {
+  const norm = normalizeSnippetShortcut(combo);
+  if (!norm) return '';
+  const parts = norm.split('+');
+  if (isMac) {
+    return parts
+      .map((p) => {
+        if (p === 'Ctrl') return '⌃';
+        if (p === 'Meta') return '⌘';
+        if (p === 'Alt') return '⌥';
+        if (p === 'Shift') return '⇧';
+        return p;
+      })
+      .join('');
+  }
+  return parts.map((p) => (p === 'Meta' ? 'Win' : p)).join('+');
+}
+
+export function findSnippetByShortcut(items: readonly SnippetItem[], combo: string): SnippetItem | undefined {
+  const norm = normalizeSnippetShortcut(combo);
+  if (!norm) return undefined;
+  return items.find((s) => normalizeSnippetShortcut(s.shortcut) === norm);
+}
+
+export function findSnippetShortcutConflict(
+  items: readonly SnippetItem[],
+  combo: string,
+  excludeId?: string | null,
+): SnippetItem | undefined {
+  const norm = normalizeSnippetShortcut(combo);
+  if (!norm) return undefined;
+  return items.find((s) => s.id !== excludeId && normalizeSnippetShortcut(s.shortcut) === norm);
 }
 
 export type SnippetType = 'text' | 'script';
@@ -239,6 +405,7 @@ export function serializeSnippetsJson(
       name: s.name,
       ...(s.category ? { category: s.category } : {}),
       ...(s.type === 'script' ? { type: 'script' as const } : {}),
+      ...(normalizeSnippetShortcut(s.shortcut) ? { shortcut: normalizeSnippetShortcut(s.shortcut) } : {}),
       content: s.content,
       updatedAt: s.updatedAt,
       // #857 — pins are a local list preference; the export dialog omits
@@ -272,11 +439,14 @@ function normalizeSnippetCandidate(
     typeof rec.pinnedAt === 'number' && Number.isFinite(rec.pinnedAt)
       ? rec.pinnedAt
       : undefined;
+  const shortcut =
+    typeof rec.shortcut === 'string' ? normalizeSnippetShortcut(rec.shortcut) : '';
   return {
     id,
     name,
     ...(rawCategory ? { category: rawCategory } : {}),
     ...(rec.type === 'script' ? { type: 'script' as const } : {}),
+    ...(shortcut && !isForbiddenSnippetShortcut(shortcut) ? { shortcut } : {}),
     content,
     updatedAt,
     ...(keepPins && rec.pinned === true ? { pinned: true, ...(pinnedAt !== undefined ? { pinnedAt } : {}) } : {}),
@@ -319,17 +489,31 @@ export function mergeImportedSnippets(
   if (mode === 'replace') {
     const deduped: SnippetItem[] = [];
     const seen = new Set<string>();
+    const seenShortcuts = new Set<string>();
     for (const s of incoming) {
       if (seen.has(s.id)) continue;
       seen.add(s.id);
-      deduped.push({ ...s });
+      const copy: SnippetItem = { ...s };
+      const sc = normalizeSnippetShortcut(copy.shortcut);
+      if (sc && seenShortcuts.has(sc)) {
+        delete copy.shortcut;
+      } else if (sc) {
+        copy.shortcut = sc;
+        seenShortcuts.add(sc);
+      }
+      deduped.push(copy);
     }
     return { items: deduped, added: deduped.length, updated: 0, skipped: 0 };
   }
 
   const next = existing.map((s) => ({ ...s }));
   const byId = new Map<string, number>();
-  for (let i = 0; i < next.length; i++) byId.set(next[i].id, i);
+  const usedShortcuts = new Set<string>();
+  for (let i = 0; i < next.length; i++) {
+    byId.set(next[i].id, i);
+    const sc = normalizeSnippetShortcut(next[i].shortcut);
+    if (sc) usedShortcuts.add(sc);
+  }
 
   let added = 0;
   let updated = 0;
@@ -339,16 +523,25 @@ export function mergeImportedSnippets(
     const hitIdx = byId.get(item.id);
     if (hitIdx !== undefined) {
       const cur = next[hitIdx];
+      const curSc = normalizeSnippetShortcut(cur.shortcut);
+      const inSc = normalizeSnippetShortcut(item.shortcut);
+      const safeShortcut =
+        inSc && (inSc === curSc || !usedShortcuts.has(inSc)) ? inSc : (curSc || undefined);
       if (
         cur.name === item.name &&
         (cur.category || '') === (item.category || '') &&
         snippetTypeOf(cur) === snippetTypeOf(item) &&
+        (cur.shortcut || '') === (safeShortcut || '') &&
         cur.content === item.content
       ) {
         skipped += 1;
       } else {
+        if (curSc && curSc !== safeShortcut) usedShortcuts.delete(curSc);
+        if (safeShortcut) usedShortcuts.add(safeShortcut);
+        const { shortcut: _dropSc, ...itemRest } = item;
         next[hitIdx] = {
-          ...item,
+          ...itemRest,
+          ...(safeShortcut ? { shortcut: safeShortcut } : {}),
           updatedAt: Math.max(cur.updatedAt || 0, item.updatedAt || Date.now()),
           // #857 — an imported file must not silently drop this device's pins.
           ...(cur.pinned
@@ -371,8 +564,16 @@ export function mergeImportedSnippets(
       skipped += 1;
       continue;
     }
-    next.push({ ...item });
-    byId.set(item.id, next.length - 1);
+    const copy: SnippetItem = { ...item };
+    const inSc = normalizeSnippetShortcut(copy.shortcut);
+    if (inSc && usedShortcuts.has(inSc)) {
+      delete copy.shortcut;
+    } else if (inSc) {
+      copy.shortcut = inSc;
+      usedShortcuts.add(inSc);
+    }
+    next.push(copy);
+    byId.set(copy.id, next.length - 1);
     added += 1;
   }
 
@@ -457,6 +658,9 @@ export function loadSnippets(): SnippetItem[] {
 export function saveSnippets(items: SnippetItem[]): void {
   saveSnippetsLocalOnly(items);
   void mirrorSnippetsToDisk(items);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SNIPPETS_UPDATED_EVENT));
+  }
 }
 
 /**

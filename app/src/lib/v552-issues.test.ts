@@ -94,9 +94,9 @@ describe('#811 — Built-in ${uuid} snippet variable for uppercase current Devic
     assert.equal(emptyUuid.text, 'ID=');
   });
 
-  it('passes settings.deviceId from SnippetsPanel.vue into expandSnippet', () => {
-    const panel = readFileSync(resolve(appSrc, 'components/SnippetsPanel.vue'), 'utf8');
-    assert.match(panel, /uuid:\s*settings\.deviceId/);
+  it('passes settings.deviceId from useSnippetRunner.ts into expandSnippet', () => {
+    const runner = readFileSync(resolve(appSrc, 'composables/useSnippetRunner.ts'), 'utf8');
+    assert.match(runner, /uuid:\s*settings\.deviceId/);
   });
 });
 

@@ -91,7 +91,9 @@ test('#724: .textpack extracts to OS temp dir, permanently cleans up on tab clos
 
 test('#725 & #726: SnippetsPanel dispatches activePaneId, uses default PanelHeader slot, has toolbar New button, and isolates right-click menu', () => {
   const panel = fs.readFileSync(path.join(srcRoot, 'components/SnippetsPanel.vue'), 'utf8');
-  assert.match(panel, /paneId:\s*tiles\.focusedPaneId/);
+  const runner = fs.readFileSync(path.join(srcRoot, 'composables/useSnippetRunner.ts'), 'utf8');
+  assert.match(panel, /useSnippetRunner/);
+  assert.match(runner, /paneId:\s*(?:tiles\.focusedPaneId|snapPaneId)/);
   assert.doesNotMatch(panel, /<template #actions>/);
   assert.match(panel, /snippets-panel__new-btn/);
   assert.match(panel, /@contextmenu\.prevent\.stop="openCtx\(\$event, item\)"/);

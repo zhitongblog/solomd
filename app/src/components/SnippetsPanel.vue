@@ -67,6 +67,7 @@
       >
         <div class="snippets-panel__item-head">
           <span class="snippets-panel__item-name">{{ item.name }}</span>
+          <kbd v-if="item.shortcut" class="snippets-panel__item-kbd" :title="formatSnippetShortcut(item.shortcut, isMac)">{{ formatSnippetShortcut(item.shortcut, isMac) }}</kbd>
           <span v-if="snippetTypeOf(item) === 'script'" class="snippets-panel__item-script">{{ t('snippets.scriptBadge') }}</span>
           <span v-if="item.pinned" class="snippets-panel__item-pin">{{ t('snippets.pinned') }}</span>
           <span v-if="item.category" class="snippets-panel__item-cat">{{ item.category }}</span>
@@ -179,6 +180,52 @@
             <span>{{ t('snippets.categoryLabel') }}</span>
             <input v-model="draftCategory" type="text" placeholder="Alert / HTML / Meta / Script" />
           </label>
+          <div class="snippets-panel__field">
+            <span>{{ settings.language === 'zh' ? '组合快捷键（可选，支持 Ctrl / Alt / Shift / Win + 键）' : 'Shortcut (optional, Ctrl / Alt / Shift / Meta + key)' }}</span>
+            <div class="snippets-panel__shortcut-row">
+              <button
+                type="button"
+                class="snippets-panel__shortcut-rec"
+                :class="{ 'is-recording': recordingShortcut }"
+                data-snippet-shortcut-recorder="true"
+                @click="startShortcutRecord"
+                @blur="stopShortcutRecord"
+              >
+                <template v-if="recordingShortcut">
+                  {{ settings.language === 'zh' ? '请按下组合键（Esc 取消，Backspace 清除）…' : 'Press shortcut (Esc cancel, Backspace clear)…' }}
+                </template>
+                <template v-else-if="draftShortcut">
+                  {{ formatSnippetShortcut(draftShortcut, isMac) }}
+                </template>
+                <template v-else>
+                  {{ settings.language === 'zh' ? '点击录制快捷键…' : 'Click to record shortcut…' }}
+                </template>
+              </button>
+              <button
+                v-if="draftShortcut"
+                type="button"
+                class="snippets-panel__shortcut-clear"
+                @click="clearDraftShortcut"
+              >
+                {{ settings.language === 'zh' ? '清除' : 'Clear' }}
+              </button>
+            </div>
+            <div v-if="shortcutError" class="snippets-panel__shortcut-warn">{{ shortcutError }}</div>
+            <div v-else-if="draftShortcutConflict" class="snippets-panel__shortcut-warn">
+              {{
+                settings.language === 'zh'
+                  ? `与片段「${draftShortcutConflict.name}」快捷键冲突（保存后将替换或请重新录制）`
+                  : `Conflicts with snippet "${draftShortcutConflict.name}"`
+              }}
+            </div>
+            <div v-else-if="draftAppKeybindingConflict" class="snippets-panel__shortcut-warn">
+              {{
+                settings.language === 'zh'
+                  ? `与内置快捷键「${draftAppKeybindingConflict}」冲突（内置命令会优先触发，建议换一个组合键）`
+                  : `Conflicts with built-in shortcut "${draftAppKeybindingConflict}" (built-in command takes precedence)`
+              }}
+            </div>
+          </div>
           <div class="snippets-panel__field snippets-panel__field--code">
             <span>{{ draftType === 'script' ? t('snippets.scriptContentLabel') : t('snippets.contentLabel') }}</span>
             <div
@@ -242,48 +289,39 @@ import { bracketMatching, defaultHighlightStyle, indentOnInput, syntaxHighlighti
 import { javascript } from '@codemirror/lang-javascript';
 import { markdown } from '@codemirror/lang-markdown';
 import { oneDark } from '@codemirror/theme-one-dark';
+import { activeKeyActions, conflictFor } from '../lib/keybindings';
 import { clampContextMenuPosition } from '../lib/context-menu-position';
-import { isMobile } from '../lib/platform';
+import { isMobile, usesCommandKey } from '../lib/platform';
 import { themeFamily } from '../lib/themes';
 import { confirm as tauriConfirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import PanelHeader from './panel/PanelHeader.vue';
 import { useSettingsStore } from '../stores/settings';
 import { useCloudSyncStore } from '../stores/cloudSync';
-import { useTabsStore } from '../stores/tabs';
-import { useTilesStore } from '../stores/tiles';
 import { useToastsStore } from '../stores/toasts';
-import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
-import { useWorkspaceStore } from '../stores/workspace';
+import { useSnippetRunner } from '../composables/useSnippetRunner';
 import { revealInFileManager } from '../lib/reveal-in-file-manager';
-import { getOsVersionString, getSoloMdVersion } from '../lib/app-env';
 import { useI18n } from '../i18n';
 import {
+  SNIPPETS_UPDATED_EVENT,
   SNIPPET_VARIABLES,
-  expandSnippet,
-  extractFirstH1Title,
+  eventToSnippetShortcut,
+  findSnippetShortcutConflict,
+  formatSnippetShortcut,
   loadSnippets,
   mergeImportedSnippets,
+  normalizeSnippetShortcut,
   parseImportedSnippetsJson,
   pinSnippet,
-  promoteSnippetOnUse,
   saveSnippets,
   serializeSnippetsJson,
   snippetTypeOf,
   sortSnippets,
   syncSnippetsWithDisk,
-  toInsertMarkdownPayload,
   unpinSnippet,
   type SnippetItem,
   type SnippetType,
 } from '../lib/snippets';
-import {
-  basenameOfPath,
-  buildSnippetScriptContext,
-  createSnippetRuntime,
-  type SnippetScriptHost,
-} from '../lib/snippet-script';
-import { createDomSnippetHost } from '../lib/snippet-host';
 import {
   SNIPPET_SCRIPT_API_DOCS_EN,
   SNIPPET_SCRIPT_API_DOCS_ZH,
@@ -296,12 +334,14 @@ const props = defineProps<{
 }>();
 
 const settings = useSettingsStore();
-const tabs = useTabsStore();
-const tiles = useTilesStore();
 const toasts = useToastsStore();
-const wsIndex = useWorkspaceIndexStore();
-const workspace = useWorkspaceStore();
 const { t } = useI18n();
+const isMac = usesCommandKey();
+const {
+  runningScriptId,
+  insertSnippet: runInsertSnippet,
+  runScriptSnippet: runScriptSnippetImpl,
+} = useSnippetRunner();
 
 const snippets = ref<SnippetItem[]>(loadSnippets());
 const snippetsFilePath = ref<string | null>(null);
@@ -314,7 +354,35 @@ const editingId = ref<string | null>(null);
 const draftName = ref('');
 const draftCategory = ref('');
 const draftType = ref<SnippetType>('text');
+const draftShortcut = ref('');
+const recordingShortcut = ref(false);
+const shortcutError = ref('');
 const draftContent = ref('');
+const draftShortcutConflict = computed(() =>
+  draftShortcut.value
+    ? findSnippetShortcutConflict(snippets.value, draftShortcut.value, editingId.value)
+    : undefined,
+);
+const draftAppKeybindingConflict = computed(() => {
+  const norm = normalizeSnippetShortcut(draftShortcut.value);
+  if (!norm) return '';
+  const parts = norm.split('+');
+  const key = parts[parts.length - 1];
+  const mods = new Set(parts.slice(0, -1));
+  // Built-in keybindings use `Mod` (Meta on macOS, Ctrl elsewhere) and do not combine Ctrl+Meta.
+  if (mods.has('Ctrl') && mods.has('Meta')) return '';
+  if (isMac && mods.has('Ctrl')) return '';
+  if (!isMac && mods.has('Meta')) return '';
+  const kbParts: string[] = [];
+  if ((isMac && mods.has('Meta')) || (!isMac && mods.has('Ctrl'))) kbParts.push('Mod');
+  if (mods.has('Alt')) kbParts.push('Alt');
+  if (mods.has('Shift')) kbParts.push('Shift');
+  kbParts.push(key);
+  const actionId = conflictFor(kbParts.join('+'), '', settings.keybindings);
+  if (!actionId) return '';
+  const action = activeKeyActions().find((a) => a.id === actionId);
+  return action?.label || actionId;
+});
 const codeEditorHost = ref<HTMLElement | null>(null);
 let codeEditorView: EditorView | null = null;
 const codeLangCompartment = new Compartment();
@@ -514,6 +582,7 @@ watch(editorOpen, (open) => {
     modalBounds.value = clampModalBounds(loadModalBounds());
     void nextTick(() => mountSnippetCodeEditor());
   } else {
+    stopShortcutRecord();
     stopModalInteract();
     destroySnippetCodeEditor();
   }
@@ -538,7 +607,6 @@ watch(
     });
   },
 );
-const runningScriptId = ref<string | null>(null);
 const scriptDocsText = computed(() =>
   settings.language === 'zh' ? SNIPPET_SCRIPT_API_DOCS_ZH : SNIPPET_SCRIPT_API_DOCS_EN,
 );
@@ -559,30 +627,6 @@ function previewText(content: string): string {
   return oneLine.length > 90 ? oneLine.slice(0, 90) + '…' : oneLine;
 }
 
-function resolvePrevNextBasenames(
-  activePath: string | undefined,
-  keepExt = false,
-): { prev: string; next: string } {
-  if (!activePath) return { prev: '', next: '' };
-  const norm = (p: string) => p.replace(/\\/g, '/');
-  const cur = norm(activePath);
-  const parent = cur.includes('/') ? cur.slice(0, cur.lastIndexOf('/')) : '';
-  const siblings = wsIndex.entries
-    .filter((e) => {
-      const ep = norm(e.path);
-      const eParent = ep.includes('/') ? ep.slice(0, ep.lastIndexOf('/')) : '';
-      return eParent === parent;
-    })
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  const idx = siblings.findIndex((e) => norm(e.path) === cur);
-  if (idx < 0) return { prev: '', next: '' };
-  const stripExt = (n: string) => (keepExt ? n : n.replace(/\.[^.]+$/, ''));
-  return {
-    prev: idx > 0 ? stripExt(siblings[idx - 1].name) : '',
-    next: idx + 1 < siblings.length ? stripExt(siblings[idx + 1].name) : '',
-  };
-}
-
 function onItemDblClick(item: SnippetItem) {
   if (snippetTypeOf(item) === 'script') {
     void runScriptSnippet(item);
@@ -591,177 +635,60 @@ function onItemDblClick(item: SnippetItem) {
   void insertSnippet(item);
 }
 
-/** #888 — route a script's editor API call to the focused pane's editor. */
-function callEditorFromScript(method: string, args?: unknown): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const id = `s-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    let settled = false;
-    let timer = 0;
-    function cleanup() {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timer);
-      window.removeEventListener('solomd:script-editor-response', onResponse);
-    }
-    function onResponse(ev: Event) {
-      const detail = ((ev as CustomEvent).detail ?? {}) as {
-        id?: string;
-        ok?: boolean;
-        result?: unknown;
-        error?: string;
-      };
-      if (detail.id !== id) return;
-      cleanup();
-      if (detail.ok) resolve(detail.result);
-      else reject(new Error(String(detail.error || 'Editor call failed')));
-    }
-    window.addEventListener('solomd:script-editor-response', onResponse);
-    timer = window.setTimeout(() => {
-      cleanup();
-      reject(new Error('Editor did not respond'));
-    }, 800);
-    window.dispatchEvent(
-      new CustomEvent('solomd:script-editor-call', {
-        detail: { id, paneId: tiles.focusedPaneId, method, args },
-      }),
-    );
-  });
+function runScriptSnippet(item: SnippetItem) {
+  return runScriptSnippetImpl(item, props.selectionText);
 }
 
-function scriptVaultName(): string {
-  const folder = workspace.currentFolder || '';
-  if (!folder) return '';
-  if (folder.startsWith('saf:')) {
-    return workspace.safName || workspace.safVaults?.[folder]?.name || '';
-  }
-  return basenameOfPath(folder);
+function insertSnippet(item: SnippetItem) {
+  return runInsertSnippet(item, props.selectionText);
 }
 
-function scriptLanguageOf(fileName: string): string {
-  const dot = fileName.lastIndexOf('.');
-  if (dot < 0) return 'markdown';
-  const ext = fileName.slice(dot + 1).toLowerCase();
-  if (ext === 'md' || ext === 'markdown' || ext === 'mdx') return 'markdown';
-  return ext || 'markdown';
-}
-
-/** #888 — run a `script` snippet against the active note. */
-async function runScriptSnippet(item: SnippetItem) {
-  if (runningScriptId.value) {
-    toasts.info(t('snippets.scriptBusy'));
+function onRecordShortcutKeydown(e: KeyboardEvent) {
+  if (!recordingShortcut.value) return;
+  if (e.isComposing || (e.keyCode === 229 && !e.code)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') {
+    stopShortcutRecord();
     return;
   }
-  runningScriptId.value = item.id;
-  const active = tabs.activeTab;
-  const fileName = active?.fileName || basenameOfPath(active?.filePath || '');
-  const { prev, next } = resolvePrevNextBasenames(active?.filePath, true);
-  let selection = props.selectionText ?? '';
-  if (!selection) {
-    try {
-      const state = (await callEditorFromScript('getState')) as {
-        selection?: { text?: string };
-      } | null;
-      selection = state?.selection?.text ?? '';
-    } catch {
-      selection = window.getSelection()?.toString() ?? '';
-    }
+  if (!e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'Backspace' || e.key === 'Delete')) {
+    clearDraftShortcut();
+    stopShortcutRecord();
+    return;
   }
-  let deviceId = (settings.deviceId || '').trim();
-  if (!deviceId) {
-    try {
-      deviceId = (await useCloudSyncStore().ensureDeviceId()) || '';
-    } catch {
-      deviceId = '';
-    }
+  if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') {
+    return;
   }
-  let version = '';
-  let os = '';
-  try {
-    version = await getSoloMdVersion();
-  } catch {
-    version = '';
+  const combo = eventToSnippetShortcut(e);
+  if (!combo) {
+    shortcutError.value =
+      settings.language === 'zh'
+        ? '请使用 Ctrl / Alt / Win + 字符键组合（禁止单独按键、纯 Shift 组合或系统复制/粘贴/撤销快捷键）'
+        : 'Use Ctrl / Alt / Meta + key (no bare keys, Shift-only keys, or OS copy/paste/undo chords)';
+    return;
   }
-  try {
-    os = await getOsVersionString();
-  } catch {
-    os = '';
-  }
-  const ctx = buildSnippetScriptContext({
-    version,
-    os,
-    fileName,
-    path: active?.filePath || '',
-    title: active ? extractFirstH1Title(active.content) : '',
-    prevFile: prev,
-    nextFile: next,
-    deviceId,
-    vaultName: scriptVaultName(),
-    selection,
-    language: scriptLanguageOf(fileName),
-  });
-  const zh = settings.language === 'zh';
-  const baseHost = createDomSnippetHost({
-    zh,
-    notify: (message, type, duration) => {
-      if (type === 'success') toasts.success(message, duration ?? 2200);
-      else if (type === 'warning') toasts.warning(message, duration ?? 3500);
-      else if (type === 'error') toasts.error(message, duration ?? 5000);
-      else toasts.info(message, duration ?? 2800);
-    },
-  });
-  const host: SnippetScriptHost = {
-    ...baseHost,
-    callEditor: callEditorFromScript,
-    runCommand: (id) => {
-      window.dispatchEvent(new CustomEvent('solomd:menu-action', { detail: id }));
-    },
-  };
-  const runtime = createSnippetRuntime(host, ctx);
-  try {
-    await runtime.run(item.content);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    toasts.error(t('snippets.scriptError', { name: item.name, error: message }));
-    host.log('error', `[${item.name}] ${message}`, false);
-  } finally {
-    runningScriptId.value = null;
-  }
-  snippets.value = promoteSnippetOnUse(snippets.value, item.id);
-  saveSnippets(snippets.value);
+  shortcutError.value = '';
+  draftShortcut.value = combo;
+  stopShortcutRecord();
 }
 
-async function insertSnippet(item: SnippetItem) {
-  const active = tabs.activeTab;
-  const fileName = active?.fileName || '';
-  const filebase = fileName.replace(/\.[^.]+$/, '');
-  const title = active ? extractFirstH1Title(active.content) : '';
-  const { prev, next } = resolvePrevNextBasenames(active?.filePath);
-  const sel = props.selectionText ?? window.getSelection()?.toString() ?? '';
+function startShortcutRecord() {
+  if (recordingShortcut.value) return;
+  shortcutError.value = '';
+  recordingShortcut.value = true;
+  window.addEventListener('keydown', onRecordShortcutKeydown, true);
+}
 
-  // #890 — resolve `${version}` / `${winver}` only when the template uses
-  // them, so ordinary snippets stay synchronous and never wait on IPC.
-  const version = item.content.includes('${version}') ? await getSoloMdVersion() : '';
-  const winver = item.content.includes('${winver}') ? await getOsVersionString() : '';
-  const expanded = expandSnippet(item.content, {
-    selection: sel,
-    filebase,
-    title,
-    filebaseprev: prev,
-    filebasenext: next,
-    uuid: settings.deviceId,
-    version,
-    winver,
-  });
-  const payload = toInsertMarkdownPayload(expanded);
-  window.dispatchEvent(
-    new CustomEvent('solomd:insert-markdown', {
-      detail: { snippet: payload, paneId: tiles.focusedPaneId },
-    }),
-  );
+function stopShortcutRecord() {
+  if (!recordingShortcut.value) return;
+  recordingShortcut.value = false;
+  window.removeEventListener('keydown', onRecordShortcutKeydown, true);
+}
 
-  // #857 — recently used snippets rise inside the unpinned list; pins never move.
-  snippets.value = promoteSnippetOnUse(snippets.value, item.id);
-  saveSnippets(snippets.value);
+function clearDraftShortcut() {
+  draftShortcut.value = '';
+  shortcutError.value = '';
 }
 
 /** #857 — insert an unpinned snippet at the top of the unpinned block. */
@@ -784,6 +711,9 @@ function openCreate() {
   draftName.value = '';
   draftCategory.value = '';
   draftType.value = 'text';
+  draftShortcut.value = '';
+  shortcutError.value = '';
+  stopShortcutRecord();
   draftContent.value = '';
   editorOpen.value = true;
 }
@@ -793,12 +723,15 @@ function openEdit(item: SnippetItem) {
   draftName.value = item.name;
   draftCategory.value = item.category || '';
   draftType.value = snippetTypeOf(item);
+  draftShortcut.value = normalizeSnippetShortcut(item.shortcut);
+  shortcutError.value = '';
+  stopShortcutRecord();
   draftContent.value = item.content;
   editorOpen.value = true;
 }
 
 function duplicateSnippet(item: SnippetItem) {
-  const { pinned: _pinned, pinnedAt: _pinnedAt, ...rest } = item;
+  const { pinned: _pinned, pinnedAt: _pinnedAt, shortcut: _shortcut, ...rest } = item;
   const copy: SnippetItem = {
     ...rest,
     id: `snip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -812,19 +745,29 @@ function duplicateSnippet(item: SnippetItem) {
 function saveDraft() {
   const name = draftName.value.trim();
   if (!name || !draftContent.value) return;
+  stopShortcutRecord();
   const nextType = draftType.value === 'script' ? ('script' as const) : undefined;
+  const nextShortcut = normalizeSnippetShortcut(draftShortcut.value) || undefined;
   if (editingId.value) {
     snippets.value = snippets.value.map((s) => {
-      if (s.id !== editingId.value) return s;
-      const { type: _oldType, ...rest } = s;
-      return {
-        ...rest,
-        ...(nextType ? { type: nextType } : {}),
-        name,
-        category: draftCategory.value.trim() || undefined,
-        content: draftContent.value,
-        updatedAt: Date.now(),
-      };
+      if (s.id === editingId.value) {
+        const { type: _oldType, shortcut: _oldShortcut, ...rest } = s;
+        return {
+          ...rest,
+          ...(nextType ? { type: nextType } : {}),
+          ...(nextShortcut ? { shortcut: nextShortcut } : {}),
+          name,
+          category: draftCategory.value.trim() || undefined,
+          content: draftContent.value,
+          updatedAt: Date.now(),
+        };
+      }
+      // Clear duplicate shortcut on any other snippet so bindings remain unique.
+      if (nextShortcut && normalizeSnippetShortcut(s.shortcut) === nextShortcut) {
+        const { shortcut: _dup, ...rest } = s;
+        return rest;
+      }
+      return s;
     });
   } else {
     const created: SnippetItem = {
@@ -832,10 +775,20 @@ function saveDraft() {
       name,
       category: draftCategory.value.trim() || undefined,
       ...(nextType ? { type: nextType } : {}),
+      ...(nextShortcut ? { shortcut: nextShortcut } : {}),
       content: draftContent.value,
       updatedAt: Date.now(),
     };
-    snippets.value = insertUnpinned(snippets.value, created);
+    const cleaned = nextShortcut
+      ? snippets.value.map((s) => {
+          if (normalizeSnippetShortcut(s.shortcut) === nextShortcut) {
+            const { shortcut: _dup, ...rest } = s;
+            return rest;
+          }
+          return s;
+        })
+      : snippets.value;
+    snippets.value = insertUnpinned(cleaned, created);
   }
   saveSnippets(snippets.value);
   editorOpen.value = false;
@@ -911,6 +864,7 @@ function onGlobalCloseMenus(e: Event) {
 }
 
 function onCtxMenuKeydown(e: KeyboardEvent) {
+  if (recordingShortcut.value) return;
   if (e.isComposing || e.keyCode === 229) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') {
@@ -1038,6 +992,10 @@ async function revealSnippetsConfig() {
   }
 }
 
+function onSnippetsUpdatedExternal() {
+  snippets.value = loadSnippets();
+}
+
 onMounted(() => {
   // #812 — Ensure `${uuid}` snippet variable uses the same backend Device ID as sync logs.
   void useCloudSyncStore().ensureDeviceId().catch(() => {});
@@ -1050,6 +1008,7 @@ onMounted(() => {
       }
     })
     .catch(() => {});
+  window.addEventListener(SNIPPETS_UPDATED_EVENT, onSnippetsUpdatedExternal);
   window.addEventListener('mousedown', onGlobalPointerDown, true);
   window.addEventListener('contextmenu', onGlobalPointerDown, true);
   window.addEventListener('keydown', onCtxMenuKeydown, true);
@@ -1058,8 +1017,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopShortcutRecord();
   stopModalInteract();
   destroySnippetCodeEditor();
+  window.removeEventListener(SNIPPETS_UPDATED_EVENT, onSnippetsUpdatedExternal);
   window.removeEventListener('mousedown', onGlobalPointerDown, true);
   window.removeEventListener('contextmenu', onGlobalPointerDown, true);
   window.removeEventListener('keydown', onCtxMenuKeydown, true);
@@ -1471,5 +1432,69 @@ onBeforeUnmount(() => {
 .btn-primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+.snippets-panel__item-kbd {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--fill-1, rgba(127, 127, 127, 0.1));
+  color: var(--text-2, var(--text-muted));
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.snippets-panel__shortcut-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.snippets-panel__shortcut-rec {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.snippets-panel__shortcut-rec:hover {
+  border-color: var(--accent);
+}
+.snippets-panel__shortcut-rec.is-recording {
+  border-color: var(--accent);
+  background: var(--accent-soft, rgba(224, 123, 57, 0.12));
+  color: var(--accent-text, var(--accent));
+  box-shadow: var(--ring);
+}
+.snippets-panel__shortcut-clear {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elev, var(--bg));
+  color: var(--text-2, var(--text));
+  font-size: 12px;
+  cursor: pointer;
+}
+.snippets-panel__shortcut-clear:hover {
+  background: var(--fill-1);
+  color: var(--text);
+}
+.snippets-panel__shortcut-warn {
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--danger, #d64545);
 }
 </style>

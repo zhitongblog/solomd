@@ -163,11 +163,13 @@ describe('#857 — pin snippets to top', () => {
 
   it('SnippetsPanel offers Pin / Unpin and a pinned row style', () => {
     const panelVue = fs.readFileSync(path.join(APP_ROOT, 'src/components/SnippetsPanel.vue'), 'utf8');
+    const runnerTs = fs.readFileSync(path.join(APP_ROOT, 'src/composables/useSnippetRunner.ts'), 'utf8');
     assert.match(panelVue, /togglePin/);
     assert.match(panelVue, /snippets\.pin/);
     assert.match(panelVue, /snippets\.unpin/);
     assert.match(panelVue, /is-pinned/);
-    assert.match(panelVue, /promoteSnippetOnUse/);
+    assert.match(panelVue, /useSnippetRunner/);
+    assert.match(runnerTs, /promoteSnippetOnUse/);
     assert.doesNotMatch(panelVue, /pinSnippetToTop/);
   });
 });

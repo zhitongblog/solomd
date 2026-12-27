@@ -810,8 +810,9 @@ onBeforeUnmount(() => {
         : 'External plugins (including social/blog publishers) live in the standalone zhitongblog/solomd-plugins repository with SHA-256 verification, OS Keychain secret injection, domain allowlists, and optional local Unzoo Browser automation.' }}
     </p>
 
-    <!-- Action bar -->
-    <div class="pv2-actions">
+    <!-- #987 — Action bar only shown in combined search mode (`activeTab === 'all'`);
+         in tabbed mode, local install / dev-link live under Marketplace and Publish lives in the top-right header. -->
+    <div v-if="props.activeTab === 'all'" class="pv2-actions">
       <button type="button" class="pv2-btn pv2-btn--primary" :disabled="batchInstallProgress !== null" @click="handleBrowseMarketplaceClick">
         {{ isZh ? '浏览在线插件市场' : 'Browse Plugin Marketplace' }}
       </button>
@@ -822,7 +823,7 @@ onBeforeUnmount(() => {
         {{ isZh ? '挂载本地开发目录…' : 'Link Local Dev Folder…' }}
       </button>
       <button type="button" class="pv2-btn" @click="openPublishModal">
-        {{ isZh ? '打开发布弹窗' : 'Open Publish Dialog' }}
+        {{ isZh ? '发布...' : 'Publish...' }}
       </button>
     </div>
 
@@ -936,11 +937,31 @@ onBeforeUnmount(() => {
       <div class="pv2-card__row" style="margin-bottom: 8px;">
         <strong>{{ isZh ? '在线插件市场' : 'Plugin Marketplace' }}</strong>
         <div class="pv2-inline-btns">
+          <button
+            v-if="props.activeTab === 'marketplace'"
+            type="button"
+            class="pv2-btn"
+            data-testid="pv2-install-archive-btn"
+            :disabled="installingId !== null || batchInstallProgress !== null"
+            @click="handleInstallFromArchive"
+          >
+            {{ isZh ? '安装本地 .solomd-plugin…' : 'Install .solomd-plugin…' }}
+          </button>
+          <button
+            v-if="props.activeTab === 'marketplace'"
+            type="button"
+            class="pv2-btn"
+            data-testid="pv2-link-dev-btn"
+            :disabled="installingId !== null || batchInstallProgress !== null"
+            @click="handleLinkDevFolder"
+          >
+            {{ isZh ? '挂载本地开发目录…' : 'Link Local Dev Folder…' }}
+          </button>
           <input
             v-model="customRegistryInput"
             type="text"
             class="pv2-input"
-            style="width: 220px;"
+            style="width: 200px;"
             :placeholder="isZh ? '自定义 registry.json 地址（可选）' : 'Custom registry.json URL (optional)'"
             spellcheck="false"
           />
@@ -1468,6 +1489,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
   margin-top: 8px;
+}
+.pv2-endpoint-row > .pv2-muted {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .pv2-inline-btns {
   display: flex;

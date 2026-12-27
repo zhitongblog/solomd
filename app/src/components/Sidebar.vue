@@ -414,7 +414,10 @@ function onResizeStart(e: MouseEvent) {
   const startWidth = settings.fileTreeWidth;
   document.body.style.cursor = 'ew-resize';
   document.body.style.userSelect = 'none';
-  const onMove = (m: MouseEvent) => settings.setFileTreeWidth(startWidth + m.clientX - startX);
+  const onMove = (m: MouseEvent) => {
+    const dirSign = document.documentElement.dir === 'rtl' ? -1 : 1;
+    settings.setFileTreeWidth(startWidth + (m.clientX - startX) * dirSign);
+  };
   const onUp = () => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);

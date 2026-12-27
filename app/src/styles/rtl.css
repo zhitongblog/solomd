@@ -1,0 +1,182 @@
+/* SoloMD Deep Arabic & Right-to-Left (RTL) Support (#853 follow-up).
+ *
+ * Activated automatically when `<html dir="rtl">` (e.g. Arabic locale `ar`),
+ * while also providing automatic per-paragraph BiDi (`unicode-bidi: plaintext`)
+ * and Arabic font fallbacks so mixed Arabic + English + code/math documents
+ * read and edit naturally across all 5 SoloMD surfaces.
+ */
+
+/* ── 1. Arabic UI & prose typography ─────────────────────────────────── */
+:root[dir="rtl"],
+:root[lang="ar"] {
+  --font-ui: "SoloMD Circled", "SF Arabic", "Geeza Pro",
+    "Segoe UI Variable Text", "Segoe UI", "Tahoma",
+    "Noto Sans Arabic", "IBM Plex Sans Arabic", "Cairo",
+    system-ui, -apple-system, BlinkMacSystemFont, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+}
+
+/* ── 2. BiDi prose + strict LTR isolation for code, math, URLs & chords ── */
+.preview-content :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th, figcaption),
+.plain-block__render :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th),
+.plain-block__textarea,
+.cm-editor .cm-line {
+  unicode-bidi: plaintext;
+}
+
+:root[dir="rtl"] .preview-content :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th, figcaption),
+:root[dir="rtl"] .plain-block__render :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th) {
+  text-align: start;
+}
+
+/* Code blocks, inline code, KaTeX math, Mermaid/Markmap diagrams, URLs, and
+   keyboard shortcuts must NEVER reverse direction under RTL. */
+:root[dir="rtl"] :is(
+  pre,
+  code,
+  kbd,
+  .katex,
+  .katex-display,
+  .mermaid,
+  .markmap-wrap,
+  .dropdown__shortcut,
+  .sb__chord,
+  .snippets-panel__item-kbd,
+  .pv2-caps code,
+  .pv2-log-pre
+) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* ── 3. Blockquotes & lists under RTL ────────────────────────────────── */
+/* Use :root:not(#_)[dir="rtl"] so specificity beats scoped Editor.vue rules
+   (e.g. .plain-block__render[data-v-...] blockquote) and menus.css. */
+:root:not(#_)[dir="rtl"] .preview-content blockquote:not(.md-callout),
+:root:not(#_)[dir="rtl"] .plain-block__render blockquote:not(.md-callout) {
+  border-left: 0;
+  border-right: 3px solid var(--md-quote-border, var(--accent));
+  padding-left: 12px;
+  padding-right: 16px;
+}
+
+:root:not(#_)[dir="rtl"] .preview-content blockquote.md-callout,
+:root:not(#_)[dir="rtl"] .plain-block__render blockquote.md-callout {
+  border-left: 0;
+  border-right-width: 3px;
+  border-right-style: solid;
+  padding-left: 12px;
+  padding-right: 16px;
+}
+
+:root:not(#_)[dir="rtl"] .preview-content :is(ul, ol),
+:root:not(#_)[dir="rtl"] .plain-block__render :is(ul, ol) {
+  padding-left: 0;
+  padding-right: 1.6em;
+}
+
+:root:not(#_)[dir="rtl"] input.task-list-item-checkbox {
+  margin: 0 0 0 0.5em;
+}
+
+/* ── 4. Sidebar, FileTree & Settings RTL mirroring ───────────────────── */
+:root[dir="rtl"] .sb {
+  border-right: 0;
+  border-left: var(--bd-hair);
+  box-shadow: inset 1px 0 0 var(--hairline);
+}
+:root[dir="rtl"] .sb__resize {
+  right: auto;
+  left: -3px;
+}
+:root:not(#_)[dir="rtl"] :is(
+  .sb__row,
+  .sb__row-main,
+  .sb__search,
+  .sb__search-item,
+  .sb__menu-item,
+  .settings__nav-item,
+  .settings__nav-subitem,
+  .dropdown__item,
+  .ds-dropdown__item,
+  .ftree__ctx-item,
+  .editor-ctx__item,
+  .ctx-item,
+  .tabbar__current
+) {
+  text-align: right;
+}
+
+/* Mirror 3px active accent indicator pills from physical left to physical right */
+:root:not(#_)[dir="rtl"] .sb__row--active::before,
+:root:not(#_)[dir="rtl"] .ftree__item--selected::before,
+:root:not(#_)[dir="rtl"] .settings__nav-item--active::before {
+  left: auto;
+  right: 2px;
+}
+
+:root:not(#_)[dir="rtl"] .settings__nav {
+  border-right: 0;
+  border-left: var(--bd-hair);
+}
+:root:not(#_)[dir="rtl"] .settings__nav-sublist {
+  margin: 1px 16px 4px 0;
+  padding-left: 0;
+  padding-right: 8px;
+  border-left: 0;
+  border-right: 1.5px solid var(--border, rgba(128, 128, 128, 0.22));
+}
+
+:root:not(#_)[dir="rtl"] :is(.dropdown__shortcut, .dropdown__kbd, .ftree__ctx-kbd, .editor-ctx__key) {
+  margin-left: 0;
+  margin-right: auto;
+  padding-left: 0;
+  padding-right: 16px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+:root:not(#_)[dir="rtl"] .dropdown__shortcut svg,
+:root:not(#_)[dir="rtl"] .toolbar__back svg {
+  transform: scaleX(-1);
+}
+
+/* ── 5. Segmented control sliding thumb math under RTL ───────────────── */
+/* CSS Grid places column 0 on the right under dir="rtl", so anchor thumb to
+   right and slide negatively by --seg-i * -100%. */
+:root:not(#_)[dir="rtl"] .seg__thumb {
+  left: auto;
+  right: 3px;
+  transform: translateX(calc(var(--seg-i) * -100%));
+}
+@media (min-width: 601px) and (max-width: 1023px) {
+  :root:not(#_)[dir="rtl"] .seg__thumb {
+    left: auto;
+    right: 2px;
+  }
+}
+:root:not(#_)[dir="rtl"] .rp-seg__thumb {
+  left: auto;
+  right: 2px;
+  transform: translateX(calc(-100% * var(--seg-i)));
+}
+
+/* ── 6. OS Window Chrome Safety (macOS traffic lights & Windows captions) ─ */
+/* macOS traffic lights are positioned by AppKit at physical top-left (mac_chrome.rs).
+   Under dir="rtl", the sidebar sits on the physical right while the toolbar/editor
+   reaches the physical left edge — clear the redundant left inset from .sb__inset
+   and keep physical left clearance on .toolbar--mac so traffic lights never overlap
+   toolbar controls. */
+:root:not(#_)[dir="rtl"] .sb__inset {
+  direction: ltr;
+  padding: 0 var(--sp-2);
+}
+:root:not(#_)[dir="rtl"] .toolbar--mac {
+  padding-left: calc(var(--mac-window-controls-right, 80px) / var(--mac-titlebar-zoom, 1) + var(--sp-2));
+}
+:root:not(#_)[dir="rtl"] .win-controls {
+  direction: ltr;
+}
+:root:not(#_)[dir="rtl"] .toolbar--titlebar .win-controls {
+  margin-left: 0;
+  margin-right: auto;
+}

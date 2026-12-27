@@ -32,6 +32,10 @@ function openToolbarCustomize() {
   emit('close');
   window.dispatchEvent(new CustomEvent('solomd:open-toolbar-customize'));
 }
+function openPublishFromSettings() {
+  emit('close');
+  window.dispatchEvent(new CustomEvent('solomd:open-publish-modal'));
+}
 
 function openUnusedAssetsModal() {
   emit('close');
@@ -1554,7 +1558,18 @@ function onSelectPdfFont(v: string) {
         :data-active-plugins="searching ? undefined : activePluginsBranch"
         :data-searching="searching ? '' : undefined"
       >
-        <h2 v-if="!searching" class="settings__page-title">{{ t(activeCategoryLabelKey) }}</h2>
+        <div v-if="!searching" class="settings__page-head">
+          <h2 class="settings__page-title">{{ t(activeCategoryLabelKey) }}</h2>
+          <button
+            v-if="activeCategory === 'plugins' && !IS_APP_STORE_BUILD"
+            type="button"
+            class="settings__publish-btn"
+            data-testid="settings-publish-btn"
+            @click="openPublishFromSettings"
+          >
+            {{ isZhLocale ? '发布...' : 'Publish...' }}
+          </button>
+        </div>
         <!-- #668 — Sub-tabs for the Basics category so 50+ settings stay organized -->
         <nav
           v-if="!searching && activeCategory === 'basics'"
@@ -4871,13 +4886,44 @@ function onSelectPdfFont(v: string) {
   gap: 0;
   background: var(--bg);
 }
-.settings__page-title {
+.settings__page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin: 0 0 16px;
+}
+.settings__page-title {
+  margin: 0;
   font-size: 20px;
   font-weight: 620;
   letter-spacing: -0.01em;
   line-height: 1.25;
   color: var(--text);
+}
+/* #987 — Prominent green Publish button at top-right of Plugins & Publish page */
+.settings__publish-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: #16a34a;
+  color: #ffffff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 2px 6px rgba(22, 163, 74, 0.32);
+  cursor: pointer;
+  transition: filter var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.settings__publish-btn:hover {
+  filter: brightness(1.07);
+}
+.settings__publish-btn:active {
+  filter: brightness(0.95);
+  transform: scale(0.97);
 }
 
 .settings__body > * {

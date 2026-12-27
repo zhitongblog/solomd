@@ -35,6 +35,64 @@ const emit = defineEmits<{
 const categories = ref<MindmapEmojiCategory[]>(loadMindmapEmojiCategories());
 const activeCatId = ref(categories.value[0]?.id ?? 'status');
 
+// #988 — Single-row horizontally scrollable category bar with left/right arrows & wheel scroll.
+const tabsTrackRef = ref<HTMLElement | null>(null);
+const canScrollTabsLeft = ref(false);
+const canScrollTabsRight = ref(false);
+let tabsResizeObserver: ResizeObserver | null = null;
+let tabsScrollTimer: number | null = null;
+
+function clearTabsScrollTimer(): void {
+  if (tabsScrollTimer !== null) {
+    window.clearTimeout(tabsScrollTimer);
+    tabsScrollTimer = null;
+  }
+}
+
+function updateTabsScrollState(): void {
+  const el = tabsTrackRef.value;
+  if (!el) {
+    canScrollTabsLeft.value = false;
+    canScrollTabsRight.value = false;
+    return;
+  }
+  const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+  canScrollTabsLeft.value = el.scrollLeft > 1;
+  canScrollTabsRight.value = maxScroll - el.scrollLeft > 1;
+}
+
+function scrollTabsBy(delta: number): void {
+  const el = tabsTrackRef.value;
+  if (!el) return;
+  el.scrollBy({ left: delta, behavior: 'smooth' });
+  clearTabsScrollTimer();
+  tabsScrollTimer = window.setTimeout(() => {
+    tabsScrollTimer = null;
+    updateTabsScrollState();
+  }, 180);
+}
+
+function onTabsWheel(e: WheelEvent): void {
+  const el = tabsTrackRef.value;
+  if (!el) return;
+  const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (delta === 0) return;
+  el.scrollLeft += delta;
+  updateTabsScrollState();
+}
+
+function attachTabsObserver(): void {
+  tabsResizeObserver?.disconnect();
+  tabsResizeObserver = null;
+  const el = tabsTrackRef.value;
+  if (!el) return;
+  updateTabsScrollState();
+  if (typeof ResizeObserver !== 'undefined') {
+    tabsResizeObserver = new ResizeObserver(() => updateTabsScrollState());
+    tabsResizeObserver.observe(el);
+  }
+}
+
 const managerOpen = ref(false);
 const managerDialogRef = ref<HTMLElement | null>(null);
 const resetDefaultsBtnRef = ref<HTMLButtonElement | null>(null);
@@ -354,6 +412,15 @@ function onManagerKeydown(e: KeyboardEvent): void {
 watch(activeCatId, () => {
   confirmAction.value = null;
   selectedIconIdx.value = (activeCategory.value?.items.length ?? 0) > 0 ? 0 : null;
+  void nextTick(() => {
+    const activeBtn = tabsTrackRef.value?.querySelector<HTMLElement>('.mm-emoji__tab.is-active');
+    activeBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    updateTabsScrollState();
+  });
+});
+
+watch(categories, () => {
+  void nextTick(updateTabsScrollState);
 });
 
 watch(managerOpen, (isOpen) => {
@@ -377,16 +444,27 @@ watch(managerOpen, (isOpen) => {
 watch(
   () => props.open,
   (isOpen) => {
-    if (!isOpen) managerOpen.value = false;
-    else syncFromStorage();
+    if (!isOpen) {
+      managerOpen.value = false;
+      clearTabsScrollTimer();
+      tabsResizeObserver?.disconnect();
+      tabsResizeObserver = null;
+    } else {
+      syncFromStorage();
+      void nextTick(attachTabsObserver);
+    }
   },
 );
 
 onMounted(() => {
   window.addEventListener(MINDMAP_EMOJI_UPDATED_EVENT, syncFromStorage);
   window.addEventListener('keydown', onManagerKeydown, true);
+  if (props.open) void nextTick(attachTabsObserver);
 });
 onBeforeUnmount(() => {
+  clearTabsScrollTimer();
+  tabsResizeObserver?.disconnect();
+  tabsResizeObserver = null;
   window.removeEventListener(MINDMAP_EMOJI_UPDATED_EVENT, syncFromStorage);
   window.removeEventListener('keydown', onManagerKeydown, true);
 });
@@ -422,20 +500,50 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div class="mm-emoji__tabs" role="tablist">
+    <!-- #988 — Single-row scrollable category strip with left/right arrows & mouse wheel scroll -->
+    <div class="mm-emoji__tabs-bar" @wheel.prevent="onTabsWheel">
       <button
-        v-for="cat in categories"
-        :key="cat.id"
         type="button"
-        role="tab"
-        class="mm-emoji__tab"
-        :class="{ 'is-active': cat.id === activeCategory?.id }"
-        :aria-selected="cat.id === activeCategory?.id"
-        :title="isZh ? cat.labelZh : cat.labelEn"
-        @click="activeCatId = cat.id"
+        class="mm-emoji__tabs-nav"
+        data-mm-tab-scroll="left"
+        :disabled="!canScrollTabsLeft"
+        :title="isZh ? '向左滚动分类' : 'Scroll categories left'"
+        :aria-label="isZh ? '向左滚动分类' : 'Scroll categories left'"
+        @click="scrollTabsBy(-140)"
       >
-        <span class="mm-emoji__tab-ico">{{ cat.icon }}</span>
-        <span>{{ isZh ? cat.labelZh : cat.labelEn }}</span>
+        «
+      </button>
+      <div
+        ref="tabsTrackRef"
+        class="mm-emoji__tabs"
+        role="tablist"
+        @scroll="updateTabsScrollState"
+      >
+        <button
+          v-for="cat in categories"
+          :key="cat.id"
+          type="button"
+          role="tab"
+          class="mm-emoji__tab"
+          :class="{ 'is-active': cat.id === activeCategory?.id }"
+          :aria-selected="cat.id === activeCategory?.id"
+          :title="isZh ? cat.labelZh : cat.labelEn"
+          @click="activeCatId = cat.id"
+        >
+          <span class="mm-emoji__tab-ico">{{ cat.icon }}</span>
+          <span>{{ isZh ? cat.labelZh : cat.labelEn }}</span>
+        </button>
+      </div>
+      <button
+        type="button"
+        class="mm-emoji__tabs-nav"
+        data-mm-tab-scroll="right"
+        :disabled="!canScrollTabsRight"
+        :title="isZh ? '向右滚动分类' : 'Scroll categories right'"
+        :aria-label="isZh ? '向右滚动分类' : 'Scroll categories right'"
+        @click="scrollTabsBy(140)"
+      >
+        »
       </button>
     </div>
 
@@ -775,24 +883,68 @@ onBeforeUnmount(() => {
 .mm-emoji__close:hover {
   color: var(--text);
 }
-.mm-emoji__tabs {
+.mm-emoji__tabs-bar {
+  flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  padding: 6px 8px;
-  max-height: 92px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 4px;
   border-bottom: 1px solid var(--border);
+  background: var(--bg-elev, var(--bg));
+  /* Keep physical left/right scroll math consistent under RTL locales */
+  direction: ltr;
+}
+.mm-emoji__tabs-nav {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, opacity 0.12s ease, color 0.12s ease;
+}
+.mm-emoji__tabs-nav:hover:not(:disabled) {
+  background: var(--fill-1, rgba(127, 127, 127, 0.14));
+  color: var(--accent, #2563eb);
+}
+.mm-emoji__tabs-nav:disabled {
+  color: var(--text-muted, var(--text-3, #6b7280));
+  opacity: 0.28;
+  cursor: default;
+}
+.mm-emoji__tabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.mm-emoji__tabs::-webkit-scrollbar {
+  display: none;
 }
 .mm-emoji__tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted, var(--text-3, #6b7280));
   border-radius: 5px;
-  padding: 2px 6px;
-  font-size: 11px;
+  padding: 3px 7px;
+  font-size: 11.5px;
   display: inline-flex;
   align-items: center;
   gap: 3px;

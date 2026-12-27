@@ -14,6 +14,7 @@ import { inlineDiagramsInHtml } from './diagram-export';
 import { hasKatex, standaloneKatexCss } from './katex-standalone';
 import { loadRenderDeps } from './render-deps';
 import { buildExportCustomCss, getActiveCustomCss } from './custom-theme';
+import { detectRtlContent } from './rtl';
 
 export interface HtmlNavOptions {
   navTreeHtml: string;
@@ -951,8 +952,21 @@ export const HTML_TEMPLATE = (
         ? 'none'
         : `${Math.round(contentWidth)}px`
       : '960px';
+  const isRtlDoc = detectRtlContent(body);
+  const htmlLang = isRtlDoc ? 'ar' : (navOptions?.isZh ? 'zh-CN' : 'en');
+  const rtlExportCss = isRtlDoc
+    ? `
+  html[dir="rtl"] body {
+    font-family: "SF Arabic", "Geeza Pro", "Segoe UI", "Tahoma", "Noto Sans Arabic", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+  html[dir="rtl"] :is(p, h1, h2, h3, h4, h5, h6, li, blockquote, td, th, figcaption) { unicode-bidi: plaintext; text-align: start; }
+  html[dir="rtl"] blockquote:not(.md-callout) { border-left: 0; border-right: 4px solid var(--quote-border); border-radius: 4px 0 0 4px; padding-left: 14px; padding-right: 16px; }
+  html[dir="rtl"] blockquote.md-callout { border-left: 0; border-right-width: 4px; border-right-style: solid; border-radius: 4px 0 0 4px; padding-left: 14px; padding-right: 16px; }
+  html[dir="rtl"] :is(ul, ol) { padding-left: 0; padding-right: 1.8em; }
+  html[dir="rtl"] :is(pre, code, kbd, .katex, .katex-display, .mermaid) { direction: ltr; unicode-bidi: isolate; }`
+    : '';
   return `<!doctype html>
-<html lang="${navOptions?.isZh ? 'zh-CN' : 'en'}">
+<html lang="${htmlLang}"${isRtlDoc ? ' dir="rtl"' : ''}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1232,6 +1246,7 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
     user-select: none;
     -webkit-user-select: none;
   }${navOptions ? NAV_SIDEBAR_CSS : ''}
+${rtlExportCss}
 </style>${customCss ? `\n<style id="solomd-custom-theme">\n${customCss}\n</style>` : ''}
 </head>
 <body class="${['preview-content', bodyClasses, navOptions ? 'has-solomd-nav' : ''].filter(Boolean).join(' ')}">

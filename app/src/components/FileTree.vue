@@ -3960,7 +3960,7 @@ export const FileTreeNode = defineComponent({
               revealedPath.value === n.path ? 'ftree__item--revealed' : '',
               reorderTarget.value && reorderTarget.value.path === n.path ? `ftree__item--insert-${reorderTarget.value.pos}` : '',
             ],
-            style: { paddingLeft: indent + 'px' },
+            style: { paddingInlineStart: indent + 'px' },
             // Hit-testing during a drag reads these off whatever row is under
             // the pointer, so the drag logic never has to walk the tree.
             'data-path': n.path,
