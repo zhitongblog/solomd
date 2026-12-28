@@ -1,18 +1,18 @@
 {
   "repo": "zhitongblog/solomd",
-  "updatedAt": "2026-12-21",
-  "stars": 1980,
-  "forks": 151,
-  "openIssues": 36,
-  "releaseCount": 186,
-  "latestTag": "v5.6.6",
-  "totalDownloads": 160702,
+  "updatedAt": "2026-12-28",
+  "stars": 2046,
+  "forks": 160,
+  "openIssues": 46,
+  "releaseCount": 196,
+  "latestTag": "v5.8.1",
+  "totalDownloads": 171070,
   "contributors": [
     {
       "login": "zhitongblog",
       "avatar": "https://avatars.githubusercontent.com/u/257219176?v=4",
       "url": "https://github.com/zhitongblog",
-      "contributions": 1001
+      "contributions": 1075
     },
     {
       "login": "chenghaitao",
@@ -25,6 +25,12 @@
       "avatar": "https://avatars.githubusercontent.com/u/5159032?v=4",
       "url": "https://github.com/beihai23",
       "contributions": 14
+    },
+    {
+      "login": "moamen-ui",
+      "avatar": "https://avatars.githubusercontent.com/u/23304602?v=4",
+      "url": "https://github.com/moamen-ui",
+      "contributions": 6
     },
     {
       "login": "DarkModest",
@@ -102,6 +108,12 @@
       "login": "xu-qian123",
       "avatar": "https://avatars.githubusercontent.com/u/106873455?v=4",
       "url": "https://github.com/xu-qian123",
+      "contributions": 1
+    },
+    {
+      "login": "doufum",
+      "avatar": "https://avatars.githubusercontent.com/u/6191406?v=4",
+      "url": "https://github.com/doufum",
       "contributions": 1
     },
     {
