@@ -2,7 +2,7 @@ SoloMD es un editor de Markdown tranquilo y rápido para Mac. Abres la app y ya 
 
 Tus notas son archivos .md y .txt normales, en las carpetas que tú elijas. Abre una carpeta que ya uses y edita los archivos donde están. Cualquier editor en cualquier plataforma puede leerlos, hoy y dentro de diez años.
 
-MAPA MENTAL BIDIRECCIONAL, PIZARRA Y ASISTENTE IA (NOVEDADES V5.7)
+MAPA MENTAL BIDIRECCIONAL, PIZARRA Y ASISTENTE IA
 
 - Vista de Mapa Mental bidireccional: edita encabezados y listas visualmente sin perder código, tablas ni fórmulas.
 - Pizarra interactiva (tldraw / Excalidraw) integrada directamente en tus notas.

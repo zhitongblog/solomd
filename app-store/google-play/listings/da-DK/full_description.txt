@@ -1,6 +1,6 @@
 SoloMD er en 100 % gratis, open source og lokal-først Markdown-editor, mindmap og AI-arbejdsplads til noter på Android. Åbn appen, og begynd at skrive med det samme — uden konto, tilmelding, abonnement eller reklamer.
 
-Dine noter forbliver rene .md- og .txt-filer i WebDAV, appen Arkiver eller en hvilken som helst mappe, du ejer — læsbare i dag og om ti år. Bygget med Live WYSIWYG-redigering, interaktiv tovejs mindmap-visning, AI-skriveassistent og lokal spørgsmål/svar i dit arkiv, frit whiteboard-lærred, KaTeX-matematik, Mermaid-diagrammer, eksport til 9 formater og zero-knowledge krypteret skysynkronisering.
+Dine noter forbliver rene .md- og .txt-filer i WebDAV, lokal lagring eller en hvilken som helst mappe, du ejer — læsbare i dag og om ti år. Bygget med Live WYSIWYG-redigering, interaktiv tovejs mindmap-visning, AI-skriveassistent og lokal spørgsmål/svar i dit arkiv, frit whiteboard-lærred, KaTeX-matematik, Mermaid-diagrammer, eksport til 9 formater og zero-knowledge krypteret skysynkronisering.
 
 SKRIVNING FØRST — LIVE WYSIWYG
 

@@ -1,6 +1,6 @@
-A SoloMD egy örökké 100% ingyenes, nyílt forráskódú, helyi elsőbbségű (local-first) Markdown-szerkesztő, gondolattérkép-készítő és AI jegyzetelő munkaterület Android. Nyisd meg az alkalmazást, és kezdj el írni azonnal — nincs fiók, nincs regisztráció, nincs előfizetés és nincsenek reklámok.
+A SoloMD egy örökké 100% ingyenes, nyílt forráskódú, helyi elsőbbségű (local-first) Markdown-szerkesztő, gondolattérkép-készítő és AI jegyzetelő munkaterület Androidra. Nyisd meg az alkalmazást, és kezdj el írni azonnal — nincs fiók, nincs regisztráció, nincs előfizetés és nincsenek reklámok.
 
-Jegyzeteid egyszerű .md és .txt fájlokként maradnak az WebDAV, a helyi tárhelyen vagy bármely saját mappádban — ma és tíz év múlva is olvasható formátumban. Élő WYSIWYG szerkesztéssel, interaktív kétirányú gondolattérképpel, AI íróasszisztenssel és helyi jegyzettár-alapú kérdés-válasszal, szabadkézi rajztáblával, KaTeX matematikával, Mermaid diagramokkal, 9 formátumú exporttal és végponttól végpontig titkosított felhőszinkronnal.
+Jegyzeteid egyszerű .md és .txt fájlokként maradnak a WebDAV-on, a helyi tárhelyen vagy bármely saját mappádban — ma és tíz év múlva is olvasható formátumban. Élő WYSIWYG szerkesztéssel, interaktív kétirányú gondolattérképpel, AI íróasszisztenssel és helyi jegyzettár-alapú kérdés-válasszal, szabadkézi rajztáblával, KaTeX matematikával, Mermaid diagramokkal, 9 formátumú exporttal és végponttól végpontig titkosított felhőszinkronnal.
 
 AZ ÍRÁS AZ ELSŐ — ÉLŐ WYSIWYG
 

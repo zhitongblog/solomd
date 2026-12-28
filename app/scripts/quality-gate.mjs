@@ -279,6 +279,107 @@ function checkStaticInvariants() {
     }
   }
 
+  // Verify App Store & Google Play metadata invariants (limits, keyword hygiene,
+  // zero stale V5.7 tags, and zero Apple/localized-Files-app/double-WebDAV leaks).
+  const ascDir = path.join(REPO_DIR, 'app-store', 'v5');
+  const sharedJsonPath = path.join(ascDir, 'shared.json');
+  if (fs.existsSync(sharedJsonPath)) {
+    const shared = JSON.parse(fs.readFileSync(sharedJsonPath, 'utf8'));
+    const cjkLocales = new Set(['zh-Hans', 'zh-Hant', 'ja', 'ko']);
+    for (const [loc, entry] of Object.entries(shared)) {
+      const name = entry.name ?? '';
+      const subtitle = entry.subtitle ?? '';
+      const kw = entry.keywords ?? '';
+      const promo = entry.promotionalText ?? '';
+      if (name.length === 0 || name.length > 30) {
+        errors.push(`[store-metadata] ASC ${loc} name len=${name.length} (must be 1..30)`);
+      }
+      if (subtitle.length === 0 || subtitle.length > 30) {
+        errors.push(`[store-metadata] ASC ${loc} subtitle len=${subtitle.length} (must be 1..30)`);
+      }
+      if (kw.length === 0 || kw.length > 100) {
+        errors.push(`[store-metadata] ASC ${loc} keywords len=${kw.length} (must be 1..100)`);
+      }
+      if (/[\s，、]/.test(kw) || /^,|,$|,,/.test(kw)) {
+        errors.push(`[store-metadata] ASC ${loc} keywords must use comma-separated tokens without spaces/empty slots`);
+      }
+      const terms = kw.split(',').filter(Boolean);
+      const seen = new Set();
+      const nsLower = `${name} ${subtitle}`.toLowerCase();
+      // Include \p{M} combining marks so Hindi matras & Thai tone marks stay intact.
+      const nsTokens = new Set(nsLower.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []);
+      for (const t of terms) {
+        const tl = t.toLowerCase();
+        if (seen.has(tl)) {
+          errors.push(`[store-metadata] ASC ${loc} duplicate keyword '${t}'`);
+        }
+        seen.add(tl);
+        const isCjkTerm = cjkLocales.has(loc) && /[^\x00-\x7f]/.test(tl);
+        if (isCjkTerm ? nsLower.includes(tl) : nsTokens.has(tl)) {
+          errors.push(`[store-metadata] ASC ${loc} keyword '${t}' duplicates name/subtitle`);
+        }
+      }
+      if (promo.length === 0 || promo.length > 170) {
+        errors.push(`[store-metadata] ASC ${loc} promotionalText len=${promo.length} (must be 1..170)`);
+      }
+      for (const prefix of ['ios', 'macos']) {
+        const mdPath = path.join(ascDir, `${prefix}.${loc}.md`);
+        if (!fs.existsSync(mdPath)) {
+          errors.push(`[store-metadata] Missing app-store/v5/${prefix}.${loc}.md`);
+          continue;
+        }
+        const desc = fs.readFileSync(mdPath, 'utf8').replace(/\r\n/g, '\n').trim();
+        if (desc.length === 0 || desc.length > 4000) {
+          errors.push(`[store-metadata] ASC ${prefix}.${loc}.md len=${desc.length} (must be 1..4000)`);
+        }
+        if (/\b(?:V5\.[0-7]|v5\.[0-7])\b/.test(desc)) {
+          errors.push(`[store-metadata] ASC ${prefix}.${loc}.md contains stale v5.0–5.7 version tag`);
+        }
+      }
+    }
+  }
+
+  const playListingsDir = path.join(REPO_DIR, 'app-store', 'google-play', 'listings');
+  if (fs.existsSync(playListingsDir)) {
+    const appleLeakRe = /(?<![A-Za-z])(?:iPhone|iPad|iCloud)/i;
+    const localizedFilesLeakRe =
+      /(?:der\s+Dateien-App|l['’]app\s+Fichiers|de\s+la\s+app\s+Archivos|la\s+app\s+Archivos|nell['’]app\s+File\b|「ファイル」\s*App|파일\s*앱|in\s+de\s+app\s+Bestanden|w\s+aplikacji\s+Pliki|no\s+app\s+Arquivos|в\s+приложении\s*«Файлы»|i\s+appen\s+Filer|Dosyalar\s+uygulamasındaki|у\s+застосунку\s*«Файли»|appen\s+Arkiver|Files\s*ऐप|aplikasi\s+File\b|aplica[cç][aã]o\s+Ficheiros|แอปไฟล์\s*\(Files\)|ứng\s+dụng\s+Tệp|「文件」\s*App|「檔案」\s*App|تطبيق\s*«الملفات»|באפליקציית\s*קבצים|aplikaci\s+Soubory|Tiedostot-sovelluksessa|Filer-appen|a\s+l['’]app\s+Arxius|în\s+aplicația\s+Fișiere|a\s+Fájlok\s+appban|στην\s+εφαρμογή\s+Αρχεία|aplikácii\s+Súbory|aplikasi\s+Fail|aplikaciji\s+Datoteke)/i;
+    const doubleWebdavRe = /\bWebDAV\s*[,،、・·و]\s*WebDAV\b/i;
+    const grammarBadRe =
+      /(?:\bthe\s+device\s+storage\b|\bde\s+le\s+stockage\s+local\b|\bde\s+el\s+almacenamiento\s+local\b|Android\s+위한|\bmuistiinpanoille\s+Android\.|\bmunkaterület\s+Android\.)/i;
+    const playLimits = [
+      ['title.txt', 30],
+      ['short_description.txt', 80],
+      ['full_description.txt', 4000],
+    ];
+    for (const entry of fs.readdirSync(playListingsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      for (const [fname, maxLen] of playLimits) {
+        const fp = path.join(playListingsDir, entry.name, fname);
+        if (!fs.existsSync(fp)) {
+          errors.push(`[store-metadata] Missing Google Play file ${entry.name}/${fname}`);
+          continue;
+        }
+        const text = fs.readFileSync(fp, 'utf8').replace(/\r\n/g, '\n').trim();
+        if (text.length === 0 || text.length > maxLen) {
+          errors.push(`[store-metadata] Google Play ${entry.name}/${fname} len=${text.length} limit=${maxLen}`);
+        }
+        if (appleLeakRe.test(text)) {
+          errors.push(`[store-metadata] Google Play ${entry.name}/${fname} leaks Apple platform term`);
+        }
+        if (localizedFilesLeakRe.test(text)) {
+          errors.push(`[store-metadata] Google Play ${entry.name}/${fname} leaks localized Apple Files app`);
+        }
+        if (doubleWebdavRe.test(text)) {
+          errors.push(`[store-metadata] Google Play ${entry.name}/${fname} has doubled WebDAV artifact`);
+        }
+        if (grammarBadRe.test(text)) {
+          errors.push(`[store-metadata] Google Play ${entry.name}/${fname} has broken adaptation grammar`);
+        }
+      }
+    }
+  }
+
   console.log(
     `    Checked ${sourceFiles.length} source files | ${invokedCommands.size} Tauri IPC commands | ${dispatchedEvents.size} custom events`,
   );

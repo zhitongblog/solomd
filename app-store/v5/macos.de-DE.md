@@ -2,7 +2,7 @@ SoloMD ist ein ruhiger, schneller Markdown-Editor für den Mac. App öffnen und 
 
 Deine Notizen sind einfache .md- und .txt-Dateien in Ordnern deiner Wahl. Öffne einen Ordner, den du schon nutzt, und bearbeite die Dateien direkt dort. Jeder Editor auf jeder Plattform kann sie lesen, heute und in zehn Jahren.
 
-ZWEI-WEGE-MINDMAP, WHITEBOARD & KI-ASSISTENT (NEU IN V5.7)
+ZWEI-WEGE-MINDMAP, WHITEBOARD & KI-ASSISTENT
 
 - Interaktive Zwei-Wege-Mindmap-Ansicht: Überschriften und Listen als Mindmap bearbeiten und verlustfrei ins Markdown zurückschreiben.
 - Freihand-Whiteboard (tldraw / Excalidraw) direkt in deinen Notizen.

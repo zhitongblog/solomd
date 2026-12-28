@@ -1,6 +1,6 @@
 SoloMD adalah editor Markdown, peta pikiran & ruang kerja catatan AI yang 100% gratis selamanya, open-source, dan local-first (luring) untuk Android. Buka aplikasi dan langsung menulis — tanpa akun, tanpa daftar, tanpa langganan, tanpa iklan.
 
-Catatan Anda tetap berupa file .md dan .txt biasa di WebDAV, aplikasi File, atau folder mana pun milik Anda — tetap dapat dibaca hari ini maupun sepuluh tahun lagi. Dilengkapi penyuntingan WYSIWYG Langsung, Tampilan Peta Pikiran Dua Arah interaktif, asisten penulisan AI & tanya-jawab vault lokal, papan tulis bebas, matematika KaTeX, diagram Mermaid, ekspor 9 format, dan sinkronisasi cloud terenkripsi zero-knowledge.
+Catatan Anda tetap berupa file .md dan .txt biasa di WebDAV, penyimpanan perangkat, atau folder mana pun milik Anda — tetap dapat dibaca hari ini maupun sepuluh tahun lagi. Dilengkapi penyuntingan WYSIWYG Langsung, Tampilan Peta Pikiran Dua Arah interaktif, asisten penulisan AI & tanya-jawab vault lokal, papan tulis bebas, matematika KaTeX, diagram Mermaid, ekspor 9 format, dan sinkronisasi cloud terenkripsi zero-knowledge.
 
 MENULIS UTAMA — WYSIWYG LANGSUNG
 

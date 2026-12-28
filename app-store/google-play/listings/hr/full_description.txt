@@ -1,6 +1,6 @@
 SoloMD je 100% besplatan zauvijek, lokalno orijentiran Markdown uređivač otvorenog koda, umna mapa i AI radni prostor za bilješke za Android. Otvorite aplikaciju i odmah počnite pisati — bez računa, bez prijave, bez pretplate i bez oglasa.
 
-Vaše bilješke ostaju obične .md i .txt datoteke u WebDAV, lokalnoj pohrani ili bilo kojoj mapi u vašem vlasništvu — čitljive danas i za deset godina. Aplikacija uključuje WYSIWYG uređivanje uživo, interaktivni dvosmjerni prikaz umne mape, AI asistenta za pisanje i lokalni Q&A za vašu bazu znanja, slobodnu bijelu ploču za crtanje, KaTeX matematiku, Mermaid dijagrame, izvoz u 9 formata te šifriranu sinkronizaciju u oblaku bez znanja poslužitelja (zero-knowledge).
+Vaše bilješke ostaju obične .md i .txt datoteke u WebDAV-u, lokalnoj pohrani ili bilo kojoj mapi u vašem vlasništvu — čitljive danas i za deset godina. Aplikacija uključuje WYSIWYG uređivanje uživo, interaktivni dvosmjerni prikaz umne mape, AI asistenta za pisanje i lokalni Q&A za vašu bazu znanja, slobodnu bijelu ploču za crtanje, KaTeX matematiku, Mermaid dijagrame, izvoz u 9 formata te šifriranu sinkronizaciju u oblaku bez znanja poslužitelja (zero-knowledge).
 
 PISANJE NA PRVOM MJESTU — WYSIWYG UŽIVO
 

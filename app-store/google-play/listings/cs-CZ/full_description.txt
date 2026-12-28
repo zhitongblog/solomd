@@ -1,6 +1,6 @@
 SoloMD je 100% zdarma navždy, open-source a local-first Markdown editor, myšlenková mapa a AI pracovní prostor pro poznámky na Android. Otevřete aplikaci a začněte hned psát – bez účtu, bez registrace, bez předplatného a bez reklam.
 
-Vaše poznámky zůstávají jako čisté soubory .md a .txt v WebDAV, místním úložišti nebo jakékoli vlastní složce – čitelné dnes i za deset let. Nabízí živé WYSIWYG úpravy, interaktivní obousměrnou myšlenkovou mapu, AI asistenta psaní a lokální dotazování nad trezorem, volnou tabuli, matematiku KaTeX, diagramy Mermaid, export do 9 formátů a šifrovanou cloudovou synchronizaci s nulovou znalostí.
+Vaše poznámky zůstávají jako čisté soubory .md a .txt ve WebDAV, místním úložišti nebo jakékoli vlastní složce – čitelné dnes i za deset let. Nabízí živé WYSIWYG úpravy, interaktivní obousměrnou myšlenkovou mapu, AI asistenta psaní a lokální dotazování nad trezorem, volnou tabuli, matematiku KaTeX, diagramy Mermaid, export do 9 formátů a šifrovanou cloudovou synchronizaci s nulovou znalostí.
 
 PSANÍ NA PRVNÍM MÍSTĚ – ŽIVÉ WYSIWYG
 

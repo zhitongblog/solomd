@@ -2,7 +2,7 @@ SoloMD is een rustige, snelle Markdown-editor voor iPhone en iPad. Open de app e
 
 Je notities zijn gewone .md- en .txt-bestanden. Bewaar ze in de map van SoloMD in de app Bestanden, of open een map die je al gebruikt en bewerk de bestanden waar ze staan. Elke editor op elk apparaat kan ze lezen, vandaag en over tien jaar.
 
-TWEEWEG-MINDMAP, WHITEBOARD & AI-ASSISTENT (NIEUW IN V5.7)
+TWEEWEG-MINDMAP, WHITEBOARD & AI-ASSISTENT
 
 - Interactieve Mindmap-weergave: bewerk koppen en lijsten visueel en schrijf verliesvrij terug naar Markdown.
 - Whiteboard-canvas (tldraw / Excalidraw) direct in je notities.

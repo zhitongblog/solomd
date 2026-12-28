@@ -1,8 +1,8 @@
 SoloMD è un editor Markdown tranquillo e veloce per Android. Apri l’app e stai già scrivendo: niente account, niente registrazione, niente abbonamento.
 
-Le tue note sono semplici file .md e .txt. Tienile nella cartella di SoloMD nell’app File, oppure apri una cartella che usi già e modifica i file dove si trovano. Qualsiasi editor su qualsiasi dispositivo può leggerli, oggi e tra dieci anni.
+Le tue note sono semplici file .md e .txt. Tienile nella cartella di SoloMD nella memoria locale, oppure apri una cartella che usi già e modifica i file dove si trovano. Qualsiasi editor su qualsiasi dispositivo può leggerli, oggi e tra dieci anni.
 
-MAPPA MENTALE BIDIREZIONALE, LAVAGNA E ASSISTENTE IA (NOVITÀ V5.7)
+MAPPA MENTALE BIDIREZIONALE, LAVAGNA E ASSISTENTE IA
 
 - Vista Mappa Mentale interattiva: modifica titoli ed elenchi visivamente con sincronizzazione senza perdite nel Markdown.
 - Lavagna libera (tldraw / Excalidraw) integrata nelle tue note.

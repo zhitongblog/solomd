@@ -1,6 +1,6 @@
 SoloMD is a 100% free forever, open-source, local-first Markdown editor, mindmap & AI notes workspace for Android. Open the app and start writing immediately — no account, no sign-up, no subscription, and no ads.
 
-Whether you are drafting university essays, taking lecture notes, organizing technical docs, or keeping a private journal, your notes stay plain .md and .txt files in WebDAV, the device storage, or any folder you own — readable today and ten years from now. Built with Live WYSIWYG editing, interactive Two-Way Mindmap View, AI writing assistant & local vault Q&A, freeform whiteboard canvas, KaTeX math, Mermaid diagrams, 9-format export, and zero-knowledge encrypted cloud sync.
+Whether you are drafting university essays, taking lecture notes, organizing technical docs, or keeping a private journal, your notes stay plain .md and .txt files in WebDAV, device storage, or any folder you own — readable today and ten years from now. Built with Live WYSIWYG editing, interactive Two-Way Mindmap View, AI writing assistant & local vault Q&A, freeform whiteboard canvas, KaTeX math, Mermaid diagrams, 9-format export, and zero-knowledge encrypted cloud sync.
 
 WRITING FIRST — LIVE WYSIWYG
 

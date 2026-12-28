@@ -2,7 +2,7 @@ SoloMD é um editor de Markdown tranquilo e rápido para iPhone e iPad. Abra o a
 
 Suas notas são arquivos .md e .txt comuns. Guarde-os na pasta do SoloMD no app Arquivos ou abra uma pasta que você já usa e edite os arquivos onde eles estão. Qualquer editor em qualquer dispositivo consegue lê-los, hoje e daqui a dez anos.
 
-MAPA MENTAL BIDIRECIONAL, QUADRO BRANCO E ASSISTENTE IA (NOVIDADES V5.7)
+MAPA MENTAL BIDIRECIONAL, QUADRO BRANCO E ASSISTENTE IA
 
 - Modo Mapa Mental interativo: edite títulos e listas visualmente com atualização sem perdas no Markdown.
 - Quadro branco livre (tldraw / Excalidraw) integrado às suas anotações.

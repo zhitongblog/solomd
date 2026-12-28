@@ -1,6 +1,6 @@
-SoloMD on aina 100 % ilmainen, avoimen lähdekoodin ja paikallisesti toimiva (local-first) Markdown-editori, miellekartta ja tekoälytyötila muistiinpanoille Android. Avaa sovellus ja aloita kirjoittaminen heti – ei tiliä, ei rekisteröitymistä, ei tilausta, ei mainoksia.
+SoloMD on aina 100 % ilmainen, avoimen lähdekoodin ja paikallisesti toimiva (local-first) Markdown-editori, miellekartta ja tekoälytyötila muistiinpanoille Androidilla. Avaa sovellus ja aloita kirjoittaminen heti – ei tiliä, ei rekisteröitymistä, ei tilausta, ei mainoksia.
 
-Muistiinpanosi pysyvät tavallisina .md- ja .txt-tiedostoina WebDAV, laitteen tallennustilassa tai missä tahansa omistamassasi kansiossa – luettavissa tänään ja kymmenen vuoden kuluttua. Mukana reaaliaikainen WYSIWYG-muokkaus, vuorovaikutteinen kaksisuuntainen miellekarttanäkymä, tekoälyavustaja ja paikallinen muistiinpanojen haku, vapaa valkotaulu, KaTeX-matematiikka, Mermaid-kaaviot, 9 vientimuotoa ja täysin salattu (zero-knowledge) pilvisynkronointi.
+Muistiinpanosi pysyvät tavallisina .md- ja .txt-tiedostoina WebDAV:ssä, laitteen tallennustilassa tai missä tahansa omistamassasi kansiossa – luettavissa tänään ja kymmenen vuoden kuluttua. Mukana reaaliaikainen WYSIWYG-muokkaus, vuorovaikutteinen kaksisuuntainen miellekarttanäkymä, tekoälyavustaja ja paikallinen muistiinpanojen haku, vapaa valkotaulu, KaTeX-matematiikka, Mermaid-kaaviot, 9 vientimuotoa ja täysin salattu (zero-knowledge) pilvisynkronointi.
 
 KIRJOITTAMINEN ETUSIJALLA – REAALIAIKAINEN WYSIWYG
 
@@ -24,7 +24,7 @@ MARKDOWN, JOKA TEKEE ENEMMÄN
 
 SALATTU PILVISYNKRONOINTI & 9 VIENTIMUOTOA
 
-- Monipilvisynkronointi Google Drive, WebDAV:n, OneDriven, Dropboxin, Cloudflare R2:n ja muiden kautta – päästä päähän -salauksella ja ristiriitatilanteiden tilannevedoksilla.
+- Monipilvisynkronointi Google Driven, WebDAV:n, OneDriven, Dropboxin, Cloudflare R2:n ja muiden kautta – päästä päähän -salauksella ja ristiriitatilanteiden tilannevedoksilla.
 - Vie vektoriteksti-PDF:ksi (kirjanmerkeillä ja sisällysluettelolla), Wordiksi (.docx), itsenäiseksi offline-HTML:ksi, dioiksi tai kopioi muotoiltuna tekstinä.
 
 YKSITYINEN SUUNNITTELUSTA ALKAEN

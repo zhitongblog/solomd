@@ -2,7 +2,7 @@ SoloMD to spokojny, szybki edytor Markdown na Maca. Otwierasz aplikację i od ra
 
 Twoje notatki to zwykłe pliki .md i .txt w wybranych przez Ciebie folderach. Otwórz folder, którego już używasz, i edytuj pliki tam, gdzie leżą. Odczyta je każdy edytor na każdej platformie — dziś i za dziesięć lat.
 
-DWUKIERUNKOWA MAPA MYŚLI, TABLICA I ASYSTENT AI (NOWOŚCI V5.7)
+DWUKIERUNKOWA MAPA MYŚLI, TABLICA I ASYSTENT AI
 
 - Widok Mapy Myśli: edytuj nagłówki i listy wizualnie z bezstratną synchronizacją do źródła Markdown.
 - Interaktywna tablica (tldraw / Excalidraw) do szkiców i diagramów w notatkach.

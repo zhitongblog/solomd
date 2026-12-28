@@ -8,7 +8,7 @@
   "en-GB": {
     "name": "SoloMD: AI Markdown & Mindmap",
     "subtitle": "Free Offline Notes, PDF & Sync",
-    "keywords": "markdown,editor,writing,webdav,icloud,git,whiteboard,canvas,rag,backlinks,code,html,epub,docx,txt",
+    "keywords": "mermaid,pkm,editor,writing,webdav,icloud,git,whiteboard,canvas,rag,backlinks,code,html,epub,docx,txt",
     "promotionalText": "100% free local-first Markdown workspace with AI assistant, two-way mindmap view, Excalidraw & tldraw whiteboard, KaTeX math, Mermaid diagrams, and 9-format export."
   },
   "en-AU": {
@@ -26,13 +26,13 @@
   "zh-Hans": {
     "name": "SoloMD - AI Markdown笔记与思维导图",
     "subtitle": "纯文本双链写作 · 公式白板 · 导出PDF/Word",
-    "keywords": "文档,大纲,脑图,任务清单,知识库,离线,开源,免费,无广告,无订阅,公式,流程图,表格,代码,云同步,坚果云,百度网盘,加密,简繁,拼音,校对,日记,备忘录,博客,排版,写作软件",
+    "keywords": "文档,大纲,脑图,任务清单,知识库,离线,开源,免费,无广告,无订阅,论文,待办,演示,手绘,流程图,表格,代码,云同步,坚果云,百度网盘,加密,简繁,拼音,校对,日记,备忘录,博客,排版,写作软件",
     "promotionalText": "100% 永久免费开源、0 订阅无广告。纯本地 Markdown 实时所见即所得，内置双向思维导图、AI 知识库助手、自由白板、LaTeX 公式、Mermaid 图表、9 格式导出与加密云同步。"
   },
   "zh-Hant": {
     "name": "SoloMD - AI Markdown筆記與心智圖",
     "subtitle": "純文字雙鏈寫作 · 公式白板 · 匯出PDF/Word",
-    "keywords": "文件,大綱,腦圖,任務清單,知識庫,離線,開源,免費,無廣告,無訂閱,公式,流程圖,表格,程式碼,雲端同步,加密,簡繁,拼音,校對,日記,備忘錄,部落格,排版,寫作軟體,純文本",
+    "keywords": "文件,大綱,腦圖,任務清單,知識庫,離線,開源,免費,無廣告,無訂閱,論文,待辦,簡報,手繪,速記,流程圖,表格,程式碼,雲端同步,加密,簡繁,拼音,校對,日記,備忘錄,部落格,排版,寫作軟體,純文本",
     "promotionalText": "100% 永久免費開源、0 訂閱無廣告。純本地 Markdown 即時所見即所得，內建雙向心智圖、AI 知識庫助手、自由白板、LaTeX 公式、Mermaid 圖表、9 格式匯出與加密雲同步。"
   },
   "ja": {
@@ -62,7 +62,7 @@
   "fr-FR": {
     "name": "SoloMD : Éditeur Markdown Note",
     "subtitle": "Carte Mentale, IA, PDF & Maths",
-    "keywords": "notes,écriture,md,latex,mermaid,diagramme,tableau,texte,journal,plan,wiki,word,docx,sync,gratuit",
+    "keywords": "écriture,md,latex,mermaid,diagramme,tableau,texte,journal,plan,wiki,word,docx,sync,gratuit,epub,code",
     "promotionalText": "100% gratuit et open source, sans abonnement ni pub. Markdown WYSIWYG en direct avec carte mentale, assistant IA, tableau blanc, KaTeX, Mermaid, export 9 formats et sync."
   },
   "it": {
@@ -74,7 +74,7 @@
   "nl-NL": {
     "name": "SoloMD: Markdown Editor & Note",
     "subtitle": "AI-Notities, Mindmap & PDF",
-    "keywords": "schrijven,md,latex,wiskunde,mermaid,diagram,tabel,tekst,dagboek,overzicht,wiki,docx,sync,gratis",
+    "keywords": "schrijven,md,latex,wiskunde,mermaid,diagram,tabel,tekst,dagboek,overzicht,wiki,docx,sync,gratis,epub",
     "promotionalText": "100% gratis & open source, geen abonnement of reclame. Live WYSIWYG Markdown met mindmap, AI-assistent, whiteboard, KaTeX, Mermaid, 9-formaat export en versleutelde sync."
   },
   "pl": {
@@ -140,7 +140,7 @@
   "vi": {
     "name": "SoloMD: Markdown & Ghi chú",
     "subtitle": "Ghi chú AI, Mindmap & PDF",
-    "keywords": "md,soạn thảo,văn bản,sơ đồ tư duy,latex,katex,mermaid,biểu đồ,bảng,wiki,pkm,word,docx,epub,đồng bộ",
+    "keywords": "md,soạn,thảo,văn,bản,sơ,đồ,tư,duy,latex,katex,mermaid,biểu,bảng,wiki,pkm,word,docx,epub,đồng,bộ,tệp",
     "promotionalText": "Miễn phí 100% trọn đời, mã nguồn mở, không quảng cáo hay thuê bao. Markdown WYSIWYG, Mindmap 2 chiều, trợ lý AI, bảng trắng, KaTeX, Mermaid & đồng bộ mã hóa."
   },
   "id": {
@@ -158,7 +158,7 @@
   "hi": {
     "name": "SoloMD: Markdown और नोट्स",
     "subtitle": "AI नोट्स, माइंडमैप और PDF",
-    "keywords": "मुफ्त,ऑफ़लाइन,एआई,लेखन,डायरी,एडिटर,md,notes,text,word,docx,latex,mermaid,outline,wiki,sync,epub",
+    "keywords": "मुफ्त,ऑफ़लाइन,एआई,लेखन,डायरी,एडिटर,md,notes,text,word,docx,latex,mermaid,outline,wiki,sync,epub,pkm",
     "promotionalText": "हमेशा 100% मुफ्त, ओपन-सोर्स, कोई विज्ञापन या सब्सक्रिप्शन नहीं। लाइव WYSIWYG Markdown, टू-वे माइंडमैप, AI सहायक, व्हाइटबोर्ड, KaTeX, Mermaid और एन्क्रिप्टेड सिंक।"
   },
   "cs": {
@@ -182,7 +182,7 @@
   "da": {
     "name": "SoloMD: Markdown & Noter",
     "subtitle": "Gratis Offline AI & Mindmap",
-    "keywords": "md,tekst,editor,skrive,pdf,latex,katex,mermaid,diagram,tabel,arkiv,wiki,pkm,docx,word,epub,synk",
+    "keywords": "md,tekst,editor,skrive,pdf,latex,katex,mermaid,diagram,tabel,arkiv,wiki,pkm,docx,word,epub,synk,html",
     "promotionalText": "100% gratis for altid, open source, uden reklamer eller abonnement. Live WYSIWYG-Markdown med tovejs mindmap, AI-assistent, whiteboard, KaTeX, Mermaid & krypteret synk."
   },
   "fi": {
@@ -230,7 +230,7 @@
   "hr": {
     "name": "SoloMD: Markdown i bilješke",
     "subtitle": "AI bilješke, umna mapa i PDF",
-    "keywords": "md,tekst,pisanje,uređivač,besplatno,offline,latex,katex,mermaid,dijagram,tablica,wiki,docx,word",
+    "keywords": "md,tekst,pisanje,uređivač,besplatno,offline,latex,katex,mermaid,dijagram,tablica,wiki,docx,word,epub",
     "promotionalText": "100% besplatno zauvijek, open source, bez oglasa i pretplata. WYSIWYG Markdown uživo, umna mapa, AI asistent, bijela ploča, KaTeX, Mermaid i šifrirana sinkronizacija."
   }
 }

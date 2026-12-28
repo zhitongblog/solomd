@@ -1,6 +1,6 @@
 SoloMD là trình soạn thảo Markdown, sơ đồ tư duy (Mindmap) và ghi chú AI cục bộ, mã nguồn mở và miễn phí 100% trọn đời cho Android. Mở ứng dụng và viết ngay lập tức — không tài khoản, không đăng ký, không gói thuê bao, không quảng cáo.
 
-Ghi chú của bạn luôn là các tệp .md và .txt thuần túy trong WebDAV, ứng dụng Tệp hoặc bất kỳ thư mục nào bạn sở hữu — đọc được hôm nay và mười năm sau. Tích hợp chỉnh sửa WYSIWYG trực tiếp, Chế độ Mindmap hai chiều tương tác, trợ lý viết AI & hỏi đáp kho ghi chú cục bộ, bảng trắng tự do, công thức toán KaTeX, biểu đồ Mermaid, xuất 9 định dạng và đồng bộ đám mây mã hóa zero-knowledge.
+Ghi chú của bạn luôn là các tệp .md và .txt thuần túy trong WebDAV, bộ nhớ thiết bị hoặc bất kỳ thư mục nào bạn sở hữu — đọc được hôm nay và mười năm sau. Tích hợp chỉnh sửa WYSIWYG trực tiếp, Chế độ Mindmap hai chiều tương tác, trợ lý viết AI & hỏi đáp kho ghi chú cục bộ, bảng trắng tự do, công thức toán KaTeX, biểu đồ Mermaid, xuất 9 định dạng và đồng bộ đám mây mã hóa zero-knowledge.
 
 VIẾT LÁCH LÀ TRÊN HẾT — WYSIWYG TRỰC TIẾP
 

@@ -2,7 +2,7 @@ SoloMD, iPhone ve iPad için sakin ve hızlı bir Markdown düzenleyicisidir. Uy
 
 Notlarınız sade .md ve .txt dosyalarıdır. Onları Dosyalar uygulamasındaki SoloMD klasöründe tutun ya da zaten kullandığınız bir klasörü açıp dosyaları bulundukları yerde düzenleyin. Her cihazdaki her düzenleyici onları okuyabilir; bugün de, on yıl sonra da.
 
-ÇİFT YÖNLÜ ZİHİN HARİTASI, BEYAZ TAHTA VE YAPAY ZEKA (V5.7 YENİLİKLERİ)
+ÇİFT YÖNLÜ ZİHİN HARİTASI, BEYAZ TAHTA VE YAPAY ZEKA
 
 - Etkileşimli Zihin Haritası görünümü: başlık ve listeleri görsel olarak düzenleyin, Markdown kaynağına kayıpsız yazın.
 - Notların içine entegre beyaz tahta (tldraw / Excalidraw).

@@ -1,6 +1,6 @@
 O SoloMD é um editor Markdown, mapa mental e espaço de notas com IA, 100% grátis para sempre, de código aberto e local-first, para Android. Abra a aplicação e comece a escrever de imediato — sem conta, sem registo, sem subscrição e sem anúncios.
 
-As suas notas permanecem como ficheiros .md e .txt simples no WebDAV, na aplicação Ficheiros ou em qualquer pasta sua — legíveis hoje e daqui a dez anos. Inclui edição WYSIWYG ao vivo, Vista de Mapa Mental Bidirecional interativa, assistente de escrita com IA e perguntas e respostas sobre o cofre local, tela de quadro branco livre, matemática KaTeX, diagramas Mermaid, exportação em 9 formatos e sincronização na nuvem encriptada com conhecimento zero.
+As suas notas permanecem como ficheiros .md e .txt simples no WebDAV, no armazenamento local ou em qualquer pasta sua — legíveis hoje e daqui a dez anos. Inclui edição WYSIWYG ao vivo, Vista de Mapa Mental Bidirecional interativa, assistente de escrita com IA e perguntas e respostas sobre o cofre local, tela de quadro branco livre, matemática KaTeX, diagramas Mermaid, exportação em 9 formatos e sincronização na nuvem encriptada com conhecimento zero.
 
 ESCRITA EM PRIMEIRO LUGAR — WYSIWYG AO VIVO
 
