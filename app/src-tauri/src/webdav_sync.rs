@@ -4669,7 +4669,14 @@ async fn ensure_remote_dir(
             .basic_auth(username, Some(password))
             .send()
             .await
-            .map_err(|e| format!("MKCOL {dir_url} failed: {e}"))?;
+            .map_err(|e| {
+                let raw = format!(
+                    "MKCOL {} failed: {}",
+                    redact_url_userinfo(&dir_url),
+                    format_error_chain(&e)
+                );
+                sanitize_sync_error_message(&raw)
+            })?;
         let code = resp.status().as_u16();
         // 201 Created, 405 Method Not Allowed (already exists), 301/200/409
         if code == 401 || code == 403 {
@@ -5633,6 +5640,43 @@ fn parse_propfind_xml(xml: &str) -> Vec<(String, bool)> {
     results
 }
 
+/// #999 — Strip `user:pass@` userinfo from a URL before writing it to sync logs.
+fn redact_url_userinfo(raw: &str) -> String {
+    let Some(scheme_end) = raw.find("://") else {
+        return raw.to_string();
+    };
+    let rest_start = scheme_end + 3;
+    let rest = &raw[rest_start..];
+    let authority_end = rest
+        .find(|c: char| c == '/' || c == '?' || c == '#')
+        .unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let Some(at_pos) = authority.rfind('@') else {
+        return raw.to_string();
+    };
+    format!(
+        "{}[REDACTED]@{}",
+        &raw[..rest_start],
+        &raw[rest_start + at_pos + 1..]
+    )
+}
+
+/// #999 — Format an error together with its nested `source()` causes so TLS
+/// certificate / root CA failures are not hidden behind reqwest's generic
+/// `"error sending request for url (...)"` message.
+fn format_error_chain(err: &dyn std::error::Error) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut cur = err.source();
+    while let Some(src) = cur {
+        let s = src.to_string();
+        if !s.is_empty() && !parts.last().is_some_and(|p| p == &s || p.contains(&s)) {
+            parts.push(s);
+        }
+        cur = src.source();
+    }
+    parts.join(": ")
+}
+
 #[tauri::command]
 pub async fn webdav_test_connection(
     url: String,
@@ -5643,8 +5687,12 @@ pub async fn webdav_test_connection(
     if url.trim().is_empty() {
         return Err("WebDAV server URL is required".into());
     }
-    let client = build_client()?;
+    let client = build_client().map_err(|e| {
+        append_sync_log("webdav", "test", &format!("测试连接失败：{e}"));
+        e
+    })?;
     let target = build_target_url(&url, &remote_path, "");
+    let safe_target = redact_url_userinfo(&target);
     let propfind = Method::from_bytes(b"PROPFIND").map_err(|e| e.to_string())?;
     let resp = client
         .request(propfind.clone(), &target)
@@ -5652,11 +5700,26 @@ pub async fn webdav_test_connection(
         .basic_auth(username.trim(), Some(password.as_str()))
         .send()
         .await
-        .map_err(|e| format!("Connection failed: {e}"))?;
+        .map_err(|e| {
+            let detail = sanitize_sync_error_message(&format_error_chain(&e));
+            let msg = format!("Connection failed: {detail}");
+            append_sync_log(
+                "webdav",
+                "test",
+                &format!("测试连接失败 ({safe_target})：{msg}"),
+            );
+            msg
+        })?;
 
     let status = resp.status().as_u16();
     if status == 401 || status == 403 {
-        return Err(format!("Authentication failed (HTTP {status})"));
+        let msg = format!("Authentication failed (HTTP {status})");
+        append_sync_log(
+            "webdav",
+            "test",
+            &format!("测试连接失败 ({safe_target})：{msg}"),
+        );
+        return Err(msg);
     }
     if status == 404 {
         // Attempt to create the remote folder automatically
@@ -5670,13 +5733,28 @@ pub async fn webdav_test_connection(
             password.as_str(),
             &mut cache,
         )
-        .await?;
+        .await
+        .map_err(|e| {
+            let safe = sanitize_sync_error_message(&e);
+            append_sync_log(
+                "webdav",
+                "test",
+                &format!("测试连接创建远端目录失败 ({safe_target})：{safe}"),
+            );
+            e
+        })?;
         return Ok("Connected (created remote folder)".into());
     }
     if (200..300).contains(&status) || status == 207 {
         return Ok(format!("Connected (HTTP {status})"));
     }
-    Err(format!("WebDAV server returned HTTP {status}"))
+    let msg = format!("WebDAV server returned HTTP {status}");
+    append_sync_log(
+        "webdav",
+        "test",
+        &format!("测试连接失败 ({safe_target})：{msg}"),
+    );
+    Err(msg)
 }
 
 /// #757 (v5.5) + #839 + #845 — Record file tombstones for entries removed by `SafeDelete`
@@ -9678,18 +9756,50 @@ async fn baidu_archive_remote_versions(
     while stream.next().await.is_some() {}
 }
 
-fn sanitize_sync_error_message(msg: &str) -> String {
-    // Strip `access_token=...` query params so OAuth tokens never leak into sync logs.
-    if let Some(pos) = msg.find("access_token=") {
-        let before = &msg[..pos + "access_token=".len()];
-        let rest = &msg[pos + "access_token=".len()..];
-        let end = rest
-            .find(|c: char| c == '&' || c == ')' || c == ' ' || c == '"' || c == '\'')
-            .unwrap_or(rest.len());
-        format!("{before}[REDACTED]{}", &rest[end..])
-    } else {
-        msg.to_string()
+fn redact_all_url_userinfo(msg: &str) -> String {
+    let mut out = String::with_capacity(msg.len());
+    let mut rest = msg;
+    while let Some(scheme_rel) = rest.find("://") {
+        let authority_start = scheme_rel + 3;
+        out.push_str(&rest[..authority_start]);
+        let after_scheme = &rest[authority_start..];
+        let authority_end = after_scheme
+            .find(|c: char| {
+                c == '/' || c == '?' || c == '#' || c == ')' || c == '"' || c == '\'' || c.is_whitespace()
+            })
+            .unwrap_or(after_scheme.len());
+        let authority = &after_scheme[..authority_end];
+        if let Some(at_pos) = authority.rfind('@') {
+            out.push_str("[REDACTED]@");
+            out.push_str(&authority[at_pos + 1..]);
+        } else {
+            out.push_str(authority);
+        }
+        rest = &after_scheme[authority_end..];
     }
+    out.push_str(rest);
+    out
+}
+
+fn sanitize_sync_error_message(msg: &str) -> String {
+    // Strip all embedded URL userinfo (`user:pass@`) and all `access_token=...`
+    // query params so credentials/tokens never leak into sync logs or errors.
+    let no_userinfo = redact_all_url_userinfo(msg);
+    let mut out = String::with_capacity(no_userinfo.len());
+    let mut rest = no_userinfo.as_str();
+    let needle = "access_token=";
+    while let Some(pos) = rest.find(needle) {
+        let prefix_end = pos + needle.len();
+        out.push_str(&rest[..prefix_end]);
+        let after_eq = &rest[prefix_end..];
+        let end = after_eq
+            .find(|c: char| c == '&' || c == ')' || c == ' ' || c == '"' || c == '\'')
+            .unwrap_or(after_eq.len());
+        out.push_str("[REDACTED]");
+        rest = &after_eq[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -21030,6 +21140,63 @@ mod tests {
         assert_eq!(
             canonical_base_backend_key(" CLOUD_API ", Some(" Baidu ")),
             "cloud_api_baidu"
+        );
+    }
+
+    #[test]
+    fn issue_999_redact_url_userinfo_and_format_error_chain() {
+        assert_eq!(
+            redact_url_userinfo("https://alice:s3cr3t@dav.internal.local:8443/remote.php/dav"),
+            "https://[REDACTED]@dav.internal.local:8443/remote.php/dav"
+        );
+        assert_eq!(
+            redact_url_userinfo("https://dav.internal.local/remote.php/dav?email=a@b.com"),
+            "https://dav.internal.local/remote.php/dav?email=a@b.com"
+        );
+        assert_eq!(redact_url_userinfo("/relative/path"), "/relative/path");
+
+        #[derive(Debug)]
+        struct ChainErr {
+            msg: &'static str,
+            src: Option<Box<ChainErr>>,
+        }
+        impl std::fmt::Display for ChainErr {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.msg)
+            }
+        }
+        impl std::error::Error for ChainErr {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                self.src.as_deref().map(|s| s as &(dyn std::error::Error + 'static))
+            }
+        }
+
+        let err = ChainErr {
+            msg: "error sending request for url (https://dav.internal.local/)",
+            src: Some(Box::new(ChainErr {
+                msg: "client error (Connect)",
+                src: Some(Box::new(ChainErr {
+                    msg: "invalid peer certificate: UnknownIssuer",
+                    src: None,
+                })),
+            })),
+        };
+        assert_eq!(
+            format_error_chain(&err),
+            "error sending request for url (https://dav.internal.local/): client error (Connect): invalid peer certificate: UnknownIssuer"
+        );
+
+        let leaked = "error sending request for url (https://alice:s3cr3t@dav.internal.local/remote.php/dav?access_token=TOK1&next=https://bob:pw2@other.local/?access_token=TOK2): UnknownIssuer";
+        let safe = sanitize_sync_error_message(leaked);
+        assert!(!safe.contains("s3cr3t"), "password leaked: {safe}");
+        assert!(!safe.contains("pw2"), "second password leaked: {safe}");
+        assert!(!safe.contains("TOK1"), "first token leaked: {safe}");
+        assert!(!safe.contains("TOK2"), "second token leaked: {safe}");
+        assert!(safe.contains("https://[REDACTED]@dav.internal.local/remote.php/dav?access_token=[REDACTED]"));
+        assert!(safe.contains("https://[REDACTED]@other.local/?access_token=[REDACTED]"));
+        assert_eq!(
+            sanitize_sync_error_message("https://dav.internal.local/?email=a@b.com"),
+            "https://dav.internal.local/?email=a@b.com"
         );
     }
 }

@@ -204,6 +204,13 @@ objc2-foundation = { version = "0.2", features = ["NSArray", "NSString", "NSUser
 # objc2 already listed above.
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.5"
+# #999 — `rustls-native-certs` only reads Apple's trust store on
+# `target_os = "macos"` and falls back to the Unix `/etc/ssl/certs` path on iOS,
+# so user-trusted private Root CAs installed in iOS Certificate Trust Settings
+# are ignored. Enabling `native-tls` on iOS only switches reqwest's default
+# backend to `security-framework` (`SecTrust`) on iOS without affecting macOS,
+# Windows, Linux, or Android.
+reqwest = { version = "0.12", default-features = false, features = ["native-tls"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "0.61", features = [

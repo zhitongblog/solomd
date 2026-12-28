@@ -21,6 +21,7 @@ import { checkExternalOpenPath } from '../lib/external-open-safety';
 import { useI18n } from '../i18n';
 import type { FileReadResult, Tab } from '../types';
 import { isSafPath, toSafPath, fromSafPath, safList, safCreate, safRead, safWrite, safLaunchPicker } from '../lib/saf-fs';
+import { isMissingFileError } from '../lib/saf-missing-error';
 import { baseNameOf, fileNameOf, claimImportName, joinInFolder } from '../lib/import-plan';
 import { newFileDirFor, treeSelection } from '../lib/new-file-target';
 import { noteOwnWrite } from '../lib/external-change';
@@ -779,7 +780,14 @@ export function useFiles() {
       toasts.success(t('toast.openedFile', { name: fileName }));
     } catch (e) {
       console.error('open failed', e);
-      toasts.error(t('toast.openFailed', { error: String(e) }));
+      // #998 — Deleted/moved files (e.g. Android SAF `"openInputStream null"`)
+      // should refresh the file tree immediately and show a clear message.
+      if (isMissingFileError(e)) {
+        window.dispatchEvent(new CustomEvent('solomd:refresh-tree'));
+        toasts.error(t('toast.openFailed', { error: t('toast.missingFileTitle') }));
+      } else {
+        toasts.error(t('toast.openFailed', { error: String(e) }));
+      }
     }
   }
 

@@ -301,3 +301,19 @@ export function convertLineBlockType(
     cursorOffset: info.lineFrom + cursorInInsert,
   };
 }
+
+/**
+ * #997 — Whether the hover-only floating block badge (`¶`, `H1`..`H6`, …)
+ * should appear for the current pointer/environment. On touch-only devices
+ * tapping synthesizes `mousemove` without a matching `mouseleave`, leaving
+ * the teleported badge stuck over other views (e.g. the phone note list).
+ */
+export function shouldAllowHoverBlockBadge(opts: {
+  supportsFineHover: boolean;
+  firesTouchEvents?: boolean;
+  isPhoneNotEditor?: boolean;
+}): boolean {
+  if (opts.isPhoneNotEditor) return false;
+  if (opts.firesTouchEvents) return false;
+  return opts.supportsFineHover;
+}

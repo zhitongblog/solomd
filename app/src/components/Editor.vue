@@ -96,6 +96,8 @@ import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore, buildEditorFontStack, themeFamily } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { useWorkspaceStore } from '../stores/workspace';
+import { usePhoneStore } from '../stores/phone';
+import { isNarrowViewport } from '../composables/useViewport';
 import type { Tab } from '../types';
 import { livePreviewExtension, richHighlightOnly } from '../lib/cm-live-preview';
 import { liveEditExtension, setLiveEditCodeRunConfig, setLiveEditCopyLabel } from '../lib/cm-live-render';
@@ -184,7 +186,7 @@ import { cjkDoubleClickSelection } from '../lib/cm-cjk-dblclick';
 import { installSvgImageFallbacks, rewriteImageUrls } from '../lib/image-resolve';
 import { computeMinimalTextChange, findNearestAnchorLine } from '../lib/external-reload-scroll';
 import { SLASH_BLOCKS, filterBlocks, expandSnippet, indentExpandedSnippet, slashCategoryTitle, type SlashCategory } from '../lib/slash-blocks';
-import { classifyProseLineText, convertLineBlockType, type BlockConvertTarget, type DetectedBlockKind } from '../lib/block-switcher';
+import { classifyProseLineText, convertLineBlockType, shouldAllowHoverBlockBadge, type BlockConvertTarget, type DetectedBlockKind } from '../lib/block-switcher';
 import BlockTypeMenu from './BlockTypeMenu.vue';
 import { useAgentPanelStore } from '../stores/agentPanel';
 import { useWorkspaceIndexStore } from '../stores/workspaceIndex';
@@ -305,6 +307,7 @@ const emit = defineEmits<{
 const tabs = useTabsStore();
 const settings = useSettingsStore();
 const workspace = useWorkspaceStore();
+const phone = usePhoneStore();
 const workspaceIndex = useWorkspaceIndexStore();
 const agentPanelStore = useAgentPanelStore();
 const toasts = useToastsStore();
@@ -6549,11 +6552,20 @@ onMounted(() => {
   // Listen for an explicit relayout event and force a re-measure. Used
   // by the search pane toggle (PR #50) and the rs-pane-host stack.
   const onRelayout = () => view?.requestMeasure();
+  const cmScrollDOM = view.scrollDOM;
+  const onBlockBadgeScroll = () => clearHoveredBlockBadge();
+  const onBlockBadgeVisibility = () => {
+    if (document.visibilityState === 'hidden') clearHoveredBlockBadge();
+  };
+  cmScrollDOM.addEventListener('scroll', onBlockBadgeScroll, { passive: true });
+  document.addEventListener('visibilitychange', onBlockBadgeVisibility);
   window.addEventListener('solomd:relayout', onRelayout);
   window.addEventListener('solomd:flush-content-sync', flushContentSync);
   const prevCleanup = cleanupRelayout;
   cleanupRelayout = () => {
     prevCleanup?.();
+    cmScrollDOM.removeEventListener('scroll', onBlockBadgeScroll);
+    document.removeEventListener('visibilitychange', onBlockBadgeVisibility);
     window.removeEventListener('solomd:relayout', onRelayout);
     window.removeEventListener('solomd:flush-content-sync', flushContentSync);
   };
@@ -7594,6 +7606,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearEditorCtxState();
+  clearHoveredBlockBadge();
   mountedEditorsByUid.delete(editorUid);
   if (lastFocusedEditorUid === editorUid) lastFocusedEditorUid = 0;
   window.removeEventListener('solomd:split-hover-line', onSplitHoverFromPreview);
@@ -9217,7 +9230,58 @@ function effectiveCssZoom(): number {
   return Number.isFinite(z) && z > 0 ? z : 1;
 }
 
+let lastEditorPointerType = '';
+
+function onEditorHostPointerDown(e: PointerEvent) {
+  markEditorFocused();
+  lastEditorPointerType = e.pointerType || '';
+  if (lastEditorPointerType === 'touch' || lastEditorPointerType === 'pen') {
+    clearHoveredBlockBadge();
+  }
+}
+
+function onEditorHostPointerMove(e: PointerEvent) {
+  if (e.pointerType === 'mouse') lastEditorPointerType = 'mouse';
+}
+
+function clearHoveredBlockBadge() {
+  hoveredBlockBadge.value = null;
+  blockMenuState.value.open = false;
+}
+
+function canShowHoverBlockBadge(e?: MouseEvent): boolean {
+  const supportsFineHover =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(any-hover: hover) and (any-pointer: fine)').matches
+      : false;
+  const firesTouchEvents =
+    lastEditorPointerType === 'touch' ||
+    Boolean(
+      (e as { sourceCapabilities?: { firesTouchEvents?: boolean } } | undefined)
+        ?.sourceCapabilities?.firesTouchEvents,
+    );
+  return shouldAllowHoverBlockBadge({
+    supportsFineHover,
+    firesTouchEvents,
+    isPhoneNotEditor: isNarrowViewport() && phone.view !== 'editor',
+  });
+}
+
+// #997 — Clear the teleported floating block badge whenever leaving the phone
+// editor screen (which uses v-show and never unmounts Editor.vue), switching
+// tabs, or changing editor view mode.
+watch(
+  [() => phone.view, () => props.tab.id, () => activeEditorViewMode.value],
+  () => {
+    clearHoveredBlockBadge();
+  },
+);
+
 function onCmBlockBadgeMouseMove(e: MouseEvent) {
+  if (!canShowHoverBlockBadge(e)) {
+    clearHoveredBlockBadge();
+    return;
+  }
   if (blockMenuState.value.open) return;
   if (props.tab.language !== 'markdown' || activeEditorViewMode.value === 'edit' || !view || !host.value) {
     hoveredBlockBadge.value = null;
@@ -9268,6 +9332,10 @@ function onCmBlockBadgeMouseMove(e: MouseEvent) {
 }
 
 function onPlainBlockBadgeMouseMove(e: MouseEvent) {
+  if (!canShowHoverBlockBadge(e)) {
+    clearHoveredBlockBadge();
+    return;
+  }
   if (blockMenuState.value.open) return;
   if (props.tab.language !== 'markdown' || !plainLiveEnabled.value || !plainHostEl.value || !plainLiveHost.value) {
     hoveredBlockBadge.value = null;
@@ -9562,7 +9630,8 @@ const cls = computed(() => ({
     :class="cls"
     ref="host"
     @focusin="markEditorFocused"
-    @pointerdown="markEditorFocused"
+    @pointerdown="onEditorHostPointerDown"
+    @pointermove.passive="onEditorHostPointerMove"
     @mousemove="onCmBlockBadgeMouseMove"
     @mouseleave="onBlockBadgeMouseLeave"
     @wheel="onBlockBadgeMouseLeave"
@@ -9574,10 +9643,12 @@ const cls = computed(() => ({
     ref="plainHostEl"
     class="plain-host"
     @focusin="markEditorFocused"
-    @pointerdown="markEditorFocused"
+    @pointerdown="onEditorHostPointerDown"
+    @pointermove.passive="onEditorHostPointerMove"
     @mousemove="onPlainBlockBadgeMouseMove"
     @mouseleave="onBlockBadgeMouseLeave"
     @wheel="onBlockBadgeMouseLeave"
+    @scroll.capture="clearHoveredBlockBadge"
     @mousedown.capture="onEditorMouseDownCapture"
     @contextmenu="onEditorContextMenu"
   >

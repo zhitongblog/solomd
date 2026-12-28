@@ -20,6 +20,7 @@ import { useTabsStore } from '../stores/tabs';
 import { useI18n } from '../i18n';
 import { isIOS, isMobile, revealLabelKey, usesCommandKey } from '../lib/platform';
 import { usePendingDeletes, isDeletePending, UNDO_WINDOW_MS } from '../composables/usePendingDeletes';
+import { scrollElementIntoViewVertically } from '../lib/tree-scroll';
 import {
   isSafPath,
   fromSafPath,
@@ -253,9 +254,25 @@ async function grantAndroidAllFilesAccess() {
   await safRequestAllFilesAccess();
 }
 
+const SAF_RESUME_REFRESH_COOLDOWN_MS = 1500;
+let lastSafResumeRefreshAt = 0;
+
 function onAndroidStorageResume() {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   void checkAndroidAllFilesAccess(true);
+  // #998 — SAF vaults have no OS filesystem watcher, so re-list on foreground
+  // resume to drop files deleted by external apps (e.g. Obsidian / Syncthing).
+  const folder = workspace.currentFolder;
+  if (
+    folder &&
+    isSafPath(folder) &&
+    !editing.value &&
+    !root.value?.loading &&
+    Date.now() - lastSafResumeRefreshAt >= SAF_RESUME_REFRESH_COOLDOWN_MS
+  ) {
+    lastSafResumeRefreshAt = Date.now();
+    void refreshTreePreservingExpansion();
+  }
 }
 
 /**
@@ -888,7 +905,7 @@ async function refreshTreePreservingExpansion(renameMap?: { from: string; to: st
     }
   }
   await rehydrate(children);
-  if (gen !== refreshGen) return;
+  if (gen !== refreshGen || treeUnmounted || editing.value) return;
   if (root.value) {
     root.value.children = children;
     root.value.truncated = truncated;
@@ -1243,6 +1260,43 @@ async function expandForCreate(parent: string) {
  * plain focus() makes Chromium scroll the nearest horizontal scroller to
  * reveal the caret, which slides the tree sideways.
  */
+let cleanupInlineEditReveal: (() => void) | null = null;
+let inlineEditRevealSeq = 0;
+
+function stopInlineEditReveal() {
+  inlineEditRevealSeq++;
+  cleanupInlineEditReveal?.();
+  cleanupInlineEditReveal = null;
+}
+
+function revealInlineEditVertically(el: HTMLInputElement) {
+  stopInlineEditReveal();
+  const seq = inlineEditRevealSeq;
+  const doScroll = () => {
+    if (seq !== inlineEditRevealSeq || treeUnmounted || !el.isConnected || editInput.value !== el) return;
+    const container = (el.closest('.sb__scroll') as HTMLElement | null) ?? treeBody.value;
+    scrollElementIntoViewVertically(el, container, 16);
+  };
+  doScroll();
+  const rafId = requestAnimationFrame(doScroll);
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const onVvResize = () => doScroll();
+  const onBlur = () => stopInlineEditReveal();
+  vv?.addEventListener('resize', onVvResize);
+  el.addEventListener('blur', onBlur, { once: true });
+  // Re-check after the mobile soft keyboard animation typically finishes, then
+  // tear down the listeners once the transition settles.
+  const delayedId = setTimeout(doScroll, 350);
+  const timerId = setTimeout(stopInlineEditReveal, 1200);
+  cleanupInlineEditReveal = () => {
+    cancelAnimationFrame(rafId);
+    clearTimeout(delayedId);
+    clearTimeout(timerId);
+    vv?.removeEventListener('resize', onVvResize);
+    el.removeEventListener('blur', onBlur);
+  };
+}
+
 async function focusInlineEdit(select: 'basename' | 'all') {
   await nextTick();
   let el = editInput.value;
@@ -1252,13 +1306,22 @@ async function focusInlineEdit(select: 'basename' | 'all') {
     el = editInput.value;
   }
   if (!el) return;
+  const container = (el.closest('.sb__scroll') as HTMLElement | null) ?? treeBody.value;
+  const prevScrollLeft = container?.scrollLeft ?? 0;
   el.focus({ preventScroll: true });
   if (select === 'all') {
     el.select();
-    return;
+  } else {
+    const dot = el.value.lastIndexOf('.');
+    el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
   }
-  const dot = el.value.lastIndexOf('.');
-  el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
+  if (container && container.scrollLeft !== prevScrollLeft) {
+    container.scrollLeft = prevScrollLeft;
+  }
+  // #995 — Preserve horizontal scroll (via `preventScroll: true` above), then
+  // scroll vertically only so the root edit row at the bottom of a long list
+  // stays visible above the mobile soft keyboard.
+  revealInlineEditVertically(el);
 }
 
 async function startNewFile(parent: string) {
@@ -3143,6 +3206,7 @@ watch(
   },
 );
 onBeforeUnmount(() => {
+  stopInlineEditReveal();
   cancelLongPress();
   window.removeEventListener('click', onWindowClick);
   window.removeEventListener('mousedown', onWindowPointerDown, true);
