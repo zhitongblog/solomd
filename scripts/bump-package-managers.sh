@@ -16,7 +16,7 @@
 #   brew    zhitongblog/homebrew-solomd, Casks/solomd.rb — committed directly.
 #   choco   community.chocolatey.org package `solomd` — packed and pushed here;
 #           each version then waits in Chocolatey's moderation queue.
-#   winget  microsoft/winget-pkgs, package zhitongblog.SoloMD — a PR opened by
+#   winget  microsoft/winget-pkgs, package zhitong.SoloMD — a PR opened by
 #           komac (brew install komac); the winget bot validates and merges.
 #   scoop   ScoopInstaller/Extras bucket/solomd.json — nothing to do per
 #           release: its Excavator bot follows GitHub releases by itself, as

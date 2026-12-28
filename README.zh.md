@@ -130,15 +130,15 @@
 
 ## 快速安装
 
-最新版本（**v5.8.0**）：[**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速镜像**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee 国内镜像**](https://gitee.com/zhitong45/solomd/releases)
+最新版本（**v5.8.1**）：[**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit 国内高速镜像**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee 国内镜像**](https://gitee.com/zhitong45/solomd/releases)
 
 | 平台 | 包管理器 / 一键安装 | 直链下载 / 应用商店 |
 |---|---|---|
-| **macOS**（Apple Silicon + Intel，已签名公证） | `brew install --cask zhitongblog/solomd/solomd` <br/> `curl -fsSL https://solomd.app/install.sh \| bash` | [`SoloMD_5.6.5_universal.dmg`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_universal.dmg) · [Mac App Store](https://apps.apple.com/app/solomd/id6762498874) |
-| **Windows**（x64 &amp; ARM64） | `winget install zhitongblog.SoloMD` <br/> `scoop bucket add extras && scoop install solomd` <br/> `irm https://solomd.app/install.ps1 \| iex` | [`x64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_x64_en-US.msi) · [`arm64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_arm64_en-US.msi) · [`免安装便携版 .zip`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_x64-portable.zip) |
+| **macOS**（Apple Silicon + Intel，已签名公证） | `brew install --cask zhitongblog/solomd/solomd` <br/> `curl -fsSL https://solomd.app/install.sh \| bash` | [`SoloMD_5.8.1_universal.dmg`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.dmg) · [Mac App Store](https://apps.apple.com/app/solomd/id6762498874) |
+| **Windows**（x64 &amp; ARM64） | `winget install zhitong.SoloMD` <br/> `scoop bucket add extras && scoop install solomd` <br/> `irm https://solomd.app/install.ps1 \| iex` | [`x64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64_en-US.msi) · [`arm64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_arm64_en-US.msi) · [`免安装便携版 .zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64-portable.zip) |
 | **Linux**（x86_64 &amp; aarch64，兼容 glibc 2.28 / 信创） | AUR: `yay -S solomd-bin` | `.AppImage`（含 `.zsync`）· `.deb` · `.rpm` · `.flatpak` 见 [发布页](https://github.com/zhitongblog/solomd/releases/latest) |
 | **iOS &amp; iPadOS** | — | [Apple App Store](https://apps.apple.com/app/solomd/id6762498874) |
-| **Android** | — | [Google Play](https://play.google.com/store/apps/details?id=app.solomd) · [`arm64-v8a.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_arm64-v8a.apk) · [`通用版 .apk`](https://github.com/zhitongblog/solomd/releases/download/v5.6.5/SoloMD_5.6.5_universal.apk) |
+| **Android** | — | [Google Play](https://play.google.com/store/apps/details?id=app.solomd) · [`arm64-v8a.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_arm64-v8a.apk) · [`通用版 .apk`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.apk) |
 
 **系统要求：** Windows 10+、macOS 10.15+、主流 Linux（支持 glibc 2.28）、iOS 15+、Android 7+ (API 24)。
 

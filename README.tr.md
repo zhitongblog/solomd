@@ -108,7 +108,7 @@ Path traversal'a karşı korumalı. Ağ portu yok. LLM yalnızca çalışma alan
 
 ## Kurulum
 
-En son sürüm: [**v5.2.0**](https://github.com/zhitongblog/solomd/releases/latest).
+En son sürüm: [**v5.8.1**](https://github.com/zhitongblog/solomd/releases/latest).
 
 ### macOS — Universal dmg (Apple Silicon + Intel, imzalı + noterlenmiş)
 
@@ -119,7 +119,7 @@ brew install --cask zhitongblog/solomd/solomd
 Veya dmg'yi doğrudan indirin:
 
 ```
-https://github.com/zhitongblog/solomd/releases/latest/download/SoloMD_5.2.0_universal.dmg
+https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.dmg
 ```
 
 Veya tek satırlık shell kurulumu:
@@ -130,15 +130,15 @@ curl -fsSL https://solomd.app/install.sh | bash
 
 ### Windows — x64
 
-- [`SoloMD_5.2.0_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/latest/download/SoloMD_5.2.0_x64_en-US.msi)
-- [`SoloMD_5.2.0_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/latest/download/SoloMD_5.2.0_x64-portable.zip) — kurulumcu yok
+- [`SoloMD_5.8.1_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64_en-US.msi)
+- [`SoloMD_5.8.1_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64-portable.zip) — kurulumcu yok
 
 ```powershell
 irm https://solomd.app/install.ps1 | iex
 ```
 
 ```powershell
-winget install solomd
+winget install zhitong.SoloMD
 ```
 
 ### Linux — x86_64 + aarch64
