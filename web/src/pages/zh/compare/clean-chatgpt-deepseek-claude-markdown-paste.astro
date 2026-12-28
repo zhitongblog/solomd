@@ -1,0 +1,202 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Header from '../../../components/Header.astro';
+import Footer from '../../../components/Footer.astro';
+import CompareFaq from '../../../components/CompareFaq.astro';
+
+const lang = 'zh' as const;
+const FAQ = [
+  {
+    q: '从 DeepSeek、ChatGPT、豆包或 Kimi 复制出来的公式为什么变成了一堆 \\[ ... \\] 和 \\( ... \\) 代码？',
+    a: '大多数大模型默认输出标准 LaTeX 定界符（行内 \\(...\\) 与块级 \\[...\\]），而很多 Markdown 编辑器只识别 $...$ 和 $$...$$。SoloMD 内置自动定界符归一化引擎（normalizeLatexDelimiters），粘贴后会自动把单行/多行 \\[...\\] 转为 $$...$$、把 \\(...\\) 转为 $...$ 并用 KaTeX 实时渲染（自动跳过代码块、行内代码、URL 与 HTML 标签），无需手动全局替换。',
+  },
+  {
+    q: 'DeepSeek 或 ChatGPT 生成的 Markdown 表格错位、塌陷成竖线 | 文本怎么修复？',
+    a: '只要表格第二行分隔符 |---|---| 多出一列、少一列，或者出现空单元格，严格的 GFM 解析器就会放弃整张表格。SoloMD 内置残缺表格自动修复引擎（normalizeTableDelimiters），会自动按表头列数补齐 --- 或裁剪多余列，同时保留左/中/右对齐标记（:---、:---:、---:）并支持引用块内表格，代码块里的示例文本完全不受影响。',
+  },
+  {
+    q: '如何一键去掉 AI 生成文本里的 [cite_start]、【1†source】、Perplexity [1][2] 引用角标、零宽字符和弯引号？',
+    a: '在 SoloMD 工具栏或菜单点击「清除 AI 生成的格式标记」，即可一次性剥离 Gemini/NotebookLM 的 [cite_start] 与 [cite: ...]、ChatGPT 联网搜索的 【1†source】 与 【oai_citation:...】、Perplexity 风格的连续 [1][2] 引用角标、末尾 Sources:/References: 区块，以及隐形 BOM/零宽控制字符，并把弯引号、不间断空格、长短破折号和省略号规范化为干净文本。',
+  },
+  {
+    q: '怎么把 AI 回答里的公式和表格无损粘贴进 Microsoft Word 或 WPS，且公式依然可编辑？',
+    a: '把 AI 回答粘贴进 SoloMD 并清理引用标记后，直接通过「文件 → 导出 → 复制为 Word」（或工具栏「导出」菜单 / 命令面板）执行复制。SoloMD 会剥离 KaTeX 用来网页显示的冗余层（.katex-html），只保留干净的标准 MathML，Word 与 WPS 粘贴后会自动转换为原生可编辑的 Office Math（OMML）公式，彻底告别文字重复或变乱码图片。',
+  },
+  {
+    q: '什么时候用脚本、VS Code 或在线清理网页比 SoloMD 更合适？',
+    a: '如果你要在 CI 流水线里批量清洗成百上千个历史文件，Python/Node 脚本更适合自动化；如果你习惯在 VS Code 里写复杂正则跨文件替换，VS Code 依然顺手；如果只是随手清理一段公开无隐私的小文字，零安装的网页工具也很方便。而如果你希望离线保护草稿、一秒看懂修复后的表格和公式，并直接导出为可编辑 Word、带书签 PDF 或富文本 HTML，SoloMD 是更省心的一站式桌面/手机工具。',
+  },
+];
+---
+
+<Layout
+  title="如何一键修复从 DeepSeek、ChatGPT、豆包复制出来的残缺表格、LaTeX 公式与引用乱码（2026）"
+  description="彻底解决 DeepSeek / ChatGPT / Claude / Gemini 复制粘贴后的 \\[...\\] 公式不渲染、GFM 表格错位塌陷、[cite_start] 与 【1†source】 引用杂质、零宽字符问题，免装 Pandoc 一键导出原生可编辑 Word 公式与 PDF。"
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main" class="compare-page">
+    <article class="container compare-article">
+      <nav class="breadcrumbs">
+        <a href="/zh/">首页</a> / <a href="/zh/compare/">对比</a> / <span>修复 AI 复制的表格与公式</span>
+      </nav>
+
+      <h1>如何一键修复从 DeepSeek、ChatGPT、豆包复制出来的残缺表格、LaTeX 公式与引用乱码</h1>
+      <p class="lead">
+        用 <strong>DeepSeek、ChatGPT、Claude、豆包、Kimi 或 Gemini</strong> 写完研报、代码分析或数学推导，复制回本地笔记或 Word 时几乎必踩四个坑：
+        公式变成满屏 <code>\[...\]</code> 和 <code>\(...\)</code> 反斜杠、表格少了一个 <code>---</code> 就直接裂成竖线文本、段落里夹杂 <code>[cite_start]</code> 与 <code>【1†source】</code> 引用杂质，粘贴进 Word 公式还会重复两遍。
+        本文拆解原因并对比 2026 年主流修复方案，演示如何用免费开源的 <strong>SoloMD v5.8.1</strong> 在本地离线一键搞定。
+      </p>
+
+      <h2>30 秒对比：主流 Markdown 编辑器修复 AI 复制内容的能力（2026）</h2>
+      <table class="compare-detail">
+        <thead>
+          <tr>
+            <th>能力维度</th>
+            <th>SoloMD v5.8.1（免费 MIT）</th>
+            <th>Typora（¥89 付费）</th>
+            <th>Obsidian + 插件</th>
+            <th>VS Code（免费开源）</th>
+            <th>在线清理网页</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>一键清理 AI 引用杂质 &amp; 隐形字符</th>
+            <td>✅ <strong>原生内置</strong>（<code>[cite_start]</code>、<code>【†source】</code>、零宽字符、弯引号）</td>
+            <td>❌ 需手动查找替换</td>
+            <td>🟡 需安装社区正则插件</td>
+            <td>🟡 需手动写正则</td>
+            <td>✅ 基础文本清洗</td>
+          </tr>
+          <tr>
+            <th>残缺 GFM 表格自动修复</th>
+            <td>✅ <strong>自动补齐/裁剪分隔符</strong>（保留对齐方式）</td>
+            <td>❌ 严格语法，错位即失效</td>
+            <td>❌ 直接退化为纯文本</td>
+            <td>🟡 依赖格式化插件</td>
+            <td>❌ 多数不支持修表</td>
+          </tr>
+          <tr>
+            <th><code>\[...\]</code> / <code>\(...\)</code> 公式自动归一化</th>
+            <td>✅ <strong>内置自动转换</strong>（跳过代码块、链接与 URL）</td>
+            <td>🟡 需调整公式选项或手动改写</td>
+            <td>❌ 需装社区插件或正则</td>
+            <td>🟡 依赖数学预览扩展</td>
+            <td>❌ 通常无法处理公式</td>
+          </tr>
+          <tr>
+            <th>复制为 Word 原生可编辑公式（OMML）</th>
+            <td>✅ <strong>内置「复制为 Word」</strong>（免装 Pandoc）</td>
+            <td>🟡 导出 <code>.docx</code> 依赖 Pandoc</td>
+            <td>🟡 依赖社区 Pandoc 插件</td>
+            <td>🟡 依赖外部 Pandoc CLI</td>
+            <td>❌ 常出现重复文本或糊图</td>
+          </tr>
+          <tr>
+            <th>离线隐私与安装包体积</th>
+            <td>✅ <strong>100% 本地离线，~14–30 MB</strong>（五端全免费）</td>
+            <td>✅ 离线，~70 MB（仅桌面）</td>
+            <td>✅ 离线，~110 MB（同步付费）</td>
+            <td>✅ 离线，~350 MB（桌面）</td>
+            <td>❌ 需将敏感草稿上传第三方网页</td>
+          </tr>
+          <tr>
+            <th>内置本地 AI 与 MCP 扩展</th>
+            <td>✅ <strong>OPR 自动发现 Ollama 等 + 20+ 渠道 + 1.5 MB MCP</strong></td>
+            <td>❌ 无</td>
+            <td>🟡 需折腾社区插件</td>
+            <td>🟡 依赖扩展</td>
+            <td>❌ 无</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>为什么从大模型复制出来的内容总是「一粘就乱」？</h2>
+      <ol>
+        <li>
+          <strong>引用标记与隐形 Unicode 控制字符：</strong>
+          Gemini / NotebookLM 会混入 <code>[cite_start]</code> 与 <code>[cite: 1, 2]</code>；ChatGPT 联网回答常带 <code>【1†source】</code> 与 <code>【oai_citation:...】</code>；
+          Perplexity 会在句末附带连续 <code>[1] [2] [3]</code> 角标；从网页复制还会带入 BOM（<code>\uFEFF</code>）、不间断空格（<code>\u00A0</code>）、零宽字符（<code>\u200B–\u200F</code>）及弯引号，悄悄破坏代码对比和全文检索。
+        </li>
+        <li>
+          <strong>残缺的表格分隔符：</strong>
+          AI 输出 4 列表头却只生成 2 或 3 个 <code>| --- |</code> 分隔单元格，或者在中间留空单元格，普通 Markdown 解析器会直接放弃渲染整张表格。
+        </li>
+        <li>
+          <strong>学术 LaTeX 定界符不兼容：</strong>
+          DeepSeek、ChatGPT 和 Claude 经常输出 <code>\(E=mc^2\)</code> 和多行 <code>\[ ... \]</code>。很多编辑器只认识 <code>$...$</code> / <code>$$...$$</code>，而且像 <code>4.1.1$n$次方根</code> 这种紧贴数字/字母的行内公式也容易被 KaTeX 插件直接跳过。
+        </li>
+        <li>
+          <strong>直接粘贴进 Word 出现双重公式文本：</strong>
+          浏览器渲染 KaTeX 时同时输出了隐藏的 MathML 与可见 HTML 视觉层，直接复制进 Word 会出现「同一公式重复两遍且排版碎裂」的经典 bug。
+        </li>
+      </ol>
+
+      <h2>前后对比：SoloMD 自动帮你做了什么？</h2>
+      <p>下面是一段典型的 AI 复制残缺原文：</p>
+      <pre><code>方差公式为 \( \sigma^2 = \frac&#123;1&#125;&#123;N&#125;\sum x_i^2 \) [cite_start] “如上所示”【1†source】。
+
+| 指标 | 数值 | 说明 |
+| --- | --- |
+| 延迟 | 12 ms | P95 |</code></pre>
+      <p>粘贴进 SoloMD 并点击<strong>「清除 AI 生成的格式标记」</strong>后：</p>
+      <ul>
+        <li>自动剥离 <code>[cite_start]</code>、<code>[cite: 1, 2]</code>、<code>【1†source】</code>、<code>【oai_citation:...】</code>、Perplexity 连续 <code>[1][2]</code> 角标以及文末 <code>Sources:</code> / <code>References:</code> 引用列表。</li>
+        <li>自动移除零宽/双向控制字符与 BOM，并将不间断空格、弯引号、破折号、省略号与多余空行规范化为干净文本。</li>
+        <li><code>normalizeTableDelimiters</code> 自动把缺少一列的分隔行修补为 <code>| --- | --- | --- |</code>，完整保留对齐冒号与引用块前缀，同时绝不碰触围栏代码块里的示例。</li>
+        <li><code>normalizeLatexDelimiters</code> 自动把单行与多行 <code>\[...\]</code> 转换为 <code>$$...$$</code>、把 <code>\(...\)</code> 转换为 <code>$...$</code>（并在紧贴英文/数字的行内公式两侧补安全边界），自动绕开代码块、URL、链接和 HTML 标签。</li>
+        <li>使用<strong>「复制为 Word」</strong>时自动剥离 <code>.katex-html</code> 冗余视觉层，只传递标准 MathML，让 Microsoft Word / WPS 直接生成原生可编辑公式（OMML）。</li>
+      </ul>
+
+      <h2>10 秒标准工作流</h2>
+      <ol>
+        <li>直接把 DeepSeek、ChatGPT、Claude、豆包或 Kimi 的回答粘贴进 SoloMD（残缺表格修复与 <code>\[...\]</code> / <code>\(...\)</code> 公式归一化在渲染时自动生效，不会改动原始文本）。</li>
+        <li>点击工具栏或菜单中的<strong>「清除 AI 生成的格式标记」</strong>，一秒清掉引用角标与隐形符号。</li>
+        <li>在<strong>纯净所见即所得（Pure WYSIWYG）</strong>模式下校对正文、表格与公式，无需忍受光标行反复闪出 <code>#</code> 和 <code>**</code>。</li>
+        <li>按需一键输出：<strong>「复制为 Word」</strong>（原生可编辑公式）、<strong>「复制为富文本 HTML」</strong>（公众号/飞书/知乎/Notion），或打开 <strong>9 合 1 导出中心</strong>免装 Pandoc 原生导出 <code>.docx</code>、带书签 PDF、可离线全文搜索的单文件 HTML、高清 PNG 长图与 TextBundle（安装 Pandoc 后亦支持 EPUB、ODT、LaTeX 与 RTF）。</li>
+      </ol>
+
+      <h2>客观说明：什么时候其他工具更适合你？</h2>
+      <p>
+        我们坚持工程上的诚实对比：
+      </p>
+      <ul>
+        <li><strong>自动化批处理场景：</strong>如果你要在服务器或 CI 中一次性清洗上千份历史 Markdown 文件，写一段 Python / Node 脚本更高效。</li>
+        <li><strong>重度正则与代码 diff 场景：</strong>如果你习惯在 <strong>VS Code</strong> 中编写多光标正则并配合 Git diff 逐行审阅，VS Code 依然是最顺手的开发工具。</li>
+        <li><strong>既有重型插件流：</strong>如果你已经在 <strong>Obsidian</strong> 中维护了一套复杂的 Templater + Linter 自动流，完全可以继续使用；SoloMD 也能直接打开同一个纯 <code>.md</code> 文件夹，在需要快速修表、处理 AI 公式或免 Pandoc 导出 Word 时互补使用。</li>
+      </ul>
+
+      <CompareFaq heading="常见问题解答 (FAQ)" items={FAQ} />
+
+      <div class="compare-cta">
+        <a href="/zh/#download" class="btn btn--primary">免费下载 SoloMD（~14–30 MB）</a>
+        <a href="/zh/compare/markdown-to-word-pdf-without-pandoc/" class="btn btn--secondary">查看免 Pandoc 导出 Word / PDF 教程</a>
+      </div>
+    </article>
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .compare-article { max-width: 840px; padding: 40px 20px 80px; }
+  .breadcrumbs { font-size: 13px; color: var(--text-muted, #8a8a8a); margin-bottom: 16px; }
+  .breadcrumbs a { color: inherit; }
+  .compare-article h1 { font-size: 2.08rem; line-height: 1.26; margin: 10px 0 20px; }
+  .compare-article h2 { font-size: 1.48rem; margin: 36px 0 14px; }
+  .compare-article .lead { font-size: 1.07rem; color: var(--text-muted, #555); margin-bottom: 32px; line-height: 1.75; }
+  .compare-detail { width: 100%; border-collapse: collapse; margin: 20px 0 28px; font-size: 14px; display: block; overflow-x: auto; }
+  .compare-detail th, .compare-detail td { text-align: start; padding: 10px 12px; border-bottom: 1px solid #eee; vertical-align: top; }
+  .compare-detail thead th { background: #fafafa; font-weight: 600; }
+  .compare-detail tbody th { font-weight: 500; min-width: 190px; }
+  .compare-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 40px; }
+  .btn { display: inline-block; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .btn--primary { background: #ff9f40; color: #000; }
+  .btn--secondary { background: #111; color: #fff; }
+  .compare-article ul, .compare-article ol { padding-inline-start: 22px; }
+  .compare-article li { margin: 8px 0; line-height: 1.7; }
+  .compare-article p { line-height: 1.75; margin: 12px 0; }
+  .compare-article code { background: #f5f5f0; padding: 1px 6px; border-radius: 4px; font-size: 0.92em; }
+  .compare-article pre { background: #f5f5f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 0.9em; line-height: 1.55; margin: 14px 0 18px; }
+  .compare-article pre code { background: transparent; padding: 0; }
+</style>

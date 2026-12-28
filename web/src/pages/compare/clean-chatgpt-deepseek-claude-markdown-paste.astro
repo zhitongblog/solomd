@@ -1,0 +1,210 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import CompareFaq from '../../components/CompareFaq.astro';
+
+const lang = 'en' as const;
+const FAQ = [
+  {
+    q: 'Why do math equations copied from ChatGPT, Claude, or DeepSeek show raw \\[ ... \\] and \\( ... \\) instead of rendering?',
+    a: 'Most LLMs output LaTeX using standard TeX delimiters — \\(inline\\) and \\[display\\] — while many Markdown parsers only recognize $inline$ and $$display$$. SoloMD automatically normalizes single-line and multi-line \\[...\\] blocks into $$...$$ and inline \\(...\\) into $...$ during rendering (skipping fenced code blocks, inline code, URLs, and HTML tags), so pasted AI math renders immediately via KaTeX without manual find-and-replace.',
+  },
+  {
+    q: 'How do I fix broken Markdown tables pasted from ChatGPT or DeepSeek where the table collapses into pipe characters?',
+    a: 'A single missing or extra column (or an empty cell) in the |---|---| separator row causes strict GFM parsers to reject the entire table. SoloMD runs a malformed-table delimiter repair pass (normalizeTableDelimiters) that pads missing cells with ---, trims surplus cells, preserves column alignment markers (:---, :---:, ---:), and supports blockquote-prefixed tables — while leaving code fences untouched.',
+  },
+  {
+    q: 'How do I strip [cite_start], 【1†source】, Perplexity [1][2] clusters, zero-width spaces, and smart quotes in one click?',
+    a: 'In SoloMD, run Clear AI-generated formatting marks from the menu or toolbar. It strips Gemini/NotebookLM [cite_start] and [cite: ...] tags, ChatGPT 【1†source】 / 【oai_citation:...】 markers, trailing Sources:/References: blocks, Perplexity-style inline citation clusters, BOM and invisible zero-width/bidi control characters, and normalizes smart quotes, non-breaking spaces, em/en dashes, ellipses, and stray whitespace.',
+  },
+  {
+    q: 'How can I paste AI-generated math equations into Microsoft Word or WPS as editable equations instead of raw LaTeX?',
+    a: 'Paste the LLM response into SoloMD, clean up any citation tags if needed, and click File → Export → Copy as Word (or use the Export toolbar menu / Command Palette). SoloMD strips KaTeX’s duplicate visual HTML layer (.katex-html) and promotes clean MathML markup, which Microsoft Word and WPS convert directly into native editable Office Math (OMML) equations.',
+  },
+  {
+    q: 'When should I use a regex script, VS Code, or a web cleaner instead of SoloMD for cleaning AI Markdown?',
+    a: 'If you are batch-rewriting hundreds of files in a CI pipeline, a headless script (sed/Python/remark) is faster to automate. If you already live inside VS Code and need custom multi-cursor regexes, VS Code excels there. And for a quick one-line public snippet with zero install, a browser tool is convenient. SoloMD is the best fit when you want to paste, clean, visually verify repaired tables/math, and export private notes to Word, PDF, or Rich HTML in one lightweight offline app.',
+  },
+];
+---
+
+<Layout
+  title="How to Clean Up Broken Markdown, Tables & Math Pasted from ChatGPT, Claude & DeepSeek (2026)"
+  description="Fix broken GFM tables, \\[...\\] LaTeX math, [cite_start] / 【1†source】 citation markers, zero-width spaces, and smart quotes pasted from ChatGPT, Claude, Gemini, and DeepSeek — offline in one click with free open-source SoloMD."
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main" class="compare-page">
+    <article class="container compare-article">
+      <nav class="breadcrumbs">
+        <a href="/">Home</a> / <a href="/compare/">Compare</a> / <span>Clean AI Markdown Paste</span>
+      </nav>
+
+      <h1>How to Clean Up Broken Markdown, Tables &amp; Math Pasted from ChatGPT, Claude &amp; DeepSeek</h1>
+      <p class="lead">
+        Copying an answer from <strong>ChatGPT, Claude, DeepSeek, Gemini, NotebookLM, or Perplexity</strong> into a Markdown note or Word document often breaks immediately:
+        math equations show up as raw <code>\[...\]</code> and <code>\(...\)</code> backslashes, tables collapse into pipe characters because of one missing <code>---</code> cell,
+        and invisible zero-width spaces plus citation markers like <code>[cite_start]</code> and <code>【1†source】</code> pollute your prose.
+        Here is why each defect happens, how cleanup options compare in 2026, and how <strong>SoloMD v5.8.1</strong> fixes all of them offline in one lightweight native app.
+      </p>
+
+      <h2>30-Second Comparison: Fixing Broken AI Markdown Output (2026)</h2>
+      <table class="compare-detail">
+        <thead>
+          <tr>
+            <th>Capability</th>
+            <th>SoloMD v5.8.1 ($0, MIT)</th>
+            <th>Typora ($14.99)</th>
+            <th>Obsidian ($0 + Plugins)</th>
+            <th>VS Code ($0, MIT)</th>
+            <th>Web Cleaner Sites</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>One-Click AI Citation &amp; Unicode Cleaner</th>
+            <td>✅ <strong>Built-in</strong> (<code>[cite_start]</code>, <code>【†source】</code>, zero-width chars, smart quotes)</td>
+            <td>❌ Manual find/replace</td>
+            <td>🟡 Requires community regex plugins</td>
+            <td>🟡 Manual regex or extensions</td>
+            <td>✅ Basic text stripping</td>
+          </tr>
+          <tr>
+            <th>Malformed GFM Table Auto-Repair</th>
+            <td>✅ <strong>Automatic</strong> (pads/trims delimiter cells, keeps alignment)</td>
+            <td>❌ Strict table parser</td>
+            <td>❌ Collapses into plain text</td>
+            <td>🟡 Needs formatter extension</td>
+            <td>❌ Usually fails on broken pipes</td>
+          </tr>
+          <tr>
+            <th>Auto <code>\[...\]</code> / <code>\(...\)</code> Math Normalization</th>
+            <td>✅ <strong>Built-in</strong> (skips code fences, links &amp; URLs)</td>
+            <td>🟡 Needs inline/block math toggle</td>
+            <td>❌ Needs community plugin/regex</td>
+            <td>🟡 Needs LaTeX/MD extension</td>
+            <td>❌ Rarely handles math</td>
+          </tr>
+          <tr>
+            <th>Editable Word Equations (<code>Copy as Word</code> / <code>.docx</code>)</th>
+            <td>✅ <strong>Native MathML → Word OMML</strong> (no Pandoc required)</td>
+            <td>🟡 Requires Pandoc for <code>.docx</code></td>
+            <td>🟡 Community Pandoc plugin</td>
+            <td>🟡 External Pandoc CLI</td>
+            <td>❌ Raw text or broken images</td>
+          </tr>
+          <tr>
+            <th>Privacy &amp; App Footprint</th>
+            <td>✅ <strong>100% offline, ~14–30 MB native app</strong> (5 platforms)</td>
+            <td>✅ Offline, ~70 MB (desktop only)</td>
+            <td>✅ Offline, ~110 MB (Sync $4–$5/mo)</td>
+            <td>✅ Offline, ~350 MB (desktop)</td>
+            <td>❌ Pastes drafts to third-party server</td>
+          </tr>
+          <tr>
+            <th>Built-in Local AI &amp; Automation</th>
+            <td>✅ <strong>OPR (Ollama/LM Studio/vLLM/Jan) + 20+ BYOK + 1.5 MB MCP</strong></td>
+            <td>❌ None</td>
+            <td>🟡 Community plugins</td>
+            <td>🟡 Extensions</td>
+            <td>❌ None</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>The 4 things LLMs break when you copy &amp; paste Markdown</h2>
+      <ol>
+        <li>
+          <strong>Citation noise &amp; invisible Unicode characters:</strong>
+          Gemini and NotebookLM leave <code>[cite_start]</code> and <code>[cite: 1, 2]</code> tags; ChatGPT browsing inserts <code>【1†source】</code> and <code>【oai_citation:...】</code>;
+          Perplexity pastes clusters like <code>[1] [2] [3]</code>; and web copy actions sneak in UTF-8 BOMs (<code>\uFEFF</code>), non-breaking spaces (<code>\u00A0</code>),
+          zero-width joiners/spaces (<code>\u200B–\u200F</code>), smart quotes, and em-dashes that break code snippets, diffs, and regex searches.
+        </li>
+        <li>
+          <strong>Malformed GFM table delimiter rows:</strong>
+          When a model generates a 4-column table header with a 3-column or empty <code>| --- | | --- |</code> separator row, strict CommonMark/GFM renderers abandon the entire table and render raw pipes instead.
+        </li>
+        <li>
+          <strong><code>\(...\)</code> and <code>\[...\]</code> LaTeX delimiters:</strong>
+          LLMs are trained heavily on academic LaTeX and routinely emit <code>\(E=mc^2\)</code> or multi-line <code>\[ ... \]</code> blocks.
+          Most Markdown editors expect <code>$...$</code> and <code>$$...$$</code>, leaving formulas unrendered.
+          Even worse, inline math adjacent to ASCII words or digits (such as <code>4.1.1$n$</code>) is often rejected by standard KaTeX plugins.
+        </li>
+        <li>
+          <strong>Broken copy-paste into Microsoft Word or Google Docs:</strong>
+          Copying rendered KaTeX straight from a browser copies <em>both</em> the hidden MathML tree and the visual HTML fallback, resulting in duplicated garbage like <code>x2x^2</code> inside Word.
+        </li>
+      </ol>
+
+      <h2>Before &amp; after: what SoloMD cleans automatically</h2>
+      <p>
+        Here is a typical messy snippet pasted from an AI research chat:
+      </p>
+      <pre><code>The variance equals \( \sigma^2 = \frac&#123;1&#125;&#123;N&#125;\sum x_i^2 \) [cite_start] “as shown”【1†source】.
+
+| Metric | Value | Notes |
+| --- | --- |
+| Latency | 12 ms | P95 |</code></pre>
+      <p>
+        After pasting into SoloMD and clicking <strong>Clear AI-generated formatting marks</strong>:
+      </p>
+      <ul>
+        <li><code>[cite_start]</code>, <code>[cite: 1, 2]</code>, <code>【1†source】</code>, <code>【oai_citation:...】</code>, Perplexity <code>[1] [2]</code> clusters, and trailing <code>Sources:</code> blocks are removed cleanly.</li>
+        <li>Zero-width/bidi control characters and BOM are stripped; non-breaking spaces, curly quotes, en/em dashes, and ellipses are normalized to clean ASCII.</li>
+        <li><code>normalizeTableDelimiters</code> repairs the 2-cell separator row to <code>| --- | --- | --- |</code> while keeping alignment colons and leaving tables inside fenced code blocks untouched.</li>
+        <li><code>normalizeLatexDelimiters</code> converts single-line and multi-line <code>\[...\]</code> to <code>$$...$$</code> and <code>\(...\)</code> to <code>$...$</code> (adding safe boundary padding around tight inline spans) without touching code spans, URLs, Markdown links, or HTML tags.</li>
+        <li>When you need a Word document, <strong>Copy as Word</strong> strips KaTeX’s duplicate <code>.katex-html</code> layer and promotes clean MathML so Word and WPS turn every equation into a native editable Office Math (OMML) object.</li>
+      </ul>
+
+      <h2>Step-by-step workflow (takes under 10 seconds)</h2>
+      <ol>
+        <li>Paste the response from ChatGPT, Claude, DeepSeek, Gemini, or Perplexity into SoloMD (table repair and <code>\[...\]</code> / <code>\(...\)</code> math normalization run automatically during rendering, leaving your raw source untouched).</li>
+        <li>Trigger <strong>Clear AI-generated formatting marks</strong> from the toolbar or menu to remove citation tags, invisible Unicode, smart quotes, and trailing source lists.</li>
+        <li>Use <strong>Pure WYSIWYG mode</strong> to review clean prose, tables, and formulas without distracting raw syntax markers on the active line.</li>
+        <li>Export directly via <strong>Copy as Word</strong> (editable OMML equations), <strong>Copy as Rich HTML</strong> (for Notion/Confluence/WeChat), or the <strong>9-format Export Center</strong> — with native zero-Pandoc export for <code>.docx</code>, bookmarked PDF, standalone searchable HTML, PNG, and TextBundle (plus optional Pandoc export for EPUB, ODT, LaTeX, and RTF).</li>
+      </ol>
+
+      <h2>Honest trade-offs: when another tool still wins</h2>
+      <p>
+        We stay grounded in real engineering trade-offs:
+      </p>
+      <ul>
+        <li><strong>Headless batch processing:</strong> If you need to sanitize 5,000 scraped Markdown files inside a CI job, write a scripted Python or Node <code>remark</code> pipeline.</li>
+        <li><strong>Developer-centric multi-cursor editing:</strong> If your cleanup relies on custom regex capture groups across source files and Git diffs, <strong>VS Code</strong> has unmatched extension depth.</li>
+        <li><strong>Plugin-first PKM vaults:</strong> If you already maintain an <strong>Obsidian</strong> vault with dozens of custom Templater/Linter scripts, keep using them — though SoloMD can open the exact same plain <code>.md</code> folder side-by-side at ~14–30 MB whenever you want faster math/table cleanup or native Word export.</li>
+      </ul>
+
+      <CompareFaq heading="Frequently Asked Questions" items={FAQ} />
+
+      <div class="compare-cta">
+        <a href="/#download" class="btn btn--primary">Download SoloMD Free (~14–30 MB)</a>
+        <a href="/compare/markdown-to-word-pdf-without-pandoc/" class="btn btn--secondary">Export AI Notes to Word &amp; PDF Without Pandoc</a>
+      </div>
+    </article>
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .compare-article { max-width: 840px; padding: 40px 20px 80px; }
+  .breadcrumbs { font-size: 13px; color: var(--text-muted, #8a8a8a); margin-bottom: 16px; }
+  .breadcrumbs a { color: inherit; }
+  .compare-article h1 { font-size: 2.15rem; line-height: 1.22; margin: 10px 0 20px; }
+  .compare-article h2 { font-size: 1.52rem; margin: 36px 0 14px; }
+  .compare-article .lead { font-size: 1.08rem; color: var(--text-muted, #555); margin-bottom: 32px; line-height: 1.7; }
+  .compare-detail { width: 100%; border-collapse: collapse; margin: 20px 0 28px; font-size: 14px; display: block; overflow-x: auto; }
+  .compare-detail th, .compare-detail td { text-align: start; padding: 10px 12px; border-bottom: 1px solid #eee; vertical-align: top; }
+  .compare-detail thead th { background: #fafafa; font-weight: 600; }
+  .compare-detail tbody th { font-weight: 500; min-width: 190px; }
+  .compare-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 40px; }
+  .btn { display: inline-block; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .btn--primary { background: #ff9f40; color: #000; }
+  .btn--secondary { background: #111; color: #fff; }
+  .compare-article ul, .compare-article ol { padding-inline-start: 22px; }
+  .compare-article li { margin: 8px 0; line-height: 1.65; }
+  .compare-article p { line-height: 1.7; margin: 12px 0; }
+  .compare-article code { background: #f5f5f0; padding: 1px 6px; border-radius: 4px; font-size: 0.92em; }
+  .compare-article pre { background: #f5f5f0; padding: 14px 16px; border-radius: 8px; overflow-x: auto; font-size: 0.9em; line-height: 1.55; margin: 14px 0 18px; }
+  .compare-article pre code { background: transparent; padding: 0; }
+</style>

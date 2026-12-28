@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-15T18:50:00+08:00",
+  "updatedAt": "2026-12-28T10:35:00+08:00",
   "schedule": "0 10 * * 2,5",
   "published": [
     {
@@ -82,12 +82,10 @@
         "Logseq 与思源笔记对比 轻量替代",
         "不锁定格式的开源笔记软件对比"
       ]
-    }
-  ],
-  "pending": [
+    },
     {
       "slug": "clean-chatgpt-deepseek-claude-markdown-paste",
-      "priority": 3,
+      "publishedAt": "2026-12-28",
       "enTitle": "How to Clean Up Broken Markdown, Tables & Math Pasted from ChatGPT, Claude & DeepSeek",
       "zhTitle": "如何一键修复从 DeepSeek、ChatGPT、豆包复制出来的残缺表格、LaTeX 公式与引用乱码",
       "targetQueriesEn": [
@@ -99,9 +97,10 @@
         "DeepSeek 复制出来的公式和表格怎么导出 Word",
         "清理 AI 生成文本的引用标记和特殊符号",
         "ChatGPT 复制到 Markdown 表格错位修复"
-      ],
-      "angle": "Deep dive into SoloMD's One-Click Clean AI Artifacts button, malformed GFM table auto-repair engine (v4.11), LaTeX math rendering, and direct Word/PDF export."
-    },
+      ]
+    }
+  ],
+  "pending": [
     {
       "slug": "lightweight-markdown-editor-windows-cjk-ime",
       "priority": 4,
