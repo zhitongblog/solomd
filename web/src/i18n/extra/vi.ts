@@ -6,7 +6,7 @@ export const vi = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.0 · vừa phát hành · MIT · 5 nền tảng",
+    "badge": "v5.8.1 · vừa phát hành · MIT · 5 nền tảng",
     "title1": "Trọn vẹn sự tĩnh tại của Typora.",
     "title2": "Thêm đồng bộ 5 nền tảng & AI cục bộ. Miễn phí.",
     "subtagline": "WYSIWYG thuần túy & xem trước trực tiếp, tích hợp xuất 9 định dạng (không cần cài Pandoc), đồng bộ mã hóa theo từng kho lưu trữ trên macOS, Windows, Linux, iOS & Android, cùng AI cục bộ không cần cấu hình + máy chủ MCP 16 công cụ. Giấy phép MIT, ~14–30 MB — không tài khoản, không thuê bao, không tốn phí plugin.",

@@ -1,0 +1,6 @@
+SoloMD v5.8.1 verbessert die Zuverlässigkeit auf Mobilgeräten und bei der Cloud-Synchronisierung:
+
+• Private WebDAV-Stammzertifikate unter iOS: Die iOS-WebDAV-Synchronisierung nutzt jetzt Apples Security.framework, sodass vertrauenswürdige private/selbstsignierte Root-CAs zuverlässig funktionieren – inklusive geschwärzter Fehlerketten im Protokoll.
+• Automatische Aktualisierung von Android-SAF-Ordnern: Aktualisiert den Ordnerbaum beim Zurückkehren in den Vordergrund (behält geöffnete Ordner und aktive Inline-Bearbeitungen bei) und zeigt bei extern gelöschten Dateien eine klare Meldung.
+• Bereinigtes schwebendes Block-Badge auf Touch-Geräten: Das Badge (¶ / H1–H6) erscheint nur noch bei präzisen Hover-Zeigern und wird beim Tab-, Ansichts-, Scroll- und Seitenwechsel zuverlässig entfernt.
+• Bessere Eingabefeld-Sichtbarkeit auf dem Handy: Erhält die horizontale Scrollposition und hält das Inline-Eingabefeld beim Erstellen/Umbenennen über der Bildschirmtastatur sichtbar.

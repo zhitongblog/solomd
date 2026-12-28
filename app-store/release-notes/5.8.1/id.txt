@@ -1,0 +1,6 @@
+SoloMD v5.8.1 meningkatkan keandalan seluler dan sinkronisasi cloud:
+
+• Sertifikat Root Pribadi WebDAV di iOS: sinkronisasi WebDAV kini memakai Security.framework Apple agar CA root pribadi/self-signed yang tepercaya dapat terhubung andal, lengkap dengan log ralat tersensor.
+• Segarkan Otomatis Folder SAF Android: menyegarkan pohon folder saat kembali ke latar depan (mempertahankan folder terbuka dan edit aktif) serta menampilkan notifikasi jelas jika file dihapus aplikasi lain.
+• Pengeditan Sentuh Lebih Bersih: lencana blok melayang (¶ / H1–H6) hanya muncul untuk penunjuk hover presisi dan dibersihkan saat berpindah tab, tampilan, atau guliran.
+• Visibilitas Input di Ponsel: mempertahankan guliran horizontal dan menjaga kolom input tetap terlihat di atas papan ketik layar.

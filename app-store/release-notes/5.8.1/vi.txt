@@ -1,0 +1,6 @@
+SoloMD v5.8.1 cải thiện độ tin cậy trên di động và đồng bộ đám mây:
+
+• Chứng chỉ gốc riêng WebDAV trên iOS: đồng bộ WebDAV nay dùng Apple Security.framework để hỗ trợ Root CA riêng/tự ký được tin cậy, kèm nhật ký lỗi đã che thông tin nhạy cảm.
+• Tự động làm mới thư mục SAF trên Android: làm mới cây thư mục khi quay lại tiền cảnh (giữ nguyên thư mục đã mở và thao tác sửa đang diễn ra) và báo rõ khi tệp bị ứng dụng khác xóa.
+• Chỉnh sửa cảm ứng gọn gàng hơn: huy hiệu khối nổi (¶ / H1–H6) chỉ hiển thị với con trỏ hover chính xác và tự xóa khi chuyển tab, chế độ xem hoặc cuộn.
+• Ô nhập tên tệp trên điện thoại dễ thấy hơn: giữ vị trí cuộn ngang và căn cuộn dọc trong vùng hiển thị phía trên bàn phím ảo.

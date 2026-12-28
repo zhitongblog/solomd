@@ -1,0 +1,6 @@
+SoloMD v5.8.1 is a focused mobile and cloud-sync reliability release:
+
+• iOS WebDAV Private Root CAs: WebDAV sync on iOS now uses Apple Security.framework TLS trust so user-trusted private/self-signed Root CAs connect reliably, with full redacted error chains in connection-test logs.
+• Android SAF File Refresh: Automatically refreshes granted folder trees on foreground resume (preserving expanded folders and active inline edits) and displays a clear localized notice when an external app removes a file.
+• Cleaner Touch & Mobile Editing: Gates the floating block badge (¶ / H1–H6) to fine hover pointers and clears it across tab, view, scroll, and phone screen transitions.
+• Mobile File Tree Input Visibility: Preserves horizontal scroll and clamps vertical scroll to the visible viewport during inline create/rename with the on-screen keyboard open.

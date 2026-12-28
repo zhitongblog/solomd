@@ -1,0 +1,6 @@
+SoloMD v5.8.1 meningkatkan kebolehpercayaan mudah alih dan penyegerakan awan:
+
+• Sijil Root Peribadi WebDAV pada iOS: penyegerakan WebDAV kini menggunakan Security.framework Apple untuk menyokong CA root peribadi/tandatangan sendiri yang dipercayai, dengan log ralat disunting.
+• Muat Semula Automatik Folder SAF Android: menyegarkan pepohon folder apabila kembali ke latar depan dan memberi notis jelas jika fail dipadam oleh aplikasi lain.
+• Suntingan Sentuh Lebih Kemas: lencana blok terapung (¶ / H1–H6) dihadkan kepada penunjuk hover tepat dan dibersihkan semasa bertukar tab, paparan atau tatal.
+• Keterlihatan Input pada Telefon: mengekalkan tatal mendatar dan memastikan ruangan input kelihatan di atas papan kekunci skrin.

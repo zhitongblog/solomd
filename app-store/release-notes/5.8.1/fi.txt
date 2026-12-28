@@ -1,0 +1,6 @@
+SoloMD v5.8.1 parantaa mobiilikäytön ja pilvisynkronoinnin luotettavuutta:
+
+• Yksityiset WebDAV-juurivarmenteet iOS:ssä: WebDAV-synkronointi käyttää nyt Applen Security.frameworkia, jotta luotetut yksityiset/itseallekirjoitetut varmenteet toimivat luotettavasti salattujen virhelokien kera.
+• Androidin SAF-kansiopuun automaattinen päivitys: päivittää kansiopuun palattaessa etualalle ja ilmoittaa selkeästi, jos toinen sovellus on poistanut tiedoston.
+• Siistimpi kosketusmuokkaus: kelluva lohkomerkki (¶ / H1–H6) näytetään vain tarkoilla hover-osoittimilla ja tyhjennetään välilehti-, näkymä- ja vieritysvaihdoissa.
+• Syöttökentän näkyvyys puhelimessa: säilyttää vaakavierityksen ja pitää kentän näkyvissä näyttönäppäimistön yläpuolella.

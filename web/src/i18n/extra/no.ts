@@ -6,7 +6,7 @@ export const no = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.0 · nettopp lansert · MIT · 5 plattformer",
+    "badge": "v5.8.1 · nettopp lansert · MIT · 5 plattformer",
     "title1": "All roen fra Typora.",
     "title2": "Pluss synkronisering på 5 plattformer og lokal AI. Gratis.",
     "subtagline": "Ren WYSIWYG og direkte forhåndsvisning, innebygd eksport til 9 formater (ingen Pandoc-oppsett nødvendig), hvelvavgrenset kryptert synkronisering på macOS, Windows, Linux, iOS og Android, samt lokal AI uten konfigurering + MCP-server med 16 verktøy. MIT-lisensiert, ~14–30 MB — ingen konto, ingen abonnement, ingen plugin-skatt.",

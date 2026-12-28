@@ -1,0 +1,6 @@
+SoloMD v5.8.1 mobil deneyimi ve bulut eşitleme güvenilirliğini artırır:
+
+• iOS WebDAV Özel Kök Sertifikaları: WebDAV eşitlemesi artık güvenilen özel/kendinden imzalı Root CA'lar için Apple Security.framework kullanır ve gizlenmiş tam hata zincirlerini günlüğe kaydeder.
+• Android SAF Klasör Yenileme: Ön plana dönüldüğünde klasör ağacını otomatik yeniler ve başka bir uygulama dosya sildiğinde açık bir bildirim gösterir.
+• Daha Temiz Dokunmatik Düzenleme: Kayan blok rozeti (¶ / H1–H6) yalnızca hassas hover işaretçilerinde görünür ve sekme, görünüm veya kaydırma değişiminde temizlenir.
+• Mobilde Girdi Görünürlüğü: Ekran klavyesi açıkken yatay kaydırmayı korur ve dosya adı alanını görünür alanda tutar.

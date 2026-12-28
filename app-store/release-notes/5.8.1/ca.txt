@@ -1,0 +1,6 @@
+SoloMD v5.8.1 millora la fiabilitat mòbil i la sincronització al núvol:
+
+• Certificats arrel privats WebDAV a iOS: la sincronització WebDAV utilitza Security.framework d'Apple per confiar en CA arrel privades o autosignades, amb registres d'errors complets i anonimitzats.
+• Actualització automàtica de carpetes SAF a Android: actualitza l'arbre de carpetes en tornar al primer pla i avisa clarament si una altra app ha eliminat un fitxer.
+• Neteja de la insígnia flotant en pantalles tàctils: la insígnia (¶ / H1–H6) només es mostra amb punters de precisió i s'oculta en canviar de pestanya, vista o desplaçar-se.
+• Visibilitat del camp d'entrada al mòbil: preserva el desplaçament horitzontal i ajusta el vertical dins l'àrea visible amb el teclat en pantalla obert.

@@ -1,0 +1,6 @@
+SoloMD v5.8.1 prináša opravy spoľahlivosti na mobiloch a v cloudovej synchronizácii:
+
+• Súkromné koreňové certifikáty WebDAV na iOS: synchronizácia WebDAV po novom využíva Apple Security.framework pre dôveryhodné súkromné/samopodpísané certifikáty a zapisuje anonymizované reťazce chýb.
+• Automatické obnovenie priečinkov SAF na Androide: po návrate do popredia obnoví strom priečinkov a upozorní na chýbajúce súbory odstránené inou aplikáciou.
+• Oprava zvyškového odznaku bloku na dotykových zariadeniach: plávajúci odznak (¶ / H1–H6) sa zobrazuje len pre presné ukazovatele s hoverom a skrýva sa pri prepnutí karty, pohľadu alebo posune.
+• Lepšia viditeľnosť poľa na mobile: zachováva vodorovný posun a drží vstupné pole nad obrazovkovou klávesnicou.

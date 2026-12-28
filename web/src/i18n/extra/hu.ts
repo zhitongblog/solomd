@@ -6,7 +6,7 @@ export const hu = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.0 · most jelent meg · MIT · 5 platform",
+    "badge": "v5.8.1 · most jelent meg · MIT · 5 platform",
     "title1": "A Typora minden nyugalma.",
     "title2": "Plusz 5 platformos szinkronizálás és helyi AI. Ingyenes.",
     "subtagline": "Valódi WYSIWYG és élő előnézet, beépített 9 formátumú exportálás (Pandoc telepítése nélkül), tárolószintű titkosított szinkronizálás macOS, Windows, Linux, iOS és Android rendszereken, valamint konfigurációmentes helyi AI + 16 eszközös MCP-szerver. MIT-licencű, ~14–30 MB — nincs fiók, nincs előfizetés, nincs bővítményadó.",

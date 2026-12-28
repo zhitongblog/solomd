@@ -1,0 +1,6 @@
+SoloMD v5.8.1 förbättrar mobiltillförlitlighet och molnsynkronisering:
+
+• Privata rotcertifikat för WebDAV på iOS: WebDAV-synkronisering använder nu Apples Security.framework för betrodda privata/självsignerade CA:er med maskerade felloggar.
+• Automatisk uppdatering av Android SAF-mappar: uppdaterar mappträdet när appen återvänder till förgrunden och meddelar tydligt om en annan app raderat en fil.
+• Renare pekskärmsredigering: den flytande blockbrickan (¶ / H1–H6) visas endast för exakta hover-pekare och rensas vid flik-, vy- och rullbyten.
+• Bättre fältsynlighet i mobilen: behåller horisontell rullning och håller inmatningsfältet synligt ovanför skärmtangentbordet.

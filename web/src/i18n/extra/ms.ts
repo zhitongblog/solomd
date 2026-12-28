@@ -6,7 +6,7 @@ export const ms = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.0 · baru dilancarkan · MIT · 5 platform",
+    "badge": "v5.8.1 · baru dilancarkan · MIT · 5 platform",
     "title1": "Semua ketenangan Typora.",
     "title2": "Ditambah penyegerakan 5 platform & AI tempatan. Percuma.",
     "subtagline": "WYSIWYG tulen & pratonton langsung, eksport 9 format terbina dalam (tiada persediaan Pandoc diperlukan), penyegerakan disulitkan skop peti besi merentasi macOS, Windows, Linux, iOS & Android, serta AI tempatan tanpa konfigurasi + pelayan MCP 16 alat. Berlesen MIT, ~14–30 MB — tiada akaun, tiada langganan, tiada cukai pemalam.",

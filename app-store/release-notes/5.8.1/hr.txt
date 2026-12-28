@@ -1,0 +1,6 @@
+SoloMD v5.8.1 poboljšava pouzdanost na mobitelu i u sinkronizaciji u oblaku:
+
+• Privatni WebDAV korijenski certifikati na iOS-u: WebDAV sinkronizacija sada koristi Apple Security.framework za pouzdan rad s privatnim/samopotpisanim CA certifikatima, uz anonimizirane zapisnike pogrešaka.
+• Automatsko osvježavanje Android SAF mapa: osvježava stablo mapa pri povratku u prvi plan i jasno obavještava ako je druga aplikacija uklonila datoteku.
+• Čišće uređivanje dodirom: lebdeća oznaka bloka (¶ / H1–H6) ograničena je na precizne hover pokazivače i uklanja se pri promjeni kartice, prikaza ili pomicanja.
+• Vidljivost polja za unos na mobitelu: čuva vodoravni pomak i drži polje vidljivim iznad zaslonske tipkovnice.

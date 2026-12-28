@@ -1,0 +1,6 @@
+SoloMD v5.8.1 mejora la confiabilidad en móviles y la sincronización en la nube:
+
+• Certificados raíz privados WebDAV en iOS: la sincronización WebDAV ahora usa Security.framework de Apple para conectar con CA raíz privadas o autofirmadas de confianza, con registros de error censurados completos.
+• Actualización automática de carpetas SAF en Android: actualiza el árbol al regresar a primer plano (conservando carpetas abiertas y ediciones en curso) y avisa si otra app borra un archivo.
+• Edición táctil más limpia: la insignia flotante de bloque (¶ / H1–H6) se limita a punteros precisos con hover y se limpia al cambiar de pestaña, vista o desplazarse.
+• Visibilidad del campo en el celular: preserva el desplazamiento horizontal y mantiene visible el campo sobre el teclado en pantalla al crear o renombrar.

@@ -1,0 +1,6 @@
+A SoloMD v5.8.1 javítja a mobil és felhőszinkronizációs megbízhatóságot:
+
+• Privát WebDAV gyökértanúsítványok iOS-en: a WebDAV szinkronizáció mostantól az Apple Security.frameworköt használja a megbízható privát/önaláírt tanúsítványokhoz, maszkolt hibanaplózással.
+• Android SAF mappák automatikus frissítése: előtérbe visszatéréskor frissíti a mappafát, és világos értesítést ad, ha egy másik alkalmazás törölt egy fájlt.
+• Tisztább érintéses szerkesztés: a lebegő blokkjelvény (¶ / H1–H6) csak pontos hover-mutatóknál jelenik meg, és lap-, nézet- vagy görgetésváltáskor eltűnik.
+• Jobb beviteli mező láthatóság mobilon: megőrzi a vízszintes görgetést, és a képernyő-billentyűzet felett tartja a mezőt.
