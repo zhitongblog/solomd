@@ -3768,6 +3768,12 @@ watchEffect(() => { void settings.aiEnabled; void settings.aiProvider; refreshAi
   padding-right: env(safe-area-inset-right, 0);
   box-sizing: border-box;
 }
+/* When the phone bottom navigation bar is mounted, let it own the bottom
+   safe-area inset so its translucent background extends flush to the screen
+   edge instead of leaving a blank gap below the TabBar (iPhone 12 feedback). */
+.app:has(.ptab) {
+  padding-bottom: 0;
+}
 /* 5.0 shell: sidebar column (full height) | main column (header + workspace). */
 .shell {
   flex: 1;

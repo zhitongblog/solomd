@@ -65,8 +65,12 @@ function openInbox() {
 .ptab {
   flex: none;
   display: flex;
-  padding-top: 6px;
-  min-height: 56px;
+  padding-top: 4px;
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px));
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  min-height: 49px;
+  box-sizing: content-box;
   background: color-mix(in srgb, var(--bg) 92%, transparent);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
@@ -77,8 +81,9 @@ function openInbox() {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  min-height: 48px;
+  justify-content: center;
+  gap: 2px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: var(--text-3);
