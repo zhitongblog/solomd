@@ -21,17 +21,19 @@
   WriteRegStr SHCTX "Software\Classes\SoloMD.txt\DefaultIcon" "" '"$INSTDIR\icons\file_icon.ico",0'
   WriteRegStr SHCTX "Software\Classes\SoloMD.txt\shell\open\command" "" '"$INSTDIR\SoloMD.exe" "%1"'
 
-  ; #453 — Do NOT hijack .txt's default class ("txtfile"), which breaks Windows
-  ; Explorer's right-click "New -> Text Document (.txt)". Self-heal older
-  ; installs that wrote "Plain Text" or "SoloMD.txt" as the default for .txt,
-  ; and register SoloMD.txt under OpenWithProgids instead.
+  ; #453 / #1005 — Do NOT hijack .txt's default class ("txtfile"), which breaks
+  ; Windows Explorer's right-click "New -> Text Document (.txt)". Self-heal older
+  ; installs that wrote "Plain Text", "Plain Text Document", or "SoloMD.txt" as
+  ; the default for .txt, and register SoloMD.txt under OpenWithProgids instead.
   ReadRegStr $0 HKCU "Software\Classes\.txt" ""
   ${If} $0 == "Plain Text"
+  ${OrIf} $0 == "Plain Text Document"
   ${OrIf} $0 == "SoloMD.txt"
     WriteRegStr HKCU "Software\Classes\.txt" "" "txtfile"
   ${EndIf}
   ReadRegStr $0 HKLM "Software\Classes\.txt" ""
   ${If} $0 == "Plain Text"
+  ${OrIf} $0 == "Plain Text Document"
   ${OrIf} $0 == "SoloMD.txt"
     WriteRegStr HKLM "Software\Classes\.txt" "" "txtfile"
   ${EndIf}
@@ -53,6 +55,7 @@
   DeleteRegValue SHCTX "Software\Classes\.txt\OpenWithProgids" "SoloMD.txt"
   ReadRegStr $0 HKCU "Software\Classes\.txt" ""
   ${If} $0 == "Plain Text"
+  ${OrIf} $0 == "Plain Text Document"
   ${OrIf} $0 == "SoloMD.txt"
     WriteRegStr HKCU "Software\Classes\.txt" "" "txtfile"
   ${EndIf}

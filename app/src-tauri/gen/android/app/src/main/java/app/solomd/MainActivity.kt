@@ -778,6 +778,16 @@ class MainActivity : TauriActivity() {
     @JvmStatic
     fun pollPrintFinished(): String = if (printFinished.getAndSet(false)) "1" else "0"
 
+    /** #994 — Rename a document (file or directory) and return its new documentId. */
+    @JvmStatic
+    fun renameDoc(treeUri: String, docId: String, newName: String): String { return try {
+      val uri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(treeUri), docId)
+      val r = resolver() ?: return err2("no resolver")
+      val renamed = DocumentsContract.renameDocument(r, uri, newName)
+        ?: return err2("renameDocument returned null")
+      envelope { put("v", DocumentsContract.getDocumentId(renamed)) }
+    } catch (e: Exception) { err(e) } }
+
     /** Delete a document (file or empty dir). */
     @JvmStatic
     fun deleteDoc(treeUri: String, docId: String): String { return try {

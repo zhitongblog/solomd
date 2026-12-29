@@ -289,6 +289,21 @@ export function stripOverlappingTrailingSegments(baseDir: string, relSrc: string
   return null;
 }
 
+function activeSafWorkspaceFolder(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem('solomd.workspace.v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { currentFolder?: unknown };
+    if (typeof parsed.currentFolder === 'string' && parsed.currentFolder.startsWith('saf:')) {
+      return parsed.currentFolder;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * #768 — Compute ordered fallback local paths for an Obsidian-style vault-root-relative
  * or workspace-relative image path when the primary note-relative path 404s.
@@ -300,10 +315,62 @@ export function resolveImageFallbackPaths(
   workspaceFolderOverride?: string | null,
 ): string[] {
   if (!src || /^(https?|data|blob|asset|tauri):/i.test(src)) return [];
-  if (filePath && filePath.startsWith('saf:')) return [];
   const p = cleanLocalImageSrc(src);
   const isAbsolute = p.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('saf:');
   if (isAbsolute || !filePath) return [];
+
+  // #993 — Android SAF vault-root-relative Obsidian image link fallbacks.
+  if (filePath.startsWith('saf:')) {
+    const normP = p.replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!normP || normP.startsWith('./') || normP.startsWith('../')) return [];
+
+    const primary = resolveImagePath(src, imageRoot, filePath);
+    const candidates: string[] = [];
+    const seen = new Set<string>([primary.toLowerCase()]);
+    const addSaf = (raw: string) => {
+      const norm = normalizePath(raw);
+      const key = norm.toLowerCase();
+      if (!norm || seen.has(key)) return;
+      seen.add(key);
+      candidates.push(norm);
+    };
+
+    const docId = filePath.slice(4).replace(/\\/g, '/');
+    const colonIdx = docId.indexOf(':');
+    const volPrefix = colonIdx >= 0 ? `saf:${docId.slice(0, colonIdx + 1)}` : 'saf:';
+    const docRel = colonIdx >= 0 ? docId.slice(colonIdx + 1) : docId;
+    const slashIdx = docRel.lastIndexOf('/');
+    const docDir = slashIdx >= 0 ? docRel.slice(0, slashIdx) : '';
+    const noteDirSaf = docDir ? `${volPrefix}${docDir}` : volPrefix;
+
+    const wsRoot =
+      workspaceFolderOverride !== undefined
+        ? workspaceFolderOverride
+        : activeSafWorkspaceFolder();
+    if (wsRoot && wsRoot.startsWith('saf:')) {
+      const normWs = wsRoot.replace(/\\/g, '/').replace(/\/+$/, '');
+      const normNote = noteDirSaf.replace(/\\/g, '/').replace(/\/+$/, '');
+      if (
+        normNote.toLowerCase() === normWs.toLowerCase() ||
+        normNote.toLowerCase().startsWith(normWs.toLowerCase() + '/')
+      ) {
+        addSaf(`${normWs}/${normP}`);
+      }
+    }
+
+    if (normP.includes('/')) {
+      let cur = docDir;
+      for (let depth = 0; depth < 3; depth++) {
+        const s = cur.lastIndexOf('/');
+        if (s < 0) break;
+        const parent = cur.slice(0, s);
+        if (!parent) break;
+        addSaf(`${volPrefix}${parent}/${normP}`);
+        cur = parent;
+      }
+    }
+    return candidates;
+  }
 
   const primary = resolveImagePath(src, imageRoot, filePath);
   const candidates: string[] = [];
@@ -852,13 +919,22 @@ export function installSvgImageFallbacks(root: ParentNode): void {
     const candidateLocalPaths = [primaryLocalPath, ...fallbackLocalPaths].filter(Boolean);
 
     if (primaryLocalPath.startsWith('saf:')) {
-      const cached = safImageDataUrlCache.get(primaryLocalPath);
-      if (cached) {
-        img.src = cached;
+      const safCandidates = candidateLocalPaths.filter((c) => c.startsWith('saf:'));
+      const cachedHit = safCandidates
+        .map((c) => safImageDataUrlCache.get(c))
+        .find((u): u is string => Boolean(u));
+      if (cachedHit) {
+        img.src = cachedHit;
       } else {
-        void loadSafImageDataUrl(primaryLocalPath).then((dataUrl) => {
-          if (dataUrl) img.src = dataUrl;
-        });
+        void (async () => {
+          for (const candidate of safCandidates) {
+            const dataUrl = await loadSafImageDataUrl(candidate);
+            if (dataUrl) {
+              img.src = dataUrl;
+              return;
+            }
+          }
+        })();
       }
       continue;
     }

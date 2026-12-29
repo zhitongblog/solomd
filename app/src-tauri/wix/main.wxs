@@ -211,26 +211,59 @@
                     <RegistryKey Key="shell\open\command">
                         <RegistryValue Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
                     </RegistryKey>
+                    <RegistryKey Key="SupportedTypes">
+                        <RegistryValue Name=".md" Type="string" Value="" />
+                        <RegistryValue Name=".markdown" Type="string" Value="" />
+                        <RegistryValue Name=".mdown" Type="string" Value="" />
+                        <RegistryValue Name=".mkd" Type="string" Value="" />
+                        <RegistryValue Name=".mdz" Type="string" Value="" />
+                        <RegistryValue Name=".txt" Type="string" Value="" />
+                    </RegistryKey>
                 </RegistryKey>
-                {{#each file_associations as |association| ~}}
-                {{#each association.ext as |ext| ~}}
-                <!-- File associations must NOT be advertised. An advertised Verb
-                     is written to HKLM\SOFTWARE\Classes\SoloMD.<ext>\shell\open\command
-                     as an MSI shortcut descriptor (a REG_MULTI_SZ naming
-                     ShortcutsFeature), so after an upgrade/uninstall left the key
-                     orphaned, double-clicking a .md file fails with "This action is
-                     only valid for products that are currently installed."
-                     Non-advertised extensions write a plain REG_SZ command pointing
-                     at [!Path], which works regardless of MSI product state.
-                     Advertise="no" also lets the Registry table own and remove the
-                     keys cleanly on uninstall. -->
-                <ProgId Id="{{../../product_name}}.{{ext}}" Advertise="no" Description="{{association.description}}">
-                    <Extension Id="{{ext}}" Advertise="no">
-                        <Verb Id="open" Command="Open with {{../../product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
+                <!-- #1005 — Keep .txt associated via OpenWithProgids only so Windows
+                     Explorer's native "New -> Text Document" (txtfile) is never hijacked.
+                     Placed in Component Path to avoid WiX ICE69 cross-feature errors. -->
+                <RegistryKey Root="HKLM" Key="Software\Classes\\{{product_name}}.txt">
+                    <RegistryValue Type="string" Value="Plain Text Document" />
+                    <RegistryKey Key="DefaultIcon">
+                        <RegistryValue Type="string" Value="&quot;[INSTALLDIR]icons\file_icon.ico&quot;,0" />
+                    </RegistryKey>
+                    <RegistryKey Key="shell\open\command">
+                        <RegistryValue Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+                    </RegistryKey>
+                </RegistryKey>
+                <RegistryKey Root="HKLM" Key="Software\Classes\.txt\OpenWithProgids">
+                    <RegistryValue Name="{{product_name}}.txt" Type="string" Value="" />
+                </RegistryKey>
+                <!-- #1005 — Explicitly register only Markdown/MDZip extensions as
+                     default ProgIds so Windows Explorer's native .txt ("txtfile" /
+                     "New -> Text Document") is NEVER hijacked by SoloMD.txt.
+                     Keep Advertise="no" so upgrades/uninstalls stay clean. -->
+                <ProgId Id="{{product_name}}.md" Advertise="no" Description="Markdown text document">
+                    <Extension Id="md" Advertise="no">
+                        <Verb Id="open" Command="Open with {{product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
                     </Extension>
                 </ProgId>
-                {{/each~}}
-                {{/each~}}
+                <ProgId Id="{{product_name}}.markdown" Advertise="no" Description="Markdown text document">
+                    <Extension Id="markdown" Advertise="no">
+                        <Verb Id="open" Command="Open with {{product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
+                    </Extension>
+                </ProgId>
+                <ProgId Id="{{product_name}}.mdown" Advertise="no" Description="Markdown text document">
+                    <Extension Id="mdown" Advertise="no">
+                        <Verb Id="open" Command="Open with {{product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
+                    </Extension>
+                </ProgId>
+                <ProgId Id="{{product_name}}.mkd" Advertise="no" Description="Markdown text document">
+                    <Extension Id="mkd" Advertise="no">
+                        <Verb Id="open" Command="Open with {{product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
+                    </Extension>
+                </ProgId>
+                <ProgId Id="{{product_name}}.mdz" Advertise="no" Description="MDZip single-file Markdown container">
+                    <Extension Id="mdz" Advertise="no">
+                        <Verb Id="open" Command="Open with {{product_name}}" Argument="&quot;%1&quot;" TargetFile="Path" />
+                    </Extension>
+                </ProgId>
             </Component>
             {{#each binaries as |bin| ~}}
             <Component Id="{{ bin.id }}" Guid="{{bin.guid}}" Win64="$(var.Win64)">

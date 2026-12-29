@@ -2401,6 +2401,13 @@ async function commitEdit() {
         const { toSafPath } = await import('../lib/saf-fs');
         const newDocId = await safCreate(workspace.safTreeUri, fromSafPath(e.parent), finalName);
         scheduleRefresh();
+        // #996 — Let the inline tree <input> fully unmount and release Android
+        // WebView's InputConnection before opening the editor view; otherwise
+        // rapid double-tap '+' can leave the editor unable to receive IME commits.
+        if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
         await files.openPath(toSafPath(newDocId), { bypassNewWindow: true });
         return;
       }
@@ -2421,6 +2428,24 @@ async function commitEdit() {
       await invoke('fs_create_dir', { path: joinPath(e.parent, name) });
       scheduleRefresh();
     } else if (e.kind === 'rename' && e.original) {
+      // #994 — Android SAF vault rename via DocumentsContract.renameDocument.
+      if (isSafPath(e.original) && workspace.safTreeUri) {
+        const { safRename, toSafPath } = await import('../lib/saf-fs');
+        const newDocId = await safRename(workspace.safTreeUri, fromSafPath(e.original), name);
+        const target = toSafPath(newDocId);
+        if (target !== e.original) {
+          if (selected.value) {
+            selected.value = {
+              ...selected.value,
+              path: remapPathPrefix(selected.value.path, e.original, target),
+            };
+          }
+          repointTabs(e.original, target, true);
+          await refreshTreePreservingExpansion({ from: e.original, to: target });
+          window.dispatchEvent(new CustomEvent('solomd:workspace-mutated', { detail: { path: target, source: e.isDir ? 'rename-dir' : 'rename-file' } }));
+        }
+        return;
+      }
       const target = joinPath(e.parent, name);
       if (target === e.original) {
         return;

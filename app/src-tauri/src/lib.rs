@@ -270,6 +270,7 @@ pub fn run() {
             saf_android::saf_all_files_access_status,
             saf_android::saf_request_all_files_access,
             saf_android::saf_create,
+            saf_android::saf_rename,
             saf_android::saf_delete,
             image_upload::upload_image,
             commands::list_dir,

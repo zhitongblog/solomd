@@ -251,6 +251,20 @@ pub fn saf_write_content_uri(uri: String, content: String) -> Result<(), String>
     }
 }
 
+/// #994 — Rename a document (file or directory); returns the new documentId.
+#[tauri::command]
+pub fn saf_rename(tree_uri: String, doc_id: String, new_name: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    {
+        imp::rename(&tree_uri, &doc_id, &new_name)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (tree_uri, doc_id, new_name);
+        Err("SAF is Android-only".into())
+    }
+}
+
 /// Delete a document (file or empty directory).
 #[tauri::command]
 pub fn saf_delete(tree_uri: String, doc_id: String) -> Result<(), String> {
@@ -550,6 +564,23 @@ mod imp {
                 .as_str()
                 .map(str::to_owned)
                 .ok_or_else(|| "createDoc: not a string".into())
+        })
+    }
+
+    pub fn rename(tree: &str, doc: &str, new_name: &str) -> Result<String, String> {
+        with_env(|env| {
+            let a = jstr(env, tree)?;
+            let b = jstr(env, doc)?;
+            let c = jstr(env, new_name)?;
+            let json = call_str(
+                "renameDoc",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&a), JValue::Object(&b), JValue::Object(&c)],
+            )?;
+            unwrap_env(&json)?
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "renameDoc: not a string".into())
         })
     }
 

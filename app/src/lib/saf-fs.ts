@@ -87,6 +87,15 @@ export async function safCreate(
   return await invoke<string>('saf_create', { treeUri, parentDocId, mime, name });
 }
 
+/** #994 — Rename a SAF document (file or directory); returns its new documentId. */
+export async function safRename(
+  treeUri: string,
+  docId: string,
+  newName: string,
+): Promise<string> {
+  return await invoke<string>('saf_rename', { treeUri, docId, newName });
+}
+
 /** Delete a SAF document (file or directory). */
 export async function safDelete(treeUri: string, docId: string): Promise<void> {
   await invoke('saf_delete', { treeUri, docId });

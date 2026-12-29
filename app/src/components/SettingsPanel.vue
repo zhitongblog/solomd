@@ -1051,6 +1051,12 @@ void refreshSpellDicts();
 const tabs = useTabsStore();
 const toasts = useToastsStore();
 const dailyNotes = useDailyNotes();
+const dailyNotesTemplatePlaceholder = '# {{date}} ({{day}})\n\n← {{previous}} | {{next}} →\n\n## Today\n- [ ] \n\n## Notes\n';
+const dailyNotesTemplateHint = computed(() =>
+  lang.value === 'zh'
+    ? '可用变量：{{date}}（日期）、{{day}}（星期）、{{week}}（周数）、{{previous}}（前一天链接）、{{next}}（后一天链接）。留空则使用默认模板。'
+    : 'Tokens: {{date}}, {{day}}, {{week}}, {{previous}}, {{next}}. Leave empty to use the built-in default template.',
+);
 const organizingDaily = ref(false);
 async function organizeDailyNotes() {
   if (organizingDaily.value) return;
@@ -3868,6 +3874,19 @@ function onSelectPdfFont(v: string) {
             </button>
           </div>
           <p class="setting-hint">{{ t('settings.dailyNotesOrganizeHint') }}</p>
+        </section>
+
+        <section v-if="settings.dailyNotesEnabled" data-cat="advanced">
+          <label for="daily-notes-template">{{ t('settings.dailyNotesTemplate') }}</label>
+          <textarea
+            id="daily-notes-template"
+            class="settings__field settings__textarea"
+            rows="6"
+            :value="settings.dailyNotesTemplate"
+            :placeholder="dailyNotesTemplatePlaceholder"
+            @input="settings.setDailyNotesTemplate(($event.target as HTMLTextAreaElement).value)"
+          />
+          <p class="setting-hint">{{ dailyNotesTemplateHint }}</p>
         </section>
 
         <div data-cat="export"><CitationPickerSettings /></div>
