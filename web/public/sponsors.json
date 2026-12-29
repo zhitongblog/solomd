@@ -13,6 +13,12 @@
     {
       "name": "*和",
       "since": "2026-04"
+    },
+    {
+      "name": "Freek Dijkstra",
+      "since": "2026-12",
+      "github": "macfreek",
+      "url": "http://www.macfreek.nl/freek/"
     }
   ],
   "promoters": [

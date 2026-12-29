@@ -8,7 +8,7 @@
     "message": "optional string — donor's message or dedication"
   },
   "anonymousGratitude": {
-    "lastUpdated": "2026-12-27",
+    "lastUpdated": "2026-12-29",
     "channelsZh": [
       "微信扫码赞赏",
       "支付宝扫码赞赏",
@@ -25,6 +25,11 @@
     "noteEn": "WeChat Pay and Alipay QR tips mask full names with no reply channel, and Mac / iOS App Store & Google Play in-app ✨ Supporter tips are processed completely anonymously by Apple and Google. Even though I can't message you personally, every silent coffee directly funds Apple Developer renewals, code-signing certificates, hosting, and keeping 100% of SoloMD free and ad-free forever. Thank you to every unnamed supporter!"
   },
   "donors": [
+    {
+      "name": "Freek Dijkstra",
+      "date": "2026-12-29",
+      "platform": "github"
+    },
     {
       "name": "太阳雨 (tyysoft)",
       "date": "2026-11-02",
