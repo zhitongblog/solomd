@@ -459,6 +459,10 @@ export function eventToCombo(e: KeyboardEvent): KeyCombo | null {
   // read the layout/physical key — otherwise every chord typed into the editor
   // is dead there and works everywhere else.
   const imeProcessed = (raw === 'Process' || e.keyCode === 229) && (e.ctrlKey || e.metaKey);
+  const isAltGraph =
+    typeof e.getModifierState === 'function' &&
+    e.getModifierState('AltGraph') &&
+    !e.metaKey;
   if (imeProcessed && /^Key[A-Z]$/.test(e.code)) {
     key = layoutLetterForCode(e.code);
   } else if (imeProcessed && /^Digit\d$/.test(e.code)) {
@@ -487,7 +491,15 @@ export function eventToCombo(e: KeyboardEvent): KeyCombo | null {
     key = raw.toUpperCase();
   } else if (raw && /^[0-9]$/.test(raw)) {
     key = raw;
-  } else if (e.altKey && /^Key[A-Z]$/.test(e.code)) {
+  } else if (!isAltGraph && (e.ctrlKey || e.metaKey) && /^Key[A-Z]$/.test(e.code)) {
+    // #1004 — Non-Latin keyboard layouts (Cyrillic, Greek, Hebrew, Arabic…)
+    // report a localized glyph in `e.key` (e.g. "ы" for Ctrl+S) while `e.code`
+    // remains `KeyS`. Resolve through the active layout map (preserving Latin
+    // layout swaps such as QWERTZ/AZERTY and falling back to the physical US
+    // letter for non-Latin scripts). Skip AltGr so European AltGr+letter
+    // glyphs (ł, µ, @) never coerce into app shortcuts.
+    key = layoutLetterForCode(e.code);
+  } else if (!isAltGraph && e.altKey && /^Key[A-Z]$/.test(e.code)) {
     // macOS Option-composed non-ASCII glyph ("ç", "¥", "Dead") -> layout letter.
     key = layoutLetterForCode(e.code);
   } else if (e.altKey && /^Digit\d$/.test(e.code)) {

@@ -1983,7 +1983,8 @@ function onPlainTextareaMouseUp(event: MouseEvent) {
   ) {
     const match = findMarkdownLinkAt(el.value, el.selectionStart ?? 0);
     if (match) {
-      openMarkdownHref(match.href, props.tab.filePath, match.wikilink);
+      const paneId = (el.closest('[data-pane-id]') as HTMLElement | null)?.dataset.paneId;
+      openMarkdownHref(match.href, props.tab.filePath, match.wikilink, paneId);
     }
   }
 }
@@ -3783,8 +3784,18 @@ function computePlainTabEdit(
  */
 function plainModLetter(event: KeyboardEvent): string {
   const raw = event.key;
-  if (raw && raw !== 'Process' && event.keyCode !== 229 && raw.length === 1) {
-    return raw.toLowerCase();
+  if (raw && raw !== 'Process' && event.keyCode !== 229) {
+    if (/^[a-zA-Z]$/.test(raw)) return raw.toLowerCase();
+    // #1004 — Non-Latin keyboard layouts (Cyrillic, Greek, Hebrew, Arabic…)
+    // emit localized glyphs in `event.key` while `event.code` stays `Key*`.
+    if (/^Key[A-Z]$/.test(event.code)) {
+      const isAltGraph =
+        typeof event.getModifierState === 'function' &&
+        event.getModifierState('AltGraph') &&
+        !event.metaKey;
+      if (!isAltGraph) return layoutLetterForCode(event.code).toLowerCase();
+    }
+    if (raw.length === 1) return raw.toLowerCase();
   }
   if ((raw === 'Process' || event.keyCode === 229) && /^Key[A-Z]$/.test(event.code)) {
     return layoutLetterForCode(event.code).toLowerCase();
@@ -6285,7 +6296,8 @@ function buildExtensions() {
         if (pos == null) return false;
         const match = findMarkdownLinkAt(v.state.doc.toString(), pos);
         if (!match) return false;
-        if (openMarkdownHref(match.href, props.tab.filePath, match.wikilink)) {
+        const paneId = (v.dom.closest('[data-pane-id]') as HTMLElement | null)?.dataset.paneId;
+        if (openMarkdownHref(match.href, props.tab.filePath, match.wikilink, paneId)) {
           event.preventDefault();
           return true;
         }

@@ -445,7 +445,7 @@ export function useFiles() {
       } catch (e) {
         console.error('content:// import failed', e);
         toasts.error(t('toast.openFailed', { error: String(e) }));
-        return;
+        return false;
       }
     }
 
@@ -513,7 +513,8 @@ export function useFiles() {
     // routing it through the markitdown converter just toasts an error).
     const imgExt = (path.split('.').pop() || '').toLowerCase();
     if (IMAGE_EXTENSIONS.has(imgExt)) {
-      return openImageFile(path);
+      await openImageFile(path);
+      return false;
     }
 
     // Spawn a new Tauri window with the path in the query string when the
@@ -524,7 +525,7 @@ export function useFiles() {
       !opts.bypassNewWindow &&
       tabs.tabs.length > 0
     ) {
-      if (spawnAuxWindow(path)) return;
+      if (spawnAuxWindow(path)) return false;
       // Window creation failed — fall through to in-tab open.
     }
 
@@ -541,7 +542,7 @@ export function useFiles() {
       const existingTp = tabs.tabs.find((t) => t.textpackPath && samePath(t.textpackPath, path));
       if (existingTp) {
         tabs.activate(existingTp.id);
-        return;
+        return true;
       }
       try {
         const sep = path.includes('\\') ? '\\' : '/';
@@ -570,13 +571,13 @@ export function useFiles() {
         }
       } catch (e) {
         toasts.error(t('toast.openFailed', { error: String(e) }));
-        return;
+        return false;
       }
     } else if (ext === 'mdz') {
       const existingMdz = tabs.tabs.find((t) => t.textpackPath && samePath(t.textpackPath, path));
       if (existingMdz) {
         tabs.activate(existingMdz.id);
-        return;
+        return true;
       }
       try {
         const sep = path.includes('\\') ? '\\' : '/';
@@ -615,7 +616,7 @@ export function useFiles() {
         }
       } catch (e) {
         toasts.error(t('toast.openFailed', { error: String(e) }));
-        return;
+        return false;
       }
     } else if (ext === 'textbundle') {
       const sep = path.includes('\\') ? '\\' : '/';
@@ -630,7 +631,8 @@ export function useFiles() {
     // via File → Open, or dropped in). File → Import still converts HTML to MD.
     const openHtmlAsText = ext === 'html' || ext === 'htm';
     if (!openHtmlAsText && (CONVERT_BUILTIN.has(ext) || CONVERT_CLI.has(ext))) {
-      return openAndConvert(path, ext);
+      await openAndConvert(path, ext);
+      return false;
     }
 
     // Native open: text files, markdown, code, etc.
@@ -778,6 +780,7 @@ export function useFiles() {
       if (isNarrowViewport() && settings.showFileTree) settings.toggleFileTree();
       const fileName = fileNameOf(path);
       toasts.success(t('toast.openedFile', { name: fileName }));
+      return true;
     } catch (e) {
       console.error('open failed', e);
       // #998 — Deleted/moved files (e.g. Android SAF `"openInputStream null"`)
@@ -788,6 +791,7 @@ export function useFiles() {
       } else {
         toasts.error(t('toast.openFailed', { error: String(e) }));
       }
+      return false;
     }
   }
 
@@ -812,7 +816,7 @@ export function useFiles() {
     if (check.blocked) {
       console.warn('[link] refused to open unsafe link target:', path, check.reason);
       toasts.error(t('toast.openFailed', { error: `${check.reason}: ${path}` }));
-      return;
+      return false;
     }
     const ext = check.ext;
     const safePath = check.path;
@@ -830,11 +834,12 @@ export function useFiles() {
       }
       try {
         await openWithSystemDefault(safePath);
+        return false;
       } catch (e) {
         console.error('openWithSystemDefault failed', e);
         toasts.error(t('toast.openFailed', { error: String(e) }));
+        return false;
       }
-      return;
     }
     if (import.meta.env.DEV) {
       (window as unknown as { __lastLinkOpen?: unknown }).__lastLinkOpen = {

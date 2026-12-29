@@ -237,6 +237,33 @@ function checkStaticInvariants() {
     }
   }
 
+  // Verify sanitize-html.ts ALLOWED_URI_REGEXP preserves markdown-it percent-encoded
+  // Windows drive paths (`D:%5C...`) while still rejecting dangerous schemes (#1000).
+  const sanitizePath = path.join(APP_DIR, 'src', 'lib', 'sanitize-html.ts');
+  if (fs.existsSync(sanitizePath)) {
+    const sanitizeSrc = fs.readFileSync(sanitizePath, 'utf8');
+    const reMatch = sanitizeSrc.match(/ALLOWED_URI_REGEXP\s*=\s*\n?\s*(\/(.+)\/([a-z]*))\s*;/);
+    if (!reMatch) {
+      errors.push('[sanitize-win-uri] Could not locate ALLOWED_URI_REGEXP in app/src/lib/sanitize-html.ts');
+    } else {
+      const uriRe = new RegExp(reMatch[2], reMatch[3]);
+      if (!uriRe.test('D:%5Cdata%5Cfoo.md') || !uriRe.test('d:%5cdata%5cfoo.md')) {
+        errors.push(
+          '[sanitize-win-uri] ALLOWED_URI_REGEXP must allow percent-encoded Windows backslash paths (D:%5C...)',
+        );
+      }
+      if (
+        uriRe.test('javascript:alert(1)') ||
+        uriRe.test('vbscript:msgbox(1)') ||
+        uriRe.test('data:text/html,<script>')
+      ) {
+        errors.push(
+          '[sanitize-win-uri] ALLOWED_URI_REGEXP must reject javascript:, vbscript:, and data:text/html',
+        );
+      }
+    }
+  }
+
   // Verify Windows WiX MSI template preserves non-advertised file associations,
   // dedicated file_icon.ico DefaultIcon entries, .md ShellNew, ICE69 component
   // isolation, and Handlebars \\{{ escaping.

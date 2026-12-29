@@ -147,83 +147,85 @@
           <button class="snippets-panel__close" @pointerdown.stop @click="editorOpen = false">×</button>
         </header>
         <div class="snippets-panel__modal-body">
-          <div class="snippets-panel__field">
-            <span>{{ t('snippets.typeLabel') }}</span>
-            <div class="snippets-panel__type-toggle" role="radiogroup" :aria-label="t('snippets.typeLabel')">
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="draftType === 'text'"
-                class="snippets-panel__type-btn"
-                :class="{ 'is-active': draftType === 'text' }"
-                @click="draftType = 'text'"
-              >
-                {{ t('snippets.typeText') }}
-              </button>
-              <button
-                type="button"
-                role="radio"
-                :aria-checked="draftType === 'script'"
-                class="snippets-panel__type-btn"
-                :class="{ 'is-active': draftType === 'script' }"
-                @click="draftType = 'script'"
-              >
-                {{ t('snippets.typeScript') }}
-              </button>
+          <div class="snippets-panel__meta-grid">
+            <div class="snippets-panel__field">
+              <span>{{ t('snippets.typeLabel') }}</span>
+              <div class="snippets-panel__type-toggle" role="radiogroup" :aria-label="t('snippets.typeLabel')">
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="draftType === 'text'"
+                  class="snippets-panel__type-btn"
+                  :class="{ 'is-active': draftType === 'text' }"
+                  @click="draftType = 'text'"
+                >
+                  {{ t('snippets.typeText') }}
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  :aria-checked="draftType === 'script'"
+                  class="snippets-panel__type-btn"
+                  :class="{ 'is-active': draftType === 'script' }"
+                  @click="draftType = 'script'"
+                >
+                  {{ t('snippets.typeScript') }}
+                </button>
+              </div>
             </div>
-          </div>
-          <label class="snippets-panel__field">
-            <span>{{ t('snippets.nameLabel') }}</span>
-            <input v-model="draftName" type="text" :placeholder="t('snippets.namePlaceholder')" />
-          </label>
-          <label class="snippets-panel__field">
-            <span>{{ t('snippets.categoryLabel') }}</span>
-            <input v-model="draftCategory" type="text" placeholder="Alert / HTML / Meta / Script" />
-          </label>
-          <div class="snippets-panel__field">
-            <span>{{ settings.language === 'zh' ? '组合快捷键（可选，支持 Ctrl / Alt / Shift / Win + 键）' : 'Shortcut (optional, Ctrl / Alt / Shift / Meta + key)' }}</span>
-            <div class="snippets-panel__shortcut-row">
-              <button
-                type="button"
-                class="snippets-panel__shortcut-rec"
-                :class="{ 'is-recording': recordingShortcut }"
-                data-snippet-shortcut-recorder="true"
-                @click="startShortcutRecord"
-                @blur="stopShortcutRecord"
-              >
-                <template v-if="recordingShortcut">
-                  {{ settings.language === 'zh' ? '请按下组合键（Esc 取消，Backspace 清除）…' : 'Press shortcut (Esc cancel, Backspace clear)…' }}
-                </template>
-                <template v-else-if="draftShortcut">
-                  {{ formatSnippetShortcut(draftShortcut, isMac) }}
-                </template>
-                <template v-else>
-                  {{ settings.language === 'zh' ? '点击录制快捷键…' : 'Click to record shortcut…' }}
-                </template>
-              </button>
-              <button
-                v-if="draftShortcut"
-                type="button"
-                class="snippets-panel__shortcut-clear"
-                @click="clearDraftShortcut"
-              >
-                {{ settings.language === 'zh' ? '清除' : 'Clear' }}
-              </button>
-            </div>
-            <div v-if="shortcutError" class="snippets-panel__shortcut-warn">{{ shortcutError }}</div>
-            <div v-else-if="draftShortcutConflict" class="snippets-panel__shortcut-warn">
-              {{
-                settings.language === 'zh'
-                  ? `与片段「${draftShortcutConflict.name}」快捷键冲突（保存后将替换或请重新录制）`
-                  : `Conflicts with snippet "${draftShortcutConflict.name}"`
-              }}
-            </div>
-            <div v-else-if="draftAppKeybindingConflict" class="snippets-panel__shortcut-warn">
-              {{
-                settings.language === 'zh'
-                  ? `与内置快捷键「${draftAppKeybindingConflict}」冲突（内置命令会优先触发，建议换一个组合键）`
-                  : `Conflicts with built-in shortcut "${draftAppKeybindingConflict}" (built-in command takes precedence)`
-              }}
+            <label class="snippets-panel__field">
+              <span>{{ t('snippets.nameLabel') }}</span>
+              <input v-model="draftName" type="text" :placeholder="t('snippets.namePlaceholder')" />
+            </label>
+            <label class="snippets-panel__field">
+              <span>{{ t('snippets.categoryLabel') }}</span>
+              <input v-model="draftCategory" type="text" placeholder="Alert / HTML / Meta / Script" />
+            </label>
+            <div class="snippets-panel__field">
+              <span>{{ settings.language === 'zh' ? '组合快捷键（可选，支持 Ctrl / Alt / Shift / Win + 键）' : 'Shortcut (optional, Ctrl / Alt / Shift / Meta + key)' }}</span>
+              <div class="snippets-panel__shortcut-row">
+                <button
+                  type="button"
+                  class="snippets-panel__shortcut-rec"
+                  :class="{ 'is-recording': recordingShortcut }"
+                  data-snippet-shortcut-recorder="true"
+                  @click="startShortcutRecord"
+                  @blur="stopShortcutRecord"
+                >
+                  <template v-if="recordingShortcut">
+                    {{ settings.language === 'zh' ? '请按下组合键（Esc 取消，Backspace 清除）…' : 'Press shortcut (Esc cancel, Backspace clear)…' }}
+                  </template>
+                  <template v-else-if="draftShortcut">
+                    {{ formatSnippetShortcut(draftShortcut, isMac) }}
+                  </template>
+                  <template v-else>
+                    {{ settings.language === 'zh' ? '点击录制快捷键…' : 'Click to record shortcut…' }}
+                  </template>
+                </button>
+                <button
+                  v-if="draftShortcut"
+                  type="button"
+                  class="snippets-panel__shortcut-clear"
+                  @click="clearDraftShortcut"
+                >
+                  {{ settings.language === 'zh' ? '清除' : 'Clear' }}
+                </button>
+              </div>
+              <div v-if="shortcutError" class="snippets-panel__shortcut-warn">{{ shortcutError }}</div>
+              <div v-else-if="draftShortcutConflict" class="snippets-panel__shortcut-warn">
+                {{
+                  settings.language === 'zh'
+                    ? `与片段「${draftShortcutConflict.name}」快捷键冲突（保存后将替换或请重新录制）`
+                    : `Conflicts with snippet "${draftShortcutConflict.name}"`
+                }}
+              </div>
+              <div v-else-if="draftAppKeybindingConflict" class="snippets-panel__shortcut-warn">
+                {{
+                  settings.language === 'zh'
+                    ? `与内置快捷键「${draftAppKeybindingConflict}」冲突（内置命令会优先触发，建议换一个组合键）`
+                    : `Conflicts with built-in shortcut "${draftAppKeybindingConflict}" (built-in command takes precedence)`
+                }}
+              </div>
             </div>
           </div>
           <div class="snippets-panel__field snippets-panel__field--code">
@@ -1253,12 +1255,29 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  container-type: inline-size;
+}
+/* #1002 — compact 2-column layout for snippet metadata controls */
+.snippets-panel__meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  align-items: end;
+}
+@container (max-width: 520px) {
+  .snippets-panel__meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .snippets-panel__field {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   font-size: 12px;
+}
+.snippets-panel__field > span {
+  line-height: 1.35;
 }
 .snippets-panel__field--code {
   flex: 1;
@@ -1321,6 +1340,11 @@ onBeforeUnmount(() => {
   color: var(--fg);
   font-size: 12px;
   font-family: inherit;
+}
+.snippets-panel__field input {
+  height: 30px;
+  box-sizing: border-box;
+  padding: 0 9px;
 }
 .snippets-panel__field textarea {
   font-family: var(--font-mono, monospace);
@@ -1461,7 +1485,7 @@ onBeforeUnmount(() => {
   color: var(--text);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;

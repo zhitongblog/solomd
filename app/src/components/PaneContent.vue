@@ -1046,14 +1046,20 @@ function onAnchorGotoEvent(e: Event) {
   const targetPaneId = typeof detail.paneId === 'string' && detail.paneId ? detail.paneId : null;
   if (targetPaneId ? targetPaneId !== props.paneId : !isFocused.value) return;
   if (!props.tab) return;
+  if (typeof detail.targetPath === 'string' && detail.targetPath) {
+    const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase();
+    if (!props.tab.filePath || norm(props.tab.filePath) !== norm(detail.targetPath)) return;
+  }
   const raw = String(detail.anchor ?? '').trim();
   if (!raw) return;
   const shouldHighlight = Boolean(detail.highlight);
   let decoded = raw;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    /* keep raw */
+  if (!detail.decoded) {
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      /* keep raw */
+    }
   }
   const targetSlug = slugify(decoded);
   const targetLower = decoded.trim().toLowerCase();

@@ -1395,7 +1395,7 @@ onBeforeUnmount(() => {
         :class="{
           'toolbar__dock-wrap--in-titlebar': dockInTitlebar,
           'toolbar__dock-wrap--with-divider': dockInTitlebar && (!settings.hideMenuBar || mergedMenuTabBar) && !isNarrow,
-          'toolbar--with-labels': settings.toolbarShowLabels && !isNarrow && !dockInTitlebar,
+          'toolbar--with-labels': settings.toolbarShowLabels && !isNarrow,
         }"
         data-no-drag
       >
@@ -1646,7 +1646,7 @@ onBeforeUnmount(() => {
           >
             <span v-if="isCustomGlyphIcon(builtinIconFor('search', 'search'))" class="icon-btn__glyph">{{ builtinIconFor('search', 'search') }}</span>
             <Icon v-else :name="builtinIconFor('search', 'search')" />
-            <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '搜索' : 'Search' }}</span>
+            <span v-if="settings.toolbarShowLabels && !isNarrow" class="icon-btn__label">{{ settings.language === 'zh' ? '搜索' : 'Search' }}</span>
           </button>
 
           <div v-if="hasToolbarItem('export') || isNarrow" class="dropdown" :style="toolbarOrderStyle('export')">
@@ -1666,7 +1666,7 @@ onBeforeUnmount(() => {
         >
           <span v-if="isCustomGlyphIcon(builtinIconFor('export', 'share'))" class="icon-btn__glyph">{{ builtinIconFor('export', 'share') }}</span>
           <Icon v-else :name="builtinIconFor('export', 'share')" />
-          <span v-if="settings.toolbarShowLabels && !isNarrow && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '导出' : 'Export' }}</span>
+          <span v-if="settings.toolbarShowLabels && !isNarrow" class="icon-btn__label">{{ settings.language === 'zh' ? '导出' : 'Export' }}</span>
         </button>
         <Teleport to="body">
           <div
@@ -1759,7 +1759,7 @@ onBeforeUnmount(() => {
       >
         <span v-if="isCustomGlyphIcon(item.icon)" class="icon-btn__glyph">{{ item.icon }}</span>
         <Icon v-else :name="item.icon" />
-        <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ item.label }}</span>
+        <span v-if="settings.toolbarShowLabels && !isNarrow" class="icon-btn__label">{{ item.label }}</span>
       </button>
 
       <button
@@ -1774,7 +1774,7 @@ onBeforeUnmount(() => {
       >
         <span v-if="isCustomGlyphIcon(builtinIconFor('rightSidebar', 'sidebar-right'))" class="icon-btn__glyph">{{ builtinIconFor('rightSidebar', 'sidebar-right') }}</span>
         <Icon v-else :name="builtinIconFor('rightSidebar', 'sidebar-right')" />
-        <span v-if="settings.toolbarShowLabels && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '侧栏' : 'Sidebar' }}</span>
+        <span v-if="settings.toolbarShowLabels && !isNarrow" class="icon-btn__label">{{ settings.language === 'zh' ? '侧栏' : 'Sidebar' }}</span>
       </button>
 
       <div v-if="hasToolbarItem('more') || isNarrow" class="dropdown" :style="toolbarOrderStyle('more')">
@@ -1794,7 +1794,7 @@ onBeforeUnmount(() => {
         >
           <span v-if="isCustomGlyphIcon(builtinIconFor('more', 'more'))" class="icon-btn__glyph">{{ builtinIconFor('more', 'more') }}</span>
           <Icon v-else :name="builtinIconFor('more', 'more')" />
-          <span v-if="settings.toolbarShowLabels && !isNarrow && !dockInTitlebar" class="icon-btn__label">{{ settings.language === 'zh' ? '更多' : 'More' }}</span>
+          <span v-if="settings.toolbarShowLabels && !isNarrow" class="icon-btn__label">{{ settings.language === 'zh' ? '更多' : 'More' }}</span>
         </button>
         <Teleport to="body">
           <div
@@ -2559,13 +2559,34 @@ onBeforeUnmount(() => {
   padding-left: 6px;
 }
 /* In merged Windows titlebar mode, menubar + tabs + view switch + buttons +
-   caption controls share one row, so collapse the segmented switch earlier. */
+   caption controls share one row, so collapse the segmented switch and text
+   labels before trailing buttons clip off the right edge of the slot. */
 @media (max-width: 1280px) {
   .toolbar--titlebar-merged :deep(.seg) {
     display: none;
   }
   .toolbar--titlebar-merged :deep(.seg-compact) {
     display: inline-flex;
+  }
+  .toolbar--titlebar-merged :deep(.toolbar__dock-wrap--in-titlebar.toolbar--with-labels .icon-btn__label) {
+    display: none;
+  }
+  .toolbar--titlebar-merged :deep(.toolbar__dock-wrap--in-titlebar.toolbar--with-labels .icon-btn) {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+    gap: 0;
+  }
+}
+@media (max-width: 1080px) {
+  .toolbar__dock-wrap--in-titlebar.toolbar--with-labels :deep(.icon-btn__label) {
+    display: none;
+  }
+  .toolbar__dock-wrap--in-titlebar.toolbar--with-labels :deep(.icon-btn) {
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+    gap: 0;
   }
 }
 .toolbar__dock-wrap {
@@ -2591,6 +2612,13 @@ onBeforeUnmount(() => {
 .toolbar__dock-wrap--in-titlebar :deep(.icon-btn) {
   width: 28px;
   height: 28px;
+}
+/* #1001 — Allow text labels when toolbarShowLabels is enabled even when docked in the titlebar. */
+.toolbar__dock-wrap--in-titlebar.toolbar--with-labels :deep(.icon-btn) {
+  width: auto;
+  min-width: 28px;
+  padding: 0 6px;
+  gap: 4px;
 }
 .titlebar__title {
   flex: 1 1 0;

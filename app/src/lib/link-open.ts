@@ -14,6 +14,25 @@ import { useFiles } from '../composables/useFiles';
 import { parseWikilinkTarget } from './obsidian-wikilinks';
 
 /**
+ * #1000 — Split an href into its path part and optional decoded `#anchor`.
+ */
+export function extractHrefFragment(href: string): { pathPart: string; anchor?: string } {
+  const raw = String(href ?? '').trim();
+  const hashIdx = raw.indexOf('#');
+  if (hashIdx < 0) return { pathPart: raw };
+  const pathPart = raw.slice(0, hashIdx);
+  const rawAnchor = raw.slice(hashIdx + 1);
+  if (!rawAnchor) return { pathPart };
+  let anchor = rawAnchor;
+  try {
+    anchor = decodeURIComponent(rawAnchor);
+  } catch {
+    /* keep raw anchor */
+  }
+  return { pathPart, anchor: anchor.trim() || undefined };
+}
+
+/**
  * #380 — Convert a `file://...` URI (e.g. `file:///Users/me/doc.md` or
  * `file:///C:/Users/me/doc.pdf`) into a decoded local filesystem path.
  */
@@ -33,6 +52,108 @@ export function fileUrlToLocalPath(href: string): string | null {
     return rest.replace(/\//g, '\\');
   }
   return rest.startsWith('/') ? rest : `/${rest}`;
+}
+
+/**
+ * #1000 — Parse a local absolute file href (with optional `#heading` anchor):
+ *   - `file:///...` URIs
+ *   - Windows drive paths (`D:\data\note.md`, `D:/data/note.md`, or markdown-it
+ *     percent-encoded `D:%5Cdata%5Cnote.md`)
+ *   - Windows UNC paths (`\\server\share\note.md` or `%5C%5Cserver%5C...`)
+ *   - POSIX absolute paths (`/Users/me/note.md`, excluding `//protocol-relative`)
+ */
+export function localPathFromHref(href: string): { path: string; anchor?: string } | null {
+  const trimmed = String(href ?? '').trim();
+  if (!trimmed) return null;
+  const { pathPart, anchor } = extractHrefFragment(trimmed);
+  const fileTarget = fileUrlToLocalPath(trimmed);
+  if (fileTarget) return { path: fileTarget, anchor };
+  // Strip raw `?query` BEFORE decoding so percent-encoded `%3F` stays part of the filename.
+  const withoutQuery = pathPart.replace(/\?.*$/, '');
+  let decoded = withoutQuery;
+  try {
+    decoded = decodeURIComponent(withoutQuery);
+  } catch {
+    /* keep raw withoutQuery */
+  }
+  if (/^[a-zA-Z]:[\\/]/.test(decoded)) {
+    return { path: decoded.replace(/\//g, '\\'), anchor };
+  }
+  if (/^\\\\[^\\]/.test(decoded)) {
+    return { path: decoded.replace(/\//g, '\\'), anchor };
+  }
+  if (decoded.startsWith('/') && !decoded.startsWith('//')) {
+    return { path: decoded, anchor };
+  }
+  return null;
+}
+
+let pendingAnchorJumpSeq = 0;
+let pendingAnchorJumpTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function cancelPendingAnchorJump(): void {
+  pendingAnchorJumpSeq += 1;
+  if (pendingAnchorJumpTimer) {
+    clearTimeout(pendingAnchorJumpTimer);
+    pendingAnchorJumpTimer = null;
+  }
+}
+
+function beginAnchorJump(): number {
+  const seq = ++pendingAnchorJumpSeq;
+  if (pendingAnchorJumpTimer) {
+    clearTimeout(pendingAnchorJumpTimer);
+    pendingAnchorJumpTimer = null;
+  }
+  return seq;
+}
+
+function scheduleAnchorJumpAfterOpen(
+  seq: number,
+  targetPath: string,
+  anchor?: string,
+  paneId?: string,
+) {
+  const clean = (anchor || '').trim();
+  if (!clean || seq !== pendingAnchorJumpSeq || typeof window === 'undefined') return;
+  const fire = () => {
+    if (seq !== pendingAnchorJumpSeq) return;
+    window.dispatchEvent(
+      new CustomEvent('solomd:anchor-goto', {
+        detail: { anchor: clean, highlight: true, paneId, decoded: true, targetPath },
+      }),
+    );
+  };
+  const raf = typeof window.requestAnimationFrame === 'function'
+    ? window.requestAnimationFrame.bind(window)
+    : (cb: () => void) => setTimeout(cb, 0);
+  raf(() => {
+    if (seq !== pendingAnchorJumpSeq) return;
+    fire();
+    pendingAnchorJumpTimer = setTimeout(() => {
+      pendingAnchorJumpTimer = null;
+      fire();
+    }, 120);
+  });
+}
+
+function openLocalFileWithAnchor(targetPath: string, anchor?: string, paneId?: string) {
+  const seq = beginAnchorJump();
+  useFiles()
+    .openLinkedFile(targetPath, { bypassNewWindow: true })
+    .then((opened) => {
+      if (opened !== true || seq !== pendingAnchorJumpSeq) return;
+      if (shouldJumpToAnchorForPath(targetPath, anchor)) {
+        scheduleAnchorJumpAfterOpen(seq, targetPath, anchor, paneId);
+      }
+    })
+    .catch((err) => {
+      console.warn('[link] openLinkedFile failed:', targetPath, err);
+    });
+}
+
+function shouldJumpToAnchorForPath(path: string, anchor?: string): boolean {
+  return !!anchor && /\.(?:md|markdown|mdx|txt)$/i.test(path);
 }
 
 /**
@@ -71,12 +192,12 @@ export function openRenderedLink(anchor: Element, e: Event, filePath?: string | 
   }
   e.preventDefault();
   e.stopPropagation();
-  // #380 — `file:///...` local file URI: resolve directly to local path
-  const fileTarget = fileUrlToLocalPath(href);
-  if (fileTarget) {
-    useFiles().openLinkedFile(fileTarget, { bypassNewWindow: true }).catch((err) => {
-      console.warn('[link] openLinkedFile (file://) failed:', fileTarget, err);
-    });
+  // #380 / #1000 — `file:///...` URIs and bare/encoded absolute local paths
+  // (e.g. `D:\data\note.md`, `D:%5Cdata%5Cnote.md#标题`, `\\server\share\doc.pdf`).
+  const paneId = (anchor.closest('[data-pane-id]') as HTMLElement | null)?.dataset.paneId;
+  const localTarget = localPathFromHref(href);
+  if (localTarget) {
+    openLocalFileWithAnchor(localTarget.path, localTarget.anchor, paneId);
     return true;
   }
   // External URL: open in system browser
@@ -92,9 +213,8 @@ export function openRenderedLink(anchor: Element, e: Event, filePath?: string | 
   // converted to Markdown; md / text / images still open in-app.
   if (filePath) {
     const resolved = resolveRelativePath(filePath, href);
-    useFiles().openLinkedFile(resolved, { bypassNewWindow: true }).catch((err) => {
-      console.warn('[link] openLinkedFile failed:', resolved, err);
-    });
+    const { anchor: relAnchor } = extractHrefFragment(href);
+    openLocalFileWithAnchor(resolved, relAnchor, paneId);
   }
   return true;
 }
@@ -179,6 +299,7 @@ export function openMarkdownHref(
   href: string,
   filePath?: string | null,
   wikilink = false,
+  paneId?: string,
 ): boolean {
   if (wikilink) {
     if (!href) return false;
@@ -194,15 +315,13 @@ export function openMarkdownHref(
   if (!href) return false;
   if (href.startsWith('#')) {
     window.dispatchEvent(
-      new CustomEvent('solomd:anchor-goto', { detail: { anchor: href.slice(1) } }),
+      new CustomEvent('solomd:anchor-goto', { detail: { anchor: href.slice(1), paneId } }),
     );
     return true;
   }
-  const fileTarget = fileUrlToLocalPath(href);
-  if (fileTarget) {
-    useFiles().openLinkedFile(fileTarget, { bypassNewWindow: true }).catch((err) => {
-      console.warn('[link] openLinkedFile (file://) failed:', fileTarget, err);
-    });
+  const localTarget = localPathFromHref(href);
+  if (localTarget) {
+    openLocalFileWithAnchor(localTarget.path, localTarget.anchor, paneId);
     return true;
   }
   if (/^(https?|mailto|tel):/i.test(href)) {
@@ -213,9 +332,8 @@ export function openMarkdownHref(
   }
   if (filePath) {
     const resolved = resolveRelativePath(filePath, href);
-    useFiles().openLinkedFile(resolved, { bypassNewWindow: true }).catch((err) => {
-      console.warn('[link] openLinkedFile failed:', resolved, err);
-    });
+    const { anchor: relAnchor } = extractHrefFragment(href);
+    openLocalFileWithAnchor(resolved, relAnchor, paneId);
     return true;
   }
   return false;

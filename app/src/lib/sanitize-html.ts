@@ -54,8 +54,8 @@ import DOMPurify, { type Config, type DOMPurify as DOMPurifyInstance } from 'dom
  * The important part is what stays out: `javascript:`, `vbscript:` and
  * `data:text/html` never match, so `<a href="javascript:…">` loses its href.
  */
-const ALLOWED_URI_REGEXP =
-  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|asset|tauri|file):|[a-z]:[\\/]|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
+export const ALLOWED_URI_REGEXP =
+  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|asset|tauri|file):|[a-z]:(?:[\\/]|%5c)|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
 /** Attributes we must add on top of the html/svg/mathMl profiles. */
 const EXTRA_ATTRS = [
