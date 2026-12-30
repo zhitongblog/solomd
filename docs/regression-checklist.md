@@ -48,6 +48,7 @@ Automated layers that run first: `pnpm test` (frontend unit tests),
 | B12 | fold.toggle / all / none + gutter chevrons | folds headings |
 | B13 | selection bubble | appears on selection, buttons apply, hides while find bar focused |
 | B14 | IME (Chinese) typing in editor, find bar, settings fields | no dropped/doubled chars (W: MS Pinyin + Sogou) |
+| B15 | click and ⌘→ in a wrapped paragraph, also with tight line height (#1007) | no hang; caret lands on the right row |
 
 ## C. Find and navigation
 | id | check | pass when |
