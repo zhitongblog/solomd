@@ -1,0 +1,7 @@
+SoloMD v5.8.2 corrige les raccourcis clavier, les modèles de notes quotidiennes, les liens locaux et Android SAF :
+
+• Modèle de note quotidienne : configurez votre modèle dans Paramètres → Avancé avec {{date}}, {{day}}, {{week}}, {{previous}} et {{next}}.
+• Dispositions non latines : les raccourcis Ctrl/Cmd (comme Ctrl+S) fonctionnent sur les claviers cyrilliques, ukrainiens et grecs tout en préservant les symboles AltGr.
+• Liens locaux et ancres : ouverture fiable des liens file:///, Windows, UNC et POSIX avec ancres #heading.
+• Interface et installeur : éditeur d’extraits en 2 colonnes, repliement adaptatif de la barre d’outils et respect de l’association .txt de Windows.
+• Améliorations Android SAF : renommage SAF, repli des images Obsidian depuis la racine du coffre et focus IME fiabilisé.

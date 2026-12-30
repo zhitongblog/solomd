@@ -1,0 +1,7 @@
+SoloMD v5.8.2 behebt Probleme bei Tastenkombinationen, Tagesnotiz-Vorlagen, lokalen Links und Android SAF:
+
+• Tagesnotiz-Vorlage: Bearbeiten Sie Ihre Vorlage direkt unter Einstellungen → Erweitert mit {{date}}, {{day}}, {{week}}, {{previous}} und {{next}}.
+• Nicht-lateinische Tastaturlayouts: Strg/Cmd-Kürzel (z. B. Strg+S) funktionieren jetzt auch mit kyrillischen, ukrainischen und griechischen Layouts unter Erhalt von AltGr-Symbolen.
+• Lokale Dateilinks & Anker: Verbessertes Öffnen von file:///-, Windows-, UNC- und POSIX-Pfaden inklusive #heading-Ankern.
+• UI- & Installer-Feinschliff: Kompaktes 2-Spalten-Snippet-Layout, schmaleres Toolbar-Verhalten und kein Überschreiben der Windows-.txt-Zuordnung mehr.
+• Android-SAF-Verbesserungen: Unterstützung für Umbenennen in SAF, Vault-Root-Bild-Fallbacks und stabilerer IME-Fokus.

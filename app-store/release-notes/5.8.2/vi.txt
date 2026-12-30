@@ -1,0 +1,7 @@
+SoloMD v5.8.2 fixes keyboard shortcuts, daily note templates, local links, and mobile SAF workflows:
+
+• Daily Notes Template Editor: Configure your daily note template directly under Settings → Advanced with live token hints ({{date}}, {{day}}, {{week}}, {{previous}}, {{next}}).
+• Non-Latin Keyboard Shortcuts: Fixed Ctrl/Cmd letter shortcuts (such as Ctrl+S to save) on Cyrillic, Ukrainian, Greek, and other non-Latin layouts while preserving AltGr printable symbols.
+• Local File Links & Anchors: Properly open file:///, Windows drive paths, UNC, and POSIX links (including #heading anchors) without truncating encoded characters.
+• Editor & Layout Polish: Cleaner 2-column snippet metadata editor, smarter docked toolbar label collapsing, and non-intrusive Windows .txt association handling.
+• Android SAF Improvements: Added SAF folder rename support, vault-root-relative Obsidian image fallbacks, and smoother IME focus when opening newly created notes.

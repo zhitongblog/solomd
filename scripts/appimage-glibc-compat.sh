@@ -191,7 +191,7 @@ copy_compat_runtime() {
     echo "error: libc.so.6 was not staged into $compat/lib" >&2
     exit 1
   }
-  printf '%s\n' "$LOADER_NAME"
+  printf '%s\n' "$loader_name"
 }
 
 write_apprun() {

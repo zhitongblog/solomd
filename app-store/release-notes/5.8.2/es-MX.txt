@@ -1,0 +1,7 @@
+SoloMD v5.8.2 corrige atajos de teclado, plantillas diarias, enlaces locales y Android SAF:
+
+• Plantilla de notas diarias: edita tu plantilla en Ajustes → Avanzado con {{date}}, {{day}}, {{week}}, {{previous}} y {{next}}.
+• Teclados no latinos: los atajos Ctrl/Cmd (como Ctrl+S) ahora funcionan en distribuciones cirílica, ucraniana y griega respetando AltGr.
+• Enlaces locales y anclas: mejor apertura de rutas file:///, Windows, UNC y POSIX con anclas #heading.
+• Interfaz e instalador: editor de fragmentos en 2 columnas, barra de herramientas adaptable y sin sobrescribir la asociación .txt en Windows.
+• Mejoras en Android SAF: renombrado en SAF, imágenes Obsidian relativas a la raíz del vault y foco IME más estable.
