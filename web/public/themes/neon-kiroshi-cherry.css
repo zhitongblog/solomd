@@ -1,0 +1,84 @@
+/*
+ * Neon Kiroshi Cherry — a dark theme for SoloMD.
+ * Wine-tinted near-black background with pastel pink, mint and soft gold.
+ *
+ * Ported from the "Cherry" variant of the Neon Kiroshi theme for VS Code
+ * (https://github.com/eduardo239/neon-kiroshi, MIT, Copyright (c) 2026 hx99).
+ * One change from the original: the comment color is lightened from #7a6670
+ * (3.4:1) to #8d7b84 (4.6:1) so comments stay readable.
+ *
+ * Author:  eandreaja
+ * License: MIT
+ */
+:root,
+:root[data-theme="light"],
+:root[data-theme="dark"] {
+  --bg: #181416;
+  --bg-elev: #131012;
+  --bg-hover: #2d272a;
+  --bg-active: #443138;
+  --border: #33292e;
+  --text: #f6edf1;
+  --text-muted: #9a8790;
+  --text-faint: #8d7b84;
+  --accent: #f2a6c0;
+  --accent-fg: #2a0f1b;     /* text on accent: 9.3:1 */
+  --danger: #f0607a;
+
+  /* Markdown element colors */
+  --md-h1: #f2a6c0;
+  --md-h2: #f2a6c0;
+  --md-h3: #f2a6c0;
+  --md-h4: #f2a6c0;
+  --md-h5: #f2a6c0;
+  --md-h6: #f2a6c0;
+  --md-strong: #f0d99a;
+  --md-em: #eba9d6;
+  --md-link: #f2a6c0;
+  --md-url: #f2a6c0;
+  --md-code: #b4e0b0;
+  --md-code-bg: #0d0a0c;
+  --md-quote: #8d7b84;
+  --md-quote-bg: #131012;
+  --md-quote-border: #f2a6c0;
+  --md-list: #f2a6c0;
+  --md-hr: #33292e;
+
+  /* Code block syntax */
+  --syn-keyword: #eba9d6;
+  --syn-string: #b4e0b0;
+  --syn-number: #f2b07c;
+  --syn-comment: #8d7b84;
+  --syn-function: #a5bee8;
+  --syn-variable: #f6edf1;
+  --syn-type: #a3e0dc;
+  --syn-property: #f2a6c0;
+  --syn-operator: #d9c9d0;
+}
+
+/*
+ * Preview with "Markdown Render Style: GitHub". That style ships its own
+ * palette, so point its variables at this theme. The extra :root keeps these
+ * selectors above the style's own, without !important.
+ */
+:root .preview-content.preview-content--github {
+  --gh-fg-default: var(--text);
+  --gh-fg-muted: var(--text-muted);
+  --gh-accent-fg: var(--md-link);
+  --gh-canvas-default: var(--bg);
+  --gh-canvas-subtle: var(--bg-elev);
+  --gh-border-default: var(--border);
+  --gh-border-muted: var(--border);
+  --gh-code-bg: var(--md-code-bg);
+  --gh-neutral-muted: var(--md-code-bg);
+}
+
+/* GitHub style paints headings with the body text color. */
+:root .preview-content.preview-content--github :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--md-h1);
+}
+
+:root .preview-content.preview-content--github blockquote {
+  color: var(--md-quote);
+  border-left-color: var(--md-quote-border);
+}

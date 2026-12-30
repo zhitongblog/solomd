@@ -235,6 +235,20 @@
         "green"
       ],
       "license": "MIT"
+    },
+    {
+      "id": "neon-kiroshi-cherry",
+      "name": "Neon Kiroshi Cherry",
+      "author": "eandreaja",
+      "description": "Wine-tinted dark background with pastel pink headings, mint code and soft gold bold. Ported from the VS Code theme by hx99.",
+      "url": "https://solomd.app/themes/neon-kiroshi-cherry.css",
+      "preview": "https://solomd.app/themes/preview/neon-kiroshi-cherry.png",
+      "tags": [
+        "dark",
+        "pink",
+        "pastel"
+      ],
+      "license": "MIT"
     }
   ]
 }
