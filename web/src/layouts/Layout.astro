@@ -386,16 +386,52 @@ if (!isLangHome) {
           } catch (e) { return null; }
         }
         var DOWNLOAD = /\/releases\/download\/|apps\.apple\.com|play\.google\.com\/store|apps\.microsoft\.com|(?:gitee|atomgit)\.com\/[^/]+\/solomd\/releases/;
+        function classifyDownload(href, isCopy) {
+          if (isCopy) return { channel: 'cli', platform: 'other', target: 'install-command' };
+          var u;
+          try { u = new URL(href); } catch (e) { return { channel: 'other', platform: 'other', target: 'unknown' }; }
+          var h = u.hostname.toLowerCase();
+          var p = u.pathname.toLowerCase();
+          var channel =
+            h.indexOf('github.com') >= 0 ? 'github' :
+            h.indexOf('gitee.com') >= 0 ? 'gitee' :
+            h.indexOf('atomgit.com') >= 0 ? 'atomgit' :
+            h.indexOf('apps.apple.com') >= 0 ? 'appstore' :
+            h.indexOf('play.google.com') >= 0 ? 'play' :
+            h.indexOf('apps.microsoft.com') >= 0 ? 'msstore' : 'other';
+          if (channel === 'appstore') return { channel: channel, platform: 'ios', target: 'appstore' };
+          if (channel === 'play') return { channel: channel, platform: 'android', target: 'play' };
+          if (channel === 'msstore') return { channel: channel, platform: 'win', target: 'msstore' };
+          var platform = 'other', target = 'other';
+          if (p.endsWith('.dmg')) { platform = 'mac'; target = 'mac-dmg'; }
+          else if (p.endsWith('.msi')) { platform = 'win'; target = p.indexOf('arm64') >= 0 ? 'win-arm64-msi' : 'win-x64-msi'; }
+          else if (p.indexOf('portable.zip') >= 0) { platform = 'win'; target = p.indexOf('arm64') >= 0 ? 'win-arm64-portable' : 'win-x64-portable'; }
+          else if (p.endsWith('.appimage')) { platform = 'linux'; target = p.indexOf('glibc228') >= 0 ? 'linux-glibc228-appimage' : (p.indexOf('aarch64') >= 0 ? 'linux-arm64-appimage' : 'linux-x64-appimage'); }
+          else if (p.endsWith('.deb')) { platform = 'linux'; target = p.indexOf('arm64') >= 0 ? 'linux-arm64-deb' : 'linux-x64-deb'; }
+          else if (p.endsWith('.rpm')) { platform = 'linux'; target = p.indexOf('aarch64') >= 0 ? 'linux-arm64-rpm' : 'linux-x64-rpm'; }
+          else if (p.endsWith('.flatpak')) { platform = 'linux'; target = p.indexOf('aarch64') >= 0 ? 'linux-arm64-flatpak' : 'linux-x64-flatpak'; }
+          else if (p.endsWith('.apk')) { platform = 'android'; target = p.indexOf('arm64') >= 0 ? 'android-arm64-apk' : 'android-apk'; }
+          else if (p.endsWith('.aab')) { platform = 'android'; target = 'android-aab'; }
+          else if (p.endsWith('.mcpb')) { platform = 'other'; target = 'mcpb'; }
+          return { channel: channel, platform: platform, target: target };
+        }
         document.addEventListener('click', function (e) {
           if (!e.target || !e.target.closest) return;
           var a = e.target.closest('a[href]');
           var copy = e.target.closest('.hi-copy');
           if ((a && DOWNLOAD.test(a.href)) || copy) {
             var kind = copy ? 'install-command' : a.hostname;
-            send('web_download', { kind: kind, path: location.pathname });
+            var meta = classifyDownload(copy ? '' : a.href, !!copy);
+            send('web_download', {
+              kind: kind,
+              channel: meta.channel,
+              platform: meta.platform,
+              target: meta.target,
+              path: location.pathname,
+            });
             var ref = current();
             if (ref) {
-              send('ref_download', { ref: ref, kind: kind });
+              send('ref_download', { ref: ref, kind: kind, target: meta.target, channel: meta.channel });
             }
           }
         }, true);

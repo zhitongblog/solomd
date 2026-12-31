@@ -1,6 +1,7 @@
 ---
 import Header from './Header.astro';
 import Footer from './Footer.astro';
+import DirectDownloadCta from './DirectDownloadCta.astro';
 import '../styles/docs.css';
 import {
   DOC_CATEGORIES,
@@ -157,6 +158,8 @@ const discussionsUrl = 'https://github.com/zhitongblog/solomd/discussions';
             </div>
           </aside>
         </div>
+
+        <DirectDownloadCta lang={lang} />
 
         {(prevDoc || nextDoc) && (
           <nav class="docs-pager" aria-label="Pagination">

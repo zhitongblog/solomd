@@ -3,6 +3,7 @@
 // FAQPage JSON-LD from the same data, so the schema always mirrors on-page
 // content (a Google structured-data requirement, and the citation surface
 // generative engines lift "X vs Y" answers from).
+import DirectDownloadCta from './DirectDownloadCta.astro';
 interface Item {
   q: string;
   a: string;
@@ -12,7 +13,10 @@ interface Props {
   items: Item[];
 }
 const { heading, items } = Astro.props;
+const isZh = Astro.url.pathname.startsWith('/zh/');
 ---
+
+<DirectDownloadCta lang={isZh ? 'zh' : 'en'} />
 
 <section class="compare-faq">
   <h2>{heading}</h2>

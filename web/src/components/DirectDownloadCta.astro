@@ -1,0 +1,146 @@
+---
+/**
+ * Compact OS-aware direct download CTA for /compare/* and /docs/* pages.
+ * Points straight at the live v5.8.3 release asset (and triggers Layout.astro's
+ * enriched web_download telemetry with channel, platform, target, and path).
+ */
+interface Props {
+  lang?: string;
+}
+const { lang = 'en' } = Astro.props;
+const VERSION = '5.8.3';
+const BASE = `https://github.com/zhitongblog/solomd/releases/download/v${VERSION}`;
+const isZh = lang === 'zh' || lang === 'zh-tw';
+const allHref = lang === 'zh' ? '/zh/#download' : '/#download';
+const copy = isZh
+  ? {
+      title: `免费下载 SoloMD v${VERSION}`,
+      sub: '纯本地 .md 文件 · 零订阅 · 无广告 · 支持 macOS / Windows / Linux / iOS / Android',
+      primary: `⬇ 免费下载 v${VERSION}`,
+      all: '查看所有平台与镜像 →',
+      macLabel: `⬇ 下载 macOS 通用版 (.dmg)`,
+      winLabel: `⬇ 下载 Windows 版 (.msi)`,
+      linuxLabel: `⬇ 下载 Linux 版 (.AppImage)`,
+      androidLabel: `⬇ 下载 Android 版 (.apk)`,
+      iosLabel: `⬇ App Store 下载 (iOS / iPad)`,
+    }
+  : {
+      title: `Try SoloMD v${VERSION} — Free & Local-First`,
+      sub: 'Plain .md files on disk · Zero subscription · No ads · macOS, Windows, Linux, iOS & Android',
+      primary: `⬇ Download v${VERSION}`,
+      all: 'All platforms & mirrors →',
+      macLabel: `⬇ Download for macOS (.dmg)`,
+      winLabel: `⬇ Download for Windows (.msi)`,
+      linuxLabel: `⬇ Download for Linux (.AppImage)`,
+      androidLabel: `⬇ Download for Android (.apk)`,
+      iosLabel: `⬇ Get on App Store (iOS / iPad)`,
+    };
+---
+
+<aside class="direct-dl-cta" data-direct-dl-cta data-base={BASE} data-ver={VERSION} data-mac={copy.macLabel} data-win={copy.winLabel} data-linux={copy.linuxLabel} data-android={copy.androidLabel} data-ios={copy.iosLabel}>
+  <div class="direct-dl-cta__text">
+    <strong>{copy.title}</strong>
+    <span>{copy.sub}</span>
+  </div>
+  <div class="direct-dl-cta__actions">
+    <a class="direct-dl-cta__btn" data-direct-dl-btn href={`${BASE}/SoloMD_${VERSION}_x64_en-US.msi`}>
+      {copy.primary}
+    </a>
+    <a class="direct-dl-cta__more" href={allHref}>{copy.all}</a>
+  </div>
+</aside>
+
+<script is:inline>
+  (function () {
+    var ua = (navigator.userAgent || '').toLowerCase();
+    var nodes = document.querySelectorAll('[data-direct-dl-cta]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.getAttribute('data-bound') === '1') continue;
+      el.setAttribute('data-bound', '1');
+      var btn = el.querySelector('[data-direct-dl-btn]');
+      if (!btn) continue;
+      var base = el.getAttribute('data-base') || '';
+      var ver = el.getAttribute('data-ver') || '5.8.3';
+      if (/iphone|ipad|ipod/.test(ua)) {
+        btn.href = 'https://apps.apple.com/app/id6762498874';
+        btn.textContent = el.getAttribute('data-ios') || btn.textContent;
+      } else if (/android/.test(ua)) {
+        btn.href = base + '/SoloMD_' + ver + '_arm64-v8a.apk';
+        btn.textContent = el.getAttribute('data-android') || btn.textContent;
+      } else if (/mac os x|macintosh/.test(ua)) {
+        btn.href = base + '/SoloMD_' + ver + '_universal.dmg';
+        btn.textContent = el.getAttribute('data-mac') || btn.textContent;
+      } else if (/linux/.test(ua)) {
+        btn.href = base + '/SoloMD_' + ver + '_amd64.AppImage';
+        btn.textContent = el.getAttribute('data-linux') || btn.textContent;
+      } else {
+        btn.href = base + '/SoloMD_' + ver + '_x64_en-US.msi';
+        btn.textContent = el.getAttribute('data-win') || btn.textContent;
+      }
+    }
+  })();
+</script>
+
+<style>
+  .direct-dl-cta {
+    margin: 36px 0 24px;
+    padding: 20px 22px;
+    border-radius: 14px;
+    border: 1px solid var(--border, rgba(0, 0, 0, 0.1));
+    background: var(--bg-soft, #f7f7f5);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 20px;
+  }
+  .direct-dl-cta__text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 220px;
+    flex: 1 1 280px;
+  }
+  .direct-dl-cta__text strong {
+    font-size: 1.05rem;
+    color: var(--text, #18181b);
+  }
+  .direct-dl-cta__text span {
+    font-size: 0.9rem;
+    color: var(--text-muted, #555);
+    line-height: 1.45;
+  }
+  .direct-dl-cta__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .direct-dl-cta__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 18px;
+    border-radius: 10px;
+    background: var(--accent, #e07b39);
+    color: #fff !important;
+    font-size: 0.92rem;
+    font-weight: 600;
+    text-decoration: none !important;
+    white-space: nowrap;
+  }
+  .direct-dl-cta__btn:hover {
+    background: var(--accent-deep, #c96828);
+  }
+  .direct-dl-cta__more {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--accent-deep, #c96828);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .direct-dl-cta__more:hover {
+    text-decoration: underline;
+  }
+</style>
