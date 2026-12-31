@@ -1,0 +1,162 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Header from '../../../components/Header.astro';
+import Footer from '../../../components/Footer.astro';
+import CompareFaq from '../../../components/CompareFaq.astro';
+
+const lang = 'zh' as const;
+const FAQ = [
+  {
+    q: '为什么 Electron 架构的 Markdown 编辑器在 Windows 和 Linux 上动辄占用 300–600 MB 内存？',
+    a: '每个 Electron 应用都会内置一套完整的 Chromium 浏览器与 Node.js 运行时，不仅让安装包膨胀到 70–350 MB，也会拉慢冷启动并重复占用内存。SoloMD 采用 Tauri 2 + Rust 架构，直接复用操作系统原生 WebView（Windows WebView2 / Linux WebKitGTK / macOS WKWebView），Windows MSI 仅约 18 MB、Linux .deb 约 20 MB，冷启动快且常驻内存显著更低。',
+  },
+  {
+    q: 'Windows 下哪款轻量 Markdown 编辑器对搜狗、微软拼音等中文输入法最稳定？',
+    a: '不少网页内核编辑器在 WebView2 / Chromium 下容易遇到输入法丢字、选词跳光标、候选框漂移等问题。SoloMD 不仅升级了 CodeMirror 6（@codemirror/view 6.44.5，修复折行段落点击卡死与异常选区），还专门提供了面向 Windows 中文输入法优化的「纯文本块编辑」引擎，同时支持西里尔、乌克兰、希腊等非拉丁键盘布局的快捷键。',
+  },
+  {
+    q: 'SoloMD 能自动识别并无乱码打开 GBK、Big5、Shift_JIS 等旧编码的 .md / .txt 文件吗？',
+    a: '可以。SoloMD 在 Rust 底层集成了 chardetng 编码探测引擎，自动识别 UTF-8（含/不含 BOM）、GBK/GB18030、Big5、Shift_JIS、EUC-KR 与 Windows-1252，避免打开老项目文档或工程说明时出现满屏乱码。',
+  },
+  {
+    q: '国产信创系统（UOS / 麒麟 / Debian 10 等 glibc 2.28 环境）能不能直接运行 SoloMD？',
+    a: '可以。除了常规 x86_64 与 ARM64 的 AppImage、.deb、.rpm、Flatpak 和 Arch AUR（solomd-bin）外，SoloMD 还专门发布了经过 GLIBC_2.28 符号上限校验的 amd64-glibc228 与 arm64-glibc228 AppImage / .deb 兼容包。',
+  },
+  {
+    q: '什么时候选 Typora、Obsidian 或 VS Code 比 SoloMD 更合适？',
+    a: '如果你只用电脑端且愿意一次性付费买经典极简写作手感，Typora 依然很出色；如果你重度依赖数千个第三方社区插件构建第二大脑，Obsidian 生态最大；如果你本来就是写代码顺带看 README，直接用 VS Code 即可。如果你想要免费开源（MIT）、仅 ~18 MB 的极速原生体验、稳定的中文输入法、GBK 自动识别、内置本地 AI / MCP 以及五端免费同步，SoloMD 是更省心的选择。',
+  },
+];
+---
+
+<Layout
+  title="告别百兆 Electron 内存怪兽：仅 18 MB 的 Windows / Linux 原生极速 Markdown 编辑器对比（2026）"
+  description="深度对比 Tauri 2 + Rust 原生架构的 SoloMD（Windows ~18 MB / Linux ~20 MB）与 Typora、Obsidian、MarkText、VS Code：冷启动速度、内存占用、Windows 中文输入法稳定性、GBK/Big5 自动识别与 Linux glibc 2.28 兼容性。"
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main" class="compare-page">
+    <article class="container compare-article">
+      <nav class="breadcrumbs">
+        <a href="/zh/">首页</a> / <a href="/zh/compare/">对比</a> / <span>Windows / Linux 轻量编辑器对比</span>
+      </nav>
+
+      <h1>告别百兆 Electron 内存怪兽：仅 18 MB 的 Windows / Linux 原生极速 Markdown 编辑器对比</h1>
+      <p class="lead">
+        如果你只想点开一篇 <code>.md</code> 或 <code>.txt</code> 笔记，用中文输入法顺畅写字、秒开秒关，而不想为了记笔记再启动一个几百兆的内置浏览器，
+        那么 <strong>Tauri 2 + Rust 原生架构</strong>会带来截然不同的轻快体验。本文客观对比 <strong>SoloMD v5.8.3</strong> 与 Typora、Obsidian、MarkText、VS Code 在 <strong>Windows 11</strong> 和 <strong>Linux</strong> 上的真实差异。
+      </p>
+
+      <h2>30 秒对比：原生架构 vs Electron Markdown 编辑器（2026）</h2>
+      <table class="compare-detail">
+        <thead>
+          <tr>
+            <th>对比维度</th>
+            <th>SoloMD v5.8.3（免费 MIT）</th>
+            <th>Typora（¥89 付费）</th>
+            <th>Obsidian（同步付费）</th>
+            <th>MarkText（开源）</th>
+            <th>VS Code（开源）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>底层架构</th>
+            <td>✅ <strong>Tauri 2 + Rust</strong>（复用系统原生 WebView）</td>
+            <td>Electron</td>
+            <td>Electron</td>
+            <td>Electron（约 2022 停更）</td>
+            <td>Electron</td>
+          </tr>
+          <tr>
+            <th>安装包体积（Win / Linux）</th>
+            <td>✅ <strong>~18 MB MSI / ~20 MB .deb</strong></td>
+            <td>~70 MB</td>
+            <td>~110 MB</td>
+            <td>~80 MB</td>
+            <td>~350 MB+</td>
+          </tr>
+          <tr>
+            <th>Windows 中文输入法稳定性</th>
+            <td>✅ <strong>双引擎加固</strong>（CM6 6.44.5 + 纯文本块模式）</td>
+            <td>✅ 成熟</td>
+            <td>🟡 偶发候选框/跳字</td>
+            <td>❌ 输入法 bug 较多</td>
+            <td>✅ 成熟</td>
+          </tr>
+          <tr>
+            <th>GBK / Big5 / Shift_JIS 识别</th>
+            <td>✅ <strong>原生内置（<code>chardetng</code>）</strong></td>
+            <td>🟡 基础支持</td>
+            <td>❌ 偏重 UTF-8</td>
+            <td>🟡 有限</td>
+            <td>✅ 内置</td>
+          </tr>
+          <tr>
+            <th>不劫持 Windows 右键新建 <code>.txt</code></th>
+            <td>✅ <strong>干净注册（仅 <code>OpenWithProgids</code>）</strong></td>
+            <td>✅ 干净</td>
+            <td>✅ 不占用 <code>.txt</code></td>
+            <td>🟡 可选</td>
+            <td>🟡 可选</td>
+          </tr>
+          <tr>
+            <th>Linux 安装包与国产系统兼容</th>
+            <td>✅ <strong>AppImage / .deb / .rpm / Flatpak / AUR / glibc 2.28</strong></td>
+            <td>.deb / tar.gz</td>
+            <td>AppImage / .deb / Flatpak</td>
+            <td>老旧 AppImage</td>
+            <td>.deb / .rpm / Snap</td>
+          </tr>
+          <tr>
+            <th>手机端与免费多端同步</th>
+            <td>✅ <strong>iOS / iPad / Android + WebDAV / Git / 网盘加密</strong></td>
+            <td>❌ 仅桌面端</td>
+            <td>✅ 手机端（官方同步付费）</td>
+            <td>❌ 仅桌面端</td>
+            <td>❌ 仅桌面端</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>为什么 Tauri 2 + Rust 在日常写作中感知这么明显？</h2>
+      <ul>
+        <li><strong>体积极小、下载更快：</strong> 直接复用系统自带的 WebView2 / WebKitGTK，省去了打包一整套 Chromium，安装包比常见 Electron 工具小 4–10 倍。</li>
+        <li><strong>持续自动化性能门禁：</strong> 每次发布都强制执行入口包体积预算、千篇笔记索引线性复杂度压测与双端原生门禁。</li>
+        <li><strong>安装干净不扰民：</strong> <code>v5.8.3</code> 在 Windows MSI 中仅将 <code>.txt</code> 写入 <code>OpenWithProgids</code> 与 <code>SupportedTypes</code>，绝不篡改系统右键「新建 → 文本文档」。</li>
+        <li><strong>覆盖主流与老旧 Linux：</strong> 同时提供 x86_64 / ARM64 的 AppImage（含 <code>.zsync</code> 增量更新）、<code>.deb</code>、<code>.rpm</code>、Flatpak、AUR，以及专为 UOS / 麒麟 / Debian 10 准备的 <code>glibc 2.28</code> 兼容包。</li>
+      </ul>
+
+      <h2>中文输入法与多语言键盘的真实工程打磨</h2>
+      <p>
+        长文档中文写作最怕「打字丢词、光标乱跳、折行点一下就卡死」。SoloMD 一方面将 CodeMirror 6 升级到 <code>@codemirror/view 6.44.5</code> 彻底消除折行段落点击与 <code>Cmd-Right</code> 死循环，
+        另一方面保留了专治 WebView2 输入法兼容问题的纯文本块编辑引擎，并修复了非拉丁键盘布局（如西里尔/乌克兰/希腊语）下的 <code>Ctrl+S</code> 等快捷键分发。
+      </p>
+
+      <h2>客观取舍</h2>
+      <p>
+        如果你依赖庞大的第三方扩展商店，VS Code 与 Obsidian 仍无可替代；如果你偏好经典的纯桌面付费体验，Typora 依然标杆。
+        而如果你想要一款<strong>免费开源（MIT）、仅 ~18 MB、对中文与 Linux 极其友好、支持五端同步和本地 AI / MCP</strong> 的现代 Markdown 工具，SoloMD 值得放在你的主力工具栏里。
+      </p>
+
+      <CompareFaq heading="常见问题" items={FAQ} />
+    </article>
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .compare-page { padding: 48px 0 80px; }
+  .compare-article { max-width: 860px; margin: 0 auto; }
+  .breadcrumbs { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 18px; }
+  .breadcrumbs a { color: inherit; text-decoration: none; }
+  .breadcrumbs a:hover { color: var(--accent-deep); text-decoration: underline; }
+  .compare-article h1 { font-size: clamp(1.9rem, 3.6vw, 2.55rem); line-height: 1.18; margin: 0 0 16px; }
+  .lead { font-size: 1.1rem; line-height: 1.7; color: var(--text-muted); margin: 0 0 28px; }
+  .compare-article h2 { font-size: 1.45rem; margin: 36px 0 12px; }
+  .compare-article p, .compare-article li { line-height: 1.72; color: var(--text-muted); }
+  .compare-detail { width: 100%; border-collapse: collapse; margin: 18px 0 28px; font-size: 0.92rem; display: block; overflow-x: auto; }
+  .compare-detail th, .compare-detail td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
+  .compare-detail thead th { background: var(--bg-soft); color: var(--text); font-weight: 600; }
+  .compare-detail tbody th { background: var(--bg-soft); color: var(--text); white-space: nowrap; }
+</style>

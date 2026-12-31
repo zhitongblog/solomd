@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-28T10:35:00+08:00",
+  "updatedAt": "2026-12-31T19:15:00+08:00",
   "schedule": "0 10 * * 2,5",
   "published": [
     {
@@ -98,12 +98,10 @@
         "清理 AI 生成文本的引用标记和特殊符号",
         "ChatGPT 复制到 Markdown 表格错位修复"
       ]
-    }
-  ],
-  "pending": [
+    },
     {
       "slug": "lightweight-markdown-editor-windows-cjk-ime",
-      "priority": 4,
+      "publishedAt": "2026-12-31",
       "enTitle": "Best Lightweight Native Markdown Editor for Windows 11 & Linux (Under 16 MB, No Electron Bloat)",
       "zhTitle": "告别百兆 Electron 内存怪兽：仅 14 MB 的 Windows / Linux 原生极速 Markdown 编辑器对比",
       "targetQueriesEn": [
@@ -115,9 +113,10 @@
         "Windows 轻量级 Markdown 编辑器 替代 Typora",
         "不卡顿的中文输入法 Markdown 编辑器",
         "支持 GBK 编码自动识别的 Markdown 软件"
-      ],
-      "angle": "Compare Tauri 2 + Rust (~14 MB Win / ~16 MB Linux, <0.3s cold start, ~80-150 MB RAM) vs Electron editors (70-350 MB), plus GBK/Big5/Shift_JIS auto-detection and WebView2 CJK IME reliability."
-    },
+      ]
+    }
+  ],
+  "pending": [
     {
       "slug": "academic-markdown-editor-latex-bibtex-word-template",
       "priority": 5,

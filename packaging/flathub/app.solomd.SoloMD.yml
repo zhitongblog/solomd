@@ -27,7 +27,14 @@ modules:
       - type: file
         only-arches:
           - x86_64
-        url: https://github.com/zhitongblog/solomd/releases/download/v5.2.0/SoloMD_5.2.0_amd64.deb
+        url: https://github.com/zhitongblog/solomd/releases/download/v5.8.3/SoloMD_5.8.3_amd64.deb
+        sha256: 330c229842859862b99ccdfbfc7309ff7a85e78d89604fd59a5fa9180eced24f
+        dest-filename: solomd.deb
+      - type: file
+        only-arches:
+          - aarch64
+        url: https://github.com/zhitongblog/solomd/releases/download/v5.8.3/SoloMD_5.8.3_arm64.deb
+        sha256: c9cfdcef8e9fa5291e5fa8a4270ebdf60da70526a0891670b58c1fb21a4ec4ac
         dest-filename: solomd.deb
       - type: file
         path: app.solomd.SoloMD.metainfo.xml

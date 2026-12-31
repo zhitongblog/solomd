@@ -1,0 +1,164 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import CompareFaq from '../../components/CompareFaq.astro';
+
+const lang = 'en' as const;
+const FAQ = [
+  {
+    q: 'Why do Electron Markdown editors feel slow and consume 300–600 MB of RAM on Windows 11 and Linux?',
+    a: 'Every Electron app ships its own full copy of Chromium and Node.js. That adds 70–350 MB to the installer, delays cold starts, and duplicates GPU/renderer processes in memory. SoloMD is built with Tauri 2 + Rust and uses the OS native WebView (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS), resulting in an ~18 MB Windows MSI, ~20 MB Linux .deb, fast cold startup, and ~80–150 MB working-set RAM.',
+  },
+  {
+    q: 'Which lightweight Markdown editor handles Chinese, Japanese, and Korean (CJK) IME reliably on Windows 11?',
+    a: 'Many web-based editors suffer from dropped keystrokes, jumping cursors, or broken composition boxes when using Sogou, Microsoft Pinyin, Japanese IME, or Korean Hangul input inside Chromium contenteditable. SoloMD provides both CodeMirror 6 (upgraded to @codemirror/view 6.44.5) and a dedicated Windows plain-block editor specifically hardened for reliable WebView2 CJK IME input and non-Latin keyboard shortcuts (Cyrillic, Ukrainian, Greek).',
+  },
+  {
+    q: 'Can SoloMD open legacy GBK, Big5, and Shift_JIS encoded .txt and .md files without garbled text?',
+    a: 'Yes. SoloMD detects file encoding automatically via Rust chardetng (including UTF-8 with/without BOM, GBK/GB18030, Big5, Shift_JIS, EUC-KR, and Windows-1252) and lets you save cleanly in UTF-8 without corrupting legacy engineering docs or README files.',
+  },
+  {
+    q: 'Does SoloMD support older Linux distributions (glibc 2.28 / UOS / Kylin / Debian 10)?',
+    a: 'Yes. Alongside standard AppImage, .deb, .rpm, and Flatpak builds for x86_64 and ARM64, SoloMD publishes dedicated amd64-glibc228 and arm64-glibc228 AppImage and .deb compatibility builds tested against glibc 2.28 ceilings.',
+  },
+  {
+    q: 'When should I pick Typora, Obsidian, or VS Code instead of SoloMD on Windows or Linux?',
+    a: 'Choose Typora if you want a classic paid ($14.99) desktop-only writing feel and do not need mobile apps or built-in sync. Choose Obsidian if you depend on its huge third-party plugin ecosystem and accept closed-core code and paid official sync ($4–$5/mo). Choose VS Code if you are primarily editing code alongside Markdown. Choose SoloMD if you want a fast, free, MIT-licensed native editor (~18 MB) with reliable CJK IME, legacy encoding auto-detection, offline AI/MCP, and all 5 platforms.',
+  },
+];
+---
+
+<Layout
+  title="Best Lightweight Native Markdown Editor for Windows 11 & Linux (No Electron Bloat, 2026)"
+  description="Compare Tauri 2 + Rust native SoloMD (~18 MB Win / ~20 MB Linux) against Electron Markdown editors (Typora, Obsidian, MarkText, VS Code): startup speed, RAM footprint, WebView2 CJK IME reliability, GBK/Big5/Shift_JIS encoding detection, and Linux Wayland/glibc 2.28 support."
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main" class="compare-page">
+    <article class="container compare-article">
+      <nav class="breadcrumbs">
+        <a href="/">Home</a> / <a href="/compare/">Compare</a> / <span>Lightweight Windows &amp; Linux Markdown</span>
+      </nav>
+
+      <h1>Best Lightweight Native Markdown Editor for Windows 11 &amp; Linux (Under 20 MB, No Electron Bloat)</h1>
+      <p class="lead">
+        If you just want to open a <code>.md</code> file, write smoothly with a Chinese/Japanese/Korean IME, and close the window without waiting for a bundled browser to spin up,
+        Electron-based editors can feel heavy. Here is how <strong>SoloMD v5.8.3</strong> (built with <strong>Tauri 2 + Rust</strong>) compares against Typora, Obsidian, MarkText, and VS Code on
+        <strong>Windows 11</strong> and <strong>Linux</strong> in 2026.
+      </p>
+
+      <h2>30-Second Comparison: Native vs Electron Markdown Editors (2026)</h2>
+      <table class="compare-detail">
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>SoloMD v5.8.3 ($0, MIT)</th>
+            <th>Typora ($14.99)</th>
+            <th>Obsidian ($0 + Sync $)</th>
+            <th>MarkText ($0, MIT)</th>
+            <th>VS Code ($0, MIT)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>Runtime Architecture</th>
+            <td>✅ <strong>Tauri 2 + Rust</strong> (OS WebView)</td>
+            <td>Electron</td>
+            <td>Electron</td>
+            <td>Electron (stale ~2022)</td>
+            <td>Electron</td>
+          </tr>
+          <tr>
+            <th>Installer Size (Win / Linux)</th>
+            <td>✅ <strong>~18 MB MSI / ~20 MB .deb</strong></td>
+            <td>~70 MB</td>
+            <td>~110 MB</td>
+            <td>~80 MB</td>
+            <td>~350 MB+</td>
+          </tr>
+          <tr>
+            <th>Windows CJK IME &amp; Non-Latin Shortcuts</th>
+            <td>✅ <strong>Hardened dual engine</strong> (CM6 6.44.5 + plain-block) + Cyrillic/Greek chords</td>
+            <td>✅ Mature</td>
+            <td>🟡 Occasional composition quirks</td>
+            <td>❌ Known IME bugs</td>
+            <td>✅ Mature</td>
+          </tr>
+          <tr>
+            <th>GBK / Big5 / Shift_JIS Auto-Detection</th>
+            <td>✅ <strong>Built-in (<code>chardetng</code>)</strong></td>
+            <td>🟡 Basic</td>
+            <td>❌ UTF-8 focused</td>
+            <td>🟡 Limited</td>
+            <td>✅ Built-in</td>
+          </tr>
+          <tr>
+            <th>Windows <code>.txt</code> Menu Hygiene</th>
+            <td>✅ <strong>Non-intrusive</strong> (<code>OpenWithProgids</code> only)</td>
+            <td>✅ Non-intrusive</td>
+            <td>✅ Doesn't claim <code>.txt</code></td>
+            <td>🟡 Optional</td>
+            <td>✅ Optional</td>
+          </tr>
+          <tr>
+            <th>Linux Package Coverage</th>
+            <td>✅ <strong>AppImage, .deb, .rpm, Flatpak, AUR, glibc 2.28</strong></td>
+            <td>.deb / tar.gz</td>
+            <td>AppImage, .deb, Flatpak</td>
+            <td>Unmaintained AppImage</td>
+            <td>.deb, .rpm, Snap</td>
+          </tr>
+          <tr>
+            <th>Mobile &amp; Free Sync</th>
+            <td>✅ <strong>iOS, iPadOS, Android + WebDAV/Git/iCloud</strong></td>
+            <td>❌ Desktop only</td>
+            <td>✅ Mobile (Sync $4–$5/mo)</td>
+            <td>❌ Desktop only</td>
+            <td>❌ Desktop only</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>Why Tauri 2 + Rust matters on everyday Windows &amp; Linux machines</h2>
+      <ul>
+        <li><strong>Smaller downloads, faster launches:</strong> Reusing the OS WebView cuts installer size by 4–10× compared to shipping another Chromium runtime.</li>
+        <li><strong>Lower idle footprint:</strong> SoloMD enforces automated bundle-size, 1,000-note indexing, and idle CPU/RAM smoke probes in its quality gate.</li>
+        <li><strong>Clean Windows installer behavior:</strong> SoloMD v5.8.3 registers <code>.txt</code> strictly under <code>OpenWithProgids</code> and <code>Applications\SoloMD.exe\SupportedTypes</code> so Windows Explorer's native <em>New → Text Document</em> is never overwritten.</li>
+        <li><strong>Broad Linux compatibility:</strong> Ships x86_64 and ARM64 builds for AppImage (with <code>.zsync</code> updates), <code>.deb</code>, <code>.rpm</code>, Flatpak, Arch AUR (<code>solomd-bin</code>), and dedicated <code>glibc 2.28</code> builds for Debian 10 / UOS / Kylin.</li>
+      </ul>
+
+      <h2>Real-world CJK IME &amp; non-Latin keyboard layout resilience</h2>
+      <p>
+        Writing long Chinese, Japanese, or Korean notes on Windows WebView2 is notoriously sensitive to how an editor handles <code>compositionstart</code>/<code>compositionend</code> and wrapped-line hit testing.
+        SoloMD pairs <code>@codemirror/view 6.44.5</code> (fixing wrapped-paragraph click and <code>Cmd-Right</code> hangs) with an optional Windows plain-block editor mode and layout-aware shortcut resolution
+        so <code>Ctrl+S</code> works reliably even on Cyrillic, Ukrainian, and Greek keyboard layouts without swallowing European AltGr symbols.
+      </p>
+
+      <h2>Honest tradeoffs</h2>
+      <p>
+        Electron-based tools like VS Code and Obsidian still offer far larger third-party extension marketplaces. Typora remains a benchmark for minimalist single-file polish.
+        SoloMD's strength is combining <strong>native Tauri/Rust speed</strong>, <strong>zero subscriptions</strong>, <strong>multi-device encrypted sync</strong>, <strong>built-in local AI / MCP</strong>, and <strong>all 5 platforms</strong> in one compact open-source tool.
+      </p>
+
+      <CompareFaq heading="Frequently asked questions" items={FAQ} />
+    </article>
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .compare-page { padding: 48px 0 80px; }
+  .compare-article { max-width: 860px; margin: 0 auto; }
+  .breadcrumbs { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 18px; }
+  .breadcrumbs a { color: inherit; text-decoration: none; }
+  .breadcrumbs a:hover { color: var(--accent-deep); text-decoration: underline; }
+  .compare-article h1 { font-size: clamp(1.9rem, 3.6vw, 2.55rem); line-height: 1.18; margin: 0 0 16px; }
+  .lead { font-size: 1.1rem; line-height: 1.7; color: var(--text-muted); margin: 0 0 28px; }
+  .compare-article h2 { font-size: 1.45rem; margin: 36px 0 12px; }
+  .compare-article p, .compare-article li { line-height: 1.72; color: var(--text-muted); }
+  .compare-detail { width: 100%; border-collapse: collapse; margin: 18px 0 28px; font-size: 0.92rem; display: block; overflow-x: auto; }
+  .compare-detail th, .compare-detail td { border: 1px solid var(--border); padding: 10px 12px; text-align: left; vertical-align: top; }
+  .compare-detail thead th { background: var(--bg-soft); color: var(--text); font-weight: 600; }
+  .compare-detail tbody th { background: var(--bg-soft); color: var(--text); white-space: nowrap; }
+</style>
