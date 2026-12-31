@@ -16,6 +16,7 @@
  * Matches `inlineMathSpans()` in `cm-live-blocks.ts` so AST and KaTeX widgets agree.
  */
 import type { MarkdownExtension } from '@lezer/markdown';
+import { isEscapedLinkContinuation } from './math-delimiters';
 
 const DOLLAR = 36;
 const BACKSLASH = 92;
@@ -68,12 +69,175 @@ function precedingBackslashes(line: string, idx: number): number {
 // 1-entry line cache so long lines with backticks & many `$` run in O(N), not O(N²).
 let cachedSrcText = '';
 let cachedLineStart = -1;
-let cachedLine = '';
-let cachedCodeMask: Uint8Array | null | undefined = undefined;
+let cachedSpans: Map<number, number> | null = null;
 
 function getCachedCodeMask(line: string, precomputed?: Uint8Array | null): Uint8Array | null {
   if (precomputed !== undefined) return precomputed;
   return line.includes('`') ? buildCodeMask(line) : null;
+}
+
+/**
+ * Scan `line` left-to-right for all valid single-line inline math spans
+ * (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`), mirroring `inlineMathSpans()` in
+ * `cm-live-blocks.ts`. Scanning left-to-right ensures empty pairs like
+ * `$$   $$` consume their closing delimiter instead of letting it re-open and
+ * pair with a later `$$x$$`, and aborts cleanly on 3+ `$` runs (`$$a$$$`).
+ */
+function scanInlineMathSpansInLine(
+  line: string,
+  precomputedCodeMask?: Uint8Array | null,
+): Map<number, number> {
+  const spans = new Map<number, number>();
+  const n = line.length;
+  const code = getCachedCodeMask(line, precomputedCodeMask);
+
+  let i = 0;
+  while (i < n) {
+    if (code && code[i]) {
+      i++;
+      continue;
+    }
+
+    const ch = line.charCodeAt(i);
+
+    // `\(...\)` or `\[...\]` (plus backslash escapes like `\$` and `\\`)
+    if (ch === BACKSLASH) {
+      const nextChar = line[i + 1];
+      if (nextChar === '(' || nextChar === '[') {
+        const closeChar = nextChar === '[' ? ']' : ')';
+        let j = i + 2;
+        let close = -1;
+        while (j < n - 1) {
+          if (
+            (!code || !code[j]) &&
+            line.charCodeAt(j) === BACKSLASH &&
+            line[j + 1] === closeChar
+          ) {
+            let bs = 0;
+            let k = j;
+            while (k >= i + 2 && line.charCodeAt(k) === BACKSLASH) {
+              bs++;
+              k--;
+            }
+            if (bs % 2 === 1) {
+              close = j;
+              break;
+            }
+          }
+          j++;
+        }
+        if (close >= 0) {
+          if (nextChar === '[' && isEscapedLinkContinuation(line, close + 2)) {
+            i = close + 2;
+            continue;
+          }
+          const content = line.slice(i + 2, close).trim();
+          if (content) {
+            spans.set(i, close + 2);
+          }
+          i = close + 2;
+          continue;
+        }
+      }
+      i += 2;
+      continue;
+    }
+
+    if (ch !== DOLLAR) {
+      i++;
+      continue;
+    }
+
+    // Single-line display math `$$...$$` (multi-line `$$` fences have nothing
+    // after the opening `$$` on the line and produce no span, leaving block math intact).
+    if (line.charCodeAt(i + 1) === DOLLAR) {
+      if (line.charCodeAt(i + 2) === DOLLAR) {
+        while (i < n && line.charCodeAt(i) === DOLLAR) i++;
+        continue;
+      }
+      let j = i + 2;
+      let close = -1;
+      while (j < n - 1) {
+        if (line.charCodeAt(j) === BACKSLASH) {
+          j += 2;
+          continue;
+        }
+        if (
+          (!code || !code[j]) &&
+          line.charCodeAt(j) === DOLLAR &&
+          line.charCodeAt(j + 1) === DOLLAR
+        ) {
+          if (line.charCodeAt(j + 2) === DOLLAR) {
+            break;
+          }
+          close = j;
+          break;
+        }
+        j++;
+      }
+      if (close > i + 2) {
+        const content = line.slice(i + 2, close).trim();
+        if (content) {
+          spans.set(i, close + 2);
+        }
+        i = close + 2;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
+
+    // Inline `$...$` (rules mirror `inlineMathSpans()` in `cm-live-blocks.ts`)
+    if (i + 1 >= n) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    let close = -1;
+    while (j < n) {
+      if (line.charCodeAt(j) === BACKSLASH) {
+        j += 2;
+        continue;
+      }
+      if (line.charCodeAt(j) === DOLLAR && (!code || !code[j])) {
+        close = j;
+        break;
+      }
+      j++;
+    }
+    if (close < 0) {
+      i++;
+      continue;
+    }
+
+    const content = line.slice(i + 1, close);
+    const trimmed = content.trim();
+    if (!trimmed) {
+      i = close + 1;
+      continue;
+    }
+
+    const startsWithSpace = /^\s/.test(content);
+    const endsWithSpace = /\s$/.test(content);
+    if (startsWithSpace || endsWithSpace) {
+      const looksLikeProse = /\b[a-zA-Z]{2,}\s+[a-zA-Z]{2,}\b/.test(trimmed);
+      const hasStrongMath =
+        /\\[a-zA-Z]+|[=^_{}]/.test(trimmed) || /^\([^()\s]+,[^()\s]+\)$/.test(trimmed);
+      if (looksLikeProse || !hasStrongMath) {
+        i++;
+        continue;
+      }
+    }
+    if (close + 1 < n && /\d/.test(line[close + 1])) {
+      i = close + 1;
+      continue;
+    }
+
+    spans.set(i, close + 1);
+    i = close + 1;
+  }
+
+  return spans;
 }
 
 /**
@@ -88,97 +252,10 @@ export function matchInlineMathInLine(
   const n = line.length;
   if (start < 0 || start >= n) return -1;
   if (precedingBackslashes(line, start) % 2 === 1) return -1;
-
   const ch = line.charCodeAt(start);
-
-  // `\(...\)` or `\[...\]`
-  if (ch === BACKSLASH) {
-    const nextChar = line[start + 1];
-    if (nextChar !== '(' && nextChar !== '[') return -1;
-    const closeChar = nextChar === '[' ? ']' : ')';
-    const code = getCachedCodeMask(line, precomputedCodeMask);
-    if (code && code[start]) return -1;
-    let j = start + 2;
-    while (j < n - 1) {
-      if ((!code || !code[j]) && line.charCodeAt(j) === BACKSLASH && line[j + 1] === closeChar) {
-        let bs = 0;
-        let k = j;
-        while (k >= start + 2 && line.charCodeAt(k) === BACKSLASH) {
-          bs++;
-          k--;
-        }
-        if (bs % 2 === 1) {
-          const content = line.slice(start + 2, j).trim();
-          return content ? j + 2 : -1;
-        }
-      }
-      j++;
-    }
-    return -1;
-  }
-
-  if (ch !== DOLLAR) return -1;
-  // Never match starting on the 2nd `$` of an unclosed `$$` or `$$$` run.
-  if (start > 0 && line.charCodeAt(start - 1) === DOLLAR) return -1;
-
-  const code = getCachedCodeMask(line, precomputedCodeMask);
-  if (code && code[start]) return -1;
-
-  // Single-line display math `$$...$$` (multi-line `$$` fences have nothing
-  // after the opening `$$` on the line and return -1, leaving block math intact).
-  if (line.charCodeAt(start + 1) === DOLLAR) {
-    if (line.charCodeAt(start + 2) === DOLLAR) return -1;
-    let j = start + 2;
-    while (j < n - 1) {
-      if (line.charCodeAt(j) === BACKSLASH) {
-        j += 2;
-        continue;
-      }
-      if (
-        (!code || !code[j]) &&
-        line.charCodeAt(j) === DOLLAR &&
-        line.charCodeAt(j + 1) === DOLLAR
-      ) {
-        const content = line.slice(start + 2, j).trim();
-        return content ? j + 2 : -1;
-      }
-      j++;
-    }
-    return -1;
-  }
-
-  // Inline `$...$` (rules mirror `inlineMathSpans()` in `cm-live-blocks.ts`)
-  if (start + 1 >= n) return -1;
-  let j = start + 1;
-  let close = -1;
-  while (j < n) {
-    if (line.charCodeAt(j) === BACKSLASH) {
-      j += 2;
-      continue;
-    }
-    if (line.charCodeAt(j) === DOLLAR && (!code || !code[j])) {
-      close = j;
-      break;
-    }
-    j++;
-  }
-  if (close < 0) return -1;
-
-  const content = line.slice(start + 1, close);
-  const trimmed = content.trim();
-  if (!trimmed) return -1;
-
-  const startsWithSpace = /^\s/.test(content);
-  const endsWithSpace = /\s$/.test(content);
-  if (startsWithSpace || endsWithSpace) {
-    const looksLikeProse = /\b[a-zA-Z]{2,}\s+[a-zA-Z]{2,}\b/.test(trimmed);
-    const hasStrongMath =
-      /\\[a-zA-Z]+|[=^_{}]/.test(trimmed) || /^\([^()\s]+,[^()\s]+\)$/.test(trimmed);
-    if (looksLikeProse || !hasStrongMath) return -1;
-  }
-  if (close + 1 < n && /\d/.test(line[close + 1])) return -1;
-
-  return close + 1;
+  if (ch !== DOLLAR && ch !== BACKSLASH) return -1;
+  const spans = scanInlineMathSpansInLine(line, precomputedCodeMask);
+  return spans.get(start) ?? -1;
 }
 
 export const inlineMathSyntax: MarkdownExtension = {
@@ -196,26 +273,21 @@ export const inlineMathSyntax: MarkdownExtension = {
         const text = cx.text;
         const local = pos - cx.offset;
         const lineStart = local > 0 ? text.lastIndexOf('\n', local - 1) + 1 : 0;
-        let line: string;
-        let codeMask: Uint8Array | null;
-        if (text === cachedSrcText && lineStart === cachedLineStart) {
-          line = cachedLine;
-          if (cachedCodeMask === undefined) {
-            cachedCodeMask = line.includes('`') ? buildCodeMask(line) : null;
-          }
-          codeMask = cachedCodeMask;
+        let spans: Map<number, number>;
+        if (text === cachedSrcText && lineStart === cachedLineStart && cachedSpans) {
+          spans = cachedSpans;
         } else {
           const nl = text.indexOf('\n', local);
           const lineEnd = nl < 0 ? text.length : nl;
-          line = text.slice(lineStart, lineEnd);
+          const line = text.slice(lineStart, lineEnd);
           cachedSrcText = text;
           cachedLineStart = lineStart;
-          cachedLine = line;
-          cachedCodeMask = line.includes('`') ? buildCodeMask(line) : null;
-          codeMask = cachedCodeMask;
+          const codeMask = line.includes('`') ? buildCodeMask(line) : null;
+          cachedSpans = scanInlineMathSpansInLine(line, codeMask);
+          spans = cachedSpans;
         }
         const startInLine = local - lineStart;
-        const endInLine = matchInlineMathInLine(line, startInLine, codeMask);
+        const endInLine = spans.get(startInLine) ?? -1;
         if (endInLine <= startInLine) return -1;
         return cx.addElement(cx.elt('InlineMath', pos, pos + (endInLine - startInLine)));
       },

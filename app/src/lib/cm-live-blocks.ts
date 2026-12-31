@@ -36,6 +36,12 @@ import { applyTableCellMarkers, formatTableCellWithMarkers } from './plain-marke
 import { frozenFieldDuringComposition, isImeSafeFlushTransaction } from './cm-ime-guard';
 import { applySearchMarksIn, clearSearchMarksIn, findPreviewHitsInText } from './preview-search-hits';
 import {
+  classifyDisplayMathLine,
+  endsWithUnescapedCloseBracket,
+  endsWithUnescapedDoubleDollars,
+  isEscapedLinkContinuation,
+} from './math-delimiters';
+import {
   Decoration,
   EditorView,
   ViewPlugin,
@@ -3277,9 +3283,12 @@ export function inlineMathSpans(
   let i = 0;
   while (i < n) {
     if (code[i]) { i++; continue; }
+    if (text[i] === '\\' && text[i + 1] !== '(' && text[i + 1] !== '[') {
+      i += 2;
+      continue;
+    }
     if (
       text[i] === '\\' &&
-      (i === 0 || text[i - 1] !== '\\') &&
       (text[i + 1] === '(' || text[i + 1] === '[')
     ) {
       const isDisplay = text[i + 1] === '[';
@@ -3296,19 +3305,55 @@ export function inlineMathSpans(
         j++;
       }
       if (close >= 0) {
-        const content = text.slice(i + 2, close).trim();
-        if (content) {
-          spans.push({ start: i, end: close + 2, tex: content, ...(isDisplay ? { display: true } : {}) });
+        if (isDisplay && isEscapedLinkContinuation(text, close + 2)) {
           i = close + 2;
           continue;
         }
+        const content = text.slice(i + 2, close).trim();
+        if (content) {
+          spans.push({ start: i, end: close + 2, tex: content, ...(isDisplay ? { display: true } : {}) });
+        }
+        i = close + 2;
+        continue;
       }
       i += 2;
       continue;
     }
     if (text[i] !== '$') { i++; continue; }
-    if (i > 0 && text[i - 1] === '\\') { i++; continue; }
-    if (text[i + 1] === '$') { i += 2; continue; }
+    if (text[i + 1] === '$') {
+      // Skip 3+ `$` runs (`$$$`, `$$$$`) completely so a trailing `$` cannot
+      // falsely open an inline `$...$` span (`$$$a$`).
+      if (text[i + 2] === '$') {
+        while (i < n && text[i] === '$') i++;
+        continue;
+      }
+      // Single-line `$$...$$` embedded with surrounding text (e.g. `$$math$$ extra`,
+      // `$$x$$ and $$y$$`). Standalone `$$x$$` lines are claimed by `MathWidget`
+      // before `inlineMathSpans()` runs.
+      let j = i + 2;
+      let close = -1;
+      while (j < n - 1) {
+        if (text[j] === '\\') { j += 2; continue; }
+        if (!code[j] && text[j] === '$' && text[j + 1] === '$') {
+          if (text[j + 2] === '$') {
+            break;
+          }
+          close = j;
+          break;
+        }
+        j++;
+      }
+      if (close > i + 2) {
+        const trimmed = text.slice(i + 2, close).trim();
+        if (trimmed) {
+          spans.push({ start: i, end: close + 2, tex: trimmed, display: true });
+        }
+        i = close + 2;
+        continue;
+      }
+      i += 2;
+      continue;
+    }
     if (i + 1 >= n) { i++; continue; }
     let j = i + 1;
     let close = -1;
@@ -4638,11 +4683,11 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
           // line OR a multi-line block opened with `$$` / `\[` and closed with
           // `$$` / `\]`. We only collapse if the cursor is outside (or pureWysiwyg is on).
           const trimmedLine = line.text.trim();
-          if (trimmedLine.startsWith('$$') || trimmedLine.startsWith('\\[')) {
+          const mathKind = classifyDisplayMathLine(trimmedLine, true);
+          if (mathKind) {
             const isBracket = trimmedLine.startsWith('\\[');
-            const closeDelim = isBracket ? '\\]' : '$$';
             // Single-line `$$ ... $$` or `\[ ... \]`?
-            if (trimmedLine.endsWith(closeDelim) && trimmedLine.length > 4) {
+            if (mathKind === 'single') {
               // Always keep math source editable while the cursor is inside it
               // (even in Pure WYSIWYG mode) so typing or pressing Enter never
               // traps IME composition against an atomic `block: true` widget.
@@ -4674,8 +4719,8 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
               }
               if (
                 isBracket
-                  ? nextTrimmed.startsWith('\\]') || nextTrimmed.endsWith('\\]')
-                  : nextTrimmed.startsWith('$$') || nextTrimmed.endsWith('$$')
+                  ? endsWithUnescapedCloseBracket(nextTrimmed)
+                  : endsWithUnescapedDoubleDollars(nextTrimmed)
               ) {
                 closedMath = true;
                 break;

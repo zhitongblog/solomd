@@ -119,6 +119,172 @@ const md = new MarkdownIt({
   breaks: false,
 }).use(katex.default ?? katex, { throwOnError: false }).use(footnote).use(mark);
 
+// #1025 — Mirror app/src/lib/markdown.ts: keep `@vscode/markdown-it-katex`'s
+// `blockMath` from swallowing the rest of the document on `$$math$$ extra`,
+// `$$math$$   ` (trailing whitespace), `$$$$`, or `$$$`.
+{
+  const findUnescapedDoubleDollars = (text) => {
+    const out = [];
+    for (let i = 0; i < text.length - 1; i++) {
+      if (text.charCodeAt(i) === 0x5c) {
+        i++;
+        continue;
+      }
+      if (text.charCodeAt(i) === 0x24 && text.charCodeAt(i + 1) === 0x24) {
+        out.push(i);
+        i++;
+      }
+    }
+    return out;
+  };
+  const mathBlockRule = md.block.ruler.__rules__?.find((r) => r.name === 'math_block');
+  if (mathBlockRule) {
+    const origMathBlockRule = mathBlockRule.fn;
+    md.block.ruler.at(
+      'math_block',
+      (state, startLine, endLine, silent) => {
+        const pos = state.bMarks[startLine] + state.tShift[startLine];
+        const max = state.eMarks[startLine];
+        if (pos + 2 <= max && state.src.slice(pos, pos + 2) === '$$') {
+          const trimmed = state.src.slice(pos, max).trim();
+          if (trimmed.charCodeAt(2) === 0x24) return false;
+          const rest = trimmed.slice(2);
+          const closes = findUnescapedDoubleDollars(rest);
+          if (closes.length > 0) {
+            const single =
+              closes.length === 1 &&
+              closes[0] === rest.length - 2 &&
+              rest.slice(0, -2).trim().length > 0;
+            if (!single) return false;
+            if (silent) return true;
+            state.line = startLine + 1;
+            const token = state.push('math_block', 'math', 0);
+            token.block = true;
+            token.content = rest.slice(0, -2).trim();
+            token.map = [startLine, state.line];
+            token.markup = '$$';
+            return true;
+          }
+          // Multi-line opener: scan with backslash-aware `findUnescapedDoubleDollars`
+          // so escaped `\$$` on line 1 never causes stock `blockMath` to bail out.
+          if (silent) return true;
+          const firstLine = state.src.slice(pos + 2, max);
+          let lastLine = '';
+          let next = startLine;
+          let found = false;
+          while (!found) {
+            next++;
+            if (next >= endLine) break;
+            const linePos = state.bMarks[next] + state.tShift[next];
+            const lineMax = state.eMarks[next];
+            if (linePos < lineMax && state.tShift[next] < state.blkIndent) break;
+            const lineText = state.src.slice(linePos, lineMax);
+            const lineCloses = findUnescapedDoubleDollars(lineText);
+            if (lineCloses.length > 0) {
+              const lineTrimmedEnd = lineText.trimEnd();
+              const lastClose = lineCloses[lineCloses.length - 1];
+              const closeIdx =
+                lastClose === lineTrimmedEnd.length - 2 ? lastClose : lineCloses[0];
+              lastLine = lineText.slice(0, closeIdx);
+              found = true;
+            }
+          }
+          state.line = found ? next + 1 : next;
+          const token = state.push('math_block', 'math', 0);
+          token.block = true;
+          token.content =
+            (firstLine && firstLine.trim() ? `${firstLine}\n` : '') +
+            state.getLines(startLine + 1, next, state.tShift[startLine], true) +
+            (lastLine && lastLine.trim() ? lastLine : '');
+          token.map = [startLine, state.line];
+          token.markup = '$$';
+          return true;
+        }
+        return origMathBlockRule(state, startLine, endLine, silent);
+      },
+      { alt: ['paragraph', 'reference', 'blockquote', 'list'] },
+    );
+    md.block.ruler.__cache__ = null;
+  }
+  const mathInlineBlockRule = md.inline.ruler.__rules__?.find((r) => r.name === 'math_inline_block');
+  if (mathInlineBlockRule) {
+    md.inline.ruler.at('math_inline_block', (state, silent) => {
+      const src = state.src;
+      const pos = state.pos;
+      const max = state.posMax;
+      if (pos + 2 > max || src.charCodeAt(pos) !== 0x24 || src.charCodeAt(pos + 1) !== 0x24) {
+        return false;
+      }
+      if (pos > 0 && src.charCodeAt(pos - 1) === 0x24) {
+        if (!silent) state.pending += '$$';
+        state.pos += 2;
+        return true;
+      }
+      let leadBs = 0;
+      for (let k = pos - 1; k >= 0 && src.charCodeAt(k) === 0x5c; k--) leadBs++;
+      if (leadBs % 2 === 1) {
+        if (!silent) state.pending += '$$';
+        state.pos += 2;
+        return true;
+      }
+      if (pos + 2 < max && src.charCodeAt(pos + 2) === 0x24) {
+        let runEnd = pos + 2;
+        while (runEnd < max && src.charCodeAt(runEnd) === 0x24) runEnd++;
+        if (!silent) state.pending += src.slice(pos, runEnd);
+        state.pos = runEnd;
+        return true;
+      }
+      const start = pos + 2;
+      let j = start;
+      let close = -1;
+      while (j < max - 1) {
+        if (src.charCodeAt(j) === 0x5c) {
+          j += 2;
+          continue;
+        }
+        if (src.charCodeAt(j) === 0x24 && src.charCodeAt(j + 1) === 0x24) {
+          if (j + 2 < max && src.charCodeAt(j + 2) === 0x24) {
+            break;
+          }
+          close = j;
+          break;
+        }
+        j++;
+      }
+      if (close < 0) {
+        if (!silent) state.pending += '$$';
+        state.pos = start;
+        return true;
+      }
+      const inner = src.slice(start, close);
+      if (!inner.trim()) {
+        if (!silent) state.pending += src.slice(pos, close + 2);
+        state.pos = close + 2;
+        return true;
+      }
+      if (!silent) {
+        const token = state.push('math_block', 'math', 0);
+        token.block = true;
+        token.markup = '$$';
+        token.content = inner;
+      }
+      state.pos = close + 2;
+      return true;
+    });
+    md.inline.ruler.__cache__ = null;
+  }
+  const defaultMathBlock = md.renderer.rules.math_block;
+  if (defaultMathBlock) {
+    md.renderer.rules.math_block = function (tokens, idx, options, env, self) {
+      const html = defaultMathBlock(tokens, idx, options, env, self);
+      if (!tokens[idx].map) {
+        return html.replace(/^<p(\b[^>]*)>([\s\S]*)<\/p>\s*$/, '<span$1>$2</span>');
+      }
+      return html;
+    };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Leniency preprocessors — MUST mirror app/src/lib/markdown.ts preprocessMarkdown
 // (inline-HTML-block unwrapping #71, malformed table-delimiter repair, list
@@ -552,6 +718,10 @@ function buildRuns(inlineToken, baseStyle = {}) {
       case 's_close': stack.pop(); break;
       case 'code_inline':
         push(new TextRun({ text: tok.content, ...toRunOpts({ ...cur(), code: true }) }));
+        break;
+      case 'math_inline':
+      case 'math_block':
+        push(new TextRun({ text: tok.content, ...toRunOpts(cur()), font: 'Cambria Math' }));
         break;
       case 'link_open': {
         const href = tok.attrGet ? tok.attrGet('href') : (tok.attrs?.find(a => a[0] === 'href')?.[1] ?? '');

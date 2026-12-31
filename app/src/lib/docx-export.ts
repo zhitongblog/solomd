@@ -336,6 +336,7 @@ function buildRuns(inlineToken: Token, style: RunStyle = {}): (TextRun | ImageRu
         push(new TextRun({ text: tok.content, ...toRunOpts({ ...cur, code: true }) }));
         break;
       case 'math_inline':
+      case 'math_block':
         // LaTeX source in a math font, so it reads as a formula rather than
         // as stray prose (Word has no KaTeX).
         push(new TextRun({ text: tok.content, ...toRunOpts(cur), font: MATH_FONT }));

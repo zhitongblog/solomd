@@ -40,6 +40,11 @@ import { foldState, syntaxTree, HighlightStyle, syntaxHighlighting } from '@code
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
 import { inlineMathSpans } from './cm-live-blocks';
+import {
+  classifyDisplayMathLine,
+  endsWithUnescapedCloseBracket,
+  endsWithUnescapedDoubleDollars,
+} from './math-delimiters';
 
 // Minimal structural view of a lezer `SyntaxNode`. `@lezer/common` is only a
 // transitive dependency (not in our package.json), so we describe just the
@@ -808,10 +813,10 @@ export function buildDecorations(
         continue;
       }
       if (inFence) continue;
-      if (trimmed.startsWith('$$') || trimmed.startsWith('\\[')) {
+      const mathKind = classifyDisplayMathLine(trimmed, true);
+      if (mathKind) {
         const isBracket = trimmed.startsWith('\\[');
-        const closeDelim = isBracket ? '\\]' : '$$';
-        if (trimmed.endsWith(closeDelim) && trimmed.length > 4) {
+        if (mathKind === 'single') {
           mathBlockLines.add(ln);
           continue;
         }
@@ -825,8 +830,8 @@ export function buildDecorations(
           }
           if (
             isBracket
-              ? nt.startsWith('\\]') || nt.endsWith('\\]')
-              : nt.startsWith('$$') || nt.endsWith('$$')
+              ? endsWithUnescapedCloseBracket(nt)
+              : endsWithUnescapedDoubleDollars(nt)
           ) {
             closedMath = true;
             break;

@@ -27,6 +27,12 @@ export interface EquationRef {
   display: string;
 }
 
+import {
+  classifyDisplayMathLine,
+  endsWithUnescapedDoubleDollars,
+  isEscapedLinkContinuation,
+} from './math-delimiters';
+
 const LABEL_RE = /\\label\s*\{([^}]+)\}/;
 const TAG_RE = /\\tag\s*\{([^}]*)\}/;
 
@@ -49,16 +55,17 @@ function findMathBlocks(lines: string[]): MathBlock[] {
     if (inFence) continue;
 
     if (mathStart < 0) {
-      if (!t.startsWith('$$')) continue;
-      // `$$x$$` on one line is a complete block.
-      if (t.length > 2 && t.endsWith('$$')) {
+      const kind = classifyDisplayMathLine(t, false);
+      if (kind === 'single') {
         out.push({ start: i, end: i });
         continue;
       }
-      mathStart = i;
+      if (kind === 'open') {
+        mathStart = i;
+      }
       continue;
     }
-    if (t.endsWith('$$')) {
+    if (endsWithUnescapedDoubleDollars(t)) {
       out.push({ start: mathStart, end: i });
       mathStart = -1;
     }
@@ -210,11 +217,20 @@ export function findMathSpanAt(text: string, offset: number): MathSpan | null {
           j++;
         }
         if (close >= 0) {
+          if (isBlock && isEscapedLinkContinuation(text, close + 2)) {
+            i = close + 2;
+            continue;
+          }
           const end = close + 2;
+          const body = text.slice(start + 2, close).trim();
+          if (isBlock && !body) {
+            i = end;
+            continue;
+          }
           spans.push({
             from: start,
             to: end,
-            body: text.slice(start + 2, close).trim(),
+            body,
             display: isBlock,
           });
           i = end;
@@ -229,6 +245,12 @@ export function findMathSpanAt(text: string, offset: number): MathSpan | null {
       continue;
     }
     const isBlock = text[i + 1] === '$';
+    if (isBlock && text[i + 2] === '$') {
+      // Skip 3+ `$` runs (`$$$`, `$$$$`) so they never open a display-math
+      // block or flip delimiter parity with a later real `$$` block.
+      while (i < text.length && text[i] === '$') i++;
+      continue;
+    }
     const delim = isBlock ? '$$' : '$';
     const start = i;
     // Check whether `$$` sits at the start of its line (only whitespace/quote before it).
@@ -252,6 +274,9 @@ export function findMathSpanAt(text: string, offset: number): MathSpan | null {
         break;
       }
       if (text.startsWith(delim, j)) {
+        if (isBlock && text[j + 2] === '$') {
+          break;
+        }
         close = j;
         break;
       }
@@ -262,8 +287,8 @@ export function findMathSpanAt(text: string, offset: number): MathSpan | null {
       continue;
     }
     const body = text.slice(start + delim.length, close).trim();
-    if (isBlock && !atLineStart && !body) {
-      i += delim.length;
+    if (isBlock && !body) {
+      i = close + delim.length;
       continue;
     }
     const end = close + delim.length;

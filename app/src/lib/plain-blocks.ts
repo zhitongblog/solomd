@@ -1,4 +1,9 @@
 import { findHtmlBlockEnd } from './html-live-render';
+import {
+  classifyDisplayMathLine,
+  endsWithUnescapedCloseBracket,
+  endsWithUnescapedDoubleDollars,
+} from './math-delimiters';
 
 /**
  * One editable unit of the Windows plain-block editor: the source span of the
@@ -72,18 +77,9 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     // `$$E=mc^2$$` / `\[E=mc^2\]` closes on its own line: keep it as its own
     // standalone block so pressing Enter and typing on the next line never
     // merges back into the math block and unmounts the active `<textarea>`.
-    if (
-      (/^\$\$.*\$\$$/.test(trimmed) && trimmed.length > 4) ||
-      (/^\\\[.*\\\]$/.test(trimmed) && trimmed.length > 4)
-    ) {
-      return 'mathsingle';
-    }
-    if (
-      (/^\$\$/.test(trimmed) && !/^\$\$.*\$\$$/.test(trimmed)) ||
-      (/^\\\[/.test(trimmed) && !/^\\\[.*\\\]$/.test(trimmed))
-    ) {
-      return 'mathfence';
-    }
+    const mathKind = classifyDisplayMathLine(trimmed, true);
+    if (mathKind === 'single') return 'mathsingle';
+    if (mathKind === 'open') return 'mathfence';
     if (/^#{1,6}[ \t\u3000]+/.test(trimmed)) return 'heading';
     if (/^(---|\*\*\*|___)[ \t]*$/.test(trimmed)) return 'thematic';
     if (/^[ \t]{0,3}>[ \t]?/.test(text)) return 'quote';
@@ -149,12 +145,14 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     if (kind === 'mathfence') {
       // Consume through the closing `$$` or `\]`; an unclosed block runs to the
       // end of the document, matching the code-fence branch below.
-      const closeMarker = line.text.trim().startsWith('\\[') ? '\\]' : '$$';
+      const isBracket = line.text.trim().startsWith('\\[');
       let j = i + 1;
       while (j < lines.length) {
         const t = lines[j].text.trim();
         j++;
-        if (t.endsWith(closeMarker)) break;
+        if (isBracket ? endsWithUnescapedCloseBracket(t) : endsWithUnescapedDoubleDollars(t)) {
+          break;
+        }
       }
       pushRange(line.start, lines[j - 1]?.end ?? line.end);
       i = j;
