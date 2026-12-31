@@ -79,7 +79,7 @@ const dragTracker = ViewPlugin.fromClass(
         // Native contenteditable table cell editing handles its own click and
         // mouse-drag text selection without freezing/rebuilding CM decorations.
         const target = e.target as Element | null;
-        if (target?.closest?.('.cm-live-block--table, .cm-live-table__cell--editing')) return;
+        if (target?.closest?.('.cm-live-block--table, .cm-live-table__cell--editing, .cm-live-block--mermaid')) return;
         // Pressing inside an existing selection (unmodified primary single press)
         // initiates a native OS text drag, NOT a drag-selection. Never dispatch
         // `dragStartEffect` on pointermove during drag initiation — a mid-gesture

@@ -511,18 +511,103 @@ test('#372: liveBlocksExtension renders MermaidWidget below the fence when curso
   });
   assert.deepEqual(getMermaidRanges(stateKeepSource), [{ from: doc.length, to: doc.length }]);
 
-  // #530: toggling fold collapses lines 2..4 while keeping line 1 (` ```mermaid `) visible
+  // Toggling fold collapses the entire fence block (lines 1..4) so no orphaned
+  // ` ```mermaid ` code-block header bar remains visible above the diagram.
   const collapsedState = stateKeepSource.update({
     effects: toggleMermaidFoldEffect.of({ line: 1, collapsed: true }),
   }).state;
   assert.deepEqual(getMermaidRanges(collapsedState), [
-    { from: collapsedState.doc.line(2).from, to: doc.length },
+    { from: 0, to: doc.length },
   ]);
 
   const expandedState = collapsedState.update({
     effects: toggleMermaidFoldEffect.of({ line: 1, collapsed: false }),
   }).state;
   assert.deepEqual(getMermaidRanges(expandedState), [{ from: doc.length, to: doc.length }]);
+});
+
+test('collapsed Mermaid hides the opening fence header and only mounts MermaidFoldToggleWidget when expanded', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  const doc = ['# Heading', '', '```mermaid', 'flowchart TD', '  A --> B', '```'].join('\n');
+  const collectWidgets = (s: EditorState) => {
+    const out: Array<{ name: string; from: number; to: number }> = [];
+    for (const set of s.facet(EditorView.decorations)) {
+      set.between(0, s.doc.length, (from, to, deco) => {
+        const w = (deco.spec as { widget?: { constructor: { name: string } } }).widget;
+        if (w) out.push({ name: w.constructor.name, from, to });
+      });
+    }
+    return out;
+  };
+
+  // Collapsed by default: replaces lines 3..6 completely (no MermaidFoldToggleWidget header bar).
+  const initial = EditorState.create({
+    doc,
+    extensions: [
+      markdown({ base: markdownLanguage, addKeymap: false }),
+      liveBlocksExtension({ keepSource: () => false }),
+    ],
+    selection: { anchor: 0 },
+  });
+  const initWidgets = collectWidgets(initial);
+  assert.deepEqual(
+    initWidgets.map((w) => w.name),
+    ['MermaidWidget'],
+  );
+  assert.equal(initWidgets[0]!.from, initial.doc.line(3).from);
+  assert.equal(initWidgets[0]!.to, initial.doc.line(6).to);
+
+  // Expanded via hover `</> Source` button: mounts MermaidFoldToggleWidget on line 3 + live preview below.
+  const expanded = initial.update({
+    effects: toggleMermaidFoldEffect.of({ line: 3, collapsed: false }),
+  }).state;
+  assert.deepEqual(
+    collectWidgets(expanded).map((w) => w.name),
+    ['MermaidFoldToggleWidget', 'MermaidWidget'],
+  );
+
+  // Pure WYSIWYG mode also replaces lines 3..6 completely and suppresses the fold/source affordance.
+  const pureState = EditorState.create({
+    doc,
+    extensions: [
+      markdown({ base: markdownLanguage, addKeymap: false }),
+      liveBlocksExtension({ keepSource: () => false, pureWysiwyg: () => true }),
+    ],
+    selection: { anchor: 0 },
+  });
+  const pureWidgets = collectWidgets(pureState);
+  assert.deepEqual(
+    pureWidgets.map((w) => w.name),
+    ['MermaidWidget'],
+  );
+  assert.equal(pureWidgets[0]!.from, pureState.doc.line(3).from);
+  assert.equal(pureWidgets[0]!.to, pureState.doc.line(6).to);
+
+  // Vim single-line hop across a collapsed Mermaid block must NOT retarget onto the hidden fence line.
+  const docWithAfter = `${doc}\nAfter paragraph`;
+  const hopState = EditorState.create({
+    doc: docWithAfter,
+    extensions: [
+      markdown({ base: markdownLanguage, addKeymap: false }),
+      liveBlocksExtension({ keepSource: () => false }),
+    ],
+    selection: { anchor: docWithAfter.indexOf('\n\n```mermaid') + 1 }, // line 2 (directly above line 3)
+  });
+  const afterLineStart = hopState.doc.line(7).from;
+  const hopped = hopState.update({ selection: { anchor: afterLineStart } }).state;
+  assert.equal(hopped.selection.main.head, afterLineStart);
+
+  // SettingsPanel places Mermaid diagram style in its own Appearance section (direct label + select)
+  // so it inherits the standard right-aligned 240px control width matching the Theme selector.
+  const settingsPanel = readFileSync(
+    resolve(import.meta.dirname, '../components/SettingsPanel.vue'),
+    'utf8',
+  );
+  assert.match(
+    settingsPanel,
+    /<section data-cat="basics" data-basics="appearance">\s*<label>\{\{ t\('settings\.mermaidStyle'\) \}\}<\/label>\s*<select/,
+  );
 });
 
 test('Windows 10 CRLF and all 8 table forms render as <table> in Preview, CodeMirror Live Edit, and parseTable', async () => {

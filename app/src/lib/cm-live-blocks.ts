@@ -25,6 +25,7 @@ import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { SearchQuery, getSearchQuery, searchPanelOpen, setSearchQuery } from '@codemirror/search';
 import { syntaxTree } from '@codemirror/language';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
+import { copyPlainText } from './code-copy';
 import { openImageOverlay } from './image-overlay';
 import {
   copyDiagramSvgToClipboard,
@@ -3346,6 +3347,27 @@ export function inlineMathSpans(
 // into a module-level cache; toDOM() pulls the SVG when available, falls
 // back to a "rendering…" placeholder, then dispatches `solomd:cm-relayout`
 // to ask the editor to rebuild decorations once the cache fills.
+/** Resolves the owning CodeMirror EditorView from an optional argument or nested DOM element. */
+function resolveEditorView(view: EditorView | undefined, el: HTMLElement): EditorView | null {
+  if (view) return view;
+  const host = (el.closest?.('.cm-editor') as HTMLElement | null) ?? el;
+  return EditorView.findFromDOM(host);
+}
+
+/** Chains a cleanup callback onto `noteEmbedCleanupFns` so widget `destroy()` clears all timers. */
+function registerWidgetCleanup(dom: HTMLElement, fn: () => void): void {
+  const prev = noteEmbedCleanupFns.get(dom);
+  noteEmbedCleanupFns.set(
+    dom,
+    prev
+      ? () => {
+          prev();
+          fn();
+        }
+      : fn,
+  );
+}
+
 /**
  * #530 — Inline `+` / `−` fold toggle button on the opening ` ```mermaid `
  * fence line so users can expand or collapse the Mermaid source code while
@@ -3371,7 +3393,7 @@ class MermaidFoldToggleWidget extends WidgetType {
     );
   }
 
-  toDOM(): HTMLElement {
+  toDOM(view?: EditorView): HTMLElement {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `cm-mermaid-fold-btn${this.collapsed ? ' is-collapsed' : ' is-expanded'}`;
@@ -3382,30 +3404,31 @@ class MermaidFoldToggleWidget extends WidgetType {
     const handleToggle = (ev: Event) => {
       ev.preventDefault();
       ev.stopPropagation();
-      const view = EditorView.findFromDOM(btn);
-      if (!view) return;
-      const doc = view.state.doc;
+      const v = resolveEditorView(view, btn);
+      if (!v) return;
+      const doc = v.state.doc;
       if (this.startLine < 1 || this.startLine > doc.lines) return;
       const nextCollapsed = !this.collapsed;
       const openLine = doc.line(this.startLine);
       const closeLineNo = Math.min(this.endLine, doc.lines);
-      const bodyStartPos =
-        this.startLine + 1 <= closeLineNo
-          ? doc.line(this.startLine + 1).from
-          : openLine.to;
-      const bodyEndPos = doc.line(closeLineNo).to;
-      const sel = view.state.selection.main;
-      const cursorInBody =
+      const blockFrom = openLine.from;
+      const blockTo = doc.line(closeLineNo).to;
+      const sel = v.state.selection.main;
+      const cursorInside =
         nextCollapsed &&
-        ((sel.from >= bodyStartPos && sel.from <= bodyEndPos) ||
-          (sel.to >= bodyStartPos && sel.to <= bodyEndPos));
-      view.dispatch({
-        ...(cursorInBody ? { selection: { anchor: openLine.from } } : {}),
+        ((sel.from >= blockFrom && sel.from <= blockTo) ||
+          (sel.to >= blockFrom && sel.to <= blockTo));
+      // Move caret outside the collapsed replacement range (matching TableFoldToggleWidget)
+      // so it never gets trapped on a hidden fence line.
+      const safePos = blockFrom > 0 ? blockFrom - 1 : Math.min(doc.length, blockTo + 1);
+      v.dispatch({
+        ...(cursorInside ? { selection: { anchor: safePos } } : {}),
         effects: toggleMermaidFoldEffect.of({
           line: this.startLine,
           collapsed: nextCollapsed,
         }),
       });
+      v.focus();
     };
     btn.addEventListener('mousedown', (ev) => {
       ev.preventDefault();
@@ -3535,14 +3558,31 @@ function openChartSourceEditor(wrap: HTMLElement, source: string, zh: boolean): 
   });
 }
 
+interface ChartWidgetExtraCallbacks {
+  onEditMindmap?: () => void;
+  onExpandSource?: () => void;
+}
+
 function bindChartWidgetInteractions(
   wrap: HTMLElement,
   source: string,
   opts: BlockOptions | undefined,
   zoom: () => void,
   filePath?: string,
-  onEditMindmap?: () => void,
+  extra?: (() => void) | ChartWidgetExtraCallbacks,
 ): void {
+  const callbacks: ChartWidgetExtraCallbacks =
+    typeof extra === 'function' ? { onEditMindmap: extra } : (extra ?? {});
+  const { onEditMindmap, onExpandSource } = callbacks;
+  let zoomTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearZoomTimer = () => {
+    if (zoomTimer) {
+      clearTimeout(zoomTimer);
+      zoomTimer = null;
+    }
+  };
+  registerWidgetCleanup(wrap, clearZoomTimer);
+
   wrap.addEventListener('mousedown', (ev) => {
     if ((ev.target as Element | null)?.closest?.('a, button')) return;
     if (ev.button === 0 || ev.button === 2) {
@@ -3562,10 +3602,34 @@ function bindChartWidgetInteractions(
     if ((ev.target as Element | null)?.closest?.('button')) return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (chartClickToZoomEnabled(opts)) zoom();
+    if (chartClickToZoomEnabled(opts)) {
+      if (onExpandSource) {
+        // Delay single-click zoom slightly so double-click can still expand source
+        // instead of being swallowed by the fullscreen overlay backdrop.
+        clearZoomTimer();
+        zoomTimer = setTimeout(() => {
+          zoomTimer = null;
+          if (wrap.isConnected) zoom();
+        }, 220);
+      } else {
+        zoom();
+      }
+    } else if (onExpandSource) {
+      onExpandSource();
+    }
   });
+  if (onExpandSource) {
+    wrap.addEventListener('dblclick', (ev) => {
+      if ((ev.target as Element | null)?.closest?.('a, button')) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      clearZoomTimer();
+      onExpandSource();
+    });
+  }
   wrap.addEventListener('contextmenu', (ev) => {
     if ((ev.target as Element | null)?.closest?.('a')) return;
+    clearZoomTimer();
     const svg = wrap.querySelector('svg');
     const zh = chartWidgetZh(opts);
     openChartContextMenu(ev, {
@@ -3581,6 +3645,15 @@ function bindChartWidgetInteractions(
   });
 }
 
+interface MermaidWidgetConfig {
+  filePath?: string;
+  chartOpts?: BlockOptions;
+  /** 1-based opening fence line when collapsed (non-Pure-WYSIWYG), used for hover `</> Source` expand button. */
+  foldLine?: number;
+  /** Whether this widget replaces the entire collapsed fence block (enables hover action bar). */
+  isCollapsedBlock?: boolean;
+}
+
 class MermaidWidget extends WidgetType {
   /** Whether the cache held a finished result when this widget was built. */
   private readonly settled: boolean;
@@ -3589,14 +3662,22 @@ class MermaidWidget extends WidgetType {
   private readonly style: MermaidRenderStyle;
   private readonly filePath?: string;
   private readonly chartOpts?: BlockOptions;
+  private readonly foldLine?: number;
+  private readonly isCollapsedBlock: boolean;
 
-  constructor(source: string, theme: MermaidTheme, filePath?: string, chartOpts?: BlockOptions) {
+  constructor(
+    source: string,
+    theme: MermaidTheme,
+    config: MermaidWidgetConfig = {},
+  ) {
     super();
     this.source = source;
     this.theme = theme;
     this.style = getMermaidRenderStyle();
-    this.filePath = filePath;
-    this.chartOpts = chartOpts;
+    this.filePath = config.filePath;
+    this.chartOpts = config.chartOpts;
+    this.foldLine = config.foldLine;
+    this.isCollapsedBlock = config.isCollapsedBlock === true;
     const cached = peekMermaidSvg(theme, source, this.style);
     this.settled = !!(cached && (cached.svg || cached.error));
   }
@@ -3611,21 +3692,112 @@ class MermaidWidget extends WidgetType {
   }
 
   eq(other: MermaidWidget): boolean {
-    // 主题或 Mermaid 风格切换时必须重建 widget，防止 CodeMirror 误复用旧风格 DOM
+    // Rebuild widget when theme, style, or collapsed toolbar state changes.
     return (
       other.source === this.source &&
       other.theme === this.theme &&
       other.style === this.style &&
       other.filePath === this.filePath &&
-      other.settled === this.settled
+      other.settled === this.settled &&
+      other.foldLine === this.foldLine &&
+      other.isCollapsedBlock === this.isCollapsedBlock
     );
   }
 
-  toDOM(): HTMLElement {
+  /** Expands the collapsed Mermaid fence in place and places the caret on the first body line. */
+  private expandSource(view: EditorView | undefined, wrap: HTMLElement): void {
+    const v = resolveEditorView(view, wrap);
+    if (!v || !this.foldLine || this.foldLine < 1 || this.foldLine > v.state.doc.lines) {
+      return;
+    }
+    const openLine = v.state.doc.line(this.foldLine);
+    const bodyLine =
+      this.foldLine + 1 <= v.state.doc.lines
+        ? v.state.doc.line(this.foldLine + 1)
+        : openLine;
+    v.dispatch({
+      selection: { anchor: bodyLine.from },
+      effects: toggleMermaidFoldEffect.of({
+        line: this.foldLine,
+        collapsed: false,
+      }),
+    });
+    v.focus();
+  }
+
+  /** Attaches the subtle top-right hover action bar (Source / Copy) on collapsed Mermaid diagrams. */
+  private attachHoverActions(wrap: HTMLElement, view?: EditorView): void {
+    if (!this.isCollapsedBlock) return;
+    const zh = chartWidgetZh(this.chartOpts);
+    const bar = document.createElement('div');
+    bar.className = 'cm-mermaid-actions';
+
+    if (this.foldLine && this.foldLine > 0) {
+      const srcBtn = document.createElement('button');
+      srcBtn.type = 'button';
+      srcBtn.className = 'cm-mermaid-action-btn cm-mermaid-source-btn';
+      srcBtn.textContent = zh ? '</> 源码' : '</> Source';
+      srcBtn.title = zh ? '展开 Mermaid 源码' : 'Expand Mermaid source';
+      srcBtn.setAttribute('aria-label', srcBtn.title);
+      srcBtn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      srcBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        this.expandSource(view, wrap);
+      });
+      bar.appendChild(srcBtn);
+    }
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cm-mermaid-action-btn cm-mermaid-copy-btn';
+    const copyLabel = zh ? '复制' : 'Copy';
+    const copiedLabel = zh ? '已复制 ✓' : 'Copied ✓';
+    copyBtn.textContent = copyLabel;
+    copyBtn.title = zh ? '复制 Mermaid 源码' : 'Copy Mermaid source';
+    copyBtn.setAttribute('aria-label', copyBtn.title);
+    let resetTimer: ReturnType<typeof setTimeout> | null = null;
+    registerWidgetCleanup(wrap, () => {
+      if (resetTimer) {
+        clearTimeout(resetTimer);
+        resetTimer = null;
+      }
+    });
+    copyBtn.addEventListener('mousedown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    copyBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      void copyPlainText(this.source)
+        .then(() => {
+          if (!copyBtn.isConnected) return;
+          copyBtn.textContent = copiedLabel;
+          if (resetTimer) clearTimeout(resetTimer);
+          resetTimer = setTimeout(() => {
+            resetTimer = null;
+            if (copyBtn.isConnected) copyBtn.textContent = copyLabel;
+          }, 1500);
+        })
+        .catch(() => {});
+    });
+    bar.appendChild(copyBtn);
+
+    wrap.appendChild(bar);
+  }
+
+  toDOM(view?: EditorView): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'cm-live-block cm-live-block--mermaid';
+    wrap.contentEditable = 'false';
     const clickZoom = chartClickToZoomEnabled(this.chartOpts);
     if (clickZoom) wrap.classList.add('cm-live-block--chart-zoomable');
+    const canExpand = this.isCollapsedBlock && Boolean(this.foldLine && this.foldLine > 0);
+    const onExpand = canExpand ? () => this.expandSource(view, wrap) : undefined;
     const cached = peekMermaidSvg(this.theme, this.source, this.style);
     if (cached?.svg) {
       wrap.innerHTML = cached.svg;
@@ -3648,18 +3820,44 @@ class MermaidWidget extends WidgetType {
         });
         wrap.appendChild(zoomBtn);
       }
+      this.attachHoverActions(wrap, view);
       bindChartWidgetInteractions(
         wrap,
         this.source,
         this.chartOpts,
         () => openMermaidZoomOverlay(wrap, chartWidgetZh(this.chartOpts)),
         this.filePath,
+        { onExpandSource: onExpand },
       );
     } else if (cached?.error) {
       wrap.classList.add('cm-live-block--broken');
       wrap.textContent = `Mermaid: ${cached.error}`;
+      this.attachHoverActions(wrap, view);
+      wrap.addEventListener('mousedown', (ev) => {
+        if ((ev.target as Element | null)?.closest?.('button')) return;
+        if (ev.button === 0 || ev.button === 2) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      });
+      if (onExpand) {
+        wrap.addEventListener('click', (ev) => {
+          if ((ev.target as Element | null)?.closest?.('button')) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          onExpand();
+        });
+      }
     } else {
       wrap.textContent = '⌛ Rendering Mermaid…';
+      this.attachHoverActions(wrap, view);
+      wrap.addEventListener('mousedown', (ev) => {
+        if ((ev.target as Element | null)?.closest?.('button')) return;
+        if (ev.button === 0 || ev.button === 2) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      });
       // Only widgets CodeMirror actually mounted reach toDOM(), so this is
       // the viewport gate: off-screen diagrams are never queued. `front`
       // keeps a freshly scrolled-into-view diagram ahead of any background
@@ -3689,10 +3887,12 @@ class MermaidWidget extends WidgetType {
 
   ignoreEvent(ev: Event): boolean {
     const target = ev.target as Element | null;
-    if (target?.closest?.('.cm-mermaid-zoom-btn')) return true;
+    if (target?.closest?.('.cm-mermaid-zoom-btn, .cm-mermaid-actions')) return true;
     if (
-      this.settled &&
-      (ev.type === 'mousedown' || ev.type === 'click' || ev.type === 'dblclick' || ev.type === 'contextmenu')
+      ev.type === 'mousedown' ||
+      ev.type === 'click' ||
+      ev.type === 'dblclick' ||
+      ev.type === 'contextmenu'
     ) {
       return !target?.closest?.('a');
     }
@@ -4795,36 +4995,46 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   : foldOverride !== undefined
                     ? foldOverride
                     : defaultCollapsed;
-              if (!pureWysiwyg) {
-                builder.add(
-                  blockFrom,
-                  blockFrom,
-                  Decoration.widget({
-                    widget: new MermaidFoldToggleWidget(i, endI, collapsed),
-                    side: -1,
-                  }),
-                );
-              }
               if (collapsed) {
-                const bodyFrom =
-                  pureWysiwyg || i + 1 > endI ? blockFrom : doc.line(i + 1).from;
+                // Replace the entire fence block (including the opening ` ```mermaid `
+                // header line) so collapsed diagrams render cleanly without an
+                // orphaned code-block header bar; hover reveals lightweight
+                // `</> Source` and `Copy` controls matching the live table UX.
                 builder.add(
-                  bodyFrom,
+                  blockFrom,
                   blockTo,
                   Decoration.replace({
-                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.(), opts),
+                    widget: new MermaidWidget(body, mermaidTheme, {
+                      filePath: opts.getFilePath?.(),
+                      chartOpts: opts,
+                      foldLine: pureWysiwyg ? undefined : i,
+                      isCollapsedBlock: true,
+                    }),
                     block: true,
                   }),
                 );
               } else {
-                // #372 / #530 — When expanded, keep the Mermaid code block
-                // editable and render the live Mermaid diagram directly below
-                // the closing fence.
+                // #372 / #530 — When expanded, show the inline `−` collapse toggle
+                // on the opening fence, keep the Mermaid code block editable, and
+                // render the live Mermaid diagram directly below the closing fence.
+                if (!pureWysiwyg) {
+                  builder.add(
+                    blockFrom,
+                    blockFrom,
+                    Decoration.widget({
+                      widget: new MermaidFoldToggleWidget(i, endI, false),
+                      side: -1,
+                    }),
+                  );
+                }
                 builder.add(
                   blockTo,
                   blockTo,
                   Decoration.widget({
-                    widget: new MermaidWidget(body, mermaidTheme, opts.getFilePath?.(), opts),
+                    widget: new MermaidWidget(body, mermaidTheme, {
+                      filePath: opts.getFilePath?.(),
+                      chartOpts: opts,
+                    }),
                     block: true,
                     side: 1,
                   }),
@@ -5400,11 +5610,11 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
     let handled = false;
     deco.between(0, doc.length, (from, to, d) => {
       if (!(d.spec as { block?: boolean }).block) return;
-      // tldraw boards never reveal their source (no cursor-inside gating in
-      // buildBlockDecorations), so parking the caret inside one just hides
-      // it — let the default motion hop over the fence instead.
+      // tldraw boards and collapsed Mermaid diagrams (#536) never auto-expand
+      // on arrow-key boundary touch, so parking the caret on a replaced edge
+      // line traps vertical motion — let default motion hop cleanly over them.
       const widget = (d.spec as { widget?: unknown }).widget;
-      if (widget instanceof TldrawWidget) return;
+      if (widget instanceof TldrawWidget || widget instanceof MermaidWidget) return;
       const a = doc.lineAt(from).number;
       const b = doc.lineAt(to).number;
       const jumpedOver = forward
@@ -5482,7 +5692,13 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
     deco.between(0, doc.length, (from, to, d) => {
       if (!(d.spec as { block?: boolean }).block) return;
       const widget = (d.spec as { widget?: unknown }).widget;
-      if (widget instanceof TldrawWidget || widget instanceof TableWidget) return;
+      if (
+        widget instanceof TldrawWidget ||
+        widget instanceof TableWidget ||
+        widget instanceof MermaidWidget
+      ) {
+        return;
+      }
       const a = doc.lineAt(from).number;
       const b = doc.lineAt(to).number;
       const forwardHop = fromNo === a - 1 && toNo === b + 1;
@@ -5754,6 +5970,20 @@ export const liveBlocksTheme = EditorView.theme({
     color: 'var(--accent)',
     borderColor: 'var(--accent)',
   },
+  '.cm-mermaid-actions': {
+    position: 'absolute',
+    top: '6px',
+    right: '6px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
+    opacity: '0',
+    transition: 'opacity 0.15s',
+    zIndex: '2',
+  },
+  '.cm-live-block--mermaid:hover .cm-mermaid-actions, .cm-mermaid-actions:focus-within': {
+    opacity: '1',
+  },
   '.cm-live-block--table .cm-live-table__cell--selected': {
     background: 'color-mix(in srgb, var(--accent) 18%, transparent)',
     boxShadow: 'inset 0 0 0 1px var(--accent)',
@@ -5764,6 +5994,11 @@ export const liveBlocksTheme = EditorView.theme({
     position: 'absolute',
     top: '4px',
     right: '4px',
+    zIndex: '2',
+    opacity: '0',
+    transition: 'opacity 0.15s, color 0.15s, border-color 0.15s',
+  },
+  '.cm-table-source-btn, .cm-mermaid-action-btn': {
     display: 'inline-flex',
     alignItems: 'center',
     minHeight: '24px',
@@ -5776,14 +6011,12 @@ export const liveBlocksTheme = EditorView.theme({
     fontSize: '11px',
     lineHeight: '1.3',
     cursor: 'pointer',
-    opacity: '0',
-    transition: 'opacity 0.15s, color 0.15s, border-color 0.15s',
-    zIndex: '2',
+    transition: 'color 0.15s, border-color 0.15s',
   },
   '.cm-live-block--table:hover .cm-table-source-btn, .cm-table-source-btn:focus-visible': {
     opacity: '1',
   },
-  '.cm-table-source-btn:hover': {
+  '.cm-table-source-btn:hover, .cm-mermaid-action-btn:hover': {
     color: 'var(--accent)',
     borderColor: 'var(--accent)',
   },
