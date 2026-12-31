@@ -12,6 +12,7 @@ import { StateField, RangeSetBuilder, type Extension, type EditorState } from '@
 import { defaultPdfDefaults, type PdfDefaults } from '../stores/settings';
 import { resolvePdfOptions } from './pdf-options';
 import { printableBox } from './print-pages';
+import { classifyDisplayMathLine, endsWithUnescapedDoubleDollars } from './math-delimiters';
 
 export interface PdfPageBreak {
   /** 1-based editor line number where `page` begins (for `page >= 2`). */
@@ -275,12 +276,13 @@ function computePdfPageBreaksUncached(
     }
 
     // Display math block ($$ ... $$)
-    if (trimmed.startsWith('$$')) {
+    const mathKind = classifyDisplayMathLine(trimmed, false);
+    if (mathKind) {
       const mathStartLine = lineNum;
       let end = i;
-      if (!(trimmed.length > 2 && trimmed.endsWith('$$'))) {
+      if (mathKind === 'open') {
         end = i + 1;
-        while (end < rawLines.length && !rawLines[end].trim().endsWith('$$')) {
+        while (end < rawLines.length && !endsWithUnescapedDoubleDollars(rawLines[end].trim())) {
           end++;
         }
       }

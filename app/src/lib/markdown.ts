@@ -11,6 +11,12 @@ import mark from 'markdown-it-mark';
 import cjkFriendly from 'markdown-it-cjk-friendly';
 import yaml from 'js-yaml';
 import { numberEquations } from './equations';
+import {
+  classifyDisplayMathLine,
+  endsWithUnescapedCloseBracket,
+  findUnescapedDoubleDollars,
+  isEscapedLinkContinuation,
+} from './math-delimiters';
 import { findMarkdownImagesInLine, parseImageAltSize } from './md-image-url';
 import { sanitizeRenderedHtml } from './sanitize-html';
 import { renderMarkmapSvg } from './markmap-render';
@@ -265,7 +271,160 @@ if (origParagraphRule) {
     return ok;
   });
 }
+// #1025 — Guard `@vscode/markdown-it-katex`'s `blockMath` rule when a line
+// starts with `$$` and closes on the same line with trailing non-whitespace
+// text (e.g. `$$math$$ extra`), multiple `$$` pairs, empty `$$$$`, or `$$$`.
+// Stock `blockMath` only recognizes a same-line closing `$$` when it sits at
+// the exact end of the raw line (`index === firstLine.length - 2`), so
+// `$$math$$ extra` (and even `$$math$$   ` with trailing spaces) left
+// `found = false` and swallowed the entire rest of the document into one
+// broken `math_block` until the next `$$` or EOF.
+const mathBlockRule = (md.block.ruler as any).__rules__?.find((r: any) => r.name === 'math_block');
+if (mathBlockRule) {
+  const origMathBlockRule = mathBlockRule.fn;
+  md.block.ruler.at(
+    'math_block',
+    (state, startLine, endLine, silent) => {
+      const pos = state.bMarks[startLine] + state.tShift[startLine];
+      const max = state.eMarks[startLine];
+      if (pos + 2 <= max && state.src.slice(pos, pos + 2) === '$$') {
+        const trimmed = state.src.slice(pos, max).trim();
+        const kind = classifyDisplayMathLine(trimmed, false);
+        if (kind === null) {
+          // Not a standalone single-line block or multi-line opener; fall back
+          // to paragraph + inline math (`inlineMathBlock`) or literal text.
+          return false;
+        }
+        if (kind === 'single') {
+          if (silent) return true;
+          state.line = startLine + 1;
+          const token = state.push('math_block', 'math', 0);
+          token.block = true;
+          token.content = trimmed.slice(2, -2).trim();
+          token.map = [startLine, state.line];
+          token.markup = '$$';
+          return true;
+        }
+        // Multi-line opener (`kind === 'open'`): handle the scan directly using
+        // backslash-aware `findUnescapedDoubleDollars` instead of delegating to
+        // stock `blockMath` (whose raw `matchAll(/\$\$/g)` ignores `\$` escapes
+        // on line 1 and breaks on lines like `$$a + \$$`).
+        if (silent) return true;
+        const firstLine = state.src.slice(pos + 2, max);
+        let lastLine = '';
+        let next = startLine;
+        let found = false;
+        while (!found) {
+          next++;
+          if (next >= endLine) break;
+          const linePos = state.bMarks[next] + state.tShift[next];
+          const lineMax = state.eMarks[next];
+          if (linePos < lineMax && state.tShift[next] < state.blkIndent) {
+            break;
+          }
+          const lineText = state.src.slice(linePos, lineMax);
+          const lineCloses = findUnescapedDoubleDollars(lineText);
+          if (lineCloses.length > 0) {
+            const lineTrimmedEnd = lineText.trimEnd();
+            const lastClose = lineCloses[lineCloses.length - 1];
+            const closeIdx =
+              lastClose === lineTrimmedEnd.length - 2 ? lastClose : lineCloses[0];
+            lastLine = lineText.slice(0, closeIdx);
+            found = true;
+          }
+        }
+        state.line = found ? next + 1 : next;
+        const token = state.push('math_block', 'math', 0);
+        token.block = true;
+        token.content =
+          (firstLine && firstLine.trim() ? `${firstLine}\n` : '') +
+          state.getLines(startLine + 1, next, state.tShift[startLine], true) +
+          (lastLine && lastLine.trim() ? lastLine : '');
+        token.map = [startLine, state.line];
+        token.markup = '$$';
+        return true;
+      }
+      return origMathBlockRule(state, startLine, endLine, silent);
+    },
+    { alt: ['paragraph', 'reference', 'blockquote', 'list'] },
+  );
+}
 (md.block.ruler as any).__cache__ = null;
+
+// #1025 — Guard `@vscode/markdown-it-katex`'s `inlineMathBlock` rule so
+// backslash escapes before a closing `$$` (`$$a + \$$$ extra`, `$$a + \\$$ extra`)
+// close accurately instead of skipping over the real `$$` (`match += 2`) or
+// rejecting even backslash counts, and so 3+ `$` runs (`$$a$$$`, `$$$$`) and
+// empty `$$   $$` consume cleanly without breaking following `$$...$$` spans.
+const mathInlineBlockRule = (md.inline.ruler as any).__rules__?.find(
+  (r: any) => r.name === 'math_inline_block',
+);
+if (mathInlineBlockRule) {
+  md.inline.ruler.at('math_inline_block', (state, silent) => {
+    const src = state.src;
+    const pos = state.pos;
+    const max = state.posMax;
+    if (pos + 2 > max || src.charCodeAt(pos) !== 0x24 || src.charCodeAt(pos + 1) !== 0x24) {
+      return false;
+    }
+    if (pos > 0 && src.charCodeAt(pos - 1) === 0x24) {
+      if (!silent) state.pending += '$$';
+      state.pos += 2;
+      return true;
+    }
+    let leadBs = 0;
+    for (let k = pos - 1; k >= 0 && src.charCodeAt(k) === 0x5c; k--) leadBs++;
+    if (leadBs % 2 === 1) {
+      if (!silent) state.pending += '$$';
+      state.pos += 2;
+      return true;
+    }
+    if (pos + 2 < max && src.charCodeAt(pos + 2) === 0x24) {
+      let runEnd = pos + 2;
+      while (runEnd < max && src.charCodeAt(runEnd) === 0x24) runEnd++;
+      if (!silent) state.pending += src.slice(pos, runEnd);
+      state.pos = runEnd;
+      return true;
+    }
+    const start = pos + 2;
+    let j = start;
+    let close = -1;
+    while (j < max - 1) {
+      if (src.charCodeAt(j) === 0x5c) {
+        j += 2;
+        continue;
+      }
+      if (src.charCodeAt(j) === 0x24 && src.charCodeAt(j + 1) === 0x24) {
+        if (j + 2 < max && src.charCodeAt(j + 2) === 0x24) {
+          break;
+        }
+        close = j;
+        break;
+      }
+      j++;
+    }
+    if (close < 0) {
+      if (!silent) state.pending += '$$';
+      state.pos = start;
+      return true;
+    }
+    const inner = src.slice(start, close);
+    if (!inner.trim()) {
+      if (!silent) state.pending += src.slice(pos, close + 2);
+      state.pos = close + 2;
+      return true;
+    }
+    if (!silent) {
+      const token = state.push('math_block', 'math', 0);
+      token.block = true;
+      token.markup = '$$';
+      token.content = inner;
+    }
+    state.pos = close + 2;
+    return true;
+  });
+  (md.inline.ruler as any).__cache__ = null;
+}
 
 // ---- Definition List (`Term\n: Definition`, #285) ---------------------------
 // Supports Pandoc / PHP Markdown Extra definition lists (`<dl><dt><dd>`).
@@ -884,6 +1043,13 @@ md.renderer.rules.math_block = function (tokens, idx, options, env, self) {
     ? defaultMathBlock(tokens, idx, options, env, self)
     : self.renderToken(tokens, idx, options);
   const tok = tokens[idx];
+  if (!tok.map) {
+    // Inline `$$...$$` (`inlineMathBlock`) produces a `math_block` token inside
+    // an inline token (with `tok.map == null`). Replace the plugin's outer `<p>`
+    // with `<span>` so it never prematurely closes an enclosing `<p>`, `<li>`,
+    // `<td>`, or heading in HTML5 parsers.
+    return html.replace(/^<p(\b[^>]*)>([\s\S]*)<\/p>\s*$/, '<span$1>$2</span>');
+  }
   const line = resolveTokenSourceLine(tok.map, env);
   if (!line) return html;
   return `<div class="md-math-block" data-source-line="${line}">${html}</div>`;
@@ -924,6 +1090,7 @@ function tocHeadingText(inline: any): string {
       child.type === 'text' ||
       child.type === 'code_inline' ||
       child.type === 'math_inline' ||
+      child.type === 'math_block' ||
       child.type === 'image' ||
       child.type === 'footnote_ref'
     ) {
@@ -2212,10 +2379,16 @@ function replaceInlineLatexOnLine(line: string): string {
   let out = '';
   let i = 0;
   while (i < n) {
+    // Consume non-math backslash escape pairs (`\\`, `\$`, etc.) so `\\$x$` and
+    // `\\\[x\]` are recognized as unescaped openers while `\$` stays escaped.
+    if (!code[i] && line[i] === '\\' && line[i + 1] !== '(' && line[i + 1] !== '[') {
+      out += line.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
     if (
       !code[i] &&
       line[i] === '\\' &&
-      (i === 0 || line[i - 1] !== '\\') &&
       (line[i + 1] === '(' || line[i + 1] === '[')
     ) {
       const isDisplay = line[i + 1] === '[';
@@ -2239,6 +2412,15 @@ function replaceInlineLatexOnLine(line: string): string {
         j++;
       }
       if (close >= 0) {
+        // #1025 — Escaped Markdown link syntax `\[label\](url)` is non-math
+        // escaped text, not LaTeX display math `\[...\]`. Leave it verbatim so
+        // markdown-it unescapes it as `[label](url)` instead of converting to
+        // `$$label$$(url)`.
+        if (isDisplay && isEscapedLinkContinuation(line, close + 2)) {
+          out += line.slice(i, close + 2);
+          i = close + 2;
+          continue;
+        }
         const inner = line.slice(i + 2, close).trim();
         if (inner) {
           const delim = isDisplay ? '$$' : '$';
@@ -2252,16 +2434,13 @@ function replaceInlineLatexOnLine(line: string): string {
         }
       }
     }
-    // Skip `$$` display-math delimiters as a pair so the second `$` is never
+    // Skip `$$` (and 3+ `$`) runs completely so neither the 2nd nor 3rd `$` is
     // mis-paired with the opening `$` of a subsequent inline formula.
-    if (
-      !code[i] &&
-      line[i] === '$' &&
-      (i === 0 || line[i - 1] !== '\\') &&
-      line[i + 1] === '$'
-    ) {
-      out += '$$';
-      i += 2;
+    if (!code[i] && line[i] === '$' && line[i + 1] === '$') {
+      while (i < n && !code[i] && line[i] === '$') {
+        out += '$';
+        i++;
+      }
       continue;
     }
     // Native inline `$...$` immediately adjacent to an ASCII word/digit char
@@ -2270,12 +2449,7 @@ function replaceInlineLatexOnLine(line: string): string {
     // space boundary (`\u200B`) only around genuine non-space-padded math spans,
     // and always consume the full `$...$` span so its closing `$` never pairs
     // with the next formula's opening `$`.
-    if (
-      !code[i] &&
-      line[i] === '$' &&
-      (i === 0 || line[i - 1] !== '\\') &&
-      line[i + 1] !== '$'
-    ) {
+    if (!code[i] && line[i] === '$' && line[i + 1] !== '$') {
       let j = i + 1;
       let close = -1;
       while (j < n) {
@@ -2359,26 +2533,28 @@ function normalizeLatexDelimitersWithMap(
       continue;
     }
 
-    const singleBlock = /^(\s*)\\\[(.+?)\\\]\s*$/.exec(line);
-    if (singleBlock && !line.includes('`')) {
-      const indent = singleBlock[1];
-      const inner = singleBlock[2].trim();
-      if (inner && !inner.includes('\\]')) {
-        out.push(`${indent}$$${inner}$$`);
-        outMap.push(mapAt(i));
-        i++;
-        continue;
+    if (!line.includes('`') && classifyDisplayMathLine(line.trim(), true) === 'single') {
+      const singleBlock = /^(\s*)\\\[([\s\S]+)\\\]\s*$/.exec(line);
+      if (singleBlock) {
+        const indent = singleBlock[1];
+        const inner = singleBlock[2].trim();
+        if (inner) {
+          out.push(`${indent}$$${inner}$$`);
+          outMap.push(mapAt(i));
+          i++;
+          continue;
+        }
       }
     }
 
     const openBlock = /^(\s*)\\\[\s*(.*)$/.exec(line);
-    if (openBlock && !line.includes('`')) {
+    if (openBlock && !line.includes('`') && classifyDisplayMathLine(line.trim(), true) === 'open') {
       const indent = openBlock[1];
       const firstRest = openBlock[2];
       let closeIdx = -1;
       for (let j = i + 1; j < lines.length; j++) {
         if (fenceRe.test(lines[j])) break;
-        if (/\\\]\s*$/.test(lines[j])) {
+        if (endsWithUnescapedCloseBracket(lines[j].trim())) {
           closeIdx = j;
           break;
         }
@@ -2395,7 +2571,7 @@ function normalizeLatexDelimitersWithMap(
           outMap.push(mapAt(k));
         }
         const closeLine = lines[closeIdx];
-        const closeMatch = /^(\s*)(.*?)\\\]\s*$/.exec(closeLine);
+        const closeMatch = /^(\s*)([\s\S]*)\\\]\s*$/.exec(closeLine);
         if (closeMatch) {
           if (closeMatch[2].trim()) {
             out.push(`${closeMatch[1]}${closeMatch[2]}`);
