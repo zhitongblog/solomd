@@ -1,0 +1,5 @@
+SoloMD 5.8.4 mejora la precisión de renderizado y la confiabilidad de la sincronización:
+
+• Fórmulas y bloques de código con sangría: se corrigió el análisis en Vista previa cuando $$...$$ va seguido de texto en la misma línea y se conservan los delimitadores LaTeX en código con sangría.
+• Renderizado SVG en modo en vivo: visualización segura de SVG en línea y en bloque con edición al tocar.
+• Sincronización entre dispositivos: sincronización confiable de archivos adjuntos y recuperación automática tras despertar del reposo.

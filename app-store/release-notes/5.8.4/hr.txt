@@ -1,0 +1,5 @@
+SoloMD 5.8.4 donosi precizniji prikaz i pouzdaniju sinkronizaciju:
+
+• Formule i uvučeni blokovi koda: ispravljeno pogrešno parsiranje u Pregledu kada tekst slijedi $$...$$ u istom retku te očuvani LaTeX graničnici u uvučenim blokovima koda.
+• SVG prikaz u uređivanju uživo: siguran prikaz inline i blok SVG elemenata uz uređivanje klikom.
+• Sinkronizacija između uređaja: pouzdana sinkronizacija privitaka i automatski oporavak nakon buđenja uređaja.

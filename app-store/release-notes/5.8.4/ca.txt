@@ -1,0 +1,5 @@
+SoloMD 5.8.4 millora la precisió de renderització i la fiabilitat de la sincronització:
+
+• Fórmules i blocs de codi sagnats: corregida l'anàlisi a la Previsualització quan $$...$$ va seguit de text a la mateixa línia i preservats els delimitadors LaTeX en codi sagnat.
+• Renderització SVG en edició en viu: visualització segura d'SVG en línia i en bloc amb edició en clicar.
+• Sincronització entre dispositius: sincronització fiable dels fitxers adjunts i recuperació automàtica després del repòs.

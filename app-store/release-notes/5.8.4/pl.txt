@@ -1,0 +1,5 @@
+SoloMD 5.8.4 poprawia dokładność renderowania i niezawodność synchronizacji:
+
+• Wzory i wcięte bloki kodu: naprawiono błędne parsowanie w Podglądzie, gdy po $$...$$ w tej samej linii znajduje się tekst, oraz zachowano znaczniki LaTeX we wciętych blokach kodu.
+• Renderowanie SVG w trybie na żywo: bezpieczne wyświetlanie osadzonych i blokowych elementów SVG z edycją po kliknięciu.
+• Synchronizacja między urządzeniami: niezawodna synchronizacja załączników oraz automatyczne ponawianie po wybudzeniu.

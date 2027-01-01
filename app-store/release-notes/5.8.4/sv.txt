@@ -1,0 +1,5 @@
+SoloMD 5.8.4 ger bättre återgivningsprecision och synkroniseringsstabilitet:
+
+• Matematik och indragna kodblock: åtgärdade feltolkning i förhandsvisning när text följer efter $$...$$ på samma rad, och bevarar LaTeX-avgränsare i indragna kodblock.
+• SVG-visning i live-läge: säker återgivning av inline- och block-SVG med klick-för-att-redigera.
+• Synkronisering mellan enheter: tillförlitlig synkronisering av bilagor och automatisk återhämtning efter viloläge.

@@ -1,0 +1,5 @@
+SoloMD 5.8.4 membawa penambahbaikan ketepatan paparan dan kebolehpercayaan penyegerakan:
+
+• Matematik & blok kod berinden: membetulkan ralat penghuraian dalam mod Pratonton apabila $$...$$ diikuti teks pada baris yang sama serta mengekalkan pemisah LaTeX dalam blok kod berinden.
+• Paparan SVG dalam Suntingan Langsung: menambah paparan selamat untuk elemen SVG sebaris dan blok dengan sokongan klik untuk menyunting.
+• Penyegerakan merentas peranti: menyegerakkan lampiran nota dengan lancar merentas peranti serta pemulihan cuba semula automatik selepas bangun daripada mod tidur.

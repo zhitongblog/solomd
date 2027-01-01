@@ -1,0 +1,5 @@
+SoloMD 5.8.4 brings rendering accuracy and sync reliability improvements:
+
+• Math & Code-Block Fidelity: Fixed Preview mode misparsing same-line $$...$$ followed by text or escaped links, and preserved LaTeX delimiters inside indented code blocks.
+• Live Edit SVG Rendering: Added safe, sanitized rendering for inline and block SVG elements in Live Edit with click-to-edit support.
+• Cross-Device Sync Reliability: Synced note attachments seamlessly across devices and added automatic retry recovery after sleep/wake network transitions.

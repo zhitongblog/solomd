@@ -1,0 +1,5 @@
+SoloMD 5.8.4 verbessert Darstellungsgenauigkeit und Synchronisierungsstabilität:
+
+• Mathematik & eingerückte Codeblöcke: Fehlerhafte Auswertung von $$...$$ mit folgendem Text in der Vorschau behoben; LaTeX-Trennzeichen in eingerückten Codeblöcken bleiben unverändert erhalten.
+• SVG-Darstellung im Live-Modus: Sichere Darstellung von Inline- und Block-SVG-Elementen mit Klick-zum-Bearbeiten.
+• Zuverlässigere Synchronisierung: Notizanhänge werden sauber zwischen Geräten synchronisiert, mit automatischer Wiederherstellung nach dem Aufwachen.

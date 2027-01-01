@@ -1,0 +1,5 @@
+SoloMD 5.8.4, oluşturma doğruluğu ve eşitleme kararlılığı iyileştirmeleri sunar:
+
+• Matematik ve girintili kod blokları: Önizleme modunda aynı satırda $$...$$ sonrasında metin geldiğinde oluşan ayrıştırma hatası giderildi ve girintili kod bloklarındaki LaTeX ayırıcıları korundu.
+• Canlı Düzenleme SVG desteği: Satır içi ve blok SVG öğeleri için güvenli oluşturma ve tıklayarak düzenleme eklendi.
+• Cihazlar arası eşitleme: Not eklerinin cihazlar arasında sorunsuz eşitlenmesi ve uyku sonrası otomatik yeniden deneme iyileştirildi.

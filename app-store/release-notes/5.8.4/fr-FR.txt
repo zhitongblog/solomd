@@ -1,0 +1,5 @@
+SoloMD 5.8.4 améliore la fidélité du rendu et la fiabilité de la synchronisation :
+
+• Formules et blocs de code indentés : correction de l'analyse en mode Aperçu lorsque $$...$$ est suivi de texte sur la même ligne, et préservation des délimiteurs LaTeX dans le code indenté.
+• Rendu SVG en édition directe : affichage sécurisé des SVG en ligne et en bloc avec édition au clic.
+• Synchronisation multi-appareils : synchronisation fiable des pièces jointes et reprise automatique après la sortie de veille.

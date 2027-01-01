@@ -1,14 +1,14 @@
 ---
 /**
  * Compact OS-aware direct download CTA for /compare/* and /docs/* pages.
- * Points straight at the live v5.8.3 release asset (and triggers Layout.astro's
+ * Points straight at the live v5.8.4 release asset (and triggers Layout.astro's
  * enriched web_download telemetry with channel, platform, target, and path).
  */
 interface Props {
   lang?: string;
 }
 const { lang = 'en' } = Astro.props;
-const VERSION = '5.8.3';
+const VERSION = '5.8.4';
 const BASE = `https://github.com/zhitongblog/solomd/releases/download/v${VERSION}`;
 const isZh = lang === 'zh' || lang === 'zh-tw';
 const allHref = lang === 'zh' ? '/zh/#download' : '/#download';
@@ -61,7 +61,7 @@ const copy = isZh
       var btn = el.querySelector('[data-direct-dl-btn]');
       if (!btn) continue;
       var base = el.getAttribute('data-base') || '';
-      var ver = el.getAttribute('data-ver') || '5.8.3';
+      var ver = el.getAttribute('data-ver') || '5.8.4';
       if (/iphone|ipad|ipod/.test(ua)) {
         btn.href = 'https://apps.apple.com/app/id6762498874';
         btn.textContent = el.getAttribute('data-ios') || btn.textContent;

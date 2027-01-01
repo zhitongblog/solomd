@@ -1,0 +1,5 @@
+SoloMD 5.8.4 verbetert de weergavenauwkeurigheid en synchronisatiebetrouwbaarheid:
+
+• Formules en ingesprongen codeblokken: foutieve verwerking in Voorvertoning bij tekst na $$...$$ op dezelfde regel opgelost; LaTeX-scheidingstekens in ingesprongen code blijven behouden.
+• SVG-weergave in Live Edit: veilige weergave van inline- en blok-SVG met klik-om-te-bewerken.
+• Synchronisatie tussen apparaten: betrouwbare synchronisatie van bijlagen en automatisch herstel na slaapstand.

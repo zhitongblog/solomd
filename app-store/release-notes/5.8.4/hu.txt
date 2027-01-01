@@ -1,0 +1,5 @@
+A SoloMD 5.8.4 pontosabb megjelenítést és megbízhatóbb szinkronizálást hoz:
+
+• Képletek és behúzott kódblokkok: javítva az előnézet hibás feldolgozása, ha azonos sorban szöveg követi a $$...$$ képletet, és érintetlenül maradnak a LaTeX-határolók a behúzott kódblokkokban.
+• SVG megjelenítés élő szerkesztésben: biztonságos soron belüli és blokk SVG renderelés kattintásra szerkeszthetően.
+• Eszközök közötti szinkronizálás: megbízható melléklet-szinkronizálás és automatikus újrapróbálkozás alvó mód után.

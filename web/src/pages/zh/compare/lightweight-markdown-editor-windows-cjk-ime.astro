@@ -44,7 +44,7 @@ const FAQ = [
       <h1>告别百兆 Electron 内存怪兽：仅 18 MB 的 Windows / Linux 原生极速 Markdown 编辑器对比</h1>
       <p class="lead">
         如果你只想点开一篇 <code>.md</code> 或 <code>.txt</code> 笔记，用中文输入法顺畅写字、秒开秒关，而不想为了记笔记再启动一个几百兆的内置浏览器，
-        那么 <strong>Tauri 2 + Rust 原生架构</strong>会带来截然不同的轻快体验。本文客观对比 <strong>SoloMD v5.8.3</strong> 与 Typora、Obsidian、MarkText、VS Code 在 <strong>Windows 11</strong> 和 <strong>Linux</strong> 上的真实差异。
+        那么 <strong>Tauri 2 + Rust 原生架构</strong>会带来截然不同的轻快体验。本文客观对比 <strong>SoloMD v5.8.4</strong> 与 Typora、Obsidian、MarkText、VS Code 在 <strong>Windows 11</strong> 和 <strong>Linux</strong> 上的真实差异。
       </p>
 
       <h2>30 秒对比：原生架构 vs Electron Markdown 编辑器（2026）</h2>
@@ -52,7 +52,7 @@ const FAQ = [
         <thead>
           <tr>
             <th>对比维度</th>
-            <th>SoloMD v5.8.3（免费 MIT）</th>
+            <th>SoloMD v5.8.4（免费 MIT）</th>
             <th>Typora（¥89 付费）</th>
             <th>Obsidian（同步付费）</th>
             <th>MarkText（开源）</th>
@@ -123,7 +123,7 @@ const FAQ = [
       <ul>
         <li><strong>体积极小、下载更快：</strong> 直接复用系统自带的 WebView2 / WebKitGTK，省去了打包一整套 Chromium，安装包比常见 Electron 工具小 4–10 倍。</li>
         <li><strong>持续自动化性能门禁：</strong> 每次发布都强制执行入口包体积预算、千篇笔记索引线性复杂度压测与双端原生门禁。</li>
-        <li><strong>安装干净不扰民：</strong> <code>v5.8.3</code> 在 Windows MSI 中仅将 <code>.txt</code> 写入 <code>OpenWithProgids</code> 与 <code>SupportedTypes</code>，绝不篡改系统右键「新建 → 文本文档」。</li>
+        <li><strong>安装干净不扰民：</strong> <code>v5.8.4</code> 在 Windows MSI 中仅将 <code>.txt</code> 写入 <code>OpenWithProgids</code> 与 <code>SupportedTypes</code>，绝不篡改系统右键「新建 → 文本文档」。</li>
         <li><strong>覆盖主流与老旧 Linux：</strong> 同时提供 x86_64 / ARM64 的 AppImage（含 <code>.zsync</code> 增量更新）、<code>.deb</code>、<code>.rpm</code>、Flatpak、AUR，以及专为 UOS / 麒麟 / Debian 10 准备的 <code>glibc 2.28</code> 兼容包。</li>
       </ul>
 

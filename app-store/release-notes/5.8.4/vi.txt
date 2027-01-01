@@ -1,0 +1,5 @@
+SoloMD 5.8.4 nâng cao độ chính xác hiển thị và độ ổn định đồng bộ:
+
+• Công thức toán & khối mã thụt lề: sửa lỗi phân tích trong chế độ Xem trước khi có văn bản theo sau $$...$$ trên cùng dòng, đồng thời giữ nguyên ký hiệu LaTeX trong khối mã thụt lề.
+• Hiển thị SVG trong chế độ chỉnh sửa trực tiếp: hỗ trợ hiển thị an toàn SVG nội tuyến và dạng khối, chạm để chỉnh sửa mã nguồn.
+• Đồng bộ đa thiết bị ổn định hơn: đồng bộ tệp đính kèm ghi chú liền mạch và tự động thử lại sau khi thiết bị thức dậy từ chế độ ngủ.

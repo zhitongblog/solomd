@@ -1,0 +1,5 @@
+SoloMD 5.8.4 migliora l'accuratezza del rendering e l'affidabilità della sincronizzazione:
+
+• Formule e blocchi di codice indentati: corretto il parsing in Anteprima quando $$...$$ è seguito da testo sulla stessa riga e preservati i delimitatori LaTeX nei blocchi di codice indentati.
+• Rendering SVG in Live Edit: aggiunto il rendering sicuro di SVG inline e a blocco con modifica al clic.
+• Sincronizzazione tra dispositivi: sincronizzazione affidabile degli allegati e recupero automatico dopo lo stato di stop.

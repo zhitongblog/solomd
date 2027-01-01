@@ -1,0 +1,5 @@
+O SoloMD 5.8.4 traz melhorias na precisão de renderização e na confiabilidade da sincronização:
+
+• Fórmulas e blocos de código indentados: corrigida a interpretação na Pré-visualização quando $$...$$ é seguido por texto na mesma linha e preservados os delimitadores LaTeX em blocos indentados.
+• Renderização SVG no modo ao vivo: renderização segura de SVG inline e em bloco com edição ao tocar.
+• Sincronização entre dispositivos: sincronização confiável de anexos e recuperação automática após sair do modo de espera.

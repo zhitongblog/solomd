@@ -1,0 +1,5 @@
+SoloMD 5.8.4 menghadirkan peningkatan akurasi tampilan dan keandalan sinkronisasi:
+
+• Rumus & blok kode berinden: memperbaiki kesalahan parsing di mode Pratinjau saat $$...$$ diikuti teks di baris yang sama, serta menjaga pemisah LaTeX di dalam blok kode berinden.
+• Tampilan SVG di Live Edit: menambahkan tampilan aman untuk elemen SVG inline dan blok dengan dukungan klik untuk mengedit.
+• Sinkronisasi lintas perangkat: menyinkronkan lampiran catatan secara lancar antar perangkat dengan pemulihan coba ulang otomatis setelah bangun dari mode tidur.

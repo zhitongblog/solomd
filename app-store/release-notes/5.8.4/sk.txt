@@ -1,0 +1,5 @@
+SoloMD 5.8.4 prináša presnejšie vykresľovanie a spoľahlivejšiu synchronizáciu:
+
+• Matematika a odsadené bloky kódu: opravené chybné spracovanie v náhľade pri texte za $$...$$ na rovnakom riadku a zachované oddeľovače LaTeX v odsadených blokoch kódu.
+• Vykresľovanie SVG v živej úprave: bezpečné zobrazenie riadkových aj blokových SVG prvkov s úpravou po kliknutí.
+• Synchronizácia medzi zariadeniami: spoľahlivá synchronizácia príloh a automatické obnovenie po prebudení zariadenia.

@@ -1,0 +1,5 @@
+SoloMD 5.8.4 parantaa esitystarkkuutta ja synkronoinnin luotettavuutta:
+
+• Matematiikka ja sisennetyt koodilohkot: korjattu esikatselun virheellinen jäsentäminen, kun samalla rivillä $$...$$ jälkeen on tekstiä, ja säilytetty LaTeX-erottimet sisennetyissä koodilohkoissa.
+• SVG-piirto reaaliaikaisessa muokkauksessa: turvallinen inline- ja lohko-SVG-esitys klikkaamalla muokattavana.
+• Laitteiden välinen synkronointi: liitteiden luotettava synkronointi ja automaattinen palautuminen lepotilan jälkeen.

@@ -1,0 +1,5 @@
+SoloMD 5.8.4 aduce o redare mai precisă și o sincronizare mai fiabilă:
+
+• Formule și blocuri de cod indentate: corectată interpretarea în Previzualizare când $$...$$ este urmat de text pe aceeași linie, iar delimitatorii LaTeX din codul indentat sunt păstrați intact.
+• Redare SVG în modul Live Edit: afișare sigură a elementelor SVG inline și bloc, cu editare la clic.
+• Sincronizare între dispozitive: sincronizare fiabilă a atașamentelor și recuperare automată după revenirea din repaus.
