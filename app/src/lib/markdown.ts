@@ -14,6 +14,7 @@ import { numberEquations } from './equations';
 import {
   classifyDisplayMathLine,
   endsWithUnescapedCloseBracket,
+  findUnescapedCloseBrackets,
   findUnescapedDoubleDollars,
   isEscapedLinkContinuation,
 } from './math-delimiters';
@@ -286,6 +287,9 @@ if (mathBlockRule) {
   md.block.ruler.at(
     'math_block',
     (state, startLine, endLine, silent) => {
+      if (state.sCount[startLine] - state.blkIndent >= 4) {
+        return false;
+      }
       const pos = state.bMarks[startLine] + state.tShift[startLine];
       const max = state.eMarks[startLine];
       if (pos + 2 <= max && state.src.slice(pos, pos + 2) === '$$') {
@@ -320,7 +324,7 @@ if (mathBlockRule) {
           if (next >= endLine) break;
           const linePos = state.bMarks[next] + state.tShift[next];
           const lineMax = state.eMarks[next];
-          if (linePos < lineMax && state.tShift[next] < state.blkIndent) {
+          if (linePos < lineMax && state.sCount[next] < state.blkIndent) {
             break;
           }
           const lineText = state.src.slice(linePos, lineMax);
@@ -344,6 +348,101 @@ if (mathBlockRule) {
         token.map = [startLine, state.line];
         token.markup = '$$';
         return true;
+      }
+      const scanEnv = state.env as
+        | {
+            solomdBracketMathScan?: 'single' | 'full';
+            solomdNextCloseBracket?: Int32Array;
+            solomdNextBarrier?: Int32Array;
+            solomdRejectedOpens?: Uint8Array;
+            solomdFailedOutdentStop?: number;
+            solomdFailedOutdentIndent?: number;
+            solomdFailedOutdentTarget?: number;
+          }
+        | null
+        | undefined;
+      if (
+        scanEnv?.solomdBracketMathScan &&
+        pos + 2 <= max &&
+        state.src.slice(pos, pos + 2) === '\\['
+      ) {
+        const rawLine = state.src.slice(pos, max);
+        const trimmed = rawLine.trim();
+        const isSingle = rawLine.includes('`')
+          ? classifyDisplayMathLine(replaceInlineLatexOnLine(rawLine).trim(), false) === 'single'
+          : classifyDisplayMathLine(trimmed, true) === 'single';
+        if (isSingle) {
+          if (silent) return true;
+          state.line = startLine + 1;
+          const token = state.push('math_block', 'math', 0);
+          token.block = true;
+          token.map = [startLine, state.line];
+          token.markup = '\\[';
+          return true;
+        }
+        if (scanEnv.solomdBracketMathScan !== 'full') {
+          return false;
+        }
+        const rawLineStart = pos > 0 ? state.src.lastIndexOf('\n', pos - 1) + 1 : 0;
+        if (
+          !rawLine.includes('`') &&
+          classifyDisplayMathLine(trimmed, true) === 'open' &&
+          /^[ \t]*$/.test(state.src.slice(rawLineStart, pos))
+        ) {
+          const isOutdentedSilentProbe =
+            silent && state.sCount[startLine] >= 0 && state.sCount[startLine] < state.blkIndent;
+          const effectiveBlkIndent = isOutdentedSilentProbe ? 0 : state.blkIndent;
+          const effectiveEndLine = isOutdentedSilentProbe ? state.lineMax : endLine;
+          const closeTarget = scanEnv.solomdNextCloseBracket?.[startLine] ?? -1;
+          if (
+            closeTarget <= startLine ||
+            closeTarget >= effectiveEndLine ||
+            (scanEnv.solomdNextBarrier && scanEnv.solomdNextBarrier[startLine] <= closeTarget)
+          ) {
+            if (!isOutdentedSilentProbe && scanEnv.solomdRejectedOpens) {
+              scanEnv.solomdRejectedOpens[startLine] = 1;
+            }
+            return false;
+          }
+          if (
+            effectiveBlkIndent > 0 &&
+            startLine < (scanEnv.solomdFailedOutdentStop ?? -1) &&
+            closeTarget === scanEnv.solomdFailedOutdentTarget &&
+            effectiveBlkIndent >= (scanEnv.solomdFailedOutdentIndent ?? Number.MAX_SAFE_INTEGER)
+          ) {
+            if (scanEnv.solomdRejectedOpens) {
+              scanEnv.solomdRejectedOpens[startLine] = 1;
+            }
+            return false;
+          }
+          let outdentedAt = -1;
+          for (let next = startLine + 1; next <= closeTarget; next++) {
+            const linePos = state.bMarks[next] + state.tShift[next];
+            const lineMax = state.eMarks[next];
+            if (linePos < lineMax && state.sCount[next] < effectiveBlkIndent) {
+              outdentedAt = next;
+              break;
+            }
+          }
+          if (outdentedAt >= 0) {
+            if (effectiveBlkIndent > 0) {
+              scanEnv.solomdFailedOutdentStop = outdentedAt;
+              scanEnv.solomdFailedOutdentIndent = effectiveBlkIndent;
+              scanEnv.solomdFailedOutdentTarget = closeTarget;
+            }
+            if (!isOutdentedSilentProbe && scanEnv.solomdRejectedOpens) {
+              scanEnv.solomdRejectedOpens[startLine] = 1;
+            }
+            return false;
+          }
+          if (silent) return true;
+          state.line = closeTarget + 1;
+          const token = state.push('math_block', 'math', 0);
+          token.block = true;
+          token.map = [startLine, state.line];
+          token.markup = '\\[';
+          return true;
+        }
       }
       return origMathBlockRule(state, startLine, endLine, silent);
     },
@@ -2343,8 +2442,8 @@ function numberedSectionHeadings(source: string): string {
  * only parses `$$ ... $$` and `$ ... $`, and markdown-it's escape rule otherwise
  * strips `\[` / `\(` down to literal `[` / `(`, leaving raw LaTeX source on
  * screen. Normalize `\[ ... \]` → `$$ ... $$` and `\( ... \)` → `$ ... $`
- * outside fenced code blocks and inline code backtick spans, before equation
- * numbering (`numberEquations`) and markdown-it rendering.
+ * outside fenced code blocks, indented code blocks, and inline code backtick
+ * spans, before equation numbering (`numberEquations`) and markdown-it rendering.
  */
 function replaceInlineLatexOnLine(line: string): string {
   if (!line.includes('\\(') && !line.includes('\\[') && !line.includes('$')) return line;
@@ -2510,6 +2609,278 @@ function replaceInlineLatexOnLine(line: string): string {
   return out;
 }
 
+function hasUnescapedOpenBracket(text: string): boolean {
+  for (let i = 0; i < text.length - 1; i++) {
+    if (text.charCodeAt(i) === 0x5c /* \ */) {
+      if (text.charCodeAt(i + 1) === 0x5b /* [ */) {
+        return true;
+      }
+      i++;
+    }
+  }
+  return false;
+}
+
+function hasUnescapedDollar(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 0x5c /* \ */) {
+      i++;
+      continue;
+    }
+    if (text.charCodeAt(i) === 0x24 /* $ */) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Use markdown-it's own block parser (no inline parsing, no KaTeX, no hljs) to
+ * identify every line belonging to a fenced code block, indented code block,
+ * YAML front matter, or `$$` display-math block so `normalizeLatexDelimitersWithMap`
+ * matches markdown-it's exact CommonMark container rules (lists, blockquotes,
+ * footnotes, tables, setext headings, reference definitions, HTML blocks, etc.).
+ */
+function scanLatexBlockStructure(
+  source: string,
+  lines: string[],
+): {
+  skipLines: Uint8Array;
+  inBlockquote: Uint8Array;
+  bracketBlocks: Map<number, number>;
+  inlineEnds: Int32Array;
+  nextCloseBracket: Int32Array;
+  nextBarrier: Int32Array;
+  rejectedBlockOpens: Uint8Array;
+} {
+  const lineCount = lines.length;
+  const skipLines = new Uint8Array(lineCount);
+  const inBlockquote = new Uint8Array(lineCount);
+  const bracketBlocks = new Map<number, number>();
+  const inlineEnds = new Int32Array(lineCount);
+  const nextCloseBracket = new Int32Array(lineCount);
+  const nextBarrier = new Int32Array(lineCount);
+  const rejectedBlockOpens = new Uint8Array(lineCount);
+  nextCloseBracket.fill(-1);
+  nextBarrier.fill(lineCount);
+
+  const hasOpenBracket = source.includes('\\[');
+  let hasMultiOpenCandidate = false;
+  let hasCloseCandidate = false;
+  if (hasOpenBracket && source.includes('\\]')) {
+    for (let k = 0; k < lineCount; k++) {
+      const raw = lines[k];
+      if (!hasMultiOpenCandidate && raw.includes('\\[') && !raw.includes('`')) {
+        if (classifyDisplayMathLine(raw.trim(), true) === 'open') {
+          hasMultiOpenCandidate = true;
+        }
+      }
+      if (!hasCloseCandidate && raw.includes('\\]') && !hasUnescapedOpenBracket(raw)) {
+        if (endsWithUnescapedCloseBracket(raw.trim())) {
+          hasCloseCandidate = true;
+        }
+      }
+      if (hasMultiOpenCandidate && hasCloseCandidate) break;
+    }
+  }
+
+  const scanSrc = source.includes('\r\n') ? source.replace(/\r\n/g, '\n') : source;
+  const savedFrontMatter = lastFrontMatterRaw;
+  let tokens: any[] = [];
+  try {
+    // Pass 1: parse CommonMark block structure with single-line `\[...\]`
+    // recognized as `math_block`, without speculative multi-line `\[...\]`
+    // spanning. This accurately identifies every indented code block, fenced
+    // code block (including inside blockquotes and lists), YAML front matter,
+    // HTML block, callout/footnote/container boundary, and display-math block
+    // before deciding where multi-line `\[` blocks may close.
+    md.block.parse(
+      scanSrc,
+      md,
+      hasOpenBracket ? { solomdBracketMathScan: 'single' } : {},
+      tokens,
+    );
+
+    if (hasMultiOpenCandidate && hasCloseCandidate) {
+      const noCloseLines = new Uint8Array(lineCount);
+      const barrierLines = new Uint8Array(lineCount);
+      let markNextFootnote = false;
+      for (const tok of tokens) {
+        if (tok.type === 'footnote_reference_open') {
+          markNextFootnote = true;
+          continue;
+        }
+        if (!tok.map) continue;
+        const from = Math.max(0, tok.map[0]);
+        const to = Math.min(lineCount, tok.map[1]);
+        if (markNextFootnote) {
+          markNextFootnote = false;
+          let fnLine = from;
+          if (!/^[ \t]{0,3}\[\^/.test(lines[fnLine])) {
+            let probe = from - 1;
+            while (probe > 0 && lines[probe].trim() === '') probe--;
+            if (probe >= 0 && /^[ \t]{0,3}\[\^/.test(lines[probe])) {
+              fnLine = probe;
+            }
+          }
+          if (/^[ \t]{0,3}\[\^/.test(lines[fnLine])) {
+            barrierLines[fnLine] = 1;
+            noCloseLines[fnLine] = 1;
+          }
+        }
+        if (tok.type === 'code_block') {
+          for (let ln = from; ln < to; ln++) {
+            noCloseLines[ln] = 1;
+            const raw = lines[ln];
+            if (
+              raw.includes('\\(') ||
+              (raw.includes('$') && hasUnescapedDollar(raw)) ||
+              (raw.includes('\\]') && findUnescapedCloseBrackets(raw).length > 0)
+            ) {
+              barrierLines[ln] = 1;
+            }
+          }
+          continue;
+        }
+        if (
+          tok.type === 'fence' ||
+          tok.type === 'front_matter' ||
+          tok.type === 'math_block' ||
+          tok.type === 'html_block'
+        ) {
+          for (let ln = from; ln < to; ln++) {
+            noCloseLines[ln] = 1;
+            barrierLines[ln] = 1;
+          }
+          continue;
+        }
+        if (tok.type === 'blockquote_open' && tok.markup.startsWith(':::')) {
+          barrierLines[from] = 1;
+          noCloseLines[from] = 1;
+          if (to - 1 > from) {
+            barrierLines[to - 1] = 1;
+            noCloseLines[to - 1] = 1;
+          }
+          continue;
+        }
+        if (
+          (tok.type === 'blockquote_open' && tok.markup === '>') ||
+          tok.type === 'bullet_list_open' ||
+          tok.type === 'ordered_list_open' ||
+          tok.type === 'list_item_open'
+        ) {
+          if (from > 0 && lines[from - 1].trim() === '') {
+            barrierLines[from] = 1;
+            noCloseLines[from] = 1;
+          }
+        }
+      }
+
+      let lastClose = -1;
+      let lastBarrier = lineCount;
+      let hasPairedMultiOpen = false;
+      for (let k = lineCount - 1; k >= 0; k--) {
+        nextCloseBracket[k] = lastClose;
+        nextBarrier[k] = lastBarrier;
+        if (barrierLines[k]) {
+          lastBarrier = k;
+          continue;
+        }
+        const raw = lines[k];
+        if (raw.includes('\\[') && hasUnescapedOpenBracket(raw)) {
+          if (
+            !noCloseLines[k] &&
+            !hasPairedMultiOpen &&
+            !raw.includes('`') &&
+            lastClose > k &&
+            lastBarrier > lastClose &&
+            classifyDisplayMathLine(raw.trim(), true) === 'open'
+          ) {
+            hasPairedMultiOpen = true;
+          }
+          lastBarrier = k;
+          continue;
+        }
+        if (noCloseLines[k]) {
+          continue;
+        }
+        if (
+          raw.includes('\\]') &&
+          endsWithUnescapedCloseBracket(raw.trim()) &&
+          !/^[ \t]*>(?:[ \t]*>)*[ \t]*\\\]\s*$/.test(raw)
+        ) {
+          lastClose = k;
+        }
+      }
+
+      if (hasPairedMultiOpen) {
+        tokens = [];
+        md.block.parse(
+          scanSrc,
+          md,
+          {
+            solomdBracketMathScan: 'full',
+            solomdNextCloseBracket: nextCloseBracket,
+            solomdNextBarrier: nextBarrier,
+            solomdRejectedOpens: rejectedBlockOpens,
+            solomdFailedOutdentStop: -1,
+            solomdFailedOutdentIndent: -1,
+            solomdFailedOutdentTarget: -1,
+          },
+          tokens,
+        );
+      }
+    }
+  } finally {
+    lastFrontMatterRaw = savedFrontMatter;
+  }
+  let bqCoveredTo = 0;
+  for (const tok of tokens) {
+    if (!tok.map) continue;
+    if (tok.type === 'blockquote_open' && tok.markup === '>') {
+      const from = Math.max(bqCoveredTo, tok.map[0]);
+      const to = Math.min(lineCount, tok.map[1]);
+      for (let ln = from; ln < to; ln++) {
+        inBlockquote[ln] = 1;
+      }
+      if (to > bqCoveredTo) bqCoveredTo = to;
+      continue;
+    }
+    if (tok.type === 'math_block' && tok.markup === '\\[' && tok.map[1] - tok.map[0] > 1) {
+      bracketBlocks.set(tok.map[0], tok.map[1] - 1);
+      continue;
+    }
+    if (tok.type === 'inline') {
+      const from = Math.max(0, tok.map[0]);
+      const to = Math.min(lineCount, tok.map[1]);
+      for (let ln = from; ln < to; ln++) {
+        inlineEnds[ln] = to;
+      }
+      continue;
+    }
+    const shouldSkip =
+      tok.type === 'code_block' ||
+      tok.type === 'fence' ||
+      tok.type === 'front_matter' ||
+      (tok.type === 'math_block' && tok.markup === '$$');
+    if (!shouldSkip) continue;
+    const from = Math.max(0, tok.map[0]);
+    const to = Math.min(lineCount, tok.map[1]);
+    for (let ln = from; ln < to; ln++) {
+      skipLines[ln] = 1;
+    }
+  }
+  return {
+    skipLines,
+    inBlockquote,
+    bracketBlocks,
+    inlineEnds,
+    nextCloseBracket,
+    nextBarrier,
+    rejectedBlockOpens,
+  };
+}
+
 function normalizeLatexDelimitersWithMap(
   source: string,
   inMap: number[],
@@ -2518,35 +2889,26 @@ function normalizeLatexDelimitersWithMap(
     return { text: source, lineMap: inMap };
   }
   const lines = source.split('\n');
+  const {
+    skipLines,
+    inBlockquote,
+    bracketBlocks,
+    inlineEnds,
+    nextCloseBracket,
+    nextBarrier,
+    rejectedBlockOpens,
+  } = scanLatexBlockStructure(source, lines);
   const out: string[] = [];
   const outMap: number[] = [];
   const mapAt = (idx: number) => inMap[Math.max(0, Math.min(idx, inMap.length - 1))] ?? idx + 1;
-  let inFence = false;
-  let fenceChar = '';
-  const fenceRe = /^(\s*)(```+|~~~+)/;
+  let fallbackBlockedUntil = -1;
+  let fallbackBlockedInBq = -1;
+  let fallbackBlockedTarget = -1;
 
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
-    const fm = fenceRe.exec(line);
-    if (fm) {
-      if (!inFence) {
-        inFence = true;
-        fenceChar = fm[2][0];
-        out.push(line);
-        outMap.push(mapAt(i));
-        i++;
-        continue;
-      }
-      if (fm[2][0] === fenceChar) {
-        inFence = false;
-        out.push(line);
-        outMap.push(mapAt(i));
-        i++;
-        continue;
-      }
-    }
-    if (inFence) {
+    if (skipLines[i]) {
       out.push(line);
       outMap.push(mapAt(i));
       i++;
@@ -2559,7 +2921,8 @@ function normalizeLatexDelimitersWithMap(
         const indent = singleBlock[1];
         const inner = singleBlock[2].trim();
         if (inner) {
-          out.push(`${indent}$$${inner}$$`);
+          const cr = line.endsWith('\r') ? '\r' : '';
+          out.push(`${indent}$$${inner}$$${cr}`);
           outMap.push(mapAt(i));
           i++;
           continue;
@@ -2567,23 +2930,49 @@ function normalizeLatexDelimitersWithMap(
       }
     }
 
-    const openBlock = /^(\s*)\\\[\s*(.*)$/.exec(line);
+    const openBlock = /^(\s*)\\\[\s*([^\r\n]*)\r?$/.exec(line);
     if (openBlock && !line.includes('`') && classifyDisplayMathLine(line.trim(), true) === 'open') {
-      const indent = openBlock[1];
-      const firstRest = openBlock[2];
-      let closeIdx = -1;
-      for (let j = i + 1; j < lines.length; j++) {
-        if (fenceRe.test(lines[j])) break;
-        if (endsWithUnescapedCloseBracket(lines[j].trim())) {
-          closeIdx = j;
-          break;
+      let closeIdx = bracketBlocks.get(i) ?? -1;
+      if (closeIdx < 0 && !rejectedBlockOpens[i]) {
+        // Fallback for non-block multi-line `\[...\]` inside a single inline
+        // block (e.g., 4+ space paragraph continuations or `\u3000`-indented
+        // paragraphs) without crossing blank lines, code blocks, or containers.
+        const scanEnd = inlineEnds[i];
+        const candidate = nextCloseBracket[i];
+        if (
+          candidate > i &&
+          candidate < scanEnd &&
+          nextBarrier[i] > candidate &&
+          !(
+            i < fallbackBlockedUntil &&
+            candidate === fallbackBlockedTarget &&
+            inBlockquote[i] === fallbackBlockedInBq
+          )
+        ) {
+          let blockedAt = -1;
+          for (let j = i + 1; j <= candidate; j++) {
+            if (skipLines[j] || (inBlockquote[i] && /^[ \t]*>/.test(lines[j]))) {
+              blockedAt = j;
+              break;
+            }
+          }
+          if (blockedAt < 0) {
+            closeIdx = candidate;
+          } else {
+            fallbackBlockedUntil = blockedAt;
+            fallbackBlockedInBq = inBlockquote[i];
+            fallbackBlockedTarget = candidate;
+          }
         }
       }
       if (closeIdx > i) {
-        out.push(`${indent}$$`);
+        const indent = openBlock[1];
+        const cr = line.endsWith('\r') ? '\r' : '';
+        const firstRest = openBlock[2];
+        out.push(`${indent}$$${cr}`);
         outMap.push(mapAt(i));
         if (firstRest.trim()) {
-          out.push(`${indent}${firstRest}`);
+          out.push(`${indent}${firstRest}${cr}`);
           outMap.push(mapAt(i));
         }
         for (let k = i + 1; k < closeIdx; k++) {
@@ -2591,16 +2980,17 @@ function normalizeLatexDelimitersWithMap(
           outMap.push(mapAt(k));
         }
         const closeLine = lines[closeIdx];
+        const closeCr = closeLine.endsWith('\r') ? '\r' : '';
         const closeMatch = /^(\s*)([\s\S]*)\\\]\s*$/.exec(closeLine);
         if (closeMatch) {
           if (closeMatch[2].trim()) {
-            out.push(`${closeMatch[1]}${closeMatch[2]}`);
+            out.push(`${closeMatch[1]}${closeMatch[2]}${closeCr || cr}`);
             outMap.push(mapAt(closeIdx));
           }
-          out.push(`${indent}$$`);
+          out.push(`${indent}$$${closeCr}`);
           outMap.push(mapAt(closeIdx));
         } else {
-          out.push(`${indent}$$`);
+          out.push(`${indent}$$${closeCr}`);
           outMap.push(mapAt(closeIdx));
         }
         i = closeIdx + 1;
@@ -2725,6 +3115,7 @@ export function preprocessMarkdownWithLineMap(source: string): {
   const initialMap = Array.from({ length: initialCount }, (_, idx) => idx + 1);
   const unwrapped = unwrapInlineHtmlBlocksWithMap(clean, initialMap);
   let s = normalizeTableDelimiters(unwrapped.text);
+  s = normalizeListIndent(s);
   const latexRes = normalizeLatexDelimitersWithMap(s, unwrapped.lineMap);
   s = latexRes.text;
   let lineMap = latexRes.lineMap;
@@ -2755,7 +3146,6 @@ export function preprocessMarkdownWithLineMap(source: string): {
     }
     s = eqRes;
   }
-  s = normalizeListIndent(s);
   return { text: s, lineMap };
 }
 
