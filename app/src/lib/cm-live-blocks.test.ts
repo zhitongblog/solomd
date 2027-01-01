@@ -138,6 +138,59 @@ test('block math inside a fence is not replaced by MathWidget', () => {
   assert.deepEqual(hits, []);
 });
 
+test('#1023: math inside an indented code block is not replaced by a math widget', () => {
+  const mathLines = (doc: string) =>
+    widgets(doc)
+      .filter((w) => /MathWidget$/.test(w.widgetName))
+      .map((w) => lineOf(doc, w.from));
+
+  const code = [
+    'intro',
+    '',
+    '    $$E = mc^2$$',
+    '    \\[E = mc^2\\]',
+    '    inline $a + b$ and \\(c\\)',
+    '',
+    '    $$',
+    '    E = mc^2',
+    '    $$',
+    '',
+    '\t$$E = mc^2$$',
+    '',
+    '- item',
+    '',
+    '      $$E = mc^2$$',
+    '',
+    '> quote',
+    '>',
+    '>     $a + b$',
+    '',
+  ].join('\n');
+  assert.deepEqual(mathLines(code), []);
+
+  // Past the ~3KB that CodeMirror parses when the state is created.
+  const padding = 'A paragraph with some filler text.\n\n'.repeat(300);
+  assert.deepEqual(mathLines(`intro\n\n${padding}    $$E = mc^2$$\n\n    $a + b$\n`), []);
+
+  // 4 spaces in a list item or after a paragraph line are not code.
+  const math = [
+    'intro',
+    '',
+    '$$E = mc^2$$',
+    '',
+    '- item',
+    '',
+    '    $$E = mc^2$$',
+    '',
+    'A paragraph',
+    '    $$E = mc^2$$',
+    '',
+    '   inline $a + b$    and more',
+    '',
+  ].join('\n');
+  assert.deepEqual(mathLines(math), [3, 7, 10, 12]);
+});
+
 test('a ```mermaid fence outside other fences still renders', () => {
   const doc = ['intro', '', '```mermaid', 'graph TD; A-->B;', '```', ''].join('\n');
   const hits = widgets(doc).filter((w) => w.widgetName === 'MermaidWidget');

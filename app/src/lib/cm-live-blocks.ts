@@ -18,12 +18,13 @@
  * handles inline marker hiding.
  */
 
-import { Annotation, RangeSetBuilder, StateField, StateEffect, Prec, EditorSelection, Transaction, EditorState } from '@codemirror/state';
+import { Annotation, RangeSetBuilder, StateField, StateEffect, Prec, EditorSelection, Transaction, EditorState, Text as DocText } from '@codemirror/state';
 import yaml from 'js-yaml';
 import { keymap } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { SearchQuery, getSearchQuery, searchPanelOpen, setSearchQuery } from '@codemirror/search';
 import { syntaxTree } from '@codemirror/language';
+import { markdownLanguage } from '@codemirror/lang-markdown';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { openImageOverlay } from './image-overlay';
 import {
@@ -4415,6 +4416,46 @@ interface BlockOptions {
   chartClickToZoom?: () => boolean;
 }
 
+/**
+ * #1023 — Returns a check whether a line (0-based) is in an indented code
+ * block. 4 spaces alone don't tell: in a list item or after a paragraph line
+ * they are not code. So parse the section around the line, which starts at an
+ * unindented line after a blank one. The editor's own tree can't answer this,
+ * it may end before the line in a long document.
+ */
+function indentedCodeCheck(lines: string[]): (index: number) => boolean {
+  const startsSection = (i: number) =>
+    i === 0 || (/^\S/.test(lines[i]) && lines[i - 1].trim() === '');
+  let start = 0;
+  let end = 0;
+  const codeLines = new Set<number>();
+  return (index) => {
+    if (!/(?: {4}|\t)/.test(lines[index])) return false;
+    if (index < start || index >= end) {
+      start = index;
+      while (!startsSection(start)) start -= 1;
+      end = index + 1;
+      while (end < lines.length && !startsSection(end)) end += 1;
+      codeLines.clear();
+      // The preview also nests indented lines below a footnote or `1.item`,
+      // the parser doesn't.
+      if (!/^(?:\[\^[^\]]+\]:|\d+[.)][^\s\d])/.test(lines[start])) {
+        const text = DocText.of(lines.slice(start, end));
+        markdownLanguage.parser.parse(text.toString()).iterate({
+          enter: (node) => {
+            if (node.name !== 'CodeBlock') return;
+            const last = text.lineAt(node.to).number;
+            for (let ln = text.lineAt(node.from).number; ln <= last; ln += 1) {
+              codeLines.add(start + ln - 1);
+            }
+          },
+        });
+      }
+    }
+    return codeLines.has(index);
+  };
+}
+
 function buildBlockDecorations(
   state: EditorState,
   opts: BlockOptions,
@@ -4450,10 +4491,11 @@ function buildBlockDecorations(
         // from the same lezer tree the fenced-line decorations use — it
         // already owns the fence/list/indent rules, so the scans stay in
         // step with what live mode actually renders, in every nesting shape.
-        // Includes indented CodeBlocks (same "literal code, never live
-        // markdown" contract in the preview). Block OPENING lines stay false
-        // here so the dedicated ```mermaid / ```plantuml / ```tldraw handlers
-        // below still match on them.
+        // Block OPENING lines stay false here so the dedicated ```mermaid /
+        // ```plantuml / ```tldraw handlers below still match on them.
+        // Indented CodeBlocks are not included: 4-space indented tables render
+        // as tables on purpose (#500). Math checks `inIndentedCode` instead.
+        const inIndentedCode = indentedCodeCheck(sourceLines);
         const fenceBody: boolean[] = new Array(lastLine).fill(false);
         syntaxTree(state).iterate({
           enter: (node) => {
@@ -4731,7 +4773,7 @@ function buildBlockDecorations(
           // `$$` / `\]`. We only collapse if the cursor is outside (or pureWysiwyg is on).
           const trimmedLine = line.text.trim();
           const mathKind = classifyDisplayMathLine(trimmedLine, true);
-          if (mathKind) {
+          if (mathKind && !inIndentedCode(i - 1)) {
             const isBracket = trimmedLine.startsWith('\\[');
             // Single-line `$$ ... $$` or `\[ ... \]`?
             if (mathKind === 'single') {
@@ -5251,9 +5293,10 @@ function buildBlockDecorations(
             keepSource || (!pureWysiwyg && i >= cursorLine && i <= cursorLineEnd);
           if (!inlineCursorHere) {
             const hasMathCandidate =
-              line.text.indexOf('$') !== -1 ||
-              line.text.indexOf('\\(') !== -1 ||
-              line.text.indexOf('\\[') !== -1;
+              (line.text.indexOf('$') !== -1 ||
+                line.text.indexOf('\\(') !== -1 ||
+                line.text.indexOf('\\[') !== -1) &&
+              !inIndentedCode(i - 1);
             if (lineImages.length > 0 || hasMathCandidate) {
               const inlineSpans: Array<{ start: number; end: number; deco: Decoration }> = [];
               const root = lineImages.length > 0 ? (opts.getImageRoot?.() ?? null) : null;
