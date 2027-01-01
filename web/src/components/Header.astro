@@ -56,51 +56,44 @@ const NAV_MAP: Partial<Record<Lang, { whatsNew: string; more: string; plugins: s
 };
 const NAV = NAV_MAP[lang] ?? NAV_MAP.en!;
 
-const TOPBAR_MAP: Partial<Record<Lang, string>> = {
-  en: 'Become an AI-era PM — words → product',
-  zh: '言出法随一句话，AI 就给你做出来',
-  ja: 'AI 時代の PM になる — 一言で AI がプロダクトを作る',
-  ko: 'AI 시대의 PM 되기 — 말 한마디로 AI가 제품을 만든다',
-  de: 'Werde PM im AI-Zeitalter — sprich, und AI baut es',
-  fr: 'Devenez PM à l\'ère de l\'IA — parlez, l\'IA construit',
-  es: 'Conviértete en PM de la era IA — habla, la IA lo construye',
-  pt: 'Torne-se PM da era IA — fale, a IA constrói',
-  it: 'Diventa PM nell\'era AI — parla, l\'AI lo costruisce',
-  pl: 'Zostań PM-em ery AI — mów, AI buduje',
-  nl: 'Word PM in het AI-tijdperk — spreek, AI bouwt',
-  tr: 'AI çağının PM\'i ol — söyle, AI inşa etsin',
-  sv: 'Bli PM i AI-eran — säg det, AI bygger det',
-  uk: 'Стань PM-ом ери AI — скажи, AI побудує',
-  ru: 'Стань PM эпохи ИИ — слова → продукт',
-  ar: 'كن مدير منتج في عصر الذكاء الاصطناعي — الكلمات ← منتج',
-  'zh-tw': '言出法隨一句話，AI 就幫你做出來',
-  vi: 'Trở thành PM thời đại AI — lời nói → sản phẩm',
-  id: 'Jadi PM era AI — kata-kata → produk',
-  th: 'ก้าวสู่ PM ยุค AI — คำพูด → ผลิตภัณฑ์',
-  hi: 'AI युग के PM बनें — शब्द → उत्पाद',
-  cs: 'Staňte se PM éry AI — slova → produkt',
-  he: 'הפכו ל-PM של עידן ה-AI — מילים ← מוצר',
-  no: 'Bli PM i AI-æraen — ord → produkt',
-  da: 'Bliv PM i AI-æraen — ord → produkt',
-  fi: 'Ryhdy tekoälyaikakauden PM:ksi — sanat → tuote',
-  ca: 'Converteix-te en PM de l’era IA — paraules → producte',
-  ro: 'Devino PM în era AI — cuvinte → produs',
-  hu: 'Légy az AI-korszak PM-je — szavak → termék',
-  el: 'Γίνε PM της εποχής AI — λέξεις → προϊόν',
-  sk: 'Staňte sa PM éry AI — slová → produkt',
-  ms: 'Jadi PM era AI — kata-kata → produk',
-  hr: 'Postani PM AI ere — riječi → proizvod',
-  fa: 'مدیر محصول عصر هوش مصنوعی شوید — کلمات ← محصول',
-  ur: 'AI دور کے PM بنیں — الفاظ ← پروڈکٹ',
+const BETA_BAR_MAP: Partial<Record<Lang, { text: string; join: string; more: string }>> = {
+  en: {
+    text: 'Help test 5 indie Android apps (Google Play 12-tester × 14-day rule, free & no ads): SoloPDF · Chengli · SnorePuff · MUTAFLOW · FreeID Photo',
+    join: '① Join Group ↗',
+    more: 'See all 5 apps',
+  },
+  zh: {
+    text: 'Google Play 内测招募（12 人 × 14 天）：免费帮作者内测 SoloPDF · 承历 · 轻鼾记 · MUTAFLOW · FreeID Photo（无广告）',
+    join: '① 加入测试群组 ↗',
+    more: '查看 5 款邀请',
+  },
+  'zh-tw': {
+    text: 'Google Play 內測招募（12 人 × 14 天）：免費幫作者內測 SoloPDF · 承歷 · 輕鼾記 · MUTAFLOW · FreeID Photo（無廣告）',
+    join: '① 加入測試群組 ↗',
+    more: '查看 5 款邀請',
+  },
+  ja: {
+    text: 'Google Play クローズドテスト募集中（12人 × 14日・無料・広告なし）：SoloPDF · Chengli · SnorePuff · MUTAFLOW · FreeID Photo',
+    join: '① グループに参加 ↗',
+    more: '5アプリを見る',
+  },
+  ko: {
+    text: 'Google Play 비공개 테스터 모집 (12명 × 14일, 무료·광고 없음): SoloPDF · Chengli · SnorePuff · MUTAFLOW · FreeID Photo',
+    join: '① 그룹 참여 ↗',
+    more: '5개 앱 보기',
+  },
 };
-const TOPBAR = TOPBAR_MAP[lang] ?? TOPBAR_MAP.en!;
+const BETA_BAR = BETA_BAR_MAP[lang] ?? BETA_BAR_MAP.en!;
+const betaAnchorHref = (lang === 'en' || lang === 'zh' ? homeHref : '/') + '#sister-beta';
 ---
 
 <div class="topbar">
   <div class="container topbar__inner">
     <span class="topbar__text">
-      ✨ {TOPBAR} →
-      <a href="https://doaipm.com" target="_blank" rel="noopener">doAIPM.com</a>
+      🧪 {BETA_BAR.text} ·
+      <a href="https://groups.google.com/g/solomd-android-testers" target="_blank" rel="noopener">{BETA_BAR.join}</a>
+      ·
+      <a href={betaAnchorHref}>{BETA_BAR.more} →</a>
     </span>
   </div>
 </div>
