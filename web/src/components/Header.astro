@@ -56,31 +56,36 @@ const NAV_MAP: Partial<Record<Lang, { whatsNew: string; more: string; plugins: s
 };
 const NAV = NAV_MAP[lang] ?? NAV_MAP.en!;
 
-const BETA_BAR_MAP: Partial<Record<Lang, { text: string; join: string; more: string }>> = {
+const BETA_BAR_MAP: Partial<Record<Lang, { badge: string; text: string; join: string; more: string }>> = {
   en: {
-    text: 'Help test 5 indie Android apps (Google Play 12-tester × 14-day rule, free & no ads): SoloPDF · Chengli · SnorePuff · MUTAFLOW · FreeID Photo',
-    join: '① Join Group ↗',
-    more: 'See all 5 apps',
+    badge: 'FREE BETA',
+    text: 'Try 5 indie Android apps early — incl. MUTAFLOW roguelike free codes · zero ads · 30 sec to join',
+    join: 'Join & Get Access ↗',
+    more: 'See all 5',
   },
   zh: {
-    text: 'Google Play 内测招募（12 人 × 14 天）：免费帮作者内测 SoloPDF · 承历 · 轻鼾记 · MUTAFLOW · FreeID Photo（无广告）',
-    join: '① 加入测试群组 ↗',
-    more: '查看 5 款邀请',
+    badge: '免费抢先体验',
+    text: '5 款独立 Android 新作开放内测（含肉鸽游戏 MUTAFLOW 免费码 · 全程无广告 · 30 秒加入）',
+    join: '30 秒加入领资格 ↗',
+    more: '看 5 款应用',
   },
   'zh-tw': {
-    text: 'Google Play 內測招募（12 人 × 14 天）：免費幫作者內測 SoloPDF · 承歷 · 輕鼾記 · MUTAFLOW · FreeID Photo（無廣告）',
-    join: '① 加入測試群組 ↗',
-    more: '查看 5 款邀請',
+    badge: '免費搶先體驗',
+    text: '5 款獨立 Android 新作開放內測（含肉鴿遊戲 MUTAFLOW 免費碼 · 全程無廣告 · 30 秒加入）',
+    join: '30 秒加入領資格 ↗',
+    more: '看 5 款應用',
   },
   ja: {
-    text: 'Google Play クローズドテスト募集中（12人 × 14日・無料・広告なし）：SoloPDF · Chengli · SnorePuff · MUTAFLOW · FreeID Photo',
-    join: '① グループに参加 ↗',
-    more: '5アプリを見る',
+    badge: '無料先行体験',
+    text: '新作 Android アプリ5本を先行体験（MUTAFLOW 無料コードあり・広告なし・参加30秒）',
+    join: '参加して受け取る ↗',
+    more: '5本を見る',
   },
   ko: {
-    text: 'Google Play 비공개 테스터 모집 (12명 × 14일, 무료·광고 없음): SoloPDF · Chengli · SnorePuff · MUTAFLOW · FreeID Photo',
-    join: '① 그룹 참여 ↗',
-    more: '5개 앱 보기',
+    badge: '무료 얼리 액세스',
+    text: '인디 Android 신작 5종 먼저 체험하기 (MUTAFLOW 무료 코드 포함 · 광고 없음 · 30초 참여)',
+    join: '참여하고 받기 ↗',
+    more: '5종 보기',
   },
 };
 const BETA_BAR = BETA_BAR_MAP[lang] ?? BETA_BAR_MAP.en!;
@@ -89,12 +94,14 @@ const betaAnchorHref = (lang === 'en' || lang === 'zh' ? homeHref : '/') + '#sis
 
 <div class="topbar">
   <div class="container topbar__inner">
-    <span class="topbar__text">
-      🧪 {BETA_BAR.text} ·
-      <a href="https://groups.google.com/g/solomd-android-testers" target="_blank" rel="noopener">{BETA_BAR.join}</a>
-      ·
-      <a href={betaAnchorHref}>{BETA_BAR.more} →</a>
-    </span>
+    <span class="topbar__badge">🎁 {BETA_BAR.badge}</span>
+    <span class="topbar__text">{BETA_BAR.text}</span>
+    <div class="topbar__actions">
+      <a class="topbar__cta" href="https://groups.google.com/g/solomd-android-testers" target="_blank" rel="noopener">
+        {BETA_BAR.join}
+      </a>
+      <a class="topbar__more" href={betaAnchorHref}>{BETA_BAR.more} →</a>
+    </div>
   </div>
 </div>
 <header class="header">
@@ -252,27 +259,75 @@ const betaAnchorHref = (lang === 'en' || lang === 'zh' ? homeHref : '/') + '#sis
 
 <style>
   .topbar {
-    background: #181715;
-    color: #ffffff;
-    font-size: 12px;
-    text-align: center;
-    padding: 6px 0;
+    background: linear-gradient(95deg, #ea580c 0%, #f59e0b 52%, #d97706 100%);
+    border-bottom: 2px solid rgba(255, 255, 255, 0.25);
+    color: #1a0f06;
+    font-size: 13.5px;
+    padding: 10px 0;
+    box-shadow: 0 3px 14px rgba(234, 88, 12, 0.32);
   }
   .topbar__inner {
     display: flex;
     justify-content: center;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    line-height: 1.4;
+  }
+  .topbar__badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #1a0f06;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #fde68a;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
   }
   .topbar__text {
-    color: rgba(255, 255, 255, 0.82);
+    color: #1a0f06;
+    font-weight: 700;
+    text-align: center;
   }
-  .topbar__text a {
-    color: #f0965a;
-    font-weight: 600;
+  .topbar__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .topbar__cta {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 14px;
+    border-radius: 999px;
+    background: #1a0f06;
+    color: #fff7ed;
+    font-size: 12.5px;
+    font-weight: 800;
+    text-decoration: none;
+    white-space: nowrap;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  .topbar__cta:hover {
+    transform: translateY(-1px);
+    background: #000000;
     text-decoration: none;
   }
-  .topbar__text a:hover {
+  .topbar__more {
+    color: #1a0f06;
+    font-size: 12.5px;
+    font-weight: 700;
     text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+  }
+  .topbar__more:hover {
+    opacity: 0.8;
   }
   .header {
     position: sticky;
