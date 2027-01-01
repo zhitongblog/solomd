@@ -1,0 +1,5 @@
+SoloMD v5.8.3 améliore la stabilité de l’éditeur :
+
+• Blocage sur paragraphe renvoyé à la ligne corrigé (#1007) : mise à jour de @codemirror/view vers 6.44.5 (@codemirror/state 6.7.6 unifié) pour éliminer la boucle infinie au clic / Cmd-Right et le problème de sélection rectangulaire.
+• Empaquetage Linux corrigé : variable non définie corrigée dans le script AppImage glibc 2.28.
+• Branche par défaut GitHub Sync (#872) : les nouveaux dépôts locaux démarrent directement sur main.

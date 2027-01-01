@@ -1,0 +1,5 @@
+SoloMD v5.8.3 verbessert die Stabilität des Editors:
+
+• Hänger in umbrochenen Absätzen behoben (#1007): Upgrade von @codemirror/view auf 6.44.5 (mit vereinheitlichtem @codemirror/state 6.7.6) gegen die Endlosschleife bei Klicks / Cmd-Right und fehlerhafte Rechteckauswahl.
+• Linux-Paketierung korrigiert: Tippfehler einer undefinierten Variable im glibc-2.28-AppImage-Skript behoben.
+• GitHub-Sync-Standardbranch (#872): Neue lokale Repositories werden direkt auf main initialisiert.

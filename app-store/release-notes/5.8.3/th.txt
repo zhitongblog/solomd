@@ -1,0 +1,5 @@
+SoloMD v5.8.3 is a focused editor stability release:
+
+• Wrapped Paragraph Hang Fix (#1007): Upgraded @codemirror/view to 6.44.5 (with unified @codemirror/state 6.7.6) to eliminate the infinite loop when clicking or pressing Cmd-Right in wrapped paragraphs, and fixed rectangular selection behavior.
+• Linux Packaging Fix: Fixed an unbound variable typo in the glibc 2.28 AppImage compatibility script.
+• GitHub Sync Default Branch (#872): Fresh repositories initialized by SoloMD use `main` directly for seamless first-time linking.

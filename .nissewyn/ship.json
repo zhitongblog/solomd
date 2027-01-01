@@ -1,0 +1,17 @@
+{
+  "kind": "site",
+  "build": "cd web && ([ -d node_modules ] || pnpm install --frozen-lockfile) && pnpm run build",
+  "out": "web/dist",
+  "why": "SoloMD website (Astro static build with Cloudflare Pages Functions and D1 solomd-analytics).",
+  "deploy": {
+    "provider": "cloudflare-pages",
+    "domain": "solomd.app",
+    "auto": false,
+    "cloudflare": {
+      "project": "solomd",
+      "wrangler_config": "web/wrangler.toml",
+      "include_functions": true,
+      "allow_existing": true
+    }
+  }
+}
