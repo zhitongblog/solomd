@@ -528,6 +528,7 @@ import {
 } from './table-cell-edit';
 import { undo as cmUndo, redo as cmRedo } from '@codemirror/commands';
 import { findHtmlBlockEnd } from './html-live-render';
+import { sanitizeRenderedHtml } from './sanitize-html';
 import { openRenderedLink } from './link-open';
 import {
   extractImageReferenceDefinitions,
@@ -2555,6 +2556,10 @@ class HtmlBlockWidget extends WidgetType {
     this.lineNumber = lineNumber;
   }
 
+  get isSvgBlock(): boolean {
+    return /^\s*<svg\b/i.test(this.source);
+  }
+
   private get heightKey(): string {
     return `html:${fastWidgetHash(this.source)}`;
   }
@@ -2576,17 +2581,38 @@ class HtmlBlockWidget extends WidgetType {
 
   toDOM(): HTMLElement {
     const wrap = document.createElement('div');
-    wrap.className = 'cm-live-block cm-live-block--html';
-    wrap.innerHTML = rewriteImageUrls(
-      renderMarkdown(this.source),
-      this.imageRoot,
-      this.filePath,
-      { useRemoteCache: true },
-    );
+    const isSvg = this.isSvgBlock;
+    wrap.className = isSvg
+      ? 'cm-live-block cm-live-block--html cm-live-block--svg'
+      : 'cm-live-block cm-live-block--html';
+    wrap.innerHTML = isSvg
+      ? sanitizeRenderedHtml(this.source)
+      : rewriteImageUrls(
+          renderMarkdown(this.source),
+          this.imageRoot,
+          this.filePath,
+          { useRemoteCache: true },
+        );
     if (this.lineNumber > 0) {
       for (const img of Array.from(wrap.querySelectorAll('img'))) {
         img.dataset.solomdLine = String(this.lineNumber);
       }
+    }
+    if (isSvg) {
+      wrap.addEventListener('click', (event) => {
+        if (event.button !== 0 || (window.getSelection() && !window.getSelection()!.isCollapsed)) return;
+        const view = EditorView.findFromDOM(wrap);
+        if (!view) return;
+        let anchor: number | null = null;
+        try { anchor = view.posAtDOM(wrap); } catch { anchor = null; }
+        if (anchor === null && this.lineNumber >= 1 && this.lineNumber <= view.state.doc.lines) {
+          anchor = view.state.doc.line(this.lineNumber).from;
+        }
+        if (anchor !== null) {
+          view.dispatch({ selection: { anchor: Math.min(anchor, view.state.doc.length) } });
+          view.focus();
+        }
+      });
     }
     installSvgImageFallbacks(wrap);
     trackImageHeights(wrap);
@@ -4389,7 +4415,11 @@ interface BlockOptions {
   chartClickToZoom?: () => boolean;
 }
 
-function buildBlockDecorations(state: EditorState, opts: BlockOptions): DecorationSet {
+function buildBlockDecorations(
+  state: EditorState,
+  opts: BlockOptions,
+  revealedSvgLines?: Array<[number, number]>,
+): DecorationSet {
         const builder = new RangeSetBuilder<Decoration>();
         const sel = state.selection.main;
         const cursorLine = state.doc.lineAt(sel.from).number;
@@ -4565,21 +4595,23 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
             continue;
           }
 
-          // Raw block HTML (`<div>…</div>`, `<details>`, HTML tables, etc.).
+          // Raw block HTML (`<div>…</div>`, `<details>`, `<svg>…</svg>`, HTML tables, etc.).
           // Preview.vue has always rendered this through markdown-it, but live
           // edit previously left the tags visible. Collapse the complete block
-          // while the caret is outside; entering it reveals the source again.
+          // while the caret is outside; entering or clicking it reveals the source again.
           const htmlEndIndex = findHtmlBlockEnd(sourceLines, i - 1);
           if (htmlEndIndex !== null) {
             const endI = htmlEndIndex + 1;
+            const isSvgBlock = /^\s*<svg\b/i.test(line.text);
+            const caretInBlock =
+              (cursorLine >= i && cursorLine <= endI) ||
+              (cursorLineEnd >= i && cursorLineEnd <= endI);
             const cursorInside =
               keepSource ||
-              (!pureWysiwyg &&
-                ((cursorLine >= i && cursorLine <= endI) ||
-                  (cursorLineEnd >= i && cursorLineEnd <= endI)));
+              (isSvgBlock ? caretInBlock : !pureWysiwyg && caretInBlock);
+            const blockFrom = line.from;
+            const blockTo = doc.line(endI).to;
             if (!cursorInside) {
-              const blockFrom = line.from;
-              const blockTo = doc.line(endI).to;
               const source = doc.sliceString(blockFrom, blockTo);
               builder.add(
                 blockFrom,
@@ -4594,6 +4626,21 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
                   block: true,
                 }),
               );
+              i = endI + 1;
+              continue;
+            }
+            // When "always show Markdown markers" (`keepSource`) is enabled, keep
+            // `<svg>` source editable while rendering the live SVG right below it.
+            if (isSvgBlock) {
+              if (keepSource) {
+                builder.add(blockTo, blockTo, Decoration.widget({
+                  widget: new HtmlBlockWidget(doc.sliceString(blockFrom, blockTo), opts.getImageRoot?.() ?? null, opts.getFilePath?.(), i),
+                  block: true,
+                  side: 1,
+                }));
+              } else {
+                revealedSvgLines?.push([i, endI]);
+              }
               i = endI + 1;
               continue;
             }
@@ -5272,9 +5319,13 @@ function buildBlockDecorations(state: EditorState, opts: BlockOptions): Decorati
  */
 export function liveBlocksExtension(opts: BlockOptions = {}) {
   let lastBuiltDeps = renderDepsVersion();
+  let revealedSvgLines: Array<[number, number]> = [];
   const buildWithDeps = (state: EditorState) => {
     lastBuiltDeps = renderDepsVersion();
-    return buildBlockDecorations(state, opts);
+    const nextSvg: Array<[number, number]> = [];
+    const deco = buildBlockDecorations(state, opts, nextSvg);
+    revealedSvgLines = nextSvg;
+    return deco;
   };
   const field = StateField.define<DecorationSet>({
     create: (state) => buildWithDeps(state),
@@ -5328,21 +5379,22 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
         const nextToLine = tr.state.doc.lineAt(nextSel.to).number;
         if (prevFromLine !== nextFromLine || prevToLine !== nextToLine) {
           if (opts.pureWysiwyg?.() === true) {
-            // In Pure WYSIWYG mode only MathWidget reveals its source on
-            // cursor entry — rebuild only when moving into/out of a math block
-            // so ordinary navigation stays zero-cost.
-            let touchesMath = false;
+            // In Pure WYSIWYG mode MathWidget and block `<svg>` HtmlBlockWidget
+            // reveal their source on cursor entry — rebuild only when moving
+            // into/out of one so ordinary navigation stays zero-cost.
+            let touchesEditableBlock = false;
             deco.between(
               tr.state.doc.line(nextFromLine).from,
               tr.state.doc.line(nextToLine).to,
               (_f, _t, d) => {
-                if ((d.spec as { widget?: unknown }).widget instanceof MathWidget) {
-                  touchesMath = true;
+                const w = (d.spec as { widget?: unknown }).widget;
+                if (w instanceof MathWidget || (w instanceof HtmlBlockWidget && w.isSvgBlock)) {
+                  touchesEditableBlock = true;
                   return false;
                 }
               },
             );
-            if (!touchesMath) {
+            if (!touchesEditableBlock) {
               const prevStartText = tr.state.doc.line(prevFromLine).text.trim();
               const prevEndText = tr.state.doc.line(prevToLine).text.trim();
               const nextStartText = tr.state.doc.line(nextFromLine).text.trim();
@@ -5353,14 +5405,15 @@ export function liveBlocksExtension(opts: BlockOptions = {}) {
                 isMathEdge(prevStartText) ||
                 isMathEdge(prevEndText) ||
                 isMathEdge(nextStartText) ||
-                isMathEdge(nextEndText)
+                isMathEdge(nextEndText) ||
+                revealedSvgLines.some(([s, e]) => nextFromLine < s || nextToLine > e)
               ) {
-                touchesMath = true;
+                touchesEditableBlock = true;
               }
             }
-            if (!touchesMath) return deco.map(tr.changes);
+            if (!touchesEditableBlock) return deco.map(tr.changes);
           }
-          return buildBlockDecorations(tr.state, opts);
+          return buildWithDeps(tr.state);
         }
       }
       // Note: Do NOT rebuild full-document block decorations on background
@@ -5686,6 +5739,9 @@ export const liveBlocksTheme = EditorView.theme({
     height: 'auto',
     borderRadius: '6px',
   },
+  '.cm-live-block--svg': { cursor: 'pointer', borderRadius: '6px', transition: 'outline-color 0.15s ease', outline: '1px solid transparent' },
+  '.cm-live-block--svg:hover': { outlineColor: 'var(--border)' },
+  '.cm-live-block--svg svg': { maxWidth: '100%', height: 'auto', display: 'block' },
   // #716 — Standalone HTML <img> tags (e.g. `<img src="..." />`, `<p><img></p>`,
   // `<a><img></a>`, `<figure><img></figure>`, including when markdown-it wraps
   // raw `html_block` tokens inside `<div data-source-line="...">`) honor the

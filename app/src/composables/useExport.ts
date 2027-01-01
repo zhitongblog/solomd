@@ -6,7 +6,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { writeText, writeHtml, writeImage } from '@tauri-apps/plugin-clipboard-manager';
 import { Image } from '@tauri-apps/api/image';
 import { documentDir, join } from '@tauri-apps/api/path';
-import { isIOS, isMobile, isWindowsDesktop, revealLabelKey } from '../lib/platform';
+import { isAndroid, isIOS, isMobile, isWindowsDesktop, revealLabelKey } from '../lib/platform';
+import { pickAndroidSaveUri } from '../lib/android-save';
 import { revealInFileManager, openDirectoryInFileManager, parentDirOf } from '../lib/reveal-in-file-manager';
 // Loaded per export rather than at startup. Between them these three pull in
 // `docx`, jsPDF + html2canvas and the mermaid renderer — megabytes that a user
@@ -295,16 +296,19 @@ export function useExport() {
       const dir = await documentDir();
       return await join(dir, filename);
     }
-    // #260 — start in the document's own folder instead of wherever the
-    // last save happened. Falls back to a bare filename for unsaved
-    // buffers and virtual (SAF) paths, which is the old behaviour.
-    const defaultPath = exportDefaultPath(activeOr()?.filePath, filename, settings.defaultExportDir) ?? filename;
     // Dev-only QA hook (like ?forcePlain): lets a self-test drive an export
     // end to end without a native save panel. Stripped from release builds.
     if (import.meta.env.DEV) {
       const override = (window as unknown as { __solomdSavePathOverride?: string }).__solomdSavePathOverride;
       if (override) return override;
     }
+    if (isAndroid()) {
+      return await pickAndroidSaveUri(filename, filters);
+    }
+    // #260 — start in the document's own folder instead of wherever the
+    // last save happened. Falls back to a bare filename for unsaved
+    // buffers and virtual (SAF) paths, which is the old behaviour.
+    const defaultPath = exportDefaultPath(activeOr()?.filePath, filename, settings.defaultExportDir) ?? filename;
     return await saveDialog({ defaultPath, filters });
   }
 

@@ -1245,8 +1245,13 @@ pub fn map_categorized_rel_path(rel_path: &str, categorize_loose_files: bool) ->
         .to_ascii_lowercase();
     match ext.as_str() {
         "md" | "markdown" | "mdown" | "mkd" | "txt" => format!("笔记文档/{clean}"),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => format!("图片素材/{clean}"),
-        "pdf" | "bib" | "csl" => format!("文献附件/{clean}"),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "tif" | "tiff"
+        | "avif" | "heic" | "heif" => format!("图片素材/{clean}"),
+        "pdf" | "bib" | "csl" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt"
+        | "ods" | "odp" | "wps" | "et" | "dps" | "rtf" | "csv" | "tsv" | "epub" | "zip"
+        | "rar" | "7z" | "tar" | "gz" | "xmind" | "drawio" | "excalidraw" | "tldraw"
+        | "mdz" | "textpack" | "mp3" | "wav" | "m4a" | "ogg" | "flac" | "mp4" | "mov"
+        | "webm" | "mkv" | "avi" => format!("文献附件/{clean}"),
         _ => clean.to_string(),
     }
 }
@@ -4021,42 +4026,70 @@ fn resolve_safe_workspace_rel(ws: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(joined)
 }
 
-/// #718 — Resolve a frontend workspace string to a real filesystem `PathBuf`.
-/// On Android, opening a folder via SAF stores the virtual path `saf:primary:Documents/Notes`
-/// (or `saf:<volume>:<rel>`, `saf:raw:/storage/...`). When All Files Access is granted,
-/// `/storage/emulated/0/<rel>` is directly readable/writable by Rust `std::fs`, so mapping
-/// the SAF virtual path lets WebDAV / Cloud API / Sync Folder work seamlessly on Android.
-fn resolve_workspace_path(workspace: &str) -> PathBuf {
-    let trimmed = workspace.trim();
-    if let Some(rest) = trimmed.strip_prefix("saf:") {
-        let decoded = rest.replace("%3A", ":").replace("%3a", ":").replace("%2F", "/").replace("%2f", "/");
-        if let Some(rel) = decoded.strip_prefix("primary:") {
-            let clean = rel.trim_start_matches('/');
-            return if clean.is_empty() {
-                PathBuf::from("/storage/emulated/0")
-            } else {
-                PathBuf::from("/storage/emulated/0").join(clean)
-            };
-        }
-        if let Some(raw) = decoded.strip_prefix("raw:") {
-            if !raw.is_empty() {
-                return PathBuf::from(raw);
-            }
-        }
-        if let Some((vol, rel)) = decoded.split_once(':') {
-            if !vol.is_empty() && !vol.contains('/') {
-                let clean = rel.trim_start_matches('/');
-                let base = PathBuf::from("/storage").join(vol);
-                return if clean.is_empty() { base } else { base.join(clean) };
+fn current_android_primary_storage_root() -> PathBuf {
+    #[cfg(target_os = "android")]
+    { super::saf_android::primary_external_storage_root() }
+    #[cfg(not(target_os = "android"))]
+    { PathBuf::from("/storage/emulated/0") }
+}
+
+fn remap_secondary_user_path(raw: &str, primary_root: &Path) -> PathBuf {
+    let is_secondary = primary_root.to_string_lossy().trim_end_matches('/') != "/storage/emulated/0";
+    if is_secondary {
+        if let Some(rel) = raw.strip_prefix("/storage/emulated/0/") {
+            let remapped = primary_root.join(rel.trim_start_matches('/'));
+            if !Path::new(raw).is_dir() && remapped.is_dir() {
+                return remapped;
             }
         }
     }
-    PathBuf::from(trimmed)
+    PathBuf::from(raw)
 }
 
-fn validate_workspace_dir(workspace: &str, default_err: &str) -> Result<PathBuf, String> {
-    let ws = resolve_workspace_path(workspace);
-    if ws.is_dir() {
+fn resolve_workspace_path_with_primary_root(workspace: &str, primary_root: &Path) -> PathBuf {
+    let trimmed = workspace.trim();
+    if let Some(rest) = trimmed.strip_prefix("saf:") {
+        let decoded = rest.replace("%3A", ":").replace("%3a", ":").replace("%2F", "/").replace("%2f", "/");
+        let join_opt = |base: PathBuf, rel: &str| {
+            let clean = rel.trim_start_matches('/');
+            if clean.is_empty() { base } else { base.join(clean) }
+        };
+        if let Some(rel) = decoded.strip_prefix("primary:") {
+            return join_opt(primary_root.to_path_buf(), rel);
+        }
+        if let Some(rel) = decoded.strip_prefix("home:") {
+            return join_opt(primary_root.join("Documents"), rel);
+        }
+        if decoded == "downloads" || decoded.starts_with("downloads:") || decoded.starts_with("downloads/") {
+            let clean = decoded.trim_start_matches("downloads").trim_start_matches([':', '/']);
+            return join_opt(primary_root.join("Download"), clean);
+        }
+        if let Some(raw) = decoded.strip_prefix("raw:").filter(|r| !r.is_empty()) {
+            return remap_secondary_user_path(raw, primary_root);
+        }
+        if let Some((vol, rel)) = decoded.split_once(':') {
+            if !vol.is_empty() && !vol.contains('/') {
+                return join_opt(PathBuf::from("/storage").join(vol), rel);
+            }
+        }
+    }
+    remap_secondary_user_path(trimmed, primary_root)
+}
+
+/// #718 — Resolve a frontend workspace string to a real filesystem `PathBuf`.
+/// Maps Android SAF virtual paths (`saf:primary:...`) to the active Android user's
+/// primary external storage (`/storage/emulated/<userId>/...`).
+fn resolve_workspace_path(workspace: &str) -> PathBuf {
+    resolve_workspace_path_with_primary_root(workspace, &current_android_primary_storage_root())
+}
+
+fn validate_workspace_dir_with_primary_root(
+    workspace: &str,
+    default_err: &str,
+    primary_root: &Path,
+) -> Result<PathBuf, String> {
+    let ws = resolve_workspace_path_with_primary_root(workspace, primary_root);
+    if ws.is_dir() || std::fs::read_dir(&ws).is_ok() {
         return Ok(ws);
     }
     if workspace.trim().starts_with("saf:") {
@@ -4067,6 +4100,10 @@ fn validate_workspace_dir(workspace: &str, default_err: &str) -> Result<PathBuf,
         ));
     }
     Err(default_err.to_string())
+}
+
+fn validate_workspace_dir(workspace: &str, default_err: &str) -> Result<PathBuf, String> {
+    validate_workspace_dir_with_primary_root(workspace, default_err, &current_android_primary_storage_root())
 }
 
 /// #637 — Ensure `<workspace>/.solomd-sync/versions` exists and return its native path.
@@ -4503,15 +4540,110 @@ static VAULT_KEY_CACHE: once_cell::sync::Lazy<Mutex<HashMap<String, [u8; 32]>>> 
 
 /// #758 / #761 — Shared pooled HTTP client so consecutive push/pull requests reuse
 /// keep-alive TLS connections instead of re-handshaking DNS+TCP+TLS on every sync.
+/// Shorter idle timeout + TCP keepalive reduces stale half-open sockets after OS
+/// sleep/wake on Windows 10.
 static SHARED_HTTP_CLIENT: once_cell::sync::Lazy<Result<reqwest::Client, String>> =
-    once_cell::sync::Lazy::new(|| {
-        reqwest::Client::builder()
-            .timeout(Duration::from_secs(45))
-            .pool_idle_timeout(Duration::from_secs(60))
-            .user_agent("SoloMD-WebDAV/5.0")
-            .build()
-            .map_err(|e| format!("Failed to create HTTP client: {e}"))
-    });
+    once_cell::sync::Lazy::new(build_fresh_client);
+
+fn build_fresh_client() -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(45))
+        .pool_idle_timeout(Duration::from_secs(30))
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .user_agent("SoloMD-WebDAV/5.0")
+        .build()
+        .map_err(|e| format!("Failed to create HTTP client: {e}"))
+}
+
+fn is_retryable_http_status(status: u16) -> bool {
+    matches!(status, 408 | 425 | 429 | 500 | 502 | 503 | 504)
+}
+
+fn is_retryable_transport_error(err: &reqwest::Error) -> bool {
+    err.is_connect() || err.is_timeout() || err.is_request() || err.is_body()
+}
+
+async fn refresh_and_backoff(attempt: usize, base_ms: u64, active: &mut reqwest::Client) {
+    if let Ok(fresh) = build_fresh_client() {
+        *active = fresh;
+    }
+    let delay = base_ms.saturating_mul(1u64 << attempt.min(4));
+    if delay > 0 {
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+    }
+}
+
+/// Retry idempotent HTTP reads with a fresh client on post-sleep stale sockets or transient 5xx.
+async fn send_idempotent_with_retry<F>(
+    client: &reqwest::Client,
+    max_attempts: usize,
+    base_delay_ms: u64,
+    mut make_req: F,
+) -> Result<reqwest::Response, reqwest::Error>
+where
+    F: FnMut(&reqwest::Client) -> reqwest::RequestBuilder,
+{
+    let attempts = max_attempts.max(1);
+    let mut active = client.clone();
+    for attempt in 0..attempts {
+        match make_req(&active).send().await {
+            Ok(r) if is_retryable_http_status(r.status().as_u16()) && attempt + 1 < attempts => {
+                refresh_and_backoff(attempt, base_delay_ms, &mut active).await;
+            }
+            Ok(r) => return Ok(r),
+            Err(e) if is_retryable_transport_error(&e) && attempt + 1 < attempts => {
+                refresh_and_backoff(attempt, base_delay_ms, &mut active).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    unreachable!("attempts >= 1 guarantees loop returns")
+}
+
+/// Retry idempotent JSON reads (sanitizing URLs/tokens in errors and preserving 401 bodies).
+async fn send_json_with_retry<F>(
+    client: &reqwest::Client,
+    max_attempts: usize,
+    base_delay_ms: u64,
+    mut make_req: F,
+) -> Result<(reqwest::StatusCode, serde_json::Value), String>
+where
+    F: FnMut(&reqwest::Client) -> reqwest::RequestBuilder,
+{
+    let attempts = max_attempts.max(1);
+    let mut active = client.clone();
+    for attempt in 0..attempts {
+        let resp = match make_req(&active).send().await {
+            Ok(r) if is_retryable_http_status(r.status().as_u16()) && attempt + 1 < attempts => {
+                refresh_and_backoff(attempt, base_delay_ms, &mut active).await;
+                continue;
+            }
+            Ok(r) => r,
+            Err(e) if is_retryable_transport_error(&e) && attempt + 1 < attempts => {
+                refresh_and_backoff(attempt, base_delay_ms, &mut active).await;
+                continue;
+            }
+            Err(e) => return Err(sanitize_sync_error_message(&e.to_string())),
+        };
+        update_network_clock_from_response(&resp);
+        let status = resp.status();
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Ok((status, resp.json().await.unwrap_or(serde_json::Value::Null)));
+        }
+        match resp.json::<serde_json::Value>().await {
+            Ok(json) => return Ok((status, json)),
+            Err(e) => {
+                let safe = sanitize_sync_error_message(&e.to_string());
+                if status.is_success() && attempt + 1 < attempts {
+                    refresh_and_backoff(attempt, base_delay_ms, &mut active).await;
+                    continue;
+                }
+                return Err(format!("HTTP {status} JSON 解析失败: {safe}"));
+            }
+        }
+    }
+    unreachable!("attempts >= 1 guarantees loop returns")
+}
 
 fn unlock_vault_manifest(
     manifest: &CloudVaultManifest,
@@ -5188,6 +5320,25 @@ fn should_skip_dir(name: &str) -> bool {
         || name == "dist"
 }
 
+fn is_attachment_dir_component(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == "_assets"
+        || lower.ends_with(".assets")
+        || lower == "assets"
+        || lower == "attachments"
+        || lower == "attachment"
+        || name == "附件"
+}
+
+fn is_excluded_local_artifact_ext(ext_lower: &str) -> bool {
+    matches!(
+        ext_lower,
+        "lnk" | "url" | "tmp" | "temp" | "bak" | "swp" | "swo" | "part" | "crdownload"
+            | "download" | "lock" | "lck" | "pid" | "orig" | "rej"
+            | "db-wal" | "db-shm" | "db-journal" | "sqlite-wal" | "sqlite-shm" | "sqlite-journal"
+    )
+}
+
 fn should_sync_file(path: &Path) -> bool {
     if is_sync_tree_meta(path) {
         return true;
@@ -5200,8 +5351,11 @@ fn should_sync_file(path: &Path) -> bool {
         return false;
     };
     if name.starts_with('.')
-        || name == "Thumbs.db"
+        || name.starts_with("~$")
+        || name.ends_with('~')
+        || name.eq_ignore_ascii_case("Thumbs.db")
         || name == ".DS_Store"
+        || name.eq_ignore_ascii_case("desktop.ini")
         || name.contains(" (冲突副本 ")
     {
         return false;
@@ -5209,9 +5363,28 @@ fn should_sync_file(path: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
         return false;
     };
+    let ext_lower = ext.to_ascii_lowercase();
+    if is_excluded_local_artifact_ext(&ext_lower) {
+        return false;
+    }
+    // Sync any non-artifact file inside a workspace-relative attachment folder.
+    if path.is_relative()
+        && path.parent().is_some_and(|p| {
+            p.components().any(|c| c.as_os_str().to_str().is_some_and(is_attachment_dir_component))
+        })
+    {
+        return true;
+    }
     matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "md" | "markdown" | "mdown" | "mkd" | "txt" | "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "pdf" | "bib" | "csl"
+        ext_lower.as_str(),
+        "md" | "markdown" | "mdown" | "mkd" | "txt" | "rtf" | "org" | "rst" | "adoc" | "tex" | "latex" | "bib" | "csl" | "csv" | "tsv"
+            | "json" | "jsonc" | "jsonl" | "yaml" | "yml" | "toml" | "xml" | "html" | "htm" | "css" | "scss" | "less" | "ini" | "conf" | "cfg" | "log" | "opml" | "mm" | "ics" | "vcf" | "eml" | "msg" | "base" | "canvas"
+            | "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "tif" | "tiff" | "avif" | "heic" | "heif" | "apng" | "jfif" | "psd" | "ai" | "eps"
+            | "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "odt" | "ods" | "odp" | "wps" | "et" | "dps" | "pages" | "numbers" | "key" | "epub" | "mobi" | "azw3" | "djvu" | "chm"
+            | "xmind" | "drawio" | "dio" | "excalidraw" | "tldraw" | "vsdx" | "vsd" | "mdz" | "textpack" | "textbundle" | "km" | "mmap" | "mind"
+            | "zip" | "rar" | "7z" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "zst"
+            | "mp3" | "wav" | "m4a" | "ogg" | "oga" | "flac" | "aac" | "wma" | "opus" | "amr" | "mp4" | "mov" | "webm" | "mkv" | "avi" | "m4v" | "wmv" | "flv" | "3gp"
+            | "js" | "mjs" | "cjs" | "ts" | "tsx" | "jsx" | "py" | "rs" | "go" | "java" | "kt" | "swift" | "c" | "cc" | "cpp" | "h" | "hpp" | "cs" | "rb" | "php" | "lua" | "r" | "sql" | "sh" | "bash" | "zsh" | "ps1" | "bat" | "cmd" | "vue" | "svelte" | "dart" | "scala" | "pl" | "m"
     )
 }
 
@@ -5229,8 +5402,11 @@ fn collect_local_files(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>
                 continue;
             }
             collect_local_files(root, &path, out);
-        } else if path.is_file() && should_sync_file(&path) {
+        } else if path.is_file() {
             if let Ok(rel) = path.strip_prefix(root) {
+                if !should_sync_file(rel) {
+                    continue;
+                }
                 let rel_str = rel
                     .components()
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -5817,12 +5993,12 @@ async fn webdav_fetch_merged_manifest(
 
     if let Ok(propfind) = Method::from_bytes(b"PROPFIND") {
         let meta_url = format!("{}/", build_target_url(url, target_remote, SYNC_META_DIR).trim_end_matches('/'));
-        if let Ok(resp) = client
-            .request(propfind, &meta_url)
-            .header("Depth", "1")
-            .basic_auth(username, Some(password))
-            .send()
-            .await
+        if let Ok(resp) = send_idempotent_with_retry(client, 3, 400, |c| {
+            c.request(propfind.clone(), &meta_url)
+                .header("Depth", "1")
+                .basic_auth(username, Some(password))
+        })
+        .await
         {
             let st = resp.status().as_u16();
             if (200..300).contains(&st) || st == 207 {
@@ -5851,11 +6027,10 @@ async fn webdav_fetch_merged_manifest(
     for fname in &discovered_names {
         let rel = format!("{SYNC_META_DIR}/{fname}");
         let file_url = build_target_url(url, target_remote, &rel);
-        if let Ok(r) = client
-            .get(&file_url)
-            .basic_auth(username, Some(password))
-            .send()
-            .await
+        if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| {
+            c.get(&file_url).basic_auth(username, Some(password))
+        })
+        .await
         {
             if r.status().is_success() {
                 let b = r.bytes().await.unwrap_or_default();
@@ -5961,13 +6136,13 @@ async fn webdav_list_live_remote_rels(
             continue;
         }
         let dir_url = build_target_url(url, target_remote, &rel_dir);
-        let resp = client
-            .request(propfind.clone(), &dir_url)
-            .header("Depth", "1")
-            .basic_auth(username, Some(password))
-            .send()
-            .await
-            .map_err(|e| format!("WebDAV 修复校验 PROPFIND 失败: {e}"))?;
+        let resp = send_idempotent_with_retry(client, 3, 400, |c| {
+            c.request(propfind.clone(), &dir_url)
+                .header("Depth", "1")
+                .basic_auth(username, Some(password))
+        })
+        .await
+        .map_err(|e| format!("WebDAV 修复校验 PROPFIND 失败: {e}"))?;
         let status = resp.status().as_u16();
         if status == 404 {
             continue;
@@ -6863,12 +7038,12 @@ async fn webdav_pull_workspace_inner(
     let candidate_remote = resolve_remote_workspace_dir("webdav", &remote_path, &ws_path, auto_sub);
     let propfind = Method::from_bytes(b"PROPFIND").map_err(|e| e.to_string())?;
     let probe_url = build_target_url(&url, &candidate_remote, "");
-    let target_remote = match client
-        .request(propfind.clone(), &probe_url)
-        .header("Depth", "0")
-        .basic_auth(username.trim(), Some(password.as_str()))
-        .send()
-        .await
+    let target_remote = match send_idempotent_with_retry(&client, 3, 400, |c| {
+        c.request(propfind.clone(), &probe_url)
+            .header("Depth", "0")
+            .basic_auth(username.trim(), Some(password.as_str()))
+    })
+    .await
     {
         Ok(r) if r.status().as_u16() == 404 && candidate_remote != normalize_remote_path(&remote_path) => {
             remote_path.clone()
@@ -6878,11 +7053,11 @@ async fn webdav_pull_workspace_inner(
 
     // Check if the remote folder has a `solomd-vault.json` encrypted manifest.
     let manifest_url = build_target_url(&url, &target_remote, VAULT_MANIFEST_NAME);
-    let manifest_resp = client
-        .get(&manifest_url)
-        .basic_auth(username.trim(), Some(password.as_str()))
-        .send()
-        .await;
+    let manifest_resp = send_idempotent_with_retry(&client, 3, 400, |c| {
+        c.get(&manifest_url)
+            .basic_auth(username.trim(), Some(password.as_str()))
+    })
+    .await;
 
     let enc_key: Option<[u8; 32]> = match manifest_resp {
         Ok(r) if r.status().is_success() => {
@@ -6894,6 +7069,12 @@ async fn webdav_pull_workspace_inner(
             } else {
                 None
             }
+        }
+        Err(e) if encrypted.unwrap_or(false) => {
+            return Err(format!(
+                "连接 WebDAV 检查加密元数据失败: {}",
+                sanitize_sync_error_message(&format_error_chain(&e))
+            ));
         }
         _ => {
             if encrypted.unwrap_or(false) {
@@ -6937,13 +7118,13 @@ async fn webdav_pull_workspace_inner(
             continue;
         }
         let dir_url = build_target_url(&url, &target_remote, &rel_dir);
-        let resp = client
-            .request(propfind.clone(), &dir_url)
-            .header("Depth", "1")
-            .basic_auth(username.trim(), Some(password.as_str()))
-            .send()
-            .await
-            .map_err(|e| format!("PROPFIND failed: {e}"))?;
+        let resp = send_idempotent_with_retry(&client, 3, 400, |c| {
+            c.request(propfind.clone(), &dir_url)
+                .header("Depth", "1")
+                .basic_auth(username.trim(), Some(password.as_str()))
+        })
+        .await
+        .map_err(|e| format!("PROPFIND failed: {e}"))?;
 
         let status = resp.status().as_u16();
         if status == 404 && rel_dir.is_empty() {
@@ -7004,7 +7185,7 @@ async fn webdav_pull_workspace_inner(
                     }
                 }
                 let local_target = ws_path.join(&local_rel);
-                if !should_sync_file(&local_target) {
+                if !should_sync_file(Path::new(&local_rel)) {
                     continue;
                 }
 
@@ -7926,7 +8107,7 @@ pub fn cloud_vault_pull_options_inner(
         }
 
         let local_target = workspace.join(&local_rel);
-        if !should_sync_file(&local_target) {
+        if !should_sync_file(Path::new(&local_rel)) {
             continue;
         }
         let raw_bytes = std::fs::read(&file_path)
@@ -8279,7 +8460,7 @@ pub fn unpack_encrypted_vault_bundle(
         }
         let rel_path = clean_segs.join("/");
         let target = workspace.join(&rel_path);
-        if !should_sync_file(&target) {
+        if !should_sync_file(Path::new(&rel_path)) {
             continue;
         }
         let mut buf = Vec::with_capacity(entry.size() as usize);
@@ -8665,16 +8846,14 @@ async fn baidu_download_bundle(
         percent_encode_segment(&dir_path),
         percent_encode_segment(token)
     );
-    let list_resp = client
-        .get(&list_url)
-        .header("User-Agent", "pan.baidu.com")
-        .send()
-        .await
-        .map_err(|e| format!("百度网盘目录查询失败: {e}"))?;
-    let list_json: serde_json::Value = list_resp
-        .json()
-        .await
-        .map_err(|e| format!("解析百度网盘文件列表失败: {e}"))?;
+    let (status, list_json) = send_json_with_retry(client, 3, 400, |c| {
+        c.get(&list_url).header("User-Agent", "pan.baidu.com")
+    })
+    .await
+    .map_err(|e| format!("百度网盘目录查询失败: {e}"))?;
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
+    }
     let errno = list_json.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
     if errno != 0 {
         let errmsg = list_json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
@@ -8737,17 +8916,16 @@ async fn baidu_download_bundle(
 }
 
 async fn alipan_get_drive_id(client: &reqwest::Client, token: &str) -> Result<String, String> {
-    let resp = client
-        .post("https://openapi.alipan.com/adrive/v1.0/user/getDriveInfo")
-        .bearer_auth(token)
-        .json(&serde_json::json!({}))
-        .send()
-        .await
-        .map_err(|e| format!("请求阿里云盘 getDriveInfo 失败: {e}"))?;
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析阿里云盘账户信息失败: {e}"))?;
+    let (status, json) = send_json_with_retry(client, 3, 400, |c| {
+        c.post("https://openapi.alipan.com/adrive/v1.0/user/getDriveInfo")
+            .bearer_auth(token)
+            .json(&serde_json::json!({}))
+    })
+    .await
+    .map_err(|e| format!("请求阿里云盘 getDriveInfo 失败: {e}"))?;
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("阿里云盘授权已过期或无效 (HTTP 401)，请重新获取 Access Token".into());
+    }
     if let Some(id) = json
         .get("backup_drive_id")
         .or_else(|| json.get("default_drive_id"))
@@ -8767,21 +8945,20 @@ async fn alipan_find_file_id(
     parent_file_id: &str,
     name: &str,
 ) -> Result<Option<String>, String> {
-    let resp = client
-        .post("https://openapi.alipan.com/adrive/v1.0/openFile/list")
-        .bearer_auth(token)
-        .json(&serde_json::json!({
-            "drive_id": drive_id,
-            "parent_file_id": parent_file_id,
-            "limit": 100
-        }))
-        .send()
-        .await
-        .map_err(|e| format!("查询阿里云盘目录失败: {e}"))?;
-    let json: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("解析阿里云盘目录失败: {e}"))?;
+    let (status, json) = send_json_with_retry(client, 3, 400, |c| {
+        c.post("https://openapi.alipan.com/adrive/v1.0/openFile/list")
+            .bearer_auth(token)
+            .json(&serde_json::json!({
+                "drive_id": drive_id,
+                "parent_file_id": parent_file_id,
+                "limit": 100
+            }))
+    })
+    .await
+    .map_err(|e| format!("查询阿里云盘目录失败: {e}"))?;
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("阿里云盘授权已过期或无效 (HTTP 401)，请重新获取 Access Token".into());
+    }
     let items = json.get("items").and_then(|v| v.as_array());
     if let Some(arr) = items {
         for item in arr {
@@ -10258,7 +10435,10 @@ fn find_reusable_local_source(
         let Ok(meta) = std::fs::metadata(&old_path) else {
             continue;
         };
-        if !meta.is_file() || meta.len() != expected_size || !should_sync_file(&old_path) {
+        if !meta.is_file()
+            || meta.len() != expected_size
+            || !should_sync_file(Path::new(old_local_rel))
+        {
             continue;
         }
         let Ok(old_bytes) = std::fs::read(&old_path) else {
@@ -10283,14 +10463,11 @@ async fn baidu_list_single_file_meta(
         percent_encode_segment(dir_path),
         percent_encode_segment(token)
     );
-    let resp = client
-        .get(&list_url)
-        .header("User-Agent", "pan.baidu.com")
-        .send()
-        .await
-        .ok()?;
-    update_network_clock_from_response(&resp);
-    let json: serde_json::Value = resp.json().await.ok()?;
+    let (_, json) = send_json_with_retry(client, 3, 400, |c| {
+        c.get(&list_url).header("User-Agent", "pan.baidu.com")
+    })
+    .await
+    .ok()?;
     if json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1) != 0 {
         return None;
     }
@@ -10316,21 +10493,14 @@ async fn baidu_list_all_manifest_metas(
         percent_encode_segment(dir_path),
         percent_encode_segment(token)
     );
-    let resp = client
-        .get(&list_url)
-        .header("User-Agent", "pan.baidu.com")
-        .send()
-        .await
-        .map_err(|e| sanitize_sync_error_message(&format!("连接百度网盘查询同步清单失败: {e}")))?;
-    update_network_clock_from_response(&resp);
-    let status = resp.status();
+    let (status, json) = send_json_with_retry(client, 3, 400, |c| {
+        c.get(&list_url).header("User-Agent", "pan.baidu.com")
+    })
+    .await
+    .map_err(|e| sanitize_sync_error_message(&format!("连接百度网盘查询同步清单失败: {e}")))?;
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
     }
-    let json = resp
-        .json::<serde_json::Value>()
-        .await
-        .map_err(|e| format!("解析百度网盘同步清单目录响应失败 (HTTP {status}): {e}"))?;
     let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
     if errno != 0 {
         let errmsg = json.get("errmsg").and_then(|v| v.as_str()).unwrap_or("");
@@ -10614,28 +10784,20 @@ async fn baidu_list_live_remote_rels(
             start,
             percent_encode_segment(token)
         );
-        let resp = match client
-            .get(&listall_url)
-            .header("User-Agent", "pan.baidu.com")
-            .send()
-            .await
+        let (status, json) = match send_json_with_retry(client, 3, 400, |c| {
+            c.get(&listall_url).header("User-Agent", "pan.baidu.com")
+        })
+        .await
         {
-            Ok(r) => {
-                update_network_clock_from_response(&r);
-                r
-            }
+            Ok(pair) => pair,
             Err(_) => {
                 listall_ok = false;
                 break;
             }
         };
-        let json: serde_json::Value = match resp.json().await {
-            Ok(v) => v,
-            Err(_) => {
-                listall_ok = false;
-                break;
-            }
-        };
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
+        }
         let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
         if errno == -9 {
             return Ok(live);
@@ -10691,16 +10853,14 @@ async fn baidu_list_live_remote_rels(
             percent_encode_segment(&cur_dir),
             percent_encode_segment(token)
         );
-        let resp = client
-            .get(&list_url)
-            .header("User-Agent", "pan.baidu.com")
-            .send()
-            .await
-            .map_err(|e| format!("百度网盘修复校验列举目录失败: {e}"))?;
-        let json: serde_json::Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("解析百度网盘目录列表失败: {e}"))?;
+        let (status, json) = send_json_with_retry(client, 3, 400, |c| {
+            c.get(&list_url).header("User-Agent", "pan.baidu.com")
+        })
+        .await
+        .map_err(|e| format!("百度网盘修复校验列举目录失败: {e}"))?;
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
+        }
         let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
         if errno == -9 {
             continue;
@@ -11771,34 +11931,21 @@ async fn baidu_pull_folder(
                 start,
                 percent_encode_segment(token)
             );
-            let resp = match client
-                .get(&listall_url)
-                .header("User-Agent", "pan.baidu.com")
-                .send()
-                .await
+            let (status, json) = match send_json_with_retry(client, 3, 400, |c| {
+                c.get(&listall_url).header("User-Agent", "pan.baidu.com")
+            })
+            .await
             {
-                Ok(r) => {
-                    update_network_clock_from_response(&r);
-                    r
-                }
+                Ok(pair) => pair,
                 Err(e) => {
                     listall_fail_reason = Some(format!("网络请求失败: {e}"));
                     ok = false;
                     break;
                 }
             };
-            let status = resp.status();
             if status == reqwest::StatusCode::UNAUTHORIZED {
                 return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
             }
-            let json: serde_json::Value = match resp.json().await {
-                Ok(v) => v,
-                Err(e) => {
-                    listall_fail_reason = Some(format!("HTTP {status} JSON 解析失败: {e}"));
-                    ok = false;
-                    break;
-                }
-            };
             let errno = json.get("errno").and_then(|v| v.as_i64()).unwrap_or(-1);
             if errno != 0 {
                 let errmsg = json
@@ -11984,16 +12131,14 @@ async fn baidu_pull_folder(
                     percent_encode_segment(&token_c)
                 );
                 handles.push(async move {
-                    let list_resp = client_c
-                        .get(&list_url)
-                        .header("User-Agent", "pan.baidu.com")
-                        .send()
-                        .await
-                        .map_err(|e| format!("百度网盘目录查询失败: {e}"))?;
-                    let list_json: serde_json::Value = list_resp
-                        .json()
-                        .await
-                        .map_err(|e| format!("解析百度网盘目录失败: {e}"))?;
+                    let (status, list_json) = send_json_with_retry(&client_c, 3, 400, |c| {
+                        c.get(&list_url).header("User-Agent", "pan.baidu.com")
+                    })
+                    .await
+                    .map_err(|e| format!("百度网盘目录查询失败: {e}"))?;
+                    if status == reqwest::StatusCode::UNAUTHORIZED {
+                        return Err(baidu_auth_error_message(111, "HTTP 401").unwrap());
+                    }
                     Ok::<(String, serde_json::Value), String>((cur_dir, list_json))
                 });
             }
@@ -12142,7 +12287,7 @@ async fn baidu_pull_folder(
         }
 
         let local_target = workspace.join(&local_rel);
-        if !should_sync_file(&local_target) {
+        if !should_sync_file(Path::new(&local_rel)) {
             continue;
         }
 
@@ -12462,7 +12607,7 @@ async fn onedrive_fetch_merged_manifest(
         encode_rel_segments(&meta_rel)
     );
     let mut names: Vec<String> = Vec::new();
-    if let Ok(r) = client.get(&list_url).bearer_auth(token).send().await {
+    if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| c.get(&list_url).bearer_auth(token)).await {
         if r.status().is_success() {
             if let Ok(json) = r.json::<serde_json::Value>().await {
                 if let Some(arr) = json.get("value").and_then(|v| v.as_array()) {
@@ -12488,7 +12633,7 @@ async fn onedrive_fetch_merged_manifest(
             "https://graph.microsoft.com/v1.0/me/drive/root:/{}:/content",
             encode_rel_segments(&rel)
         );
-        if let Ok(r) = client.get(&url).bearer_auth(token).send().await {
+        if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| c.get(&url).bearer_auth(token)).await {
             if r.status().is_success() {
                 if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&r.bytes().await.unwrap_or_default()) {
                     if is_shard_manifest_name(fname) {
@@ -12986,13 +13131,11 @@ async fn dropbox_fetch_merged_manifest(
 ) -> Option<SyncFolderManifest> {
     let meta_dir = format!("{ws_remote_root}/{SYNC_META_DIR}");
     let mut names: Vec<String> = Vec::new();
-    if let Ok(r) = client
-        .post("https://api.dropboxapi.com/2/files/list_folder")
-        .bearer_auth(token)
-        .json(&serde_json::json!({ "path": meta_dir, "recursive": false }))
-        .send()
-        .await
-    {
+    if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| {
+        c.post("https://api.dropboxapi.com/2/files/list_folder")
+            .bearer_auth(token)
+            .json(&serde_json::json!({ "path": meta_dir, "recursive": false }))
+    }).await {
         if r.status().is_success() {
             if let Ok(json) = r.json::<serde_json::Value>().await {
                 if let Some(entries) = json.get("entries").and_then(|v| v.as_array()) {
@@ -13014,12 +13157,12 @@ async fn dropbox_fetch_merged_manifest(
     let mut shard_ages: Vec<(String, i64)> = Vec::new();
     for fname in &names {
         let arg = serde_json::json!({ "path": format!("{meta_dir}/{fname}") }).to_string();
-        if let Ok(r) = client
-            .post("https://content.dropboxapi.com/2/files/download")
-            .bearer_auth(token)
-            .header("Dropbox-API-Arg", arg)
-            .send()
-            .await
+        if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| {
+            c.post("https://content.dropboxapi.com/2/files/download")
+                .bearer_auth(token)
+                .header("Dropbox-API-Arg", arg.clone())
+        })
+        .await
         {
             if r.status().is_success() {
                 if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&r.bytes().await.unwrap_or_default()) {
@@ -13653,17 +13796,15 @@ async fn alipan_fetch_merged_manifest(
     own_client_id: &str,
 ) -> Option<SyncFolderManifest> {
     let mut entries: Vec<(String, String)> = Vec::new();
-    if let Ok(resp) = client
-        .post("https://openapi.alipan.com/adrive/v1.0/openFile/list")
-        .bearer_auth(token)
-        .json(&serde_json::json!({
-            "drive_id": drive_id,
-            "parent_file_id": meta_folder_id,
-            "limit": 100
-        }))
-        .send()
-        .await
-    {
+    if let Ok(resp) = send_idempotent_with_retry(client, 3, 400, |c| {
+        c.post("https://openapi.alipan.com/adrive/v1.0/openFile/list")
+            .bearer_auth(token)
+            .json(&serde_json::json!({
+                "drive_id": drive_id,
+                "parent_file_id": meta_folder_id,
+                "limit": 100
+            }))
+    }).await {
         if resp.status().is_success() {
             if let Ok(json) = resp.json::<serde_json::Value>().await {
                 if let Some(arr) = json.get("items").and_then(|v| v.as_array()) {
@@ -13683,24 +13824,24 @@ async fn alipan_fetch_merged_manifest(
     let mut name_to_id: BTreeMap<String, String> = BTreeMap::new();
     for (fname, fid) in entries {
         name_to_id.insert(fname.clone(), fid.clone());
-        let dl_meta = match client
-            .post("https://openapi.alipan.com/adrive/v1.0/openFile/getDownloadUrl")
-            .bearer_auth(token)
-            .json(&serde_json::json!({
-                "drive_id": drive_id,
-                "file_id": fid,
-                "expire_sec": 300
-            }))
-            .send()
-            .await
+        let dl_meta = match send_json_with_retry(client, 3, 400, |c| {
+            c.post("https://openapi.alipan.com/adrive/v1.0/openFile/getDownloadUrl")
+                .bearer_auth(token)
+                .json(&serde_json::json!({
+                    "drive_id": drive_id,
+                    "file_id": fid,
+                    "expire_sec": 300
+                }))
+        })
+        .await
         {
-            Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok(),
+            Ok((st, j)) if st.is_success() => Some(j),
             _ => None,
         };
         let Some(url) = dl_meta.as_ref().and_then(|j| j.get("url")).and_then(|v| v.as_str()) else {
             continue;
         };
-        if let Ok(r) = client.get(url).send().await {
+        if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| c.get(url)).await {
             if r.status().is_success() {
                 if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&r.bytes().await.unwrap_or_default()) {
                     if is_shard_manifest_name(&fname) {
@@ -14261,10 +14402,7 @@ async fn gdrive_find_child_id(
         "https://www.googleapis.com/drive/v3/files?q={}&fields=files(id,name)&pageSize=5",
         percent_encode_segment(&q)
     );
-    let resp = client
-        .get(&url)
-        .bearer_auth(token)
-        .send()
+    let resp = send_idempotent_with_retry(client, 3, 400, |c| c.get(&url).bearer_auth(token))
         .await
         .map_err(|e| format!("查询 Google Drive 目录失败: {e}"))?;
     if !resp.status().is_success() {
@@ -14446,7 +14584,7 @@ async fn gdrive_fetch_merged_manifest(
         percent_encode_segment(&q)
     );
     let mut entries: Vec<(String, String)> = Vec::new();
-    if let Ok(r) = client.get(&list_url).bearer_auth(token).send().await {
+    if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| c.get(&list_url).bearer_auth(token)).await {
         if r.status().is_success() {
             if let Ok(json) = r.json::<serde_json::Value>().await {
                 if let Some(arr) = json.get("files").and_then(|v| v.as_array()) {
@@ -14470,7 +14608,7 @@ async fn gdrive_fetch_merged_manifest(
             "https://www.googleapis.com/drive/v3/files/{}?alt=media",
             percent_encode_segment(&fid)
         );
-        if let Ok(r) = client.get(&dl_url).bearer_auth(token).send().await {
+        if let Ok(r) = send_idempotent_with_retry(client, 3, 400, |c| c.get(&dl_url).bearer_auth(token)).await {
             if r.status().is_success() {
                 if let Ok(m) = serde_json::from_slice::<SyncFolderManifest>(&r.bytes().await.unwrap_or_default()) {
                     if is_shard_manifest_name(&fname) {
@@ -15353,13 +15491,13 @@ async fn r2_fetch_merged_manifest(
     );
 
     let mut keys: Vec<(String, String)> = Vec::new();
-    if let Ok(resp) = client
-        .get(&url)
-        .header("Authorization", auth)
-        .header("x-amz-date", amz_date)
-        .header("x-amz-content-sha256", payload_hash)
-        .send()
-        .await
+    if let Ok(resp) = send_idempotent_with_retry(client, 3, 400, |c| {
+        c.get(&url)
+            .header("Authorization", &auth)
+            .header("x-amz-date", &amz_date)
+            .header("x-amz-content-sha256", &payload_hash)
+    })
+    .await
     {
         if resp.status().is_success() {
             if let Ok(xml) = resp.text().await {
@@ -16473,7 +16611,7 @@ pub fn sync_check_local_unsynced_under_path(
         }
     } else if !is_sync_tree_meta(Path::new(&rel_path))
         && target_p.is_file()
-        && should_sync_file(target_p)
+        && should_sync_file(Path::new(&rel_path))
     {
         let meta_len = std::fs::metadata(target_p).map(|m| m.len()).unwrap_or(u64::MAX);
         let mut cached_sha: Option<String> = None;
@@ -21198,5 +21336,107 @@ mod tests {
             sanitize_sync_error_message("https://dav.internal.local/?email=a@b.com"),
             "https://dav.internal.local/?email=a@b.com"
         );
+    }
+
+    #[test]
+    fn batch_issue_455ae87c_android_secondary_user_workspace_resolution() {
+        let user10 = Path::new("/storage/emulated/10");
+        assert_eq!(resolve_workspace_path_with_primary_root("saf:primary:Documents/SoloMD", user10), PathBuf::from("/storage/emulated/10/Documents/SoloMD"));
+        assert_eq!(resolve_workspace_path_with_primary_root("saf:primary%3ADocuments%2FNotes", user10), PathBuf::from("/storage/emulated/10/Documents/Notes"));
+        assert_eq!(resolve_workspace_path_with_primary_root("saf:home:Vault", user10), PathBuf::from("/storage/emulated/10/Documents/Vault"));
+        assert_eq!(resolve_workspace_path_with_primary_root("saf:downloads/Notes", user10), PathBuf::from("/storage/emulated/10/Download/Notes"));
+
+        let fake_root = tempfile::tempdir().unwrap();
+        let vault = fake_root.path().join("Documents").join("Notes");
+        std::fs::create_dir_all(&vault).unwrap();
+        assert_eq!(validate_workspace_dir_with_primary_root("saf:primary:Documents/Notes", "missing", fake_root.path()).unwrap(), vault);
+        assert_eq!(validate_workspace_dir_with_primary_root("saf:raw:/storage/emulated/0/Documents/Notes", "missing", fake_root.path()).unwrap(), vault);
+    }
+
+    #[tokio::test]
+    async fn batch_issue_555d4d3f_sleep_wake_retry_recovers_from_dropped_socket_and_503() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_bg = hits.clone();
+        let server = tokio::spawn(async move {
+            for _ in 0..8 {
+                let Ok((mut s, _)) = listener.accept().await else { break };
+                let n = hits_bg.fetch_add(1, Ordering::SeqCst) + 1;
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf).await;
+                let resp = match n {
+                    1 | 6 => { drop(s); continue; }
+                    2 => "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    3 => {
+                        let body = r#"{"errno":0,"list":[{"server_filename":"note.md"}]}"#;
+                        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    4 => {
+                        let body = r#"{"errno":111,"errmsg":"expired"}"#;
+                        format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body)
+                    }
+                    5 => "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found".to_string(),
+                    _ => "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{\"broken\":".to_string(),
+                };
+                let _ = s.write_all(resp.as_bytes()).await;
+                let _ = s.shutdown().await;
+            }
+        });
+
+        let client = build_fresh_client().unwrap();
+        let url = format!("http://{addr}/list");
+        let (st, json) = send_json_with_retry(&client, 3, 10, |c| c.get(&url)).await.unwrap();
+        assert_eq!(st, reqwest::StatusCode::OK);
+        assert_eq!(json["errno"].as_i64(), Some(0));
+        assert_eq!(hits.load(Ordering::SeqCst), 3);
+
+        let (st401, body401) = send_json_with_retry(&client, 3, 10, |c| c.get(&url)).await.unwrap();
+        assert_eq!(st401, reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(body401["errno"].as_i64(), Some(111));
+        assert_eq!(hits.load(Ordering::SeqCst), 4);
+
+        let secret_url = format!("http://{addr}/list?access_token=SUPER_SECRET_TOK");
+        let err = send_json_with_retry(&client, 3, 10, |c| c.get(&secret_url)).await.unwrap_err();
+        assert_eq!(hits.load(Ordering::SeqCst), 5, "404 must not retry");
+        assert!(!err.contains("SUPER_SECRET_TOK"), "access_token leaked: {err}");
+
+        // Combined transport drop + 2xx truncated JSON must stay capped at max_attempts (3).
+        let _ = send_json_with_retry(&client, 3, 10, |c| c.get(&url)).await.unwrap_err();
+        assert_eq!(hits.load(Ordering::SeqCst), 8, "total attempts must not exceed max_attempts");
+        let _ = server.await;
+    }
+
+    #[test]
+    fn batch_issue_7ca4e992_note_attachments_sync_across_devices() {
+        for ok in ["report.docx", "_assets/budget.xlsx", "_assets/archive.zip", "_assets/demo.mp4", "_assets/blueprint.dwg", "note.assets/capture.pcap"] {
+            assert!(should_sync_file(Path::new(ok)), "expected synced: {ok}");
+        }
+        for bad in ["/Users/alice/assets/vault/tool.exe", "tool.exe", "_assets/a.lnk", "_assets/a.crdownload", "_assets/a.tmp", "_assets/~$a.docx", "_assets/a.md~", "_assets/a.db-journal", "_assets/report (冲突副本 20261204_abcdef).docx", ".solomd/session.abc.json"] {
+            assert!(!should_sync_file(Path::new(bad)), "expected excluded: {bad}");
+        }
+
+        let (pc_a, cloud, pc_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(pc_a.path().join("note.md"), "# Note\n[Spec](_assets/spec.docx)\n").unwrap();
+        std::fs::create_dir_all(pc_a.path().join("_assets")).unwrap();
+        std::fs::create_dir_all(pc_a.path().join("note.assets")).unwrap();
+        std::fs::write(pc_a.path().join("_assets/spec.docx"), b"PK-DOCX").unwrap();
+        std::fs::write(pc_a.path().join("_assets/pack.zip"), b"PK-ZIP").unwrap();
+        std::fs::write(pc_a.path().join("note.assets/blueprint.dwg"), b"DWG").unwrap();
+        std::fs::write(pc_a.path().join("_assets/ignore.tmp"), b"TMP").unwrap();
+
+        let push = cloud_vault_push_options_inner(pc_a.path(), cloud.path(), "", false, false, false, DEFAULT_MAX_VERSIONS).unwrap();
+        assert!(push.uploaded >= 4);
+        let pull = cloud_vault_pull_options_inner(pc_b.path(), cloud.path(), "", false, false, false, DEFAULT_MAX_VERSIONS).unwrap();
+        assert!(pull.downloaded >= 4);
+        assert_eq!(std::fs::read(pc_b.path().join("_assets/spec.docx")).unwrap(), b"PK-DOCX");
+        assert_eq!(std::fs::read(pc_b.path().join("_assets/pack.zip")).unwrap(), b"PK-ZIP");
+        assert_eq!(std::fs::read(pc_b.path().join("note.assets/blueprint.dwg")).unwrap(), b"DWG");
+        assert!(!pc_b.path().join("_assets/ignore.tmp").exists());
     }
 }

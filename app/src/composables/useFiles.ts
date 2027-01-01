@@ -7,6 +7,7 @@ import { open as openDialog, save as saveDialog, confirm as confirmDialog } from
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { documentDir, desktopDir, homeDir, join } from '@tauri-apps/api/path';
 import { isIOS, isAndroid, isMacOS } from '../lib/platform';
+import { isPermissionOrReadonlySaveError, pickAndroidSaveUri } from '../lib/android-save';
 import { isNarrowViewport } from './useViewport';
 import { useTabsStore } from '../stores/tabs';
 import { useWorkspaceStore } from '../stores/workspace';
@@ -1431,10 +1432,7 @@ export function useFiles() {
         // #910 — Only classify as read-only / permission-denied when the OS or
         // write_file error actually indicates a permission/read-only failure;
         // do not mislabel IPC or unrelated I/O errors as "只读文件".
-        const isPermissionOrReadonly =
-          /read[- ]?only|只读|permission denied|access is denied|eacces|eperm|os error 5\b|os error 13\b/i.test(
-            errStr,
-          );
+        const isPermissionOrReadonly = isPermissionOrReadonlySaveError(errStr);
         if (!isPermissionOrReadonly) {
           toasts.error(t('toast.saveFailed', { error: errStr }), 6500);
           return false;
@@ -1590,6 +1588,17 @@ export function useFiles() {
       // iOS: no Save-As picker UI that round-trips to Rust safely. Write
       // straight to app Documents; user surfaces / moves via Files app.
       path = await iosResolvePath(tab);
+    } else if (isAndroid()) {
+      const filters = tab.textpackPath
+        ? (/\.mdz$/i.test(tab.textpackPath)
+            ? [SAVE_FILTERS[1], SAVE_FILTERS[0], SAVE_FILTERS[2], SAVE_FILTERS[3]]
+            : [SAVE_FILTERS[2], SAVE_FILTERS[0], SAVE_FILTERS[1], SAVE_FILTERS[3]])
+        : SAVE_FILTERS;
+      const androidName = opts.suggestCopyName
+        ? defaultName.replace(/(\.[^./\\]+)?$/, '-copy$1')
+        : defaultName;
+      path = await pickAndroidSaveUri(androidName, filters);
+      if (!path) return false;
     } else {
       // A document with no path yet (File → New, the toolbar ＋, Ctrl+N) is
       // being named for the first time: open the dialog in the folder the user

@@ -203,11 +203,11 @@ function rememberSafImageDataUrl(key: string, dataUrl: string): void {
 }
 
 function isAndroidSharedStoragePath(p: string): boolean {
-  return /^\/(?:storage\/emulated\/0|sdcard)\//i.test(p);
+  return /^\/(?:storage\/emulated\/\d+|sdcard)\//i.test(p);
 }
 
 function androidSharedStorageToSafPath(p: string): string {
-  const rel = p.replace(/^\/(?:storage\/emulated\/0|sdcard)\/+/i, '');
+  const rel = p.replace(/^\/(?:storage\/emulated\/\d+|sdcard)\/+/i, '');
   return normalizePath(`saf:primary:${rel}`);
 }
 
@@ -480,7 +480,7 @@ export function resolveImagePath(
       if (imageRoot) {
         const cleanRoot = imageRoot.replace(/\\/g, '/');
         if (isAndroidSharedStoragePath(cleanRoot)) {
-          baseDir = cleanRoot.replace(/^\/(?:storage\/emulated\/0|sdcard)\/+/i, '');
+          baseDir = cleanRoot.replace(/^\/(?:storage\/emulated\/\d+|sdcard)\/+/i, '');
         } else if (cleanRoot.startsWith('/')) {
           baseDir = cleanRoot.slice(1);
         } else {
