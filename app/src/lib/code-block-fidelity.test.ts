@@ -375,6 +375,221 @@ test('indented code skip respects CommonMark containers (paragraphs, lists, bloc
   assert.equal(normalizeLatexDelimiters(unclosedParaBeforeCode), unclosedParaBeforeCode);
   assert.equal(codeText(renderMarkdown(unclosedParaBeforeCode)).trimEnd(), '\\]');
 
+  // Guard: an unclosed `\[` at top level (0-3 spaces) or list/footnote content indent
+  // (e.g. Pandoc escaped bracket `\[1] citation`) must NOT pair across a blank line
+  // with `\[a + b\]` or `\]` inside a subsequent indented code block.
+  for (const unclosedBeforeCode of [
+    '\\[1] citation\n\n    \\[a + b\\]\n    \\(x + y\\)\n',
+    '\\[1] citation\n\n    \\]\n',
+    '\\[1] citation\n\n    foo()\n    \\]\n',
+    '   \\[1] citation\n\n    \\[a + b\\]\n',
+    '   \\[1] citation\n\n    \\]\n',
+    '\\[\n\n    \\[a + b\\]\n',
+    '\\[\n\n    \\]\n',
+    '\\[1] citation\n\n\t\\[a + b\\]\n\t\\]\n',
+    '- item\n\n  \\[1] citation\n\n      \\[a + b\\]\n      \\(x + y\\)\n',
+    '- item\n\n  \\[1] citation\n\n      \\]\n',
+    '10. item\n\n    \\[1] citation\n\n        \\[a + b\\]\n',
+    '10. item\n\n    \\[1] citation\n\n        \\]\n',
+    'See[^1].\n\n[^1]: First para.\n\n    \\[1] citation\n\n        \\]\n',
+  ]) {
+    assert.equal(
+      normalizeLatexDelimiters(unclosedBeforeCode),
+      unclosedBeforeCode,
+      `indented code was rewritten for:\n${unclosedBeforeCode}`,
+    );
+    const html = renderMarkdown(unclosedBeforeCode);
+    assert.equal(html.includes('katex'), false, `unexpected katex for:\n${unclosedBeforeCode}\n${html}`);
+    assert.match(html, /<pre\b[^>]*><code\b/, `expected indented code block for:\n${unclosedBeforeCode}\n${html}`);
+    assert.ok(codeText(html).includes('\\]'), `expected verbatim \\] in code for:\n${unclosedBeforeCode}\n${html}`);
+  }
+
+  // Guard: an unclosed `\[` must NOT pair across a fenced code block inside a blockquote
+  // (`> ``` `) or on a list marker line (`- ``` `, `1. ``` `, `> - ``` `), with or without
+  // a blank line, nor leave the closing fence orphaned as an unclosed opener.
+  for (const unclosedBeforeContainerFence of [
+    '\\[1] citation\n\n> ```\n> \\[a + b\\]\n> \\]\n> ```\n\nAfter: \\(x + y\\)\n',
+    '\\[1] citation\n> ```\n> \\]\n> ```\n\nAfter: \\(x + y\\)\n',
+    '\\[1] citation\n\n- ```\n  \\[a + b\\]\n  \\]\n  ```\n\nAfter: \\(x + y\\)\n',
+    '\\[1] citation\n- ```\n  \\]\n  ```\n\nAfter: \\(x + y\\)\n',
+    '\\[1] citation\n\n1. ~~~\n   \\]\n   ~~~\n\nAfter: \\(x + y\\)\n',
+    '\\[1] citation\n\n> - ```\n>   \\]\n>   ```\n\nAfter: \\(x + y\\)\n',
+  ]) {
+    const norm = normalizeLatexDelimiters(unclosedBeforeContainerFence);
+    assert.equal(
+      norm,
+      unclosedBeforeContainerFence.replace('\\(x + y\\)', '$x + y$'),
+      `container fence corrupted for:\n${unclosedBeforeContainerFence}`,
+    );
+    const html = renderMarkdown(unclosedBeforeContainerFence);
+    assert.equal(html.includes('katex-error'), false, html);
+    assert.match(html, /<pre\b[^>]*><code\b/, html);
+    assert.match(html, /class="katex"/, `trailing math swallowed by broken fence:\n${html}`);
+    assert.ok(codeText(html).includes('\\]'), html);
+  }
+
+  // Guard: unclosed `\[` + indented code (or blockquote/list fence) + later real multi-line `\[...\]`
+  // + immediately following indented code block must preserve all code blocks and still render real math.
+  const mixedUnclosedAndReal = [
+    '\\[1] citation',
+    '',
+    '    \\[a + b\\]',
+    '    \\]',
+    '',
+    '\\[',
+    'x + y',
+    '\\]',
+    '    \\(after_math\\)',
+    '',
+  ].join('\n');
+  assert.equal(
+    normalizeLatexDelimiters(mixedUnclosedAndReal),
+    [
+      '\\[1] citation',
+      '',
+      '    \\[a + b\\]',
+      '    \\]',
+      '',
+      '$$',
+      'x + y',
+      '$$',
+      '    \\(after_math\\)',
+      '',
+    ].join('\n'),
+  );
+  const mixedHtml = renderMarkdown(mixedUnclosedAndReal);
+  assert.equal(mixedHtml.includes('katex-error'), false, mixedHtml);
+  assert.match(mixedHtml, /class="md-math-block"/);
+  assert.equal((mixedHtml.match(/<pre\b[^>]*><code\b/g) || []).length, 2, mixedHtml);
+
+  // Guard: unclosed `\[` before a single-line `\[a + b\]` (with/without blank line or in
+  // 4-space continuation) or before `> quote\n> \]` does not swallow the later block.
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n\\[a + b\\]\n'),
+    '\\[1] citation\n\n$$a + b$$\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\\[a + b\\]\n'),
+    '\\[1] citation\n$$a + b$$\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('Para:\n    \\[1] citation\n    \\[a + b\\]\n'),
+    'Para:\n    \\[1] citation\n    $$a + b$$\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n> quote\n> \\]\n'),
+    '\\[1] citation\n\n> quote\n> \\]\n',
+  );
+
+  // Multi-line `\[...\]` immediately followed (no blank line) by indented code containing `\[` / `\]`.
+  const multiThenIndentedCode = '\\[\na + b\n\\]\n    \\[after_math\\]\n    \\]\n';
+  assert.equal(
+    normalizeLatexDelimiters(multiThenIndentedCode),
+    '$$\na + b\n$$\n    \\[after_math\\]\n    \\]\n',
+  );
+  const multiThenCodeHtml = renderMarkdown(multiThenIndentedCode);
+  assert.equal(multiThenCodeHtml.includes('katex-error'), false, multiThenCodeHtml);
+  assert.equal(codeText(multiThenCodeHtml).trimEnd(), '\\[after_math\\]\n\\]');
+
+  // Guard: outdented/lazy-continuation `\[ ... \]` in lists or footnotes must NOT fall back to
+  // block-level `$$` (which would swallow rest of doc to EOF or turn a trailing indented line into code).
+  for (const outdentedInContainer of [
+    '- item\n\n  \\[\na + b\n  \\]\n\nRest of doc!\n',
+    '- item\n\n  \\[\n  a + b\nc + d \\]\n\nRest of doc!\n',
+    'See[^1].\n\n[^1]: First.\n\n    \\[\na + b\n    \\]\n\nRest of doc!\n',
+  ]) {
+    assert.equal(normalizeLatexDelimiters(outdentedInContainer), outdentedInContainer);
+    const html = renderMarkdown(outdentedInContainer);
+    assert.equal(html.includes('katex-error'), false, html);
+    assert.match(html, /<p data-source-line="\d+">Rest of doc!<\/p>/, html);
+  }
+  const outdentedBeforeIndented = '- item\n\n  \\[\n  a + b\n\\]\n      \\(code\\)\n';
+  assert.equal(renderMarkdown(outdentedBeforeIndented).includes('<pre'), false);
+
+  // Guard: `< blkIndent` multi-line `\[ ... \]` directly after a list item or footnote terminates
+  // the container cleanly (matching `$$`), keeping a following indented code block verbatim and
+  // supporting blank lines inside the math block.
+  for (const afterListOrFn of [
+    '- item\n\\[\na + b\n\\]\n    \\(code\\)\n',
+    '1. one\n\\[\na + b\n\\]\n    \\(code\\)\n',
+    'See[^1].\n\n[^1]: First\n\\[\na + b\n\\]\n    \\(code\\)\n',
+    '- item\n \\[\n a + b\n \\]\n    \\(code\\)\n',
+  ]) {
+    const html = renderMarkdown(afterListOrFn);
+    assert.equal(html.includes('katex-error'), false, html);
+    assert.match(html, /class="md-math-block"/, html);
+    assert.equal(codeText(html).trimEnd(), '\\(code\\)');
+  }
+  const afterListBlankMath = '- item\n\\[\na + b\n\nc + d\n\\]\n';
+  const afterListBlankHtml = renderMarkdown(afterListBlankMath);
+  assert.equal(afterListBlankHtml.includes('katex-error'), false, afterListBlankHtml);
+  assert.match(afterListBlankHtml, /class="md-math-block"/);
+
+  // Guard: legitimate multi-line `\[ ... \]` containing a blank line followed by 4-space / tab
+  // indented LaTeX lines (without code delimiters) still renders as a single math block.
+  for (const indentedBlankMath of [
+    '\\[\n\\begin{aligned}\n    a &= 1 \\\\\n\n    b &= 2\n\\end{aligned}\n\\]\n',
+    '\\[\n\n    a + b\n\n\\]\n',
+    '\\[\na = 1\n\n\tb = 2\n\\]\n',
+    '- item\n\n  \\[\n      a = 1\n\n      b = 2\n  \\]\n',
+  ]) {
+    const html = renderMarkdown(indentedBlankMath);
+    assert.equal(html.includes('<pre'), false, `should not turn math into code:\n${html}`);
+    assert.equal(html.includes('katex-error'), false, html);
+    assert.match(html, /class="md-math-block"/, html);
+  }
+
+  // Guard: unclosed `\[` must NOT swallow blank-line-separated blockquotes, lists, HTML blocks,
+  // `:::note` callouts, or footnote definitions.
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n> quote\n> a + b \\]\n'),
+    '\\[1] citation\n\n> quote\n> a + b \\]\n',
+  );
+  const unclosedBeforeListMath = '\\[1] citation\n\n- item \\]\n\n    \\(real math\\)\n';
+  assert.equal(
+    normalizeLatexDelimiters(unclosedBeforeListMath),
+    '\\[1] citation\n\n- item \\]\n\n    $real math$\n',
+  );
+  const unclosedBeforeListMathHtml = renderMarkdown(unclosedBeforeListMath);
+  assert.equal(unclosedBeforeListMathHtml.includes('<pre'), false, unclosedBeforeListMathHtml);
+  assert.match(unclosedBeforeListMathHtml, /class="katex"/);
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n- item\n  \\]\n'),
+    '\\[1] citation\n\n- item\n  \\]\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n<!--\n\\]\n-->\n\nAfter\n'),
+    '\\[1] citation\n\n<!--\n\\]\n-->\n\nAfter\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n<pre>\ncode\n\\]\n</pre>\n'),
+    '\\[1] citation\n\n<pre>\ncode\n\\]\n</pre>\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n:::note\ntext\n\\]\n:::\n'),
+    '\\[1] citation\n\n:::note\ntext\n\\]\n:::\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('\\[1] citation\n\n::::note\ntext\n\\]\n::::\n'),
+    '\\[1] citation\n\n::::note\ntext\n\\]\n::::\n',
+  );
+  assert.equal(
+    normalizeLatexDelimiters('See[^1].\n\n\\[1] citation\n\n[^1]: foo \\]\n'),
+    'See[^1].\n\n\\[1] citation\n\n[^1]: foo \\]\n',
+  );
+  // Indented code block containing `$` between an unclosed `\[` and a later `\]` is preserved.
+  const unclosedBeforeDollarCode = '\\[1] citation\n\n    const p = foo$n$bar;\n\nSome text \\]\n';
+  assert.equal(normalizeLatexDelimiters(unclosedBeforeDollarCode), unclosedBeforeDollarCode);
+  assert.equal(codeText(renderMarkdown(unclosedBeforeDollarCode)).trimEnd(), 'const p = foo$n$bar;');
+
+  // Guard: `:::note` callout does not falsely trigger `inBlockquote`, so 4-space continuation
+  // multi-line math containing a `>` inequality inside a callout still renders.
+  const calloutIneqMath = ':::note\nFormula:\n    \\[\n    a + b\n    > c + d\n    \\]\n:::\n';
+  const calloutIneqHtml = renderMarkdown(calloutIneqMath);
+  assert.equal(calloutIneqHtml.includes('<pre'), false, calloutIneqHtml);
+  assert.equal(calloutIneqHtml.includes('katex-error'), false, calloutIneqHtml);
+  assert.match(calloutIneqHtml, /class="katex"/);
+
   // Guard: a lazy blockquote `    \[` must NOT close on a `> \]` line (which would emit
   // an empty `>` line and turn the closing `    $$` into a top-level indented code block),
   // both at top-level and inside nested containers (lists/footnotes at col >= 4).
@@ -400,12 +615,43 @@ test('indented code skip respects CommonMark containers (paragraphs, lists, bloc
     '    \\[code\\]\r\n    \\(x\\)\r\n\r\n$$a + b$$\r\n\r\n$$\r\nc + d\r\n$$\r\n',
   );
 
+  // CRLF multi-line \[...\] with content on the opening (and closing) line.
+  const crlfInlineOpen = '\\[ a + b\r\nc + d\r\n\\]\r\n';
+  assert.equal(
+    normalizeLatexDelimiters(crlfInlineOpen),
+    '$$\r\na + b\r\nc + d\r\n$$\r\n',
+  );
+  const crlfInlineOpenIndented = '  \\[ a + b\r\n  c + d \\]\r\n';
+  assert.equal(
+    normalizeLatexDelimiters(crlfInlineOpenIndented),
+    '  $$\r\n  a + b\r\n  c + d \r\n  $$\r\n',
+  );
+  const crlfInlineOpenNoEofNewline = '\\[ a + b\r\nc + d \\]';
+  assert.equal(
+    normalizeLatexDelimiters(crlfInlineOpenNoEofNewline),
+    '$$\r\na + b\r\nc + d \r\n$$',
+  );
+  const crlfWhitespaceOpen = '\\[   \r\na + b\r\n\\]\r\n';
+  assert.equal(
+    normalizeLatexDelimiters(crlfWhitespaceOpen),
+    '$$\r\na + b\r\n$$\r\n',
+  );
+  const crlfInlineOpenHtml = renderMarkdown(crlfInlineOpen);
+  assert.equal(crlfInlineOpenHtml.includes('katex-error'), false, crlfInlineOpenHtml);
+  assert.match(crlfInlineOpenHtml, /class="md-math-block"/);
+  assert.match(crlfInlineOpenHtml, /class="katex"/);
+
   // Linear-time guard: thousands of unclosed `\[` lines (e.g. Pandoc escaped brackets)
   // must stay fast instead of degrading to O(N^2) in solomdBracketMathScan or inlineEnds.
   const manyUnclosed = '\\[1] citation\n\n'.repeat(2000);
   const t0 = performance.now();
   assert.equal(normalizeLatexDelimiters(manyUnclosed), manyUnclosed);
   assert.ok(performance.now() - t0 < 500, 'unclosed \\[ lines should run in linear time');
+
+  const manyUnclosedBeforeCode = `${'\\[1] citation\n\n'.repeat(2000)}    \\]\n`;
+  const t0b = performance.now();
+  assert.equal(normalizeLatexDelimiters(manyUnclosedBeforeCode), manyUnclosedBeforeCode);
+  assert.ok(performance.now() - t0b < 500, 'unclosed \\[ before indented \\] should run in linear time');
 
   const manyParaUnclosed = `Para:\n${'    \\[1] citation\n'.repeat(2000)}`;
   const t1 = performance.now();
