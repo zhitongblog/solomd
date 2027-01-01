@@ -23,6 +23,7 @@ import { renderMarkmapSvg } from './markmap-render';
 import { renderExcalidrawSvg } from './excalidraw';
 import { getHljs, getKatex } from './render-deps';
 import {
+  findHtmlBlockEnd,
   parseOutlineSegments,
   stripOutlineFormatting,
   type OutlineSegment,
@@ -1399,6 +1400,25 @@ md.renderer.rules.html_block = function (tokens, idx, options, env, self) {
   }
   return `<div data-source-line="${line}">${annotatedHtml}</div>`;
 };
+
+md.block.ruler.before('html_block', 'svg_html_block', (state, startLine, endLine, silent) => {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  const first = state.src.slice(state.bMarks[startLine] + state.tShift[startLine], state.eMarks[startLine]);
+  if (!/^<svg(?=[\s/>]|$)/i.test(first)) return false;
+  const slice: string[] = [];
+  for (let ln = startLine; ln < endLine; ln += 1) {
+    slice.push(state.src.slice(state.bMarks[ln] + Math.min(state.tShift[ln], state.blkIndent), state.eMarks[ln]));
+  }
+  const relEnd = findHtmlBlockEnd(slice, 0);
+  if (relEnd === null) return false;
+  if (silent) return true;
+  const nextLine = startLine + relEnd + 1;
+  const tok = state.push('html_block', '', 0);
+  tok.map = [startLine, nextLine];
+  tok.content = `${slice.slice(0, relEnd + 1).join('\n')}\n`;
+  state.line = nextLine;
+  return true;
+}, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
 
 // Terminate a GFM pipe table when a subsequent line contains no pipe (`|`)
 // character (#500 T08-9: prose line immediately following a table without an

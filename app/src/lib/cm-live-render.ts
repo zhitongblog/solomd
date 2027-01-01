@@ -69,12 +69,15 @@ import { frozenDuringComposition, isImeSafeFlushTransaction } from './cm-ime-gua
 import { tags as t } from '@lezer/highlight';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import {
+  findHtmlBlockEnd,
   findInlineHtmlSpans,
+  findInlineSvgSpans,
   findMarkSpans,
   findSupSubSpans,
   maskInlineCode,
   type LiveInlineHtmlKind,
 } from './html-live-render';
+import { sanitizeRenderedHtml } from './sanitize-html';
 import {
   copyPlainText,
   dedentFenced,
@@ -87,6 +90,28 @@ import {
 } from './code-copy';
 import { toggleCodeBlockFoldAtLine } from './cm-heading-fold';
 import { isStandaloneImageLine } from './md-image-url';
+
+class InlineSvgWidget extends WidgetType {
+  private readonly source: string;
+  constructor(source: string) { super(); this.source = source; }
+  eq(other: InlineSvgWidget): boolean { return other.source === this.source; }
+  toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cm-live-inline-svg';
+    span.innerHTML = sanitizeRenderedHtml(this.source);
+    span.addEventListener('click', (event) => {
+      if (event.button !== 0 || (window.getSelection() && !window.getSelection()!.isCollapsed)) return;
+      const view = EditorView.findFromDOM(span);
+      if (!view) return;
+      try {
+        view.dispatch({ selection: { anchor: Math.min(view.posAtDOM(span), view.state.doc.length) } });
+        view.focus();
+      } catch { /* ignore if detached */ }
+    });
+    return span;
+  }
+  ignoreEvent(): boolean { return false; }
+}
 
 // ---------------------------------------------------------------------------
 // Marker nodes that we hide off-line. Brackets/parens for links and
@@ -785,14 +810,17 @@ export function buildDecorations(
   const seenListLines = new Set<number>();
   const seenInlineHtmlLines = new Set<number>();
   const seenDefLines = new Set<number>();
+  const pendingInlineSvgs: Array<{ from: number; to: number; source: string }> = [];
 
   // Collect line numbers belonging to closed `$$...$$` / `\[...\]` math blocks
   // (skipping fenced code blocks) so we never emit overlapping Markdown
   // decorations (`EmphasisMark` on `_`, `Escape` on `\\`, `^...^` sup/sub)
   // inside a `MathWidget` block replacement.
   const mathBlockLines = new Set<number>();
+  const svgBlockLines = new Set<number>();
   {
     const doc = view.state.doc;
+    let docLines: string[] | null = null;
     let maxVisLine = 0;
     for (const { to } of view.visibleRanges) {
       const ln = doc.lineAt(Math.min(to, doc.length)).number;
@@ -813,6 +841,15 @@ export function buildDecorations(
         continue;
       }
       if (inFence) continue;
+      if (trimmed.startsWith('<') && /^<svg(?=[\s/>]|$)/i.test(trimmed)) {
+        if (!docLines) docLines = doc.toString().split('\n');
+        const relEnd = findHtmlBlockEnd(docLines, ln - 1);
+        if (relEnd !== null) {
+          for (let k = ln; k <= relEnd + 1; k += 1) svgBlockLines.add(k);
+          ln = relEnd + 1;
+          continue;
+        }
+      }
       const mathKind = classifyDisplayMathLine(trimmed, true);
       if (mathKind) {
         const isBracket = trimmed.startsWith('\\[');
@@ -1491,11 +1528,11 @@ export function buildDecorations(
     for (let lineNo = firstVisibleLine; lineNo <= lastVisibleLine; lineNo += 1) {
       if (seenInlineHtmlLines.has(lineNo)) continue;
       seenInlineHtmlLines.add(lineNo);
-      if (mathBlockLines.has(lineNo)) continue;
-      if (!showMarkers && lineNo >= fromLine && lineNo <= toLine) continue;
+      if (mathBlockLines.has(lineNo) || svgBlockLines.has(lineNo)) continue;
       const line = view.state.doc.line(lineNo);
       if (seenFencedLines.has(line.from)) continue;
       const rawText = line.text;
+      if (!showMarkers && lineNo >= fromLine && lineNo <= toLine) continue;
       const hasAngle = rawText.includes('<');
       const hasMarkEq = rawText.includes('==');
       const hasSupSub = rawText.includes('^') || rawText.includes('~');
@@ -1519,6 +1556,23 @@ export function buildDecorations(
         }
       }
       const tagDeco = showMarkers ? markerMark : hideDeco;
+      const caretOnRealLine = realFromLine > 0 && lineNo >= realFromLine && lineNo <= realToLine;
+      if (hasAngle && !showMarkers && !caretOnRealLine) {
+        const inlineSvgs = findInlineSvgSpans(rawText.includes('`') ? maskInlineCode(rawText) : rawText);
+        if (inlineSvgs.length > 0) {
+          const lineMathSpans = rawText.includes('$') || rawText.includes('\\(') || rawText.includes('\\[') ? getLineInlineMath(lineNo) : [];
+          const chars = scanText.split('');
+          for (const svgSpan of inlineSvgs) {
+            const absFrom = base + svgSpan.from;
+            const absTo = base + svgSpan.to;
+            const rawSvg = rawText.slice(svgSpan.from, svgSpan.to);
+            if (lineMathSpans.some((ms) => ms.from < absTo && ms.to > absFrom) || rawSvg.includes('![')) continue;
+            pendingInlineSvgs.push({ from: absFrom, to: absTo, source: rawSvg });
+            for (let k = svgSpan.from; k < svgSpan.to; k += 1) chars[k] = ' ';
+          }
+          scanText = chars.join('');
+        }
+      }
       if (hasAngle) {
         for (const span of findInlineHtmlSpans(scanText)) {
           ranges.push(tagDeco.range(base + span.openFrom, base + span.openTo));
@@ -1682,6 +1736,15 @@ export function buildDecorations(
     }
   }
 
+  if (pendingInlineSvgs.length > 0) {
+    const filtered = ranges.filter((r) => {
+      if (r.from === r.to || !(r.value === hideDeco || 'widget' in (r.value.spec as Record<string, unknown>))) return true;
+      return !pendingInlineSvgs.some((s) => r.from < s.to && r.to > s.from);
+    });
+    for (const s of pendingInlineSvgs) filtered.push(Decoration.replace({ widget: new InlineSvgWidget(s.source) }).range(s.from, s.to));
+    return Decoration.set(filtered, true);
+  }
+
   // sort = true so CM6 handles (from, side) ordering regardless of the
   // mixed line/mark/replace decorations we collected.
   return Decoration.set(ranges, true);
@@ -1719,15 +1782,19 @@ const makeLiveRenderPlugin = (showMarkers: boolean, hideActiveLineMarkers = fals
       // Same when `hideActiveLineMarkers` (#303) is enabled and the caret moves
       // between collapsed positions.
       if (!showMarkers && u.selectionSet && !isDragging(u.state)) {
-        if (hideActiveLineMarkers) {
-          return;
-        }
         const prevSel = u.startState.selection.main;
         const nextSel = u.state.selection.main;
         const prevFromLine = u.startState.doc.lineAt(prevSel.from).number;
         const prevToLine = u.startState.doc.lineAt(prevSel.to).number;
         const nextFromLine = u.state.doc.lineAt(nextSel.from).number;
         const nextToLine = u.state.doc.lineAt(nextSel.to).number;
+        if (hideActiveLineMarkers) {
+          if (prevFromLine === nextFromLine && prevToLine === nextToLine) return;
+          const hasSvg = (d: EditorState['doc'], ln: number) => /<svg\b/i.test(d.line(ln).text);
+          if (!hasSvg(u.startState.doc, prevFromLine) && !hasSvg(u.startState.doc, prevToLine) && !hasSvg(u.state.doc, nextFromLine) && !hasSvg(u.state.doc, nextToLine)) return;
+          this.decorations = buildDecorations(u.view, showMarkers, hideActiveLineMarkers);
+          return;
+        }
         // Skip full-viewport decoration rebuild when cursor moves within the same line.
         if (prevFromLine === nextFromLine && prevToLine === nextToLine && prevSel.empty === nextSel.empty) {
           return;
@@ -1965,6 +2032,16 @@ const liveEditTheme = EditorView.theme({
     paddingLeft: '1.65em',
     boxShadow: 'inset 2px 0 0 0 var(--border)',
     color: 'var(--text-2)',
+  },
+  '.cm-live-inline-svg': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    verticalAlign: 'middle',
+    cursor: 'pointer',
+  },
+  '.cm-live-inline-svg svg': {
+    maxWidth: '100%',
+    height: 'auto',
   },
 
   // #588 — code block: `--md-code-bg` card, 10px corners, 13px mono.

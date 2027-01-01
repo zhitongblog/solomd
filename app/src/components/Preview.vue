@@ -20,7 +20,8 @@ import { svgToPngBlob, diagramBackground } from '../lib/mermaid-export';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { documentDir, join } from '@tauri-apps/api/path';
 import { invoke } from '@tauri-apps/api/core';
-import { isIOS } from '../lib/platform';
+import { isAndroid, isIOS } from '../lib/platform';
+import { pickAndroidSaveUri } from '../lib/android-save';
 import { useToastsStore } from '../stores/toasts';
 import { useI18n } from '../i18n';
 import { useSettingsStore, themeFamily } from '../stores/settings';
@@ -1135,10 +1136,12 @@ async function exportDiagramPng(svg: SVGElement) {
     const filename = diagramExportName();
     const path = isIOS()
       ? await join(await documentDir(), filename)
-      : await saveDialog({
-          defaultPath: filename,
-          filters: [{ name: 'PNG Image', extensions: ['png'] }],
-        });
+      : isAndroid()
+        ? await pickAndroidSaveUri(filename, [{ name: 'PNG Image', extensions: ['png'] }])
+        : await saveDialog({
+            defaultPath: filename,
+            filters: [{ name: 'PNG Image', extensions: ['png'] }],
+          });
     if (!path) return;
     const buffer = new Uint8Array(await blob.arrayBuffer());
     await invoke('write_binary_file', { path, data: Array.from(buffer) });

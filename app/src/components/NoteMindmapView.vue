@@ -16,7 +16,8 @@ import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore } from '../stores/settings';
 import { useToastsStore } from '../stores/toasts';
 import { themeFamily } from '../lib/themes';
-import { isIOS } from '../lib/platform';
+import { isAndroid, isIOS } from '../lib/platform';
+import { pickAndroidSaveUri } from '../lib/android-save';
 import {
   addChildNoteMindmapNode,
   addSiblingNoteMindmapNode,
@@ -981,10 +982,12 @@ async function exportPng(): Promise<void> {
       toasts.success(isZh.value ? `已保存 ${defaultName}` : `Saved ${defaultName}`);
       return;
     }
-    const target = await saveDialog({
-      defaultPath: defaultName,
-      filters: [{ name: 'PNG Image', extensions: ['png'] }],
-    });
+    const target = isAndroid()
+      ? await pickAndroidSaveUri(defaultName, [{ name: 'PNG Image', extensions: ['png'] }])
+      : await saveDialog({
+          defaultPath: defaultName,
+          filters: [{ name: 'PNG Image', extensions: ['png'] }],
+        });
     if (!target) return;
     await invoke('write_binary_file', { path: target, data: bytes });
     toasts.success(isZh.value ? '已导出思维导图 PNG' : 'Exported mindmap PNG');

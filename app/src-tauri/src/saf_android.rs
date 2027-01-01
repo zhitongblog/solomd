@@ -14,6 +14,38 @@
 //! a stub (SAF is Android-only; desktop uses ordinary paths).
 
 use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// Resolve the Android primary shared storage root for the active user.
+pub fn android_primary_storage_root_from(
+    env_dir: Option<&str>,
+    proc_status: Option<&str>,
+) -> PathBuf {
+    if let Some(dir) = env_dir.map(|s| s.trim().trim_end_matches('/')) {
+        if dir.starts_with('/') {
+            return PathBuf::from(dir);
+        }
+    }
+    if let Some(uid) = proc_status
+        .and_then(|st| st.lines().find_map(|l| l.strip_prefix("Uid:")))
+        .and_then(|r| r.split_whitespace().next())
+        .and_then(|s| s.parse::<u32>().ok())
+    {
+        return PathBuf::from(format!("/storage/emulated/{}", uid / 100_000));
+    }
+    PathBuf::from("/storage/emulated/0")
+}
+
+pub fn primary_external_storage_root() -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let env_dir = imp::primary_external_storage_path().ok();
+        let status = std::fs::read_to_string("/proc/self/status").ok();
+        android_primary_storage_root_from(env_dir.as_deref(), status.as_deref())
+    }
+    #[cfg(not(target_os = "android"))]
+    PathBuf::from("/storage/emulated/0")
+}
 
 /// One child entry from a SAF folder listing.
 #[derive(Serialize, Deserialize, Clone)]
@@ -232,6 +264,40 @@ pub fn saf_create(
     #[cfg(not(target_os = "android"))]
     {
         let _ = (tree_uri, parent_doc_id, mime, name);
+        Err("SAF is Android-only".into())
+    }
+}
+
+/// Launch Android SAF `ACTION_CREATE_DOCUMENT` with persistable RW URI permission flags.
+#[tauri::command]
+pub async fn saf_create_document(
+    file_name: String,
+    mime_type: Option<String>,
+) -> Result<Option<String>, String> {
+    let cleaned: String = file_name
+        .trim()
+        .chars()
+        .filter(|&c| c != '\0' && c != '/' && c != '\\')
+        .take(255)
+        .collect();
+    let safe_name = if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "Untitled.md".to_string()
+    } else {
+        cleaned
+    };
+    let safe_mime = mime_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty() && m.len() <= 128 && !m.contains('\0'))
+        .unwrap_or("*/*")
+        .to_string();
+    #[cfg(target_os = "android")]
+    return tauri::async_runtime::spawn_blocking(move || imp::create_document(&safe_name, &safe_mime))
+        .await
+        .map_err(|e| format!("join: {e}"))?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (safe_name, safe_mime);
         Err("SAF is Android-only".into())
     }
 }
@@ -638,5 +704,48 @@ mod imp {
     pub fn request_all_files_access() -> Result<(), String> {
         let json = call_str("requestAllFilesAccess", "()Ljava/lang/String;", &[])?;
         unwrap_env(&json).map(|_| ())
+    }
+
+    pub fn primary_external_storage_path() -> Result<String, String> {
+        call_str("primaryExternalStoragePath", "()Ljava/lang/String;", &[])
+    }
+
+    pub fn create_document(file_name: &str, mime_type: &str) -> Result<Option<String>, String> {
+        with_env(|env| {
+            let a = jstr(env, file_name)?;
+            let b = jstr(env, mime_type)?;
+            let json = call_str(
+                "createDocument",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(&a), JValue::Object(&b)],
+            )?;
+            let s = unwrap_env(&json)?;
+            Ok(s.as_str().filter(|v| !v.is_empty()).map(str::to_owned))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn android_primary_storage_root_resolves_secondary_user_from_env_and_uid() {
+        assert_eq!(
+            android_primary_storage_root_from(Some("/storage/emulated/10/"), None),
+            PathBuf::from("/storage/emulated/10")
+        );
+        assert_eq!(
+            android_primary_storage_root_from(None, Some("Name:\tapp.solomd\nUid:\t1010234\n")),
+            PathBuf::from("/storage/emulated/10")
+        );
+        assert_eq!(
+            android_primary_storage_root_from(None, Some("Uid:\t10234\n")),
+            PathBuf::from("/storage/emulated/0")
+        );
+        assert_eq!(
+            android_primary_storage_root_from(None, None),
+            PathBuf::from("/storage/emulated/0")
+        );
     }
 }

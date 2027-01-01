@@ -50,17 +50,24 @@ import java.util.concurrent.atomic.AtomicReference
 class MainActivity : TauriActivity() {
   companion object {
     const val REQ_PICK_TREE = 0x5AF0
+    const val REQ_CREATE_DOC = 0x5AF1
     private const val DIR_MIME = DocumentsContract.Document.MIME_TYPE_DIR
     private const val IAP_PREFS = "solomd_iap"
     private const val IAP_PREFS_KEY = "purchased_ids"
 
     @JvmStatic
+    @Volatile
     private var instance: MainActivity? = null
 
     // Set by onActivityResult, drained by pollPicked(): null = no result yet,
     // "" = cancelled, "content://…" = granted tree URI.
     @JvmStatic
     private val pickedTreeUri = AtomicReference<String?>(null)
+
+    // Completed by onActivityResult for REQ_CREATE_DOC (or "" on cancel/destroy).
+    @JvmStatic
+    private val pendingCreateDoc =
+      AtomicReference<java.util.concurrent.CompletableFuture<String>?>(null)
 
     // Google Play Billing state for Tip Jar + Supporter Badge
     private var billingClient: BillingClient? = null
@@ -301,14 +308,46 @@ class MainActivity : TauriActivity() {
 
     private fun resolver() = instance?.contentResolver
 
-    private fun primaryFileForDocId(docId: String): java.io.File? {
-      if (!docId.startsWith("primary:")) return null
-      val rel = docId.removePrefix("primary:").trimStart('/')
-      return if (rel.isEmpty()) {
-        java.io.File("/storage/emulated/0")
-      } else {
-        java.io.File("/storage/emulated/0", rel)
+    private fun primaryStorageDir(): java.io.File {
+      try {
+        android.os.Environment.getExternalStorageDirectory()?.takeIf { it.path.isNotEmpty() }?.let { return it }
+      } catch (_: Throwable) {}
+      val userId = try { android.os.Process.myUid() / 100000 } catch (_: Throwable) { 0 }
+      return java.io.File("/storage/emulated/$userId")
+    }
+
+    @JvmStatic
+    fun primaryExternalStoragePath(): String = primaryStorageDir().absolutePath
+
+    private fun remapToCurrentUserStorage(rawPath: String): java.io.File {
+      val literal = java.io.File(rawPath)
+      val base = primaryStorageDir()
+      if (base.absolutePath.trimEnd('/') != "/storage/emulated/0" && rawPath.startsWith("/storage/emulated/0/")) {
+        val remapped = java.io.File(base, rawPath.removePrefix("/storage/emulated/0/").trimStart('/'))
+        if (!literal.exists() || remapped.exists() || remapped.parentFile?.exists() == true) return remapped
       }
+      return literal
+    }
+
+    private fun primaryFileForDocId(docId: String): java.io.File? {
+      val base = primaryStorageDir()
+      return when {
+        docId.startsWith("primary:") -> docId.removePrefix("primary:").trimStart('/').let { if (it.isEmpty()) base else java.io.File(base, it) }
+        docId.startsWith("home:") -> java.io.File(base, "Documents").let { d -> docId.removePrefix("home:").trimStart('/').let { if (it.isEmpty()) d else java.io.File(d, it) } }
+        docId == "downloads" || docId.startsWith("downloads:") || docId.startsWith("downloads/") ->
+          java.io.File(base, "Download").let { d -> docId.removePrefix("downloads").trimStart(':', '/').let { if (it.isEmpty()) d else java.io.File(d, it) } }
+        docId.startsWith("raw:") -> docId.removePrefix("raw:").takeIf { it.isNotEmpty() }?.let { remapToCurrentUserStorage(it) }
+        else -> null
+      }
+    }
+
+    private fun childDocIdFor(parentDocId: String, childName: String): String = when {
+      parentDocId.startsWith("primary:") -> parentDocId.removePrefix("primary:").trimStart('/').let { if (it.isEmpty()) "primary:$childName" else "primary:$it/$childName" }
+      parentDocId.startsWith("home:") -> parentDocId.removePrefix("home:").trimStart('/').let { if (it.isEmpty()) "home:$childName" else "home:$it/$childName" }
+      parentDocId == "downloads" || parentDocId.startsWith("downloads:") || parentDocId.startsWith("downloads/") ->
+        parentDocId.removePrefix("downloads").trimStart(':', '/').let { if (it.isEmpty()) "downloads/$childName" else "downloads/$it/$childName" }
+      parentDocId.startsWith("raw:") -> "raw:${parentDocId.removePrefix("raw:").trimEnd('/')}/$childName"
+      else -> "$parentDocId/$childName"
     }
 
     /** #611 — Query whether MANAGE_EXTERNAL_STORAGE is declared in this build and granted. */
@@ -393,6 +432,34 @@ class MainActivity : TauriActivity() {
     @JvmStatic
     fun pollPicked(): String? = pickedTreeUri.getAndSet(null)
 
+    @JvmStatic
+    fun createDocument(fileName: String, mimeType: String): String = try {
+      val act = instance
+      if (act == null || act.isFinishing || act.isDestroyed) err2("no activity")
+      else {
+        val future = java.util.concurrent.CompletableFuture<String>()
+        if (!pendingCreateDoc.compareAndSet(null, future)) err2("save dialog already active")
+        else {
+          act.runOnUiThread {
+            if (act.isFinishing || act.isDestroyed) { pendingCreateDoc.compareAndSet(future, null); future.complete(""); return@runOnUiThread }
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+              addCategory(Intent.CATEGORY_OPENABLE)
+              putExtra(Intent.EXTRA_TITLE, fileName.ifEmpty { "Untitled.md" })
+              type = mimeType.ifEmpty { "*/*" }
+              addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            try { act.startActivityForResult(intent, REQ_CREATE_DOC) } catch (_: Exception) {
+              pendingCreateDoc.compareAndSet(future, null); future.complete("")
+            }
+          }
+          val uri = try { future.get(10, java.util.concurrent.TimeUnit.MINUTES) }
+            catch (_: java.util.concurrent.TimeoutException) { "" }
+            finally { pendingCreateDoc.compareAndSet(future, null) }
+          envelope { put("v", uri) }
+        }
+      }
+    } catch (e: Exception) { err(e) }
+
     /** JSON array of tree URIs we still hold a persisted grant for. */
     @JvmStatic
     fun persistedTrees(): String {
@@ -454,13 +521,11 @@ class MainActivity : TauriActivity() {
       // when ContentResolver hides non-media `.md` files synced by external tools.
       val dirFile = primaryFileForDocId(docId)
       if (dirFile != null && dirFile.isDirectory && dirFile.canRead()) {
-        val rel = docId.removePrefix("primary:").trimStart('/')
         dirFile.listFiles()?.forEach { f ->
           if (!seenNames.contains(f.name)) {
-            val childRel = if (rel.isEmpty()) f.name else "$rel/${f.name}"
             items.put(JSONObject().apply {
               put("name", f.name)
-              put("docId", "primary:$childRel")
+              put("docId", childDocIdFor(docId, f.name))
               put("isDir", f.isDirectory)
             })
           }
@@ -666,13 +731,33 @@ class MainActivity : TauriActivity() {
           if (!child.exists()) child.createNewFile() else true
         }
         if (ok) {
-          val rel = parentDocId.removePrefix("primary:").trimStart('/')
-          val childRel = if (rel.isEmpty()) name else "$rel/$name"
-          return envelope { put("v", "primary:$childRel") }
+          return envelope { put("v", childDocIdFor(parentDocId, name)) }
         }
       }
       return if (lastErr != null) err(lastErr) else err2("createDocument null")
     } catch (e: Exception) { err(e) } }
+
+    private fun writeBytesToUserDownloadsFallback(uri: Uri, bytes: ByteArray): Boolean {
+      if (uri.authority != "com.android.providers.downloads.documents") return false
+      val docOrPath = try { DocumentsContract.getDocumentId(uri) } catch (_: Throwable) {
+        try { Uri.decode(uri.toString().substringBefore('?').substringBefore('#')) } catch (_: Throwable) { uri.toString() }
+      }
+      val rawIdx = docOrPath.indexOf("raw:")
+      if (rawIdx < 0) return false
+      val rawPath = docOrPath.substring(rawIdx + 4).trim()
+      if (!rawPath.startsWith("/")) return false
+      return try {
+        val basePrefix = primaryStorageDir().canonicalFile.path.trimEnd('/') + "/"
+        val target = remapToCurrentUserStorage(rawPath)
+        val parentCanon = target.parentFile?.canonicalFile ?: return false
+        if (target.name.isEmpty() || target.name == "." || target.name == "..") return false
+        val destFile = java.io.File(parentCanon, target.name)
+        if (!destFile.canonicalFile.path.startsWith(basePrefix)) return false
+        parentCanon.mkdirs()
+        destFile.writeBytes(bytes)
+        true
+      } catch (_: Throwable) { false }
+    }
 
     /** Write Base64-encoded bytes to a standalone content:// URI (e.g. from ACTION_CREATE_DOCUMENT). */
     @JvmStatic
@@ -680,20 +765,28 @@ class MainActivity : TauriActivity() {
       val uri = Uri.parse(uriStr)
       val r = resolver() ?: return err2("no resolver")
       val bytes = Base64.decode(b64, Base64.DEFAULT)
-      val stream = try {
-        r.openOutputStream(uri, "wt")
-      } catch (_: Exception) {
-        try {
-          r.openOutputStream(uri, "w")
+      try {
+        val stream = try {
+          r.openOutputStream(uri, "wt")
         } catch (_: Exception) {
-          r.openOutputStream(uri)
+          try {
+            r.openOutputStream(uri, "w")
+          } catch (_: Exception) {
+            r.openOutputStream(uri)
+          }
+        }
+        stream?.use {
+          it.write(bytes)
+          it.flush()
+        } ?: return err2("openOutputStream null")
+        envelope { put("v", true) }
+      } catch (se: SecurityException) {
+        if (writeBytesToUserDownloadsFallback(uri, bytes)) {
+          envelope { put("v", true) }
+        } else {
+          err(se)
         }
       }
-      stream?.use {
-        it.write(bytes)
-        it.flush()
-      } ?: return err2("openOutputStream null")
-      envelope { put("v", true) }
     } catch (e: Exception) { err(e) } }
 
     @JvmStatic
@@ -887,6 +980,9 @@ class MainActivity : TauriActivity() {
 
   override fun onDestroy() {
     val finishingPermanently = !isChangingConfigurations
+    if (finishingPermanently) {
+      pendingCreateDoc.getAndSet(null)?.complete("")
+    }
     if (instance === this) {
       billingClient?.endConnection()
       billingClient = null
@@ -905,6 +1001,19 @@ class MainActivity : TauriActivity() {
   @Deprecated("Deprecated in Java")
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == REQ_CREATE_DOC) {
+      val uri: Uri? = data?.data
+      val future = pendingCreateDoc.getAndSet(null)
+      if (resultCode == RESULT_OK && uri != null) {
+        val rw = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val flags = ((data?.flags ?: 0) and rw).let { if (it != 0) it else rw }
+        for (f in intArrayOf(flags, Intent.FLAG_GRANT_WRITE_URI_PERMISSION, Intent.FLAG_GRANT_READ_URI_PERMISSION)) {
+          try { contentResolver.takePersistableUriPermission(uri, f); break } catch (_: SecurityException) {}
+        }
+        future?.complete(uri.toString())
+      } else future?.complete("")
+      return
+    }
     if (requestCode != REQ_PICK_TREE) return
     val uri: Uri? = data?.data
     if (resultCode == RESULT_OK && uri != null) {

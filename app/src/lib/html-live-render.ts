@@ -18,12 +18,62 @@ export const LIVE_HTML_BLOCK_TAGS = [
   'section',
   'article',
   'aside',
+  'svg',
 ] as const;
 
-const BLOCK_START_RE = new RegExp(
-  `^\\s*<(${LIVE_HTML_BLOCK_TAGS.join('|')})\\b[^>]*>`,
-  'i',
-);
+const BLOCK_OPEN_NAME_RE = new RegExp(`^\\s*<(${LIVE_HTML_BLOCK_TAGS.join('|')})(?=[\\s/>]|$)`, 'i');
+
+function scanOpeningTagEnd(
+  lines: readonly string[],
+  startIndex: number,
+  startCol?: number,
+): { line: number; col: number; selfClosing: boolean; openTagText: string } | null {
+  const ltCol = startCol ?? (lines[startIndex]?.indexOf('<') ?? -1);
+  if (ltCol < 0) return null;
+  let quote: '"' | "'" | null = null;
+  let openTagText = '';
+  const maxLine = Math.min(lines.length, startIndex + 24);
+  for (let i = startIndex; i < maxLine; i += 1) {
+    const line = lines[i];
+    for (let c = i === startIndex ? ltCol : 0; c < line.length; c += 1) {
+      const ch = line[c];
+      openTagText += ch;
+      if (quote) { if (ch === quote) quote = null; }
+      else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '>') return { line: i, col: c + 1, selfClosing: openTagText.slice(0, -1).trimEnd().endsWith('/'), openTagText };
+    }
+    openTagText += '\n';
+  }
+  return null;
+}
+
+function findSvgBlockEnd(lines: readonly string[], openInfo: { line: number; col: number; selfClosing: boolean }): number | null {
+  if (openInfo.selfClosing) return lines[openInfo.line].slice(openInfo.col).trim() === '' ? openInfo.line : null;
+  let depth = 1;
+  let i = openInfo.line;
+  let c = openInfo.col;
+  while (i < lines.length) {
+    const line = lines[i];
+    const lt = line.indexOf('<', c);
+    if (lt < 0) { i += 1; c = 0; continue; }
+    const tail = line.slice(lt);
+    const closeM = /^<\/svg\s*>/i.exec(tail);
+    if (closeM) {
+      depth -= 1;
+      c = lt + closeM[0].length;
+      if (depth === 0) return line.slice(c).trim() === '' ? i : null;
+    } else if (/^<svg(?=[\s/>]|$)/i.test(tail)) {
+      const nested = scanOpeningTagEnd(lines, i, lt);
+      if (!nested) return null;
+      if (!nested.selfClosing) depth += 1;
+      i = nested.line;
+      c = nested.col;
+    } else {
+      c = lt + 1;
+    }
+  }
+  return null;
+}
 
 /**
  * Return the zero-based line containing the matching close tag for a raw HTML
@@ -44,15 +94,23 @@ export function findHtmlBlockEnd(
 ): number | null {
   const first = lines[startIndex];
   if (first == null) return null;
-  const start = BLOCK_START_RE.exec(first);
+  const start = BLOCK_OPEN_NAME_RE.exec(first);
   if (!start) return null;
 
+  const openInfo = scanOpeningTagEnd(lines, startIndex);
+  if (!openInfo) return null;
+
   const tag = start[1].toLowerCase();
-  const tokenRe = new RegExp(`<\\/?${tag}\\b[^>]*>`, 'gi');
-  let depth = 0;
-  for (let i = startIndex; i < lines.length; i += 1) {
+  // `<svg>` blocks must be explicitly closed (`</svg>` or `/>`) with no
+  // trailing inline text on the closing line, and nested `<svg>` tags are
+  // scanned with quote/multi-line awareness.
+  if (tag === 'svg') return findSvgBlockEnd(lines, openInfo);
+  const tokenRe = new RegExp(`<\\/?${tag}(?=[\\s/>]|$)[^>]*>`, 'gi');
+  let depth = openInfo.selfClosing ? 0 : 1;
+  for (let i = openInfo.line; i < lines.length; i += 1) {
+    const slice = i === openInfo.line ? lines[i].slice(openInfo.col) : lines[i];
     tokenRe.lastIndex = 0;
-    for (const match of lines[i].matchAll(tokenRe)) {
+    for (const match of slice.matchAll(tokenRe)) {
       const token = match[0];
       if (/^<\//.test(token)) depth -= 1;
       else if (!/\/\s*>$/.test(token)) depth += 1;
@@ -62,10 +120,10 @@ export function findHtmlBlockEnd(
 
   // Fallback for CommonMark Type-6 unclosed HTML blocks (e.g. `<div style='...'>`
   // with `<dt>`/`<b>` children terminated by a blank line, #836).
-  let contiguousEnd = startIndex;
+  let contiguousEnd = openInfo.line;
   let hasChildHtml = false;
   const openSameTagRe = new RegExp(`^\\s*<${tag}\\b[^>]*>`, 'i');
-  for (let i = startIndex + 1; i < lines.length; i += 1) {
+  for (let i = openInfo.line + 1; i < lines.length; i += 1) {
     if (lines[i].trim() === '') break;
     if (openSameTagRe.test(lines[i])) break;
     contiguousEnd = i;
@@ -73,11 +131,48 @@ export function findHtmlBlockEnd(
       hasChildHtml = true;
     }
   }
-  const openingHasAttr = /^<[a-z][a-z0-9]*\s+[a-z][a-z0-9:-]*\s*=/i.test(start[0].trim());
+  const openingHasAttr = /^<[a-z][a-z0-9]*\s+[a-z][a-z0-9:-]*\s*=/i.test(openInfo.openTagText.trim());
   if (openingHasAttr || hasChildHtml) {
     return contiguousEnd;
   }
   return null;
+}
+
+export interface LiveInlineSvgSpan { from: number; to: number; source: string; }
+
+/** Find complete inline `<svg ...>...</svg>` (or `<svg .../>`) spans on one line (code-masked). */
+export function findInlineSvgSpans(line: string): LiveInlineSvgSpan[] {
+  if (!line || !/<svg(?=[\s/>]|$)/i.test(line)) return [];
+  const spans: LiveInlineSvgSpan[] = [];
+  const one = [line];
+  let i = 0;
+  while (i < line.length) {
+    const lt = line.indexOf('<', i);
+    if (lt < 0) break;
+    if (!/^<svg(?=[\s/>]|$)/i.test(line.slice(lt))) { i = lt + 1; continue; }
+    const open = scanOpeningTagEnd(one, 0, lt);
+    if (!open) break;
+    if (open.selfClosing) { spans.push({ from: lt, to: open.col, source: line.slice(lt, open.col) }); i = open.col; continue; }
+    let depth = 1;
+    let scan = open.col;
+    let closedAt = -1;
+    while (scan < line.length && depth > 0) {
+      const nextLt = line.indexOf('<', scan);
+      if (nextLt < 0) break;
+      const tail = line.slice(nextLt);
+      const closeM = /^<\/svg\s*>/i.exec(tail);
+      if (closeM) { depth -= 1; scan = nextLt + closeM[0].length; if (depth === 0) closedAt = scan; }
+      else if (/^<svg(?=[\s/>]|$)/i.test(tail)) {
+        const nested = scanOpeningTagEnd(one, 0, nextLt);
+        if (!nested) break;
+        if (!nested.selfClosing) depth += 1;
+        scan = nested.col;
+      } else scan = nextLt + 1;
+    }
+    if (closedAt > lt) { spans.push({ from: lt, to: closedAt, source: line.slice(lt, closedAt) }); i = closedAt; }
+    else i = open.col;
+  }
+  return spans;
 }
 
 /**
