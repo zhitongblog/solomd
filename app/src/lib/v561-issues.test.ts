@@ -167,7 +167,7 @@ describe('v5.6.1 post-release regression suite (#855, #850, #863, #868, #869, #8
     setTreeSelection(null);
   });
 
-  it('UI custom quote/code colors override custom CSS themes and all 17 theme files declare --md-quote-bg', async () => {
+  it('UI custom quote/code colors override custom CSS themes and all 18 theme files declare --md-quote-bg', async () => {
     const { readdirSync } = await import('node:fs');
     const appVue = readFileSync(resolve(appSrc, 'App.vue'), 'utf8');
     assert.doesNotMatch(appVue, /customQuoteBg\s*&&\s*!settings\.customCssPath/);
@@ -176,7 +176,7 @@ describe('v5.6.1 post-release regression suite (#855, #850, #863, #868, #869, #8
 
     const themesDir = resolve(appSrc, '../../web/public/themes');
     const cssFiles = readdirSync(themesDir).filter((f) => f.endsWith('.css'));
-    assert.equal(cssFiles.length, 17);
+    assert.equal(cssFiles.length, 18);
     for (const file of cssFiles) {
       const css = readFileSync(resolve(themesDir, file), 'utf8');
       assert.match(css, /--md-quote-bg:\s*[^;]+;/, `${file} missing --md-quote-bg`);
