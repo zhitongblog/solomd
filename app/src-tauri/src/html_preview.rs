@@ -21,9 +21,12 @@ const MAX_HTML_BYTES: usize = 16 * 1024 * 1024;
 const CSP_NO_SCRIPTS: &str = "default-src 'none'; img-src data: https: blob:; \
 style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:; \
 script-src 'none'; connect-src 'none'";
-const CSP_SCRIPTS: &str = "default-src 'none'; img-src data: https: blob:; \
+const CSP_SCRIPTS_HEAD: &str = "default-src 'none'; img-src data: https: blob:; \
 style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:; \
-script-src 'unsafe-inline' https: blob:; connect-src 'none'";
+script-src 'unsafe-inline' https: blob:; connect-src ";
+/// #1029 — Trusted per-document opt-in: allow HTTP/WebSocket to local services.
+const LOCAL_CONNECT_SRC: &str =
+    "http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*";
 /// #981 — Strict isolated CSP for the Plugin v2 Worker sandbox iframe served
 /// on `solomd-html://localhost/__plugin-sandbox` (`http://solomd-html.localhost/__plugin-sandbox`
 /// on Windows). Because this response comes from our custom protocol rather than
@@ -36,7 +39,7 @@ const PLUGIN_SANDBOX_JS: &str = include_str!("../../public/plugin-sandbox.js");
 
 struct Entry {
     html: String,
-    allow_scripts: bool,
+    csp: String,
 }
 
 struct Registry {
@@ -62,15 +65,86 @@ fn random_token() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(crate) fn preview_csp(allow_scripts: bool) -> &'static str {
-    if allow_scripts {
-        CSP_SCRIPTS
+/// #1029 — Accept only `scheme://host[:port]` with a network scheme. Anything
+/// that could inject CSP syntax (spaces, `;`, quotes, paths, queries) is dropped.
+fn normalize_connect_origin(raw: &str) -> Option<String> {
+    let s = raw.trim().to_ascii_lowercase();
+    let (scheme, rest) = s.split_once("://")?;
+    if !matches!(scheme, "http" | "https" | "ws" | "wss") || rest.is_empty() {
+        return None;
+    }
+    let (host, port) = if let Some(stripped) = rest.strip_prefix('[') {
+        let (h, tail) = stripped.split_once(']')?;
+        let port = match tail.strip_prefix(':') {
+            Some(p) => Some(p),
+            None if tail.is_empty() => None,
+            None => return None,
+        };
+        (format!("[{h}]"), port)
     } else {
-        CSP_NO_SCRIPTS
+        match rest.rsplit_once(':') {
+            Some((h, p)) => (h.to_string(), Some(p)),
+            None => (rest.to_string(), None),
+        }
+    };
+    let host_ok = if host.starts_with('[') {
+        host.trim_matches(|c| c == '[' || c == ']')
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c == ':' || c == '.')
+    } else {
+        !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    };
+    if !host_ok {
+        return None;
+    }
+    if let Some(p) = port {
+        if p.is_empty() || !p.chars().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let n: u32 = p.parse().ok()?;
+        if n == 0 || n > 65535 {
+            return None;
+        }
+    }
+    match port {
+        Some(p) => Some(format!("{scheme}://{host}:{p}")),
+        None => Some(format!("{scheme}://{host}")),
     }
 }
 
-fn register_html(html: String, allow_scripts: bool) -> Result<String, String> {
+/// #1029 — CSP for a preview document. `connect-src` stays `'none'` unless
+/// scripts AND the per-document local-access opt-in are both enabled.
+pub(crate) fn preview_csp(
+    allow_scripts: bool,
+    allow_local_access: bool,
+    extra_origins: &[String],
+) -> String {
+    if !allow_scripts {
+        return CSP_NO_SCRIPTS.to_string();
+    }
+    if !allow_local_access {
+        return format!("{CSP_SCRIPTS_HEAD}'none'");
+    }
+    let mut connect = LOCAL_CONNECT_SRC.to_string();
+    for origin in extra_origins
+        .iter()
+        .filter_map(|o| normalize_connect_origin(o))
+    {
+        connect.push(' ');
+        connect.push_str(&origin);
+    }
+    format!("{CSP_SCRIPTS_HEAD}{connect}")
+}
+
+fn register_html(
+    html: String,
+    allow_scripts: bool,
+    allow_local_access: bool,
+    extra_origins: Option<Vec<String>>,
+) -> Result<String, String> {
     if html.len() > MAX_HTML_BYTES {
         return Err(format!(
             "HTML 预览内容过大（{} 字节，上限 {} 字节）",
@@ -87,13 +161,12 @@ fn register_html(html: String, allow_scripts: bool) -> Result<String, String> {
         reg.order.remove(0);
         reg.entries.remove(&oldest);
     }
-    reg.entries.insert(
-        token.clone(),
-        Entry {
-            html,
-            allow_scripts,
-        },
+    let csp = preview_csp(
+        allow_scripts,
+        allow_local_access,
+        extra_origins.as_deref().unwrap_or(&[]),
     );
+    reg.entries.insert(token.clone(), Entry { html, csp });
     reg.order.push(token.clone());
     Ok(token)
 }
@@ -137,7 +210,7 @@ pub(crate) fn respond(path: &str) -> Response<Vec<u8>> {
     Response::builder()
         .status(StatusCode::OK)
         .header("Content-Type", "text/html; charset=utf-8")
-        .header("Content-Security-Policy", preview_csp(entry.allow_scripts))
+        .header("Content-Security-Policy", entry.csp.as_str())
         .header("X-Content-Type-Options", "nosniff")
         .header("Cache-Control", "no-store")
         .body(entry.html.clone().into_bytes())
@@ -153,8 +226,18 @@ fn not_found() -> Response<Vec<u8>> {
 }
 
 #[tauri::command]
-pub fn html_preview_register(html: String, allow_scripts: bool) -> Result<String, String> {
-    register_html(html, allow_scripts)
+pub fn html_preview_register(
+    html: String,
+    allow_scripts: bool,
+    allow_local_access: Option<bool>,
+    extra_origins: Option<Vec<String>>,
+) -> Result<String, String> {
+    register_html(
+        html,
+        allow_scripts,
+        allow_scripts && allow_local_access.unwrap_or(false),
+        if allow_scripts { extra_origins } else { None },
+    )
 }
 
 #[tauri::command]
@@ -176,7 +259,7 @@ mod tests {
         assert_eq!(respond("/missing-token").status(), StatusCode::NOT_FOUND);
         assert_eq!(respond("/").status(), StatusCode::NOT_FOUND);
 
-        let token = register_html("<h1>hi</h1>".into(), false).expect("register");
+        let token = register_html("<h1>hi</h1>".into(), false, false, None).expect("register");
         let resp = respond(&format!("/{token}"));
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(
@@ -194,13 +277,17 @@ mod tests {
         assert_eq!(resp.body().as_slice(), b"<h1>hi</h1>");
 
         release_html(&token);
-        assert_eq!(respond(&format!("/{token}")).status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            respond(&format!("/{token}")).status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[test]
     fn preview_protocol_switches_csp_when_scripts_allowed() {
         let _guard = TEST_LOCK.lock().unwrap();
-        let token = register_html("<script>1</script>".into(), true).expect("register");
+        let token =
+            register_html("<script>1</script>".into(), true, false, None).expect("register");
         let resp = respond(&format!("/{token}"));
         let csp = resp
             .headers()
@@ -222,16 +309,87 @@ mod tests {
         let _guard = TEST_LOCK.lock().unwrap();
         let mut tokens = Vec::new();
         for i in 0..(MAX_ENTRIES + 2) {
-            tokens.push(register_html(format!("<p>{i}</p>"), false).expect("register"));
+            tokens
+                .push(register_html(format!("<p>{i}</p>"), false, false, None).expect("register"));
         }
-        assert_eq!(respond(&format!("/{}", tokens[0])).status(), StatusCode::NOT_FOUND);
-        assert_eq!(respond(&format!("/{}", tokens[1])).status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            respond(&format!("/{}", tokens[0])).status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            respond(&format!("/{}", tokens[1])).status(),
+            StatusCode::NOT_FOUND
+        );
         for token in &tokens[2..] {
             assert_eq!(respond(&format!("/{token}")).status(), StatusCode::OK);
         }
         for token in &tokens {
             release_html(token);
         }
+    }
+
+    #[test]
+    fn local_access_only_widen_connect_src_with_scripts() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        // Without scripts, local access must stay locked down.
+        let token = register_html("<p>x</p>".into(), false, true, None).expect("register");
+        let csp = respond(&format!("/{token}"))
+            .headers()
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(csp.contains("script-src 'none'"), "got: {csp}");
+        assert!(csp.contains("connect-src 'none'"), "got: {csp}");
+        assert!(!csp.contains("localhost"), "got: {csp}");
+        release_html(&token);
+
+        let token = register_html("<script>1</script>".into(), true, true, None).expect("register");
+        let csp = respond(&format!("/{token}"))
+            .headers()
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            csp.contains("connect-src http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*"),
+            "got: {csp}"
+        );
+        assert!(!csp.contains("connect-src 'none'"), "got: {csp}");
+        release_html(&token);
+
+        let token = register_html(
+            "<script>1</script>".into(),
+            true,
+            true,
+            Some(vec![
+                "HTTP://Example.COM:8080".into(),
+                "https://cdn.example.com".into(),
+                "wss://ws.example.com:443".into(),
+                "bad origin; script-src *".into(),
+                "ftp://example.com".into(),
+                "http://example.com:99999".into(),
+                "javascript:alert(1)".into(),
+            ]),
+        )
+        .expect("register");
+        let csp = respond(&format!("/{token}"))
+            .headers()
+            .get("content-security-policy")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(csp.contains("http://example.com:8080"), "got: {csp}");
+        assert!(csp.contains("https://cdn.example.com"), "got: {csp}");
+        assert!(csp.contains("wss://ws.example.com:443"), "got: {csp}");
+        assert!(!csp.contains("bad"), "got: {csp}");
+        assert!(!csp.contains("ftp://"), "got: {csp}");
+        assert!(!csp.contains("99999"), "got: {csp}");
+        assert!(!csp.contains("javascript:"), "got: {csp}");
+        release_html(&token);
     }
 
     #[test]

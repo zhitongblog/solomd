@@ -7,6 +7,7 @@ import {
   canUseHtmlPreviewProtocol,
   htmlPreviewSrc,
   htmlSandboxAttr,
+  parseHtmlExtraOrigins,
 } from '../lib/html-preview';
 
 const props = withDefaults(
@@ -30,6 +31,14 @@ const isZh = computed(() => settings.language === 'zh');
 const allowScripts = computed(
   () => !!props.filePath && settings.htmlPreviewAllowScripts?.[props.filePath] === true,
 );
+// #1029 — per-document opt-in for local-service access (fetch/WebSocket to
+// localhost + user-approved origins). Only effective when scripts are enabled;
+// the iframe stays sandboxed with an opaque origin.
+const localAccess = computed(() =>
+  props.filePath ? settings.htmlPreviewLocalAccess?.[props.filePath] : undefined,
+);
+const localAccessEnabled = computed(() => allowScripts.value && localAccess.value?.enabled === true);
+const localOrigins = computed(() => (localAccessEnabled.value ? localAccess.value?.origins ?? [] : []));
 const iframeKey = ref(0);
 const sandboxAttr = computed(() => htmlSandboxAttr(allowScripts.value));
 
@@ -47,6 +56,8 @@ async function registerPreview(): Promise<void> {
     const token = await invoke<string>('html_preview_register', {
       html: renderedHtml.value,
       allowScripts: allowScripts.value,
+      allowLocalAccess: localAccessEnabled.value,
+      extraOrigins: localOrigins.value,
     });
     if (seq !== registerSeq) {
       void invoke('html_preview_release', { token });
@@ -102,6 +113,7 @@ watch(
 
 watch(renderedHtml, () => void registerPreview());
 watch(allowScripts, () => void registerPreview());
+watch([localAccessEnabled, localOrigins], () => void registerPreview());
 void registerPreview();
 
 onBeforeUnmount(() => {
@@ -113,6 +125,32 @@ onBeforeUnmount(() => {
 function toggleScripts() {
   if (!props.filePath) return;
   settings.setHtmlPreviewAllowScripts(props.filePath, !allowScripts.value);
+}
+
+// #1029 — explicit per-document confirmation before widening connect-src.
+function toggleLocalAccess() {
+  if (!props.filePath) return;
+  if (localAccessEnabled.value) {
+    settings.setHtmlPreviewLocalAccess(props.filePath, false, []);
+    return;
+  }
+  if (!allowScripts.value) return;
+  const msg = isZh.value
+    ? '允许此 HTML 页面访问本地服务（localhost / 127.0.0.1 的 HTTP 与 WebSocket）？\n\n页面仍处于沙盒隔离中，无法访问应用原生 API。可随时撤销。'
+    : 'Allow this HTML page to access local services (HTTP/WebSocket on localhost / 127.0.0.1)?\n\nThe page stays sandboxed and cannot reach app native APIs. You can revoke at any time.';
+  if (typeof window === 'undefined' || typeof window.confirm !== 'function' || !window.confirm(msg)) {
+    return;
+  }
+  const raw = typeof window.prompt === 'function'
+    ? window.prompt(
+        isZh.value
+          ? '可选：其他允许访问的地址（逗号或空格分隔，如 https://api.example.com）'
+          : 'Optional: extra allowed origins (comma/space separated, e.g. https://api.example.com)',
+        (localAccess.value?.origins ?? []).join(' '),
+      )
+    : null;
+  if (raw === null && typeof window.prompt === 'function') return;
+  settings.setHtmlPreviewLocalAccess(props.filePath, true, parseHtmlExtraOrigins(raw ?? ''));
 }
 
 function reloadFrame() {
@@ -145,6 +183,25 @@ function reloadFrame() {
             allowScripts
               ? (isZh ? '已允许脚本（沙盒）' : 'Scripts: On (Sandboxed)')
               : (isZh ? '脚本已禁用 · 点击启用' : 'Scripts: Blocked')
+          }}
+        </button>
+        <button
+          type="button"
+          class="html-preview__btn"
+          :class="{ 'is-active': localAccessEnabled }"
+          :aria-pressed="localAccessEnabled"
+          :disabled="!allowScripts"
+          :title="
+            isZh
+              ? '允许访问本地服务（localhost / 127.0.0.1 的 HTTP 与 WebSocket，可自定义允许的地址）'
+              : 'Allow local-service access (HTTP/WebSocket on localhost; optional extra origins)'
+          "
+          @click="toggleLocalAccess"
+        >
+          {{
+            localAccessEnabled
+              ? (isZh ? '已允许本地服务' : 'Local Access: On')
+              : (isZh ? '允许本地服务' : 'Local Access: Off')
           }}
         </button>
         <button

@@ -530,6 +530,9 @@ interface Settings {
   // (absolute file path -> enabled). Persisted so switching Preview/Reading
   // no longer resets the toggle.
   htmlPreviewAllowScripts: Record<string, boolean>;
+  // #1029 — per-document opt-in for local-service access (fetch/WebSocket to
+  // localhost + optional user-approved origins inside the sandboxed preview).
+  htmlPreviewLocalAccess: Record<string, { enabled: boolean; origins: string[] }>;
   // #571 — automatically update workspace wikilinks and relative Markdown
   // links when renaming or moving files/folders inside the workspace.
   autoUpdateLinksOnRename: boolean;
@@ -1210,6 +1213,7 @@ function defaults(): Settings {
     dailyNotesTemplate: '',
     dailyNotesLayoutMigrated: true,
     htmlPreviewAllowScripts: {},
+    htmlPreviewLocalAccess: {},
     autoUpdateLinksOnRename: true,
     showTagsPanel: true,
     showTasksPanel: false,
@@ -1577,6 +1581,20 @@ function load(): Settings {
       if (parsed.htmlPreviewAllowScripts && typeof parsed.htmlPreviewAllowScripts === 'object') {
         for (const [k, v] of Object.entries(parsed.htmlPreviewAllowScripts)) {
           if (typeof v === 'boolean') merged.htmlPreviewAllowScripts[k] = v;
+        }
+      }
+      // #1029 — per-file local-service access opt-in; drop malformed entries.
+      merged.htmlPreviewLocalAccess = {};
+      if (parsed.htmlPreviewLocalAccess && typeof parsed.htmlPreviewLocalAccess === 'object') {
+        for (const [k, v] of Object.entries(parsed.htmlPreviewLocalAccess)) {
+          if (!v || typeof v !== 'object') continue;
+          const rec = v as { enabled?: unknown; origins?: unknown };
+          merged.htmlPreviewLocalAccess[k] = {
+            enabled: rec.enabled === true,
+            origins: Array.isArray(rec.origins)
+              ? rec.origins.filter((o): o is string => typeof o === 'string' && o.trim() !== '')
+              : [],
+          };
         }
       }
       // One-time v4.0 upgrade: any saved settings blob written before
@@ -2542,6 +2560,15 @@ export const useSettingsStore = defineStore('settings', {
     setHtmlPreviewAllowScripts(filePath: string, allow: boolean) {
       if (!filePath) return;
       this.htmlPreviewAllowScripts = { ...this.htmlPreviewAllowScripts, [filePath]: allow };
+      this.persist();
+    },
+    // #1029 — persist the per-file local-service access opt-in.
+    setHtmlPreviewLocalAccess(filePath: string, enabled: boolean, origins: string[]) {
+      if (!filePath) return;
+      this.htmlPreviewLocalAccess = {
+        ...this.htmlPreviewLocalAccess,
+        [filePath]: { enabled, origins: enabled ? origins : [] },
+      };
       this.persist();
     },
     toggleAiEnabled() {
