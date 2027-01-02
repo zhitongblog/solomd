@@ -39,7 +39,8 @@
 import { foldState, syntaxTree, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
-import { inlineMathSpans } from './cm-live-blocks';
+import { getMarkdownCodeLines, inlineMathSpans } from './cm-live-blocks';
+import { CODE_LINE_NONE } from './markdown';
 import {
   classifyDisplayMathLine,
   endsWithUnescapedCloseBracket,
@@ -818,6 +819,7 @@ export function buildDecorations(
   // inside a `MathWidget` block replacement.
   const mathBlockLines = new Set<number>();
   const svgBlockLines = new Set<number>();
+  const codeLines = getMarkdownCodeLines(view.state.doc);
   {
     const doc = view.state.doc;
     let docLines: string[] | null = null;
@@ -827,20 +829,9 @@ export function buildDecorations(
       if (ln > maxVisLine) maxVisLine = ln;
     }
     const scanLimit = Math.min(doc.lines, maxVisLine + 50);
-    let inFence: string | null = null;
     for (let ln = 1; ln <= scanLimit; ln += 1) {
+      if (codeLines[ln - 1] !== CODE_LINE_NONE) continue;
       const trimmed = doc.line(ln).text.trim();
-      const fenceMatch = /^(`{3,}|~{3,})/.exec(trimmed);
-      if (fenceMatch) {
-        const ch = fenceMatch[1][0];
-        if (!inFence) {
-          inFence = ch;
-        } else if (inFence === ch && new RegExp(`^${ch}{3,}\\s*$`).test(trimmed)) {
-          inFence = null;
-        }
-        continue;
-      }
-      if (inFence) continue;
       if (trimmed.startsWith('<') && /^<svg(?=[\s/>]|$)/i.test(trimmed)) {
         if (!docLines) docLines = doc.toString().split('\n');
         const relEnd = findHtmlBlockEnd(docLines, ln - 1);
@@ -861,6 +852,9 @@ export function buildDecorations(
         let endLn = ln + 1;
         let closedMath = false;
         while (endLn <= maxMathEnd) {
+          if (codeLines[endLn - 1] !== CODE_LINE_NONE) {
+            break;
+          }
           const nt = doc.line(endLn).text.trim();
           if (/^(?:`{3,}|~{3,}|#{1,6}[ \t])/.test(nt)) {
             break;
@@ -890,6 +884,10 @@ export function buildDecorations(
   const getLineInlineMath = (lineNo: number): Array<{ from: number; to: number }> => {
     const hit = inlineMathCache.get(lineNo);
     if (hit) return hit;
+    if (codeLines[lineNo - 1] !== CODE_LINE_NONE) {
+      inlineMathCache.set(lineNo, []);
+      return [];
+    }
     const lineObj = view.state.doc.line(lineNo);
     const t = lineObj.text;
     let list: Array<{ from: number; to: number }> = [];
@@ -1189,22 +1187,32 @@ export function buildDecorations(
 
         // ---- Fenced code block background + copy button ----
         if (name === 'FencedCode' || name === 'CodeBlock') {
-          const startLine = view.state.doc.lineAt(nFrom).number;
-          const endLine = view.state.doc.lineAt(
+          const rawStartLine = view.state.doc.lineAt(nFrom).number;
+          const rawEndLine = view.state.doc.lineAt(
             Math.min(nTo, view.state.doc.length),
           ).number;
           const isFenced = name === 'FencedCode';
-          const firstLineObj = view.state.doc.line(startLine);
-          if (
-            !isFenced &&
-            firstLineObj.text.includes('|') &&
-            startLine + 1 <= endLine &&
-            /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(
-              view.state.doc.line(startLine + 1).text,
-            )
-          ) {
-            return;
+          const codeSegments: Array<[number, number]> = [];
+          if (isFenced) {
+            codeSegments.push([rawStartLine, rawEndLine]);
+          } else {
+            // Split Lezer `CodeBlock` around interior `CODE_LINE_NONE` gaps
+            // (such as #793 indented pipe tables or multi-paragraph footnote
+            // continuations sandwiched between indented code blocks).
+            let segStart = -1;
+            for (let ln = rawStartLine; ln <= rawEndLine; ln += 1) {
+              if (codeLines[ln - 1] !== CODE_LINE_NONE) {
+                if (segStart < 0) segStart = ln;
+              } else if (segStart >= 0) {
+                codeSegments.push([segStart, ln - 1]);
+                segStart = -1;
+              }
+            }
+            if (segStart >= 0) codeSegments.push([segStart, rawEndLine]);
           }
+          if (codeSegments.length === 0) return;
+          for (const [startLine, endLine] of codeSegments) {
+          const firstLineObj = view.state.doc.line(startLine);
           let inBlockquote = seenQuoteLines.has(firstLineObj.from) || /^\s*>/.test(firstLineObj.text);
           if (!inBlockquote) {
             let anc = (node.node as unknown as MdSyntaxNode).parent;
@@ -1345,6 +1353,7 @@ export function buildDecorations(
                 }).range(firstLine.from),
               );
             }
+          }
           }
           return;
         }

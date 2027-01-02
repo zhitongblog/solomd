@@ -62,10 +62,29 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
       hasTrailingNewline,
     });
   };
-  const kindFor = (line: { text: string }) => {
+  const leadingIndentCols = (text: string): number => {
+    let cols = 0;
+    for (let k = 0; k < text.length; k++) {
+      const ch = text.charCodeAt(k);
+      if (ch === 0x20) cols += 1;
+      else if (ch === 0x09) cols += 4 - (cols % 4);
+      else break;
+    }
+    return cols;
+  };
+  const kindFor = (line: { text: string }, allowIndentedConstructs = false) => {
     const text = line.text;
     const trimmed = text.replace(/^[ \t]+|[ \t]+$/g, '');
     if (trimmed === '') return 'blank';
+    // #546 / #1023 — Only ASCII spaces (4+ columns) or tabs form an indented
+    // code block at top level; full-width ideographic spaces (`\u3000`,
+    // `　　　　李玲：...`) stay paragraph text. Checking indentation BEFORE
+    // fence / display-math / heading / thematic keeps `    $$E = mc^2$$`,
+    // `    \[E = mc^2\]`, and `    ``` ` grouped as indented code instead of
+    // splitting the code block or opening an unclosed math/fence span. Inside
+    // list continuations (`allowIndentedConstructs = true`), indented fences
+    // and math blocks still classify normally.
+    if (!allowIndentedConstructs && leadingIndentCols(text) >= 4) return 'indented';
     if (/^(```|~~~)/.test(trimmed)) return 'fence';
     if (/^:{3,}\s*(?:alert-)?(?:info|note|tip|success|important|warning|danger|caution)\b/i.test(trimmed)) {
       return 'calloutfence';
@@ -86,10 +105,6 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     if (/^[ \t]{0,3}([-+*]|\d+[.)])[ \t\u3000]+/.test(text)) return 'list';
     if (/^[ \t]{0,3}([-*])[ \t]+\[[ xX]\][ \t\u3000]+/.test(text)) return 'list';
     if (/^[ \t]{0,3}\|.*\|[ \t]*$/.test(text)) return 'table';
-    // #546 — Only ASCII spaces (4+) or tabs form an indented code block.
-    // Full-width ideographic spaces (`\u3000`, `　　　　李玲：...`) are CJK
-    // paragraph/script indentation and must remain in the paragraph block.
-    if (/^(?: {4,}|\t+)\S/.test(text)) return 'indented';
     return 'paragraph';
   };
 
@@ -123,7 +138,7 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
         continue;
       }
     }
-    const htmlEnd = findHtmlBlockEnd(lineTexts, i);
+    const htmlEnd = leadingIndentCols(line.text) < 4 ? findHtmlBlockEnd(lineTexts, i) : null;
     if (htmlEnd !== null) {
       pushRange(line.start, lines[htmlEnd].end);
       i = htmlEnd + 1;
@@ -231,12 +246,14 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
       isTableSepLine(lines[idx + 1].text);
 
     if (isTableStartAt(i) || kind === 'table') {
+      const tableIndented = leadingIndentCols(line.text) >= 4;
       let j = i + 1;
       while (
         j < lines.length &&
         (kindFor(lines[j]) === 'table' ||
           isTableSepLine(lines[j].text) ||
-          ((kindFor(lines[j]) === 'paragraph' || kindFor(lines[j]) === 'indented') &&
+          ((kindFor(lines[j]) === 'paragraph' ||
+            (tableIndented && kindFor(lines[j]) === 'indented')) &&
             lines[j].text.includes('|')))
       ) {
         if (isTableStartAt(j)) break;
@@ -248,10 +265,26 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     }
 
     if (kind === 'list') {
+      const listContentColOf = (t: string): number => {
+        const m = /^([ \t]*(?:[-+*]|\d+[.)])[ \t\u3000]+)/.exec(t);
+        if (!m) return leadingIndentCols(t) + 2;
+        return leadingIndentCols(m[1].replace(/[^\t ]/g, ' '));
+      };
+      const listStack: Array<{ markerCol: number; contentCol: number }> = [
+        { markerCol: leadingIndentCols(line.text), contentCol: listContentColOf(line.text) },
+      ];
+      const activeContentCol = (indent: number): number => {
+        for (let s = listStack.length - 1; s >= 0; s--) {
+          if (indent >= listStack[s].contentCol) return listStack[s].contentCol;
+        }
+        return listStack[0].contentCol;
+      };
       let j = i + 1;
       while (j < lines.length) {
         const nextLine = lines[j];
-        const nextKind = kindFor(nextLine);
+        const nextIndent = leadingIndentCols(nextLine.text);
+        const allowConstructs = nextIndent < activeContentCol(nextIndent) + 4;
+        const nextKind = kindFor(nextLine, allowConstructs);
         const isIndentedContinuation = /^(?:[ ]{2,}|\t+)/.test(nextLine.text);
         if (isTableStartAt(j) && !isIndentedContinuation) break;
         if ((nextKind === 'fence' || nextKind === 'mathfence') && isIndentedContinuation) {
@@ -267,15 +300,25 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
           }
           continue;
         }
-        if (nextKind === 'list' || isIndentedContinuation) {
+        if (nextKind === 'list') {
+          while (listStack.length > 1 && nextIndent < listStack[listStack.length - 1].markerCol) {
+            listStack.pop();
+          }
+          listStack.push({ markerCol: nextIndent, contentCol: listContentColOf(nextLine.text) });
+          j++;
+          continue;
+        }
+        if (isIndentedContinuation) {
           j++;
           continue;
         }
         if (nextKind === 'blank' && j + 1 < lines.length) {
           const afterBlank = lines[j + 1];
+          const afterIndent = leadingIndentCols(afterBlank.text);
+          const afterAllowConstructs = afterIndent < activeContentCol(afterIndent) + 4;
           const afterIndented = /^(?:[ ]{2,}|\t+)/.test(afterBlank.text);
           if (isTableStartAt(j + 1) && !afterIndented) break;
-          if (kindFor(afterBlank) === 'list' || /^[ \t]{2,}\S/.test(afterBlank.text)) {
+          if (kindFor(afterBlank, afterAllowConstructs) === 'list' || /^[ \t]{2,}\S/.test(afterBlank.text)) {
             j++;
             continue;
           }
@@ -292,7 +335,13 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
       while (j < lines.length) {
         const nextKind = kindFor(lines[j]);
         if (nextKind !== kind && nextKind !== 'blank') break;
-        if (nextKind === 'blank' && j + 1 < lines.length && kindFor(lines[j + 1]) !== kind) break;
+        if (
+          nextKind === 'blank' &&
+          j + 1 < lines.length &&
+          (kindFor(lines[j + 1]) !== kind || (kind === 'indented' && isTableStartAt(j + 1)))
+        ) {
+          break;
+        }
         j++;
       }
       pushRange(line.start, lines[j - 1]?.end ?? line.end);
@@ -301,7 +350,37 @@ export function splitPlainMarkdownBlocks(src: string): PlainBlockRange[] {
     }
 
     let j = i + 1;
-    while (j < lines.length && kindFor(lines[j]) === 'paragraph' && !isTableStartAt(j)) j++;
+    let inIndentedMath = false;
+    let indentedMathBracket = false;
+    while (j < lines.length) {
+      const nextText = lines[j].text;
+      const nextTrimmed = nextText.replace(/^[ \t]+|[ \t]+$/g, '');
+      if (inIndentedMath) {
+        if (nextTrimmed === '') break;
+        if (
+          indentedMathBracket
+            ? endsWithUnescapedCloseBracket(nextTrimmed)
+            : endsWithUnescapedDoubleDollars(nextTrimmed)
+        ) {
+          inIndentedMath = false;
+        }
+        j++;
+        continue;
+      }
+      const nextKind = kindFor(lines[j]);
+      if ((nextKind === 'paragraph' || nextKind === 'indented') && !isTableStartAt(j)) {
+        if (nextKind === 'indented') {
+          const mk = classifyDisplayMathLine(nextTrimmed, true);
+          if (mk === 'open') {
+            inIndentedMath = true;
+            indentedMathBracket = nextTrimmed.startsWith('\\[');
+          }
+        }
+        j++;
+        continue;
+      }
+      break;
+    }
     pushRange(line.start, lines[j - 1]?.end ?? line.end);
     i = j;
   }

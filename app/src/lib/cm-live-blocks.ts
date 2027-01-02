@@ -23,7 +23,6 @@ import yaml from 'js-yaml';
 import { keymap } from '@codemirror/view';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { SearchQuery, getSearchQuery, searchPanelOpen, setSearchQuery } from '@codemirror/search';
-import { syntaxTree } from '@codemirror/language';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { openImageOverlay } from './image-overlay';
 import {
@@ -505,7 +504,33 @@ import {
   resolveImageSrc,
   rewriteImageUrls,
 } from './image-resolve';
-import { renderMarkdown, extractImageRoot, extractOutline, type OutlineItem } from './markdown';
+import {
+  CODE_LINE_FENCE_BODY,
+  CODE_LINE_FENCE_OPEN,
+  CODE_LINE_INDENTED,
+  CODE_LINE_NONE,
+  renderMarkdown,
+  extractImageRoot,
+  extractOutline,
+  scanMarkdownCodeLines,
+  type OutlineItem,
+} from './markdown';
+
+const markdownCodeLinesCache = new WeakMap<EditorState['doc'], Uint8Array>();
+
+/**
+ * #1023 — Cached per-line CommonMark code-block map keyed by CM6's immutable
+ * `Text` document reference. Re-parses only when the document text changes;
+ * selection moves, viewport scrolls, and companion extensions (`cm-live-render`,
+ * `cm-live-preview`) hit the WeakMap in O(1).
+ */
+export function getMarkdownCodeLines(doc: EditorState['doc']): Uint8Array {
+  const hit = markdownCodeLinesCache.get(doc);
+  if (hit) return hit;
+  const lines = scanMarkdownCodeLines(doc.toString());
+  markdownCodeLinesCache.set(doc, lines);
+  return lines;
+}
 import {
   expandNoteEmbedsInMarkdown,
   isNoteEmbedTarget,
@@ -4442,62 +4467,20 @@ function buildBlockDecorations(
           { length: lastLine },
           (_, index) => doc.line(index + 1).text,
         );
-        // #457 — every line scan below (raw HTML blocks, <img> lines, tables,
-        // math) must stay inert inside code blocks: a ```vue fence whose
-        // template holds <div>…</div> had its middle replaced by an
-        // HtmlBlockWidget and rendered as real HTML while the preview (which
-        // keeps fence content literal) looked fine. Take code-block ranges
-        // from the same lezer tree the fenced-line decorations use — it
-        // already owns the fence/list/indent rules, so the scans stay in
-        // step with what live mode actually renders, in every nesting shape.
-        // Includes indented CodeBlocks (same "literal code, never live
-        // markdown" contract in the preview). Block OPENING lines stay false
-        // here so the dedicated ```mermaid / ```plantuml / ```tldraw handlers
-        // below still match on them.
-        const fenceBody: boolean[] = new Array(lastLine).fill(false);
-        syntaxTree(state).iterate({
-          enter: (node) => {
-            if (node.name !== 'FencedCode') return;
-            const startLine = state.doc.lineAt(node.from).number;
-            const endLine = state.doc.lineAt(Math.min(node.to, doc.length)).number;
-            for (let ln = startLine + 1; ln <= endLine; ln += 1) {
-              fenceBody[ln - 1] = true;
-            }
-          },
-        });
-        // CodeMirror's Lezer parser only parses the first ~3KB synchronously on
-        // initial state creation, so FencedCode nodes past that viewport horizon
-        // may not exist in `syntaxTree(state)` yet. Run a fast line-level fence
-        // pass across `sourceLines` so fenced code blocks anywhere in a long
-        // document never have their inner tables/math/HTML replaced by widgets.
-        let activeFenceChar = '';
-        let activeFenceLen = 0;
-        let closeFenceRe: RegExp | null = null;
-        for (let idx = 0; idx < lastLine; idx += 1) {
-          const stripped = stripQuotePrefix(sourceLines[idx]);
-          if (!activeFenceChar) {
-            const openMatch = stripped.match(/^\s*(?:(?:[-+*]|\d+[.)])\s+)*(`{3,}|~{3,})(.*)$/);
-            if (openMatch) {
-              const marker = openMatch[1];
-              const info = openMatch[2];
-              // Backtick fences cannot contain backticks in their info string.
-              if (marker[0] !== '`' || !info.includes('`')) {
-                activeFenceChar = marker[0];
-                activeFenceLen = marker.length;
-                closeFenceRe = new RegExp(
-                  `^\\s*(?:(?:[-+*]|\\d+[.)])\\s+)*${activeFenceChar}{${activeFenceLen},}\\s*$`,
-                );
-              }
-            }
-          } else {
-            fenceBody[idx] = true;
-            if (closeFenceRe && closeFenceRe.test(stripped)) {
-              activeFenceChar = '';
-              activeFenceLen = 0;
-              closeFenceRe = null;
-            }
-          }
-        }
+        // #457 / #1023 — every line scan below (raw HTML blocks, <img> lines,
+        // tables, math, inline math) must stay inert inside code blocks — both
+        // fenced code blocks (in every nesting shape and past Lezer's ~3KB
+        // synchronous parse horizon) and indented code blocks (4+ spaces / tab,
+        // while keeping SoloMD's 4-space indented pipe-table exception #793).
+        // Fence OPENING lines (`CODE_LINE_FENCE_OPEN`) stay false here so the
+        // dedicated ```mermaid / ```plantuml / ```tldraw / ```markmap /
+        // ```excalidraw handlers below still match on them, and are skipped
+        // before the table / inline-math scans.
+        const codeLines = getMarkdownCodeLines(doc);
+        const fenceBody: boolean[] = Array.from(
+          codeLines,
+          (kind) => kind === CODE_LINE_FENCE_BODY || kind === CODE_LINE_INDENTED,
+        );
         const imageRefs = extractImageReferenceDefinitions(sourceLines, fenceBody);
         let lazyDocOutline: OutlineItem[] | null = null;
         let i = 1;
@@ -4760,6 +4743,9 @@ function buildBlockDecorations(
             let endI = i + 1;
             let closedMath = false;
             while (endI <= maxMathEnd) {
+              if (codeLines[endI - 1] !== CODE_LINE_NONE) {
+                break;
+              }
               const nextTrimmed = doc.line(endI).text.trim();
               if (/^(?:`{3,}|~{3,}|#{1,6}[ \t])/.test(nextTrimmed)) {
                 break;
@@ -4797,6 +4783,12 @@ function buildBlockDecorations(
             }
           }
 
+          // Fenced diagram blocks (`tldraw`, `mermaid`, `markmap`, `excalidraw`,
+          // `plantuml`) — gated on `CODE_LINE_FENCE_OPEN` so 4-space paragraph
+          // continuations like `Para\n    ```mermaid` are never mistaken for
+          // fenced code blocks, and non-diagram fence opening lines skip the
+          // table / image / inline-math scans below.
+          if (codeLines[i - 1] === CODE_LINE_FENCE_OPEN) {
           // v4.6 F7 — ```tldraw fenced whiteboard. The fence carries
           // id/height/width attributes and a variable-length backtick run
           // (3+, grown past backticks inside the JSON). Unlike every other
@@ -5127,6 +5119,12 @@ function buildBlockDecorations(
               i = endI + 1;
               continue;
             }
+          }
+
+          // Opening line of a non-diagram fenced code block (e.g. ```js): never
+          // run table, image, or inline-math widgets on the fence info string.
+          i += 1;
+          continue;
           }
 
           // Table block — header + separator + ≥0 body rows (including inside blockquotes, #480).

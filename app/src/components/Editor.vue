@@ -174,7 +174,11 @@ import {
   readSession,
   clearSession,
 } from '../lib/cm-session-restore';
-import { renderMarkdown, extractImageRoot as extractMarkdownImageRoot } from '../lib/markdown';
+import {
+  renderMarkdown,
+  extractImageRoot as extractMarkdownImageRoot,
+  scanMarkdownCodeLines,
+} from '../lib/markdown';
 import { splitPlainMarkdownBlocks } from '../lib/plain-blocks';
 import { useRenderDepsVersion } from '../composables/useRenderDepsVersion';
 import { attachCodeCopyButtons, setAllCodeBlocksFolded } from '../lib/code-copy';
@@ -7355,7 +7359,7 @@ function openFormulaAtCursor(): void {
     // A new formula defaults to inline; that is the common case, and the
     // dialog has a one-click switch for the other one.
     display: span?.display ?? false,
-    labels: collectLabels(source),
+    labels: collectLabels(source, scanMarkdownCodeLines(source)),
     apply: (latex: string, display: boolean) =>
       replaceDocRange(from, to, formatMath(source, from, to, latex, display)),
   });

@@ -42,17 +42,217 @@ interface MathBlock {
   end: number;
 }
 
-function findMathBlocks(lines: string[]): MathBlock[] {
-  const out: MathBlock[] = [];
-  let inFence = false;
-  let mathStart = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const t = lines[i].trim();
-    if (mathStart < 0 && (t.startsWith('```') || t.startsWith('~~~'))) {
-      inFence = !inFence;
+function leadingIndentCols(line: string, startOffset = 0, startCol = 0): number {
+  let cols = startCol;
+  for (let i = startOffset; i < line.length; i++) {
+    const ch = line.charCodeAt(i);
+    if (ch === 0x20) cols += 1;
+    else if (ch === 0x09) cols += 4 - (cols % 4);
+    else break;
+  }
+  return cols - startCol;
+}
+
+/**
+ * Strip leading blockquote markers (`>` + optional single space) and return
+ * the remaining text plus its column indent relative to the innermost quote.
+ */
+function stripBlockquoteIndent(line: string): {
+  quoteDepth: number;
+  indentAfterQuote: number;
+  rest: string;
+} {
+  let idx = 0;
+  let col = 0;
+  let quoteDepth = 0;
+  while (idx < line.length) {
+    let sp = 0;
+    let probe = idx;
+    let probeCol = col;
+    while (probe < line.length) {
+      const ch = line.charCodeAt(probe);
+      if (ch === 0x20) {
+        sp += 1;
+        probeCol += 1;
+        probe += 1;
+      } else if (ch === 0x09) {
+        const adv = 4 - (probeCol % 4);
+        sp += adv;
+        probeCol += adv;
+        probe += 1;
+      } else {
+        break;
+      }
+    }
+    if (sp <= 3 && probe < line.length && line.charCodeAt(probe) === 0x3e /* > */) {
+      quoteDepth += 1;
+      idx = probe + 1;
+      col = probeCol + 1;
+      if (idx < line.length && line.charCodeAt(idx) === 0x20) {
+        idx += 1;
+        col += 1;
+      } else if (idx < line.length && line.charCodeAt(idx) === 0x09) {
+        // Optional single space consumed from a tab leaves remaining tab columns.
+        const adv = 4 - (col % 4);
+        if (adv <= 1) {
+          idx += 1;
+          col += adv;
+        }
+      }
       continue;
     }
-    if (inFence) continue;
+    break;
+  }
+  // If `>` was followed by a tab that had remaining columns > 1, account for the
+  // single optional space consumed by the blockquote marker.
+  let indentAfterQuote = 0;
+  let consumedOptionalSpaceFromTab = false;
+  if (quoteDepth > 0 && idx < line.length && line.charCodeAt(idx) === 0x09) {
+    const adv = 4 - (col % 4);
+    indentAfterQuote = Math.max(0, adv - 1);
+    col += adv;
+    idx += 1;
+    consumedOptionalSpaceFromTab = true;
+  }
+  if (!consumedOptionalSpaceFromTab || idx < line.length) {
+    indentAfterQuote += leadingIndentCols(line, idx, col);
+  }
+  return {
+    quoteDepth,
+    indentAfterQuote,
+    rest: line.slice(idx).trim(),
+  };
+}
+
+/**
+ * Fallback CommonMark-aware code-line scanner used when callers invoke
+ * `numberEquations(source)` or `collectLabels(source)` directly without passing
+ * `scanMarkdownCodeLines(source)`. Handles indented code blocks (top-level,
+ * list-nested, blockquote-nested), fenced code blocks (matching char & length,
+ * rejecting backticks in backtick info strings), and display-math blocks so
+ * `    ``` ` or 4-backtick fences never desync equation numbering.
+ */
+function computeFallbackCodeLines(lines: string[]): Uint8Array {
+  const skip = new Uint8Array(lines.length);
+  let fenceChar = '';
+  let fenceLen = 0;
+  let inMathBlock = false;
+  let prevWasParagraph = false;
+  let prevQuoteDepth = 0;
+  const listStack: Array<{ markerCol: number; contentCol: number }> = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const { quoteDepth, indentAfterQuote, rest } = stripBlockquoteIndent(raw);
+    const trimmed = rest;
+
+    if (fenceChar) {
+      skip[i] = 1;
+      if (indentAfterQuote < 4 && trimmed.length >= fenceLen) {
+        let count = 0;
+        while (count < trimmed.length && trimmed[count] === fenceChar) count++;
+        if (count >= fenceLen && trimmed.slice(count).trim() === '') {
+          fenceChar = '';
+          fenceLen = 0;
+        }
+      }
+      prevWasParagraph = false;
+      continue;
+    }
+
+    if (inMathBlock) {
+      if (endsWithUnescapedDoubleDollars(trimmed)) {
+        inMathBlock = false;
+      }
+      prevWasParagraph = false;
+      continue;
+    }
+
+    if (trimmed === '') {
+      prevWasParagraph = false;
+      prevQuoteDepth = quoteDepth;
+      continue;
+    }
+
+    if (quoteDepth !== prevQuoteDepth) {
+      prevWasParagraph = false;
+      listStack.length = 0;
+    }
+    prevQuoteDepth = quoteDepth;
+
+    // Pop list levels outdented past their content column.
+    while (listStack.length > 0 && indentAfterQuote < listStack[listStack.length - 1].contentCol) {
+      listStack.pop();
+    }
+    const containerIndent =
+      listStack.length > 0 ? listStack[listStack.length - 1].contentCol : 0;
+    const relIndent = indentAfterQuote - containerIndent;
+
+    // Check indented code BEFORE fenced code so `    ``` ` stays indented code.
+    if (relIndent >= 4 && !prevWasParagraph) {
+      skip[i] = 1;
+      continue;
+    }
+
+    // List item marker (at 0..3 cols relative to current container).
+    const listMatch = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/.exec(trimmed);
+    if (listMatch && relIndent <= 3) {
+      const markerWidth = listMatch[1].length + (listMatch[2] ? Math.max(1, listMatch[2].length) : 1);
+      const afterMarker = trimmed.slice(listMatch[0].length);
+      const extraIndent = listMatch[2] ? leadingIndentCols(listMatch[2]) - 1 : 0;
+      const contentCol = indentAfterQuote + (extraIndent >= 4 ? listMatch[1].length + 1 : markerWidth);
+      listStack.push({ markerCol: indentAfterQuote, contentCol });
+      if (extraIndent >= 4 && afterMarker.length > 0) {
+        skip[i] = 1;
+        prevWasParagraph = false;
+        continue;
+      }
+      prevWasParagraph = afterMarker.length > 0 && !afterMarker.startsWith('$$');
+      continue;
+    }
+
+    // Fenced code opener (0..3 cols relative to current container).
+    const fenceMatch = /^(`{3,}|~{3,})(.*)$/.exec(trimmed);
+    if (fenceMatch && relIndent <= 3) {
+      const marker = fenceMatch[1];
+      const info = fenceMatch[2];
+      if (marker[0] !== '`' || !info.includes('`')) {
+        fenceChar = marker[0];
+        fenceLen = marker.length;
+        skip[i] = 1;
+        prevWasParagraph = false;
+        continue;
+      }
+    }
+
+    const mathKind = classifyDisplayMathLine(trimmed, false);
+    if (mathKind === 'single') {
+      prevWasParagraph = false;
+      continue;
+    }
+    if (mathKind === 'open') {
+      inMathBlock = true;
+      prevWasParagraph = false;
+      continue;
+    }
+
+    const isNonParagraphBlock =
+      /^(?:#{1,6}(?:[ \t]|$)|(?:[-*_][ \t]*){3,}$|<(?:\/?[a-zA-Z]|!--))/.test(trimmed) ||
+      trimmed.includes('|');
+    prevWasParagraph = !isNonParagraphBlock;
+  }
+  return skip;
+}
+
+function findMathBlocks(lines: string[], skipLines: Uint8Array): MathBlock[] {
+  const out: MathBlock[] = [];
+  let mathStart = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (skipLines[i] !== 0) {
+      if (mathStart >= 0) mathStart = -1;
+      continue;
+    }
+    const t = lines[i].trim();
 
     if (mathStart < 0) {
       const kind = classifyDisplayMathLine(t, false);
@@ -79,12 +279,19 @@ function findMathBlocks(lines: string[]): MathBlock[] {
  * Returns the rewritten source plus the label → display map, which the editor
  * uses for autocomplete.
  */
-export function numberEquations(source: string): { text: string; refs: EquationRef[] } {
+export function numberEquations(
+  source: string,
+  skipLines?: Uint8Array,
+): { text: string; refs: EquationRef[] } {
   if (!source.includes('\\label') && !source.includes('\\eqref') && !source.includes('\\ref')) {
     return { text: source, refs: [] };
   }
   const lines = source.split('\n');
-  const blocks = findMathBlocks(lines);
+  const effectiveSkip =
+    skipLines && skipLines.length === lines.length
+      ? skipLines
+      : computeFallbackCodeLines(lines);
+  const blocks = findMathBlocks(lines, effectiveSkip);
   const refs: EquationRef[] = [];
   const byLabel = new Map<string, string>();
 
@@ -127,28 +334,9 @@ export function numberEquations(source: string): { text: string; refs: EquationR
     if (anchor) withAnchors.push(`<a id="eq-${anchor}"></a>`);
     // Blocks collapse to one line above; drop the emptied continuation lines.
     if (lines[i] === '' && anchors.has(i)) continue;
-    withAnchors.push(lines[i]);
-  }
-
-  let text = withAnchors.join('\n');
-  text = replaceReferences(text, byLabel);
-  return { text, refs };
-}
-
-/** `\eqref{x}` → `[(n)](#eq-x)`, `\ref{x}` → `[n](#eq-x)`, outside code. */
-function replaceReferences(text: string, byLabel: Map<string, string>): string {
-  if (byLabel.size === 0) return text;
-  const lines = text.split('\n');
-  let inFence = false;
-  return lines
-    .map((line) => {
-      const t = line.trim();
-      if (t.startsWith('```') || t.startsWith('~~~')) {
-        inFence = !inFence;
-        return line;
-      }
-      if (inFence) return line;
-      return line.replace(
+    let line = lines[i];
+    if (byLabel.size > 0 && effectiveSkip[i] === 0) {
+      line = line.replace(
         /\\(eqref|ref)\s*\{([^}]+)\}/g,
         (whole, kind: string, name: string) => {
           const display = byLabel.get(name.trim());
@@ -158,13 +346,16 @@ function replaceReferences(text: string, byLabel: Map<string, string>): string {
             : `[${display}](#eq-${name.trim()})`;
         },
       );
-    })
-    .join('\n');
+    }
+    withAnchors.push(line);
+  }
+
+  return { text: withAnchors.join('\n'), refs };
 }
 
 /** Labels defined in a document, for `\eqref{` autocomplete. */
-export function collectLabels(source: string): EquationRef[] {
-  return numberEquations(source).refs;
+export function collectLabels(source: string, skipLines?: Uint8Array): EquationRef[] {
+  return numberEquations(source, skipLines).refs;
 }
 
 // ---------------------------------------------------------------------------

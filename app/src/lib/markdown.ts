@@ -2641,23 +2641,21 @@ function hasUnescapedDollar(text: string): boolean {
  * matches markdown-it's exact CommonMark container rules (lists, blockquotes,
  * footnotes, tables, setext headings, reference definitions, HTML blocks, etc.).
  */
-function scanLatexBlockStructure(
+export const CODE_LINE_NONE = 0;
+export const CODE_LINE_FENCE_OPEN = 1;
+export const CODE_LINE_FENCE_BODY = 2;
+export const CODE_LINE_INDENTED = 3;
+
+function parseLatexBlockTokens(
   source: string,
   lines: string[],
 ): {
-  skipLines: Uint8Array;
-  inBlockquote: Uint8Array;
-  bracketBlocks: Map<number, number>;
-  inlineEnds: Int32Array;
+  tokens: any[];
   nextCloseBracket: Int32Array;
   nextBarrier: Int32Array;
   rejectedBlockOpens: Uint8Array;
 } {
   const lineCount = lines.length;
-  const skipLines = new Uint8Array(lineCount);
-  const inBlockquote = new Uint8Array(lineCount);
-  const bracketBlocks = new Map<number, number>();
-  const inlineEnds = new Int32Array(lineCount);
   const nextCloseBracket = new Int32Array(lineCount);
   const nextBarrier = new Int32Array(lineCount);
   const rejectedBlockOpens = new Uint8Array(lineCount);
@@ -2834,6 +2832,115 @@ function scanLatexBlockStructure(
   } finally {
     lastFrontMatterRaw = savedFrontMatter;
   }
+  return { tokens, nextCloseBracket, nextBarrier, rejectedBlockOpens };
+}
+
+const NON_TABLE_PREFIX_RE = /^[ \t]*(?:>|[-+*][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|`{3,}|~{3,})/;
+
+function isIndentedTableHeader(
+  lines: readonly string[],
+  ln: number,
+  limit: number,
+): boolean {
+  if (ln + 1 >= limit) return false;
+  const lineText = lines[ln];
+  const nextText = lines[ln + 1];
+  return (
+    !NON_TABLE_PREFIX_RE.test(lineText) &&
+    lineText.includes('|') &&
+    !isTableDelimiterRow(lineText) &&
+    nextText.includes('|') &&
+    isTableDelimiterRow(nextText)
+  );
+}
+
+/**
+ * #1023 — Per-line code-block classification powered by markdown-it's CommonMark
+ * block parser (no inline parsing, no KaTeX, no hljs), matching Preview mode's
+ * exact container rules (lists, blockquotes, paragraphs, footnotes, frontmatter,
+ * display math, and SoloMD's 4-space indented pipe-table exception #793):
+ *   - `CODE_LINE_NONE` (0): normal Markdown line
+ *   - `CODE_LINE_FENCE_OPEN` (1): opening line of a fenced code block
+ *   - `CODE_LINE_FENCE_BODY` (2): body / closing line of a fenced code block
+ *   - `CODE_LINE_INDENTED` (3): line inside an indented code block (all lines)
+ */
+export function scanMarkdownCodeLines(source: string): Uint8Array {
+  const scanSrc = source.includes('\r') ? source.replace(/\r\n?/g, '\n') : source;
+  const lines = scanSrc.split('\n');
+  const lineCount = lines.length;
+  const out = new Uint8Array(lineCount);
+  if (
+    !scanSrc ||
+    (!scanSrc.includes('```') &&
+      !scanSrc.includes('~~~') &&
+      !scanSrc.includes('    ') &&
+      !scanSrc.includes('\t'))
+  ) {
+    return out;
+  }
+  const { tokens } = parseLatexBlockTokens(scanSrc, lines);
+  for (const tok of tokens) {
+    if (!tok.map) continue;
+    const from = Math.max(0, tok.map[0]);
+    const to = Math.min(lineCount, tok.map[1]);
+    if (tok.type === 'fence') {
+      if (from < to) {
+        out[from] = CODE_LINE_FENCE_OPEN;
+        for (let ln = from + 1; ln < to; ln++) {
+          out[ln] = CODE_LINE_FENCE_BODY;
+        }
+      }
+      continue;
+    }
+    if (tok.type === 'code_block') {
+      let ln = from;
+      let prevWasCode = false;
+      while (ln < to) {
+        if (lines[ln].trim() === '') {
+          const blankStart = ln;
+          while (ln < to && lines[ln].trim() === '') ln++;
+          const nextStartsTable = ln < to && isIndentedTableHeader(lines, ln, to);
+          if (prevWasCode && ln < to && !nextStartsTable) {
+            for (let b = blankStart; b < ln; b++) out[b] = CODE_LINE_INDENTED;
+          }
+          continue;
+        }
+        const atChunkStart = ln === from || lines[ln - 1].trim() === '';
+        if (atChunkStart && isIndentedTableHeader(lines, ln, to)) {
+          while (ln < to && lines[ln].includes('|') && lines[ln].trim() !== '') {
+            ln++;
+          }
+          prevWasCode = false;
+          continue;
+        }
+        out[ln] = CODE_LINE_INDENTED;
+        prevWasCode = true;
+        ln++;
+      }
+    }
+  }
+  return out;
+}
+
+function scanLatexBlockStructure(
+  source: string,
+  lines: string[],
+): {
+  skipLines: Uint8Array;
+  inBlockquote: Uint8Array;
+  bracketBlocks: Map<number, number>;
+  inlineEnds: Int32Array;
+  nextCloseBracket: Int32Array;
+  nextBarrier: Int32Array;
+  rejectedBlockOpens: Uint8Array;
+} {
+  const lineCount = lines.length;
+  const skipLines = new Uint8Array(lineCount);
+  const inBlockquote = new Uint8Array(lineCount);
+  const bracketBlocks = new Map<number, number>();
+  const inlineEnds = new Int32Array(lineCount);
+  const { tokens, nextCloseBracket, nextBarrier, rejectedBlockOpens } =
+    parseLatexBlockTokens(source, lines);
   let bqCoveredTo = 0;
   for (const tok of tokens) {
     if (!tok.map) continue;
@@ -3123,7 +3230,11 @@ export function preprocessMarkdownWithLineMap(source: string): {
   s = normalizeFullwidthEscapes(s);
   if (autoNumberHeadings) s = numberedSectionHeadings(s);
   const beforeEqLines = s.split('\n');
-  const eqRes = numberEquations(s).text;
+  const hasEqDirective =
+    s.includes('\\label') || s.includes('\\eqref') || s.includes('\\ref');
+  const eqRes = hasEqDirective
+    ? numberEquations(s, scanMarkdownCodeLines(s)).text
+    : s;
   if (eqRes !== s) {
     const afterEqLines = eqRes.split('\n');
     if (afterEqLines.length !== beforeEqLines.length) {

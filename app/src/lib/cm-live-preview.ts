@@ -26,7 +26,8 @@ import { frozenDuringComposition, isImeSafeFlushTransaction } from './cm-ime-gua
 import { tags as t } from '@lezer/highlight';
 import { isDragging, isDragEndTransaction } from './cm-drag-aware';
 import { bulletDecoForDepth, hrDeco, listItemHasTask, type MdSyntaxNode } from './cm-live-render';
-import { inlineMathSpans } from './cm-live-blocks';
+import { getMarkdownCodeLines, inlineMathSpans } from './cm-live-blocks';
+import { CODE_LINE_NONE } from './markdown';
 import { hljsFallbackExtension } from './cm-hljs-fallback';
 
 // Marker node names (from @lezer/markdown) we want to hide off-line.
@@ -112,10 +113,15 @@ const makeLiveMarkdownPlugin = (showMarkers: boolean, hideActiveLineMarkers = fa
       const fromLine = suppressCaretReveal ? -1 : view.state.doc.lineAt(sel.from).number;
       const toLine = suppressCaretReveal ? -1 : view.state.doc.lineAt(sel.to).number;
       const tree = syntaxTree(view.state);
+      const codeLines = getMarkdownCodeLines(view.state.doc);
       const inlineMathCache = new Map<number, Array<{ from: number; to: number }>>();
       const getLineMath = (ln: number) => {
         const cached = inlineMathCache.get(ln);
         if (cached) return cached;
+        if (codeLines[ln - 1] !== CODE_LINE_NONE) {
+          inlineMathCache.set(ln, []);
+          return [];
+        }
         const lineObj = view.state.doc.line(ln);
         const t = lineObj.text;
         const list =
