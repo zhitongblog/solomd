@@ -1073,6 +1073,7 @@ pub fn run_with(initial_file: Option<String>) {
             mdzip::export_mdz_archive,
             commands::print_webview,
             commands::print_webview_to_pdf,
+            commands::embed_pdf_attachments,
             commands::copy_file,
             commands::download_and_install_update,
             commands::cancel_update_download,

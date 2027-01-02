@@ -1337,6 +1337,145 @@ pub async fn print_webview_to_pdf(
     .map_err(|e| format!("join: {e}"))?
 }
 
+/// #1015 — Embed local files into a generated PDF as standard `/EmbeddedFiles`
+/// so the exported document travels with its attachments. Missing/unreadable
+/// files are skipped rather than failing the export.
+#[tauri::command]
+pub async fn embed_pdf_attachments(
+    path: String,
+    attachments: Vec<(String, String)>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || embed_pdf_attachments_lopdf(&path, &attachments))
+        .await
+        .map_err(|e| format!("join: {e}"))?
+}
+
+#[allow(dead_code)]
+fn embed_pdf_attachments_lopdf(
+    path: &str,
+    attachments: &[(String, String)],
+) -> Result<(), String> {
+    use lopdf::{Dictionary, Document, Object, Stream, StringFormat};
+
+    if attachments.is_empty() {
+        return Ok(());
+    }
+    let mut loaded: Vec<(String, Vec<u8>)> = Vec::new();
+    for (name, file_path) in attachments {
+        if file_path.starts_with("saf:") || file_path.starts_with("content://") {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(file_path) {
+            let display = if name.trim().is_empty() {
+                std::path::Path::new(file_path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("attachment")
+                    .to_string()
+            } else {
+                name.trim().to_string()
+            };
+            loaded.push((display, bytes));
+        }
+    }
+    if loaded.is_empty() {
+        return Ok(());
+    }
+
+    fn pdf_text(s: &str) -> Object {
+        let mut encoded = Vec::with_capacity(2 + s.len() * 2);
+        encoded.push(0xFE);
+        encoded.push(0xFF);
+        for unit in s.encode_utf16() {
+            encoded.extend_from_slice(&unit.to_be_bytes());
+        }
+        Object::String(encoded, StringFormat::Hexadecimal)
+    }
+
+    let mut doc = Document::load(path).map_err(|e| format!("load pdf for attachments: {e}"))?;
+    let mut names = match doc.catalog().and_then(|c| c.get(b"Names").cloned()) {
+        Ok(Object::Reference(id)) => doc.get_dictionary(id).ok().cloned().unwrap_or_default(),
+        Ok(Object::Dictionary(dict)) => dict,
+        _ => Dictionary::new(),
+    };
+
+    let mut entries: Vec<(Vec<u8>, Object)> = Vec::new();
+    if let Ok(existing) = names.get(b"EmbeddedFiles").cloned() {
+        let dict = match existing {
+            Object::Reference(id) => doc.get_dictionary(id).ok().cloned(),
+            Object::Dictionary(d) => Some(d),
+            _ => None,
+        };
+        if let Some(d) = dict {
+            if let Ok(Object::Array(arr)) = d.get(b"Names") {
+                for pair in arr.chunks(2) {
+                    if pair.len() == 2 {
+                        if let Object::String(key, _) = &pair[0] {
+                            entries.push((key.clone(), pair[1].clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut af_refs: Vec<Object> = Vec::new();
+    for (name, bytes) in loaded {
+        let mut ef_dict = Dictionary::new();
+        ef_dict.set("Type", Object::Name(b"EmbeddedFile".to_vec()));
+        ef_dict.set("Subtype", Object::Name(b"application/octet-stream".to_vec()));
+        let mut params = Dictionary::new();
+        params.set("Size", bytes.len() as i64);
+        ef_dict.set("Params", Object::Dictionary(params));
+        let ef_id = doc.add_object(Stream::new(ef_dict, bytes));
+
+        let mut fs_dict = Dictionary::new();
+        fs_dict.set("Type", Object::Name(b"Filespec".to_vec()));
+        fs_dict.set("F", pdf_text(&name));
+        fs_dict.set("UF", pdf_text(&name));
+        fs_dict.set("Desc", pdf_text(&name));
+        fs_dict.set("AFRelationship", Object::Name(b"Unspecified".to_vec()));
+        let mut ef_ref = Dictionary::new();
+        ef_ref.set("F", ef_id);
+        ef_ref.set("UF", ef_id);
+        fs_dict.set("EF", Object::Dictionary(ef_ref));
+        let fs_id = doc.add_object(fs_dict);
+
+        let key = pdf_text(&name);
+        let key_bytes = match &key {
+            Object::String(bytes, _) => bytes.clone(),
+            _ => name.as_bytes().to_vec(),
+        };
+        entries.push((key_bytes, Object::Reference(fs_id)));
+        af_refs.push(Object::Reference(fs_id));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut name_array: Vec<Object> = Vec::with_capacity(entries.len() * 2);
+    for (key, value) in entries {
+        name_array.push(Object::String(key, StringFormat::Hexadecimal));
+        name_array.push(value);
+    }
+    let mut ef_tree = Dictionary::new();
+    ef_tree.set("Names", Object::Array(name_array));
+    names.set("EmbeddedFiles", Object::Dictionary(ef_tree));
+
+    let mut existing_af: Vec<Object> = Vec::new();
+    if let Ok(Object::Array(arr)) = doc.catalog().and_then(|c| c.get(b"AF").cloned()) {
+        existing_af.extend(arr);
+    }
+    existing_af.extend(af_refs);
+    if let Ok(catalog) = doc.catalog_mut() {
+        catalog.set("Names", Object::Dictionary(names));
+        catalog.set("AF", Object::Array(existing_af));
+    }
+    if doc.version.as_str() < "1.7" {
+        doc.version = "1.7".to_string();
+    }
+    doc.save(path).map_err(|e| format!("save pdf attachments: {e}"))?;
+    Ok(())
+}
+
 /// #876 — Set the PDF `/Info` dictionary `/Title` (UTF-16BE with BOM so CJK
 /// titles survive) on a generated vector PDF. Uses `lopdf` on every desktop
 /// platform so the document-properties title is independent of the print
@@ -6580,6 +6719,84 @@ mod v523_regression_tests {
             .map(|c| u16::from_be_bytes([c[0], c[1]]))
             .collect();
         assert_eq!(String::from_utf16(&units).unwrap(), "我的书卷 Title");
+    }
+
+    #[test]
+    fn embed_pdf_attachments_lopdf_adds_embedded_files_name_tree() {
+        use lopdf::{dictionary, Document};
+
+        let dir = tempfile::tempdir().unwrap();
+        let pdf_path = dir.path().join("with-attachments.pdf");
+        let attach_path = dir.path().join("en it.dict.zip");
+        fs::write(&attach_path, b"PK\x03\x04FAKEZIP1015").unwrap();
+
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+        });
+        doc.objects.insert(
+            pages_id,
+            lopdf::Object::Dictionary(dictionary! {
+                "Type" => "Pages",
+                "Kids" => vec![page_id.into()],
+                "Count" => 1,
+            }),
+        );
+        let catalog_id = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "Pages" => pages_id,
+        });
+        doc.trailer.set("Root", catalog_id);
+        doc.save(&pdf_path).unwrap();
+
+        let pdf_str = pdf_path.to_string_lossy().to_string();
+        let attach_str = attach_path.to_string_lossy().to_string();
+        embed_pdf_attachments_lopdf(
+            &pdf_str,
+            &[
+                ("en it.dict.zip".to_string(), attach_str),
+                ("missing.pdf".to_string(), "/no/such/file-1015.pdf".to_string()),
+            ],
+        )
+        .unwrap();
+
+        let reloaded = Document::load(&pdf_path).unwrap();
+        let catalog = reloaded.catalog().unwrap();
+        let names_obj = catalog.get(b"Names").unwrap();
+        let names = match names_obj {
+            lopdf::Object::Reference(id) => reloaded.get_dictionary(*id).unwrap(),
+            _ => names_obj.as_dict().unwrap(),
+        };
+        let ef_obj = names.get(b"EmbeddedFiles").unwrap();
+        let ef = match ef_obj {
+            lopdf::Object::Reference(id) => reloaded.get_dictionary(*id).unwrap(),
+            _ => ef_obj.as_dict().unwrap(),
+        };
+        let arr = ef.get(b"Names").unwrap().as_array().unwrap();
+        assert_eq!(arr.len(), 2, "missing files must be skipped");
+        let key = arr[0].as_str().unwrap();
+        assert_eq!(&key[..2], &[0xFE, 0xFF]);
+        let units: Vec<u16> = key[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_be_bytes([c[0], c[1]]))
+            .collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), "en it.dict.zip");
+        let fs_id = arr[1].as_reference().unwrap();
+        let fs_dict = reloaded.get_dictionary(fs_id).unwrap();
+        assert_eq!(fs_dict.get(b"Type").unwrap().as_name().unwrap(), b"Filespec");
+        let ef_dict = fs_dict.get(b"EF").unwrap().as_dict().unwrap();
+        let stream_id = ef_dict.get(b"F").unwrap().as_reference().unwrap();
+        let stream = reloaded.get_object(stream_id).unwrap().as_stream().unwrap();
+        assert_eq!(stream.content, b"PK\x03\x04FAKEZIP1015");
+        assert_eq!(
+            stream.dict.get(b"Subtype").unwrap().as_name().unwrap(),
+            b"application/octet-stream"
+        );
+        let af = catalog.get(b"AF").unwrap().as_array().unwrap();
+        assert_eq!(af.len(), 1);
     }
 
     #[test]

@@ -701,6 +701,168 @@ function imageMimeForPath(path: string): string | null {
   }
 }
 
+const ATTACHMENT_MIME_BY_EXT: Record<string, string> = {
+  pdf: 'application/pdf',
+  zip: 'application/zip',
+  mdz: 'application/zip',
+  textpack: 'application/zip',
+  '7z': 'application/x-7z-compressed',
+  rar: 'application/vnd.rar',
+  tar: 'application/x-tar',
+  gz: 'application/gzip',
+  tgz: 'application/gzip',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  epub: 'application/epub+zip',
+  odt: 'application/vnd.oasis.opendocument.text',
+  rtf: 'application/rtf',
+  md: 'text/markdown',
+  markdown: 'text/markdown',
+  txt: 'text/plain',
+  log: 'text/plain',
+  csv: 'text/csv',
+  json: 'application/json',
+  xml: 'application/xml',
+  html: 'text/html',
+  htm: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  py: 'text/x-python',
+  yaml: 'text/yaml',
+  yml: 'text/yaml',
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+};
+
+function attachmentMimeForPath(path: string): string {
+  const cleaned = path.replace(/[?#].*$/, '');
+  const imageMime = imageMimeForPath(cleaned);
+  if (imageMime) return imageMime;
+  const ext = cleaned.split('.').pop()?.toLowerCase() ?? '';
+  return ATTACHMENT_MIME_BY_EXT[ext] ?? 'application/octet-stream';
+}
+
+export interface LocalAttachmentRef {
+  name: string;
+  path: string;
+  rawPath: string;
+}
+
+/**
+ * #1015 — Resolve a local-file `<a href>` (relative, absolute, or `file://`) to
+ * an attachment on disk. Remote links, anchors, and data URLs return null.
+ */
+export function resolveLocalAttachmentHref(
+  href: string,
+  imageRoot: string | null,
+  filePath?: string,
+): LocalAttachmentRef | null {
+  const rawHref = decodeHtmlAttr(String(href ?? '').trim());
+  if (!rawHref || rawHref.startsWith('#')) return null;
+  // Reject any RFC 3986 scheme except file: and Windows drive paths.
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(rawHref);
+  const isFileScheme = /^file:/i.test(rawHref);
+  const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(rawHref);
+  if (hasScheme && !isFileScheme && !isWindowsDrive) return null;
+  let rawPath = rawHref.replace(/[?#].*$/, '');
+  if (!rawPath) return null;
+  const resolved = resolveImagePath(rawPath, imageRoot, filePath);
+  if (!resolved || /^(https?|data|blob|asset|tauri):/i.test(resolved)) return null;
+  const isAbs =
+    resolved.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(resolved) || resolved.startsWith('saf:');
+  if (!isAbs) return null;
+  const norm = resolved.replace(/\\/g, '/');
+  const base = norm.slice(norm.lastIndexOf('/') + 1);
+  return { name: base || 'attachment', path: resolved, rawPath };
+}
+
+/**
+ * #1015 — Embed local file links as Base64 `data:` URLs with a `download`
+ * attribute so exported HTML/PDF docs carry their attachments. Missing files
+ * and non-local links stay untouched.
+ */
+export async function inlineLocalAttachments(
+  rawHtml: string,
+  imageRoot: string | null,
+  filePath?: string,
+  readBytes: BinaryReader = readBinaryViaTauri,
+): Promise<string> {
+  const matches = [...rawHtml.matchAll(/(<a\b[^>]*?\shref=)(["'])([^"']*)\2([^>]*>)/gi)];
+  if (!matches.length) return rawHtml;
+
+  const cache = new Map<string, { dataUrl: string; name: string } | null>();
+  const attachmentFor = async (href: string): Promise<{ dataUrl: string; name: string } | null> => {
+    const ref = resolveLocalAttachmentHref(href, imageRoot, filePath);
+    if (!ref) return null;
+    const cached = cache.get(ref.path);
+    if (cached !== undefined) return cached;
+    const candidates = [ref.path, ...resolveImageFallbackPaths(ref.rawPath, imageRoot, filePath)];
+    let loaded: { dataUrl: string; name: string } | null = null;
+    for (const cand of candidates) {
+      let bytes: Uint8Array | null = null;
+      try {
+        bytes = await readBytes(cand);
+      } catch {
+        bytes = null;
+      }
+      if (bytes) {
+        loaded = {
+          dataUrl: `data:${attachmentMimeForPath(cand)};base64,${bytesToBase64(bytes)}`,
+          name: ref.name,
+        };
+        break;
+      }
+    }
+    cache.set(ref.path, loaded);
+    return loaded;
+  };
+
+  let out = '';
+  let cursor = 0;
+  for (const match of matches) {
+    const [full, prefix, quote, href, rest] = match;
+    const index = match.index ?? 0;
+    out += rawHtml.slice(cursor, index);
+    cursor = index + full.length;
+    const loaded = await attachmentFor(href);
+    if (!loaded) {
+      out += full;
+      continue;
+    }
+    let tag = `${prefix}${quote}${loaded.dataUrl}${quote}${rest}`;
+    if (!/\sdownload(?:\s*=|[\s>])/i.test(tag)) {
+      tag = tag.replace(/^<a\b/i, `<a download="${encodeHtmlAttr(loaded.name)}"`);
+    }
+    out += tag;
+  }
+  return out + rawHtml.slice(cursor);
+}
+
+/** #1015 — Local file attachment links in rendered HTML, deduped for PDF embedding. */
+export function collectLocalAttachments(
+  rawHtml: string,
+  imageRoot: string | null,
+  filePath?: string,
+): Array<{ name: string; path: string }> {
+  const out: Array<{ name: string; path: string }> = [];
+  const seen = new Set<string>();
+  for (const match of rawHtml.matchAll(/(<a\b[^>]*?\shref=)(["'])([^"']*)\2([^>]*>)/gi)) {
+    const ref = resolveLocalAttachmentHref(match[3], imageRoot, filePath);
+    if (!ref) continue;
+    const key = ref.path.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name: ref.name, path: ref.path });
+  }
+  return out;
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   // Chunked: spreading a multi-megabyte array into fromCharCode overflows the
