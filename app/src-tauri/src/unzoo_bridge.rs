@@ -945,28 +945,14 @@ pub async fn unzoo_run_flow(
         });
     }
 
-    // 1. Optional profile launch (multi-account isolation).
-    if let Some(ref profile_path) = payload.profile_path {
-        if !profile_path.trim().is_empty() {
-            let _ = unzoo_api_post(
-                &client,
-                &base,
-                "/api/v1/profiles/launch",
-                serde_json::json!({ "profile_path": profile_path }),
-            )
-            .await;
-            tokio::time::sleep(Duration::from_millis(800)).await;
-        }
-    }
-
-    // 2. Open a fresh tab at the platform publish URL.
-    let tab_resp = unzoo_api_post(
-        &client,
-        &base,
-        "/api/v1/tabs/create",
-        serde_json::json!({ "url": effective_publish_url }),
-    )
-    .await?;
+    // 1. Open a fresh tab in the selected profile's existing window. Passing
+    // `profile_id` lets Unzoo reuse the open profile window (or launch it once),
+    // instead of spawning a new browser window on every publish (#1012).
+    let create_body = build_tab_create_body(
+        effective_publish_url.as_str(),
+        payload.profile_path.as_deref(),
+    );
+    let tab_resp = unzoo_api_post(&client, &base, "/api/v1/tabs/create", create_body).await?;
     let mut tab_id = tab_resp
         .get("data")
         .and_then(|d| d.get("tab_id"))
@@ -1941,6 +1927,14 @@ fn extract_tab_id(item: &serde_json::Value) -> Option<i64> {
         .and_then(|v| v.as_i64())
 }
 
+fn build_tab_create_body(url: &str, profile: Option<&str>) -> serde_json::Value {
+    let mut body = serde_json::json!({ "url": url });
+    if let Some(profile) = profile.map(str::trim).filter(|s| !s.is_empty()) {
+        body["profile_id"] = serde_json::json!(profile);
+    }
+    body
+}
+
 fn extract_origin_tab_context(
     tabs: &[serde_json::Value],
     origin_tab_id: Option<i64>,
@@ -2161,6 +2155,22 @@ mod tests {
         // Rejects other-profile tab 12 and evil tab 11 when tab 13 is not present.
         let blocked = select_new_allowed_tab(&tabs[..3], &[10], Some(10), Some(1), Some("/p/acctA"), &allowed);
         assert_eq!(blocked, None);
+    }
+
+    #[test]
+    fn issue_1012_publish_reuses_single_unzoo_window_via_profile_tab_create() {
+        // Regression test for #1012 — a publish opens a new tab inside the
+        // selected profile's existing window by passing `profile_id` to tabs/create.
+        let with_profile = build_tab_create_body(
+            "https://mp.weixin.qq.com/",
+            Some(" C:\\Unzoo\\Profile_work "),
+        );
+        assert_eq!(with_profile["url"], "https://mp.weixin.qq.com/");
+        assert_eq!(with_profile["profile_id"], "C:\\Unzoo\\Profile_work");
+
+        let no_profile = build_tab_create_body("https://mp.weixin.qq.com/", Some("   "));
+        assert_eq!(no_profile["url"], "https://mp.weixin.qq.com/");
+        assert!(no_profile.get("profile_id").is_none());
     }
 
     #[test]
