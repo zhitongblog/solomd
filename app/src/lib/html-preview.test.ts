@@ -7,6 +7,7 @@ import {
   canUseHtmlPreviewProtocol,
   htmlPreviewSrc,
   htmlSandboxAttr,
+  parseHtmlExtraOrigins,
 } from './html-preview.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -82,5 +83,40 @@ describe('#859 — dedicated solomd-html protocol for HTML previews', () => {
     assert.match(settings, /htmlPreviewAllowScripts: Record<string, boolean>/);
     assert.match(settings, /setHtmlPreviewAllowScripts\(filePath: string, allow: boolean\)/);
     assert.match(settings, /typeof v === 'boolean'\) merged\.htmlPreviewAllowScripts\[k\] = v/);
+  });
+});
+
+describe('#1029 — per-document local-service access for trusted HTML', () => {
+  it('parses extra origins, keeping only scheme://host[:port] entries', () => {
+    assert.deepEqual(
+      parseHtmlExtraOrigins('https://api.example.com, http://localhost:3000  wss://ws.example.com:443'),
+      ['https://api.example.com', 'http://localhost:3000', 'wss://ws.example.com:443'],
+    );
+    assert.deepEqual(parseHtmlExtraOrigins('ftp://example.com javascript:alert(1) bad origin'), []);
+    assert.deepEqual(parseHtmlExtraOrigins(''), []);
+  });
+
+  it('persists per-file local access and requires scripts before widening connect-src', () => {
+    const settings = fs.readFileSync(path.join(SRC_ROOT, 'stores/settings.ts'), 'utf8');
+    assert.match(settings, /htmlPreviewLocalAccess: Record<string, \{ enabled: boolean; origins: string\[\] \}>/);
+    assert.match(settings, /setHtmlPreviewLocalAccess\(filePath: string, enabled: boolean, origins: string\[\]\)/);
+
+    const htmlPreview = fs.readFileSync(
+      path.join(SRC_ROOT, 'components/HtmlPreview.vue'),
+      'utf8',
+    );
+    assert.match(htmlPreview, /allowLocalAccess: localAccessEnabled\.value/);
+    assert.match(htmlPreview, /extraOrigins: localOrigins\.value/);
+    assert.match(htmlPreview, /window\.confirm\(msg\)/);
+    assert.doesNotMatch(
+      htmlPreview.replace(/\/\/[^\n]*/g, '').replace(/<!--[\s\S]*?-->/g, ''),
+      /allow-same-origin/,
+    );
+
+    const rust = fs.readFileSync(path.join(TAURI_ROOT, 'src/html_preview.rs'), 'utf8');
+    assert.match(rust, /LOCAL_CONNECT_SRC/);
+    assert.match(rust, /http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\* ws:\/\/localhost:\* ws:\/\/127\.0\.0\.1:\*/);
+    assert.match(rust, /allow_scripts && allow_local_access/);
+    assert.match(rust, /fn normalize_connect_origin/);
   });
 });

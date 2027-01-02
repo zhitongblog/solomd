@@ -32,6 +32,18 @@ export function shouldShowHtmlEditor(viewMode: ViewMode): boolean {
   return viewMode !== 'preview' && viewMode !== 'reading';
 }
 
+/**
+ * #1029 — Parses a user-typed comma/whitespace-separated list of allowed
+ * origins into the shape persisted per HTML file. Rust re-validates and drops
+ * anything that is not `scheme://host[:port]`.
+ */
+export function parseHtmlExtraOrigins(raw: string): string[] {
+  return raw
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter((s) => /^(?:https?|wss?):\/\/[^\s;'"]+$/i.test(s));
+}
+
 export function shouldShowHtmlPreview(viewMode: ViewMode): boolean {
   return viewMode !== 'edit';
 }
