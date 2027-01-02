@@ -1,0 +1,72 @@
+/*
+ * Chimas: a dark theme for SoloMD.
+ * Petrol blues and greens with a coral outline that makes each new section easy to find.
+ *
+ * Author: Chimas
+ * License: MIT
+ * Color scheme created with Claude (claude.ai)
+ */
+
+:root,
+:root[data-theme="light"],
+:root[data-theme="dark"] {
+  /* 1. The window */
+  --bg: #04191f;            /* background */
+  --bg-elev: #07232b;       /* side panels and bars */
+  --bg-hover: #0d3640;      /* mouse over */
+  --bg-active: #12444f;     /* selected item */
+  --border: #17505c;        /* lines and borders */
+  --accent: #3fd0b6;        /* buttons, checkboxes, cursor */
+  --accent-fg: #04191f;     /* text on buttons */
+
+  /* 2. The text */
+  --text: #dbeaec;          /* normal text */
+  --text-muted: #98bcc2;    /* secondary text */
+  --text-faint: #7898a0;    /* faint text */
+  --md-strong: #3fd0b6;     /* **bold** */
+  --md-em: #dbeaec;         /* *italic* */
+  --md-link: #7cc4ff;       /* links */
+  --md-url: #4fe0a8;        /* link addresses */
+  --md-list: #3fd0b6;       /* bullets */
+
+  /* 3. The headings */
+  --md-h1: #ffffff;         /* #      file title */
+  --md-h2: #5cc8ff;         /* ##     new subject */
+  --md-h3: #4fe0a8;         /* ###    same subject */
+  --md-h4: #9fc6d4;         /* ####   ordinary titles */
+  --md-h5: #a9d6b8;
+  --md-h6: #98bcc2;
+
+  /* 4. ==The big idea== */
+  --mark-bg: #ff9f1c;       /* highlight background */
+  --gdr-mark-text: #04191f; /* highlight text */
+
+  /* The side index (outline) */
+  --gdr-index-h1: #ffffff;
+  --gdr-index-h2: #ff5a6a;  /* ##     new subject: between red and pink */
+  --gdr-index-h3: #8fc9c0;  /* ###    same subject */
+  --gdr-index-h4: #7898a0;  /* ####   ordinary titles */
+
+  /* 5. Code and quotes */
+  --md-code: #8ce8d6;
+  --md-code-bg: #0a2c35;
+  --md-quote: #3fd0b6;
+  --md-quote-bg: #07232b;
+  --md-quote-border: #3fd0b6;
+  --md-hr: #17505c;
+}
+
+/* Dark text on the highlight, so it is easy to read */
+mark:not(.ps-mark),
+mark:not(.ps-mark) *,
+.cm-md-html-mark,
+.cm-md-html-mark *,
+.outline__mark {
+  color: var(--gdr-mark-text) !important;
+}
+
+/* The side index: one color for each level */
+.outline__item--h1 { color: var(--gdr-index-h1) !important; }
+.outline__item--h2 { color: var(--gdr-index-h2) !important; font-weight: 600; }
+.outline__item--h3 { color: var(--gdr-index-h3) !important; }
+.outline__item--h4 { color: var(--gdr-index-h4) !important; }

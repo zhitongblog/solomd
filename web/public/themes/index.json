@@ -235,6 +235,34 @@
         "green"
       ],
       "license": "MIT"
+    },
+        {
+      "id": "gaudr",
+      "name": "Gaudr",
+      "author": "Chimas",
+      "description": "Quiet deep greens with soft gold titles and a vibrant orange outline. Low glare, made for long reading and worldbuilding.",
+      "url": "https://solomd.app/themes/gaudr.css",
+      "preview": "https://solomd.app/themes/preview/gaudr.png",
+      "tags": [
+        "dark",
+        "green",
+        "calm"
+      ],
+      "license": "MIT"
+    },
+    {
+      "id": "chimas",
+      "name": "Chimas",
+      "author": "Chimas",
+      "description": "Petrol blues and greens with a coral outline that makes each new section easy to find.",
+      "url": "https://solomd.app/themes/chimas.css",
+      "preview": "https://solomd.app/themes/preview/chimas.png",
+      "tags": [
+        "dark",
+        "blue",
+        "green"
+      ],
+      "license": "MIT"
     }
   ]
 }
