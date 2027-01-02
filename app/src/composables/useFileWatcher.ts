@@ -183,7 +183,7 @@ export function useFileWatcher(showDialog: ShowDialog) {
                   await invoke('update_mdz_archive', {
                     outputPath: tab.textpackPath,
                     sourceArchivePath: tab.textpackPath,
-                    entryPoint: tab.mdzEntryPoint || 'index.md',
+                    entryPoint: tab.mdzArchiveFile || tab.mdzEntryPoint || 'index.md',
                     markdown: payload,
                     extraFiles: [],
                     titleHint: tab.fileName.replace(/\.mdz$/i, '') || null,

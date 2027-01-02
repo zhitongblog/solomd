@@ -12,6 +12,12 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useFiles } from '../composables/useFiles';
 import { parseWikilinkTarget } from './obsidian-wikilinks';
+import {
+  findMdzByWorkFilePath,
+  getMdzInfo,
+  mdzEntryAbsPath,
+  resolveMdzLink,
+} from './mdz-links';
 
 /**
  * #1000 — Split an href into its path part and optional decoded `#anchor`.
@@ -152,6 +158,57 @@ function openLocalFileWithAnchor(targetPath: string, anchor?: string, paneId?: s
     });
 }
 
+/**
+ * #942 — Resolve `href` against the current file, treating a file extracted
+ * from an `.mdz` as an archive member (archive-relative links stay inside the
+ * archive and open through `openMdzEntry`; links that climb out open the host
+ * file next to the archive). Returns false when `filePath` is not inside an
+ * archive so callers fall back to ordinary relative-path handling.
+ */
+function openArchiveRelativeLink(href: string, filePath: string, paneId?: string): boolean {
+  const mdz = findMdzByWorkFilePath(filePath);
+  if (!mdz) return false;
+  const resolved = resolveMdzLink(mdz.info.archivePath, mdz.entry, href, mdz.info.files);
+  if (resolved.kind === 'internal') {
+    const seq = beginAnchorJump();
+    const absTarget = mdzEntryAbsPath(mdz.info, resolved.entry);
+    useFiles()
+      .openMdzEntry(mdz.info.archivePath, resolved.entry)
+      .then((opened) => {
+        if (opened !== true || seq !== pendingAnchorJumpSeq) return;
+        if (shouldJumpToAnchorForPath(absTarget, resolved.fragment)) {
+          scheduleAnchorJumpAfterOpen(seq, absTarget, resolved.fragment, paneId);
+        }
+      })
+      .catch((err) => {
+        console.warn('[link] openMdzEntry failed:', resolved.entry, err);
+      });
+    return true;
+  }
+  if (resolved.kind === 'host') {
+    openLocalFileWithAnchor(resolved.path, resolved.fragment, paneId);
+    return true;
+  }
+  if (resolved.kind === 'archive') {
+    const openArchive = getMdzInfo(resolved.archive);
+    if (openArchive) {
+      void useFiles().openMdzEntry(resolved.archive, resolved.entry);
+    } else {
+      // The target archive is not open yet: open its entry point first, then
+      // switch to the linked member once extraction has populated the cache.
+      void useFiles()
+        .openPath(resolved.archive, { bypassNewWindow: true })
+        .then((opened) => {
+          if (opened === true) void useFiles().openMdzEntry(resolved.archive, resolved.entry);
+        })
+        .catch(() => {});
+    }
+    return true;
+  }
+  console.warn('[link] unresolved archive link:', href, resolved.reason);
+  return true;
+}
+
 function shouldJumpToAnchorForPath(path: string, anchor?: string): boolean {
   return !!anchor && /\.(?:md|markdown|mdx|txt)$/i.test(path);
 }
@@ -212,6 +269,7 @@ export function openRenderedLink(anchor: Element, e: Event, filePath?: string | 
   // the OS default app (when openLinkedFilesExternally is on) instead of being
   // converted to Markdown; md / text / images still open in-app.
   if (filePath) {
+    if (openArchiveRelativeLink(href, filePath, paneId)) return true;
     const resolved = resolveRelativePath(filePath, href);
     const { anchor: relAnchor } = extractHrefFragment(href);
     openLocalFileWithAnchor(resolved, relAnchor, paneId);
@@ -331,6 +389,7 @@ export function openMarkdownHref(
     return true;
   }
   if (filePath) {
+    if (openArchiveRelativeLink(href, filePath, paneId)) return true;
     const resolved = resolveRelativePath(filePath, href);
     const { anchor: relAnchor } = extractHrefFragment(href);
     openLocalFileWithAnchor(resolved, relAnchor, paneId);

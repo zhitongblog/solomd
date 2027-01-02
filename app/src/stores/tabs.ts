@@ -54,6 +54,15 @@ function inferLanguage(name: string): Language {
   return 'plaintext';
 }
 
+/** #942 — Tab label for an archive-backed tab: the entry file keeps the
+ * archive's own name (as #768/#798 did); another file in the archive shows
+ * its archive-relative path so it is distinguishable from siblings. */
+function archiveDisplayName(t: Pick<Tab, 'mdzEntryPoint' | 'mdzArchiveFile'>, archiveName: string): string {
+  const file = t.mdzArchiveFile;
+  if (file && t.mdzEntryPoint && file !== t.mdzEntryPoint) return file;
+  return archiveName;
+}
+
 interface PersistedState {
   tabs: Tab[];
   activeId: string;
@@ -300,14 +309,28 @@ export const useTabsStore = defineStore('tabs', {
       textpackPath?: string;
       textpackWorkDir?: string;
       mdzEntryPoint?: string;
+      mdzArchiveFile?: string;
+      mdzFiles?: string[];
+      mdzManifest?: string | null;
     }) {
+      // #942 — Inside an `.mdz` archive, each Markdown entry is its own tab:
+      // the archive path alone identifies the container, not the document.
+      const sameMdzDocument = (t: Tab) => {
+        if (payload.mdzArchiveFile || t.mdzArchiveFile) {
+          return (payload.mdzArchiveFile || payload.mdzEntryPoint || '') ===
+            (t.mdzArchiveFile || t.mdzEntryPoint || '');
+        }
+        return true;
+      };
       // One file, one tab — however the path is spelled (lib/path-key.ts):
       // `c:\notes\a.md` and `C:\Notes\a.md` are the same document on Windows,
       // and two buffers of it would lose whichever is saved first.
       const existing = this.tabs.find(
         (t) =>
           samePath(t.filePath, payload.filePath) ||
-          (payload.textpackPath && t.textpackPath && samePath(t.textpackPath, payload.textpackPath)),
+          (payload.textpackPath && t.textpackPath &&
+            samePath(t.textpackPath, payload.textpackPath) &&
+            sameMdzDocument(t)),
       );
       if (existing) {
         this.activeId = existing.id;
@@ -315,6 +338,9 @@ export const useTabsStore = defineStore('tabs', {
         if (payload.textpackPath) existing.textpackPath = payload.textpackPath;
         if (payload.textpackWorkDir) existing.textpackWorkDir = payload.textpackWorkDir;
         if (payload.mdzEntryPoint) existing.mdzEntryPoint = payload.mdzEntryPoint;
+        if (payload.mdzArchiveFile) existing.mdzArchiveFile = payload.mdzArchiveFile;
+        if (payload.mdzFiles) existing.mdzFiles = payload.mdzFiles;
+        if (payload.mdzManifest !== undefined) existing.mdzManifest = payload.mdzManifest;
         if (payload.fileName) existing.fileName = payload.fileName;
         // #317 — and adopt what the caller just read off disk. Opening a file
         // that is already open used to only focus the tab and throw the fresh
@@ -358,6 +384,9 @@ export const useTabsStore = defineStore('tabs', {
         ...(payload.textpackPath ? { textpackPath: payload.textpackPath } : {}),
         ...(payload.textpackWorkDir ? { textpackWorkDir: payload.textpackWorkDir } : {}),
         ...(payload.mdzEntryPoint ? { mdzEntryPoint: payload.mdzEntryPoint } : {}),
+        ...(payload.mdzArchiveFile ? { mdzArchiveFile: payload.mdzArchiveFile } : {}),
+        ...(payload.mdzFiles ? { mdzFiles: payload.mdzFiles } : {}),
+        ...(payload.mdzManifest !== undefined ? { mdzManifest: payload.mdzManifest } : {}),
       };
       // #649 — When opening a real file from disk, replace/dismiss a clean empty
       // default `Untitled.md` tab (only when it is the sole tab or the active tab,
@@ -466,7 +495,8 @@ export const useTabsStore = defineStore('tabs', {
       if (!t) return;
       if (t.textpackPath && /\.(textpack|mdz)$/i.test(filePath)) {
         t.textpackPath = filePath;
-        t.fileName = filePath.split(/[\\/]/).pop() ?? t.fileName;
+        const archiveName = filePath.split(/[\\/]/).pop() ?? t.fileName;
+        t.fileName = archiveDisplayName(t, archiveName);
         return;
       }
       t.filePath = filePath;
@@ -483,7 +513,7 @@ export const useTabsStore = defineStore('tabs', {
       // #768 — When saving an opened `.textpack` archive, keep displaying the
       // `.textpack` filename instead of replacing it with the temp extracted `.md`.
       if (t.textpackPath) {
-        t.fileName = t.textpackPath.split(/[\\/]/).pop() ?? t.fileName;
+        t.fileName = archiveDisplayName(t, t.textpackPath.split(/[\\/]/).pop() ?? t.fileName);
       } else if (filePath.startsWith('content://')) {
         try {
           t.fileName =

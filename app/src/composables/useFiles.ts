@@ -32,6 +32,16 @@ import {
   rewriteConsolidatedImageLinks,
   type ConsolidateResultItem,
 } from '../lib/image-consolidate';
+import {
+  findMdzByWorkFilePath,
+  forgetMdzInfo,
+  getMdzInfo,
+  isMdzMarkdownPath,
+  mdzEntryAbsPath,
+  rekeyMdzInfo,
+  rememberMdzInfo,
+  type MdzArchiveInfo,
+} from '../lib/mdz-links';
 
 // Save dialogs only — opening uses no filter so any file is selectable.
 // (rfd treats `'*'` literally as the extension `*`, not as wildcard, so we
@@ -386,6 +396,27 @@ export function useFiles() {
     }
   }
 
+  /**
+   * #942 — Open a file entry inside an already-extracted `.mdz` archive as a
+   * tab belonging to that archive (saving writes the entry back into the
+   * `.mdz`), or in the image overlay for images. Only Markdown entries can be
+   * edited back into the archive, so other non-image entries are not opened
+   * as loose copies. Returns false when the archive is unknown or the entry
+   * is not an openable member.
+   */
+  async function openMdzEntry(archivePath: string, entry: string) {
+    const info = getMdzInfo(archivePath);
+    if (!info || !info.files.includes(entry) || entry === 'manifest.json') return false;
+    const absPath = mdzEntryAbsPath(info, entry);
+    const ext = (entry.split('.').pop() || '').toLowerCase();
+    if (IMAGE_EXTENSIONS.has(ext)) {
+      await openImageFile(absPath);
+      return true;
+    }
+    if (!isMdzMarkdownPath(entry)) return false;
+    return openPath(absPath, { bypassNewWindow: true, skipAutoOpenSiblings: true });
+  }
+
   /** #148 — Android delivers file-manager / "Open with" / picker files as SAF
    *  `content://` URIs, which neither std::fs nor our whole path-based stack
    *  can read (the raw URI reached fs::read and failed with os error 2).
@@ -509,6 +540,11 @@ export function useFiles() {
       }
     }
 
+    // #942 — A file extracted from an open `.mdz` is an archive member, not a
+    // loose file: annotate the tab so saving updates the archive and links
+    // resolve against the archive's file list.
+    const mdzMember = findMdzByWorkFilePath(path);
+
     // #98 — image files open in the fullscreen overlay viewer, never as a
     // tab and never in a new window (an overlay isn't document content, so
     // routing it through the markitdown converter just toasts an error).
@@ -524,6 +560,7 @@ export function useFiles() {
     if (
       settings.openFileInNewWindow &&
       !opts.bypassNewWindow &&
+      !mdzMember &&
       tabs.tabs.length > 0
     ) {
       if (spawnAuxWindow(path)) return false;
@@ -535,6 +572,22 @@ export function useFiles() {
     let textpackDisplayName: string | undefined;
     let textpackWorkDir: string | undefined;
     let mdzEntryPoint: string | undefined;
+    let mdzArchiveFile: string | undefined;
+    let mdzFiles: string[] | undefined;
+    let mdzManifest: string | null | undefined;
+    if (mdzMember) {
+      const info = mdzMember.info;
+      textpackSourcePath = info.archivePath;
+      textpackWorkDir = info.workDir;
+      mdzEntryPoint = info.entryPoint;
+      mdzArchiveFile = mdzMember.entry;
+      mdzFiles = info.files;
+      mdzManifest = info.manifest;
+      textpackDisplayName =
+        mdzMember.entry === info.entryPoint
+          ? (info.archivePath.split(/[\\/]/).pop() ?? info.archivePath)
+          : mdzMember.entry;
+    }
 
     // #505 / #710 / #724 / #735 / #768 / #798 — Open `.textpack` (ZIP bundle), `.mdz` (MDZip container),
     // or `.textbundle` (directory bundle).
@@ -599,7 +652,12 @@ export function useFiles() {
             archivePath: path,
             outputDir: workDir,
           });
-          const symlinkCount = (extracted as { symlink_count?: number }).symlink_count ?? 0;
+          const extra = extracted as {
+            symlink_count?: number;
+            files?: string[];
+            manifest?: string | null;
+          };
+          const symlinkCount = extra.symlink_count ?? 0;
           if (symlinkCount > 0) {
             const isZh = (settings.language || '').startsWith('zh');
             toasts.info(
@@ -609,10 +667,21 @@ export function useFiles() {
               7000,
             );
           }
+          const info: MdzArchiveInfo = {
+            archivePath: path,
+            workDir,
+            entryPoint: extracted.entry_point,
+            files: extra.files ?? [],
+            manifest: extra.manifest ?? null,
+          };
+          rememberMdzInfo(info);
           textpackSourcePath = path;
           textpackDisplayName = fileName;
           textpackWorkDir = workDir;
           mdzEntryPoint = extracted.entry_point;
+          mdzArchiveFile = extracted.entry_point;
+          mdzFiles = info.files;
+          mdzManifest = info.manifest;
           path = extracted.md_path;
         }
       } catch (e) {
@@ -690,6 +759,9 @@ export function useFiles() {
         ...(textpackSourcePath ? { textpackPath: textpackSourcePath } : {}),
         ...(textpackWorkDir ? { textpackWorkDir } : {}),
         ...(mdzEntryPoint ? { mdzEntryPoint } : {}),
+        ...(mdzArchiveFile ? { mdzArchiveFile } : {}),
+        ...(mdzFiles ? { mdzFiles } : {}),
+        ...(mdzManifest !== undefined ? { mdzManifest } : {}),
       });
 
       // #672 — Auto-group by parent folder and/or auto-open sibling files in the same folder.
@@ -702,6 +774,7 @@ export function useFiles() {
         if (
           !opts.skipAutoOpenSiblings &&
           !isSaf &&
+          !mdzMember &&
           settings.autoOpenSiblingFiles !== 'off'
         ) {
           const normParent = parentDir.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -1380,7 +1453,7 @@ export function useFiles() {
             await saveTabMdz(
               tab.textpackPath,
               tab.textpackPath,
-              tab.mdzEntryPoint || 'index.md',
+              tab.mdzArchiveFile || tab.mdzEntryPoint || 'index.md',
               payload,
               path,
               tab.textpackWorkDir,
@@ -1650,14 +1723,18 @@ export function useFiles() {
         await repackTabTextpack(path, payload, tab.filePath || path, tab.textpackWorkDir);
         tab.textpackPath = path;
         tab.mdzEntryPoint = undefined;
+        tab.mdzArchiveFile = undefined;
+        tab.mdzFiles = undefined;
+        tab.mdzManifest = undefined;
         tabs.markSaved(tab.id, tab.filePath || path);
       } else if (/\.mdz$/i.test(path)) {
         const stem = (path.split(/[\\/]/).pop() ?? '').replace(/\.mdz$/i, '') || 'Document';
         if (tab.textpackPath && /\.mdz$/i.test(tab.textpackPath)) {
+          const previousArchivePath = tab.textpackPath;
           await saveTabMdz(
             path,
-            tab.textpackPath,
-            tab.mdzEntryPoint || 'index.md',
+            previousArchivePath,
+            tab.mdzArchiveFile || tab.mdzEntryPoint || 'index.md',
             payload,
             tab.filePath || path,
             tab.textpackWorkDir,
@@ -1665,6 +1742,7 @@ export function useFiles() {
           );
           tab.textpackPath = path;
           tab.mdzEntryPoint = tab.mdzEntryPoint || 'index.md';
+          rekeyMdzInfo(previousArchivePath, path);
           tabs.markSaved(tab.id, tab.filePath || path);
         } else {
           await exportTabAsNewMdz(path, payload, tab.filePath, stem);
@@ -1681,19 +1759,38 @@ export function useFiles() {
           let nextEntryPoint = 'index.md';
           if (workDir) {
             try {
-              const extracted = await invoke<{ md_path: string; entry_point: string }>('extract_mdz', {
+              const extracted = await invoke<{
+                md_path: string;
+                entry_point: string;
+                files?: string[];
+                manifest?: string | null;
+              }>('extract_mdz', {
                 archivePath: path,
                 outputDir: workDir,
               });
               nextFilePath = extracted.md_path;
               nextEntryPoint = extracted.entry_point;
+              const previousWorkDir = tab.textpackWorkDir;
               tab.textpackWorkDir = workDir;
+              rememberMdzInfo({
+                archivePath: path,
+                workDir,
+                entryPoint: nextEntryPoint,
+                files: extracted.files ?? [nextEntryPoint],
+                manifest: extracted.manifest ?? null,
+              });
+              if (previousWorkDir && previousWorkDir !== workDir) {
+                void invoke('cleanup_temp_dir', { path: previousWorkDir }).catch(() => {});
+              }
+              tab.mdzFiles = extracted.files ?? [nextEntryPoint];
+              tab.mdzManifest = extracted.manifest ?? null;
             } catch {
               /* fall back to existing path if temp extraction fails */
             }
           }
           tab.textpackPath = path;
           tab.mdzEntryPoint = nextEntryPoint;
+          tab.mdzArchiveFile = nextEntryPoint;
           tabs.markSaved(tab.id, nextFilePath);
         }
       } else {
@@ -1707,6 +1804,9 @@ export function useFiles() {
         tab.textpackPath = undefined;
         tab.textpackWorkDir = undefined;
         tab.mdzEntryPoint = undefined;
+        tab.mdzArchiveFile = undefined;
+        tab.mdzFiles = undefined;
+        tab.mdzManifest = undefined;
         tabs.markSaved(tab.id, path);
       }
       workspace.pushRecent(path);
@@ -1828,11 +1928,13 @@ export function useFiles() {
       // 'discard' → fall through to close
     }
     const workDirToClean = tab.textpackWorkDir;
+    const archivePathToForget = tab.textpackPath;
     tabs.closeTab(id);
     if (
       workDirToClean &&
       !tabs.tabs.some((other) => other.textpackWorkDir === workDirToClean)
     ) {
+      if (archivePathToForget) forgetMdzInfo(archivePathToForget);
       void invoke('cleanup_temp_dir', { path: workDirToClean }).catch(() => {});
     }
   }
@@ -1844,6 +1946,7 @@ export function useFiles() {
     importDocuments,
     openPath,
     openLinkedFile,
+    openMdzEntry,
     openFolder,
     // Starting directories for the OS dialogs. Every picker needs one: an
     // unset `defaultPath` is not "neutral" on Windows — it strands the dialog
