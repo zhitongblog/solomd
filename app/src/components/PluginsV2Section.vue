@@ -106,6 +106,7 @@ const marketplaceCategory = ref<MarketplaceFilterCategory>('all');
 const unzoo = ref<UnzooStatus | null>(null);
 const unzooEndpointInput = ref(getUnzooEndpoint());
 const checkingUnzoo = ref(false);
+const launchingUnzoo = ref(false);
 
 let unmounted = false;
 let refreshSeq = 0;
@@ -174,8 +175,12 @@ async function refreshUnzoo() {
 }
 
 async function handleLaunchUnzoo() {
+  if (launchingUnzoo.value) return;
+  launchingUnzoo.value = true;
   try {
-    await launchUnzooBrowser();
+    setUnzooEndpoint(unzooEndpointInput.value);
+    await launchUnzooBrowser(unzooEndpointInput.value);
+    if (unmounted) return;
     toasts.info(isZh.value ? '正在启动 Unzoo Browser…' : 'Launching Unzoo Browser…');
     if (launchTimer !== null) clearTimeout(launchTimer);
     launchTimer = setTimeout(() => {
@@ -183,7 +188,9 @@ async function handleLaunchUnzoo() {
       if (!unmounted) void refreshUnzoo();
     }, 3000);
   } catch (err) {
-    toasts.error(err instanceof Error ? err.message : String(err));
+    if (!unmounted) toasts.error(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (!unmounted) launchingUnzoo.value = false;
   }
 }
 
@@ -864,9 +871,10 @@ onBeforeUnmount(() => {
             v-if="canLaunchUnzoo"
             type="button"
             class="pv2-btn pv2-btn--primary"
+            :disabled="launchingUnzoo"
             @click="handleLaunchUnzoo"
           >
-            {{ isZh ? '启动 Unzoo' : 'Launch Unzoo' }}
+            {{ launchingUnzoo ? (isZh ? '启动中…' : 'Launching…') : (isZh ? '启动 Unzoo' : 'Launch Unzoo') }}
           </button>
           <button
             v-if="canShowUnzooDownload"

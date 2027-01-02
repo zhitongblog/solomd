@@ -281,8 +281,18 @@ async function refreshState() {
         selectedKeys.value = [publisherOptions.value[0].key];
       }
     }
-    if (!selectedProfilePath.value && uz?.profiles?.length) {
-      selectedProfilePath.value = uz.profiles[0].path || '';
+    // #1012 — Keep default `""` ("Active Browser Profile") so publishing reuses
+    // the already-open single Unzoo Browser instance via new tabs instead of
+    // auto-selecting profiles[0] and triggering `/api/v1/profiles/launch` every run.
+    // Only clear an explicit choice when Unzoo is connected, returned a non-empty
+    // profile list, and no longer lists the selected profile.
+    if (selectedProfilePath.value && uz?.connected && uz.profiles.length > 0) {
+      const profileStillExists = uz.profiles.some(
+        (pf) => (pf.path || pf.id) === selectedProfilePath.value,
+      );
+      if (!profileStillExists) {
+        selectedProfilePath.value = '';
+      }
     }
   } catch (err) {
     if (unmounted || !open.value || seq !== refreshSeq) return;
@@ -293,20 +303,24 @@ async function refreshState() {
 }
 
 async function handleLaunchUnzoo() {
+  if (launchingUnzoo.value) return;
   launchingUnzoo.value = true;
   errorMsg.value = '';
   try {
     await launchUnzooBrowser();
+    if (unmounted || !open.value) return;
     toasts.info(isZh.value ? '正在启动 Unzoo Browser，请稍候…' : 'Launching Unzoo Browser…');
     if (launchRefreshTimer !== null) clearTimeout(launchRefreshTimer);
     launchRefreshTimer = setTimeout(() => {
       launchRefreshTimer = null;
-      if (open.value && !publishing.value) void refreshState();
+      if (!unmounted && open.value && !publishing.value) void refreshState();
     }, 3000);
   } catch (err) {
-    errorMsg.value = err instanceof Error ? err.message : String(err);
+    if (!unmounted && open.value) {
+      errorMsg.value = err instanceof Error ? err.message : String(err);
+    }
   } finally {
-    launchingUnzoo.value = false;
+    if (!unmounted) launchingUnzoo.value = false;
   }
 }
 
