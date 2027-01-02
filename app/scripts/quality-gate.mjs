@@ -407,6 +407,28 @@ function checkStaticInvariants() {
     }
   }
 
+  // Verify Rust source files never rely on `Path::is_relative()`, which returns
+  // `true` on Windows for rooted paths (`/Users/...`, `\Users\...`) and
+  // drive-relative paths (`C:foo`). Inspect `Component` variants instead.
+  const rustFiles = walkFiles(RUST_SRC_DIR, (_full, name) => name.endsWith('.rs'));
+  for (const rfile of rustFiles) {
+    const rawRust = fs
+      .readFileSync(rfile, 'utf8')
+      // Preserve line count while stripping /* ... */ block comments
+      .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+    const rlines = rawRust.split(/\r?\n/);
+    for (let i = 0; i < rlines.length; i += 1) {
+      const codeOnly = rlines[i]
+        .replace(/\/\/.*$/, '')
+        .replace(/"(?:\\.|[^"\\])*"/g, '""');
+      if (/(?:\.|Path(?:Buf)?::)is_relative\s*\(/.test(codeOnly)) {
+        errors.push(
+          `[rust-win-relative] Avoid Path::is_relative() at ${rel(rfile)}:${i + 1} — on Windows "/foo" and "C:foo" report is_relative() == true; validate Component variants instead`,
+        );
+      }
+    }
+  }
+
   console.log(
     `    Checked ${sourceFiles.length} source files | ${invokedCommands.size} Tauri IPC commands | ${dispatchedEvents.size} custom events`,
   );

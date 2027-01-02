@@ -5339,6 +5339,34 @@ fn is_excluded_local_artifact_ext(ext_lower: &str) -> bool {
     )
 }
 
+fn is_workspace_relative_path(path: &Path) -> bool {
+    use std::path::Component;
+    let mut saw_normal = false;
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::Normal(seg) => {
+                // On Unix, Windows drive-prefixed (`C:/...`, `C:foo/...`) and
+                // backslash-rooted / UNC (`\Users\...`, `\\server\...`) paths parse
+                // their first segment as `Component::Normal` rather than `Prefix`/`RootDir`.
+                if !saw_normal {
+                    let b = seg.as_encoded_bytes();
+                    let is_drive = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
+                    let is_backslash_rooted = b.starts_with(b"\\");
+                    if is_drive || is_backslash_rooted {
+                        return false;
+                    }
+                }
+                saw_normal = true;
+            }
+            // On Windows, rooted paths (`/Users/...`, `\Users\...`) and drive-relative
+            // paths (`C:assets\...`) still report `is_relative() == true`.
+            Component::Prefix(_) | Component::RootDir | Component::ParentDir => return false,
+        }
+    }
+    saw_normal
+}
+
 fn should_sync_file(path: &Path) -> bool {
     if is_sync_tree_meta(path) {
         return true;
@@ -5368,9 +5396,15 @@ fn should_sync_file(path: &Path) -> bool {
         return false;
     }
     // Sync any non-artifact file inside a workspace-relative attachment folder.
-    if path.is_relative()
+    if is_workspace_relative_path(path)
         && path.parent().is_some_and(|p| {
-            p.components().any(|c| c.as_os_str().to_str().is_some_and(is_attachment_dir_component))
+            p.components().any(|c| {
+                matches!(
+                    c,
+                    std::path::Component::Normal(s)
+                        if s.to_str().is_some_and(is_attachment_dir_component)
+                )
+            })
         })
     {
         return true;
@@ -21414,10 +21448,47 @@ mod tests {
 
     #[test]
     fn batch_issue_7ca4e992_note_attachments_sync_across_devices() {
-        for ok in ["report.docx", "_assets/budget.xlsx", "_assets/archive.zip", "_assets/demo.mp4", "_assets/blueprint.dwg", "note.assets/capture.pcap"] {
+        for ok in [
+            "report.docx",
+            "_assets/budget.xlsx",
+            "_assets/archive.zip",
+            "_assets/demo.mp4",
+            "_assets/blueprint.dwg",
+            "./_assets/blueprint.dwg",
+            "note.assets/capture.pcap",
+            "sub/附件/model.step",
+        ] {
             assert!(should_sync_file(Path::new(ok)), "expected synced: {ok}");
         }
-        for bad in ["/Users/alice/assets/vault/tool.exe", "tool.exe", "_assets/a.lnk", "_assets/a.crdownload", "_assets/a.tmp", "_assets/~$a.docx", "_assets/a.md~", "_assets/a.db-journal", "_assets/report (冲突副本 20261204_abcdef).docx", ".solomd/session.abc.json"] {
+        for non_rel in [
+            "/Users/alice/assets/vault/tool.exe",
+            r"\Users\alice\assets\vault\tool.exe",
+            r"\Users\alice/assets/vault/tool.exe",
+            r"C:\Users\alice\assets\vault\tool.exe",
+            "C:/Users/alice/assets/vault/tool.exe",
+            "./C:/Users/alice/assets/vault/tool.exe",
+            "C:assets/vault/tool.exe",
+            "./C:assets/vault/tool.exe",
+            "//server/assets/vault/tool.exe",
+            r"\\server\assets\vault\tool.exe",
+            r"\\server\share/assets/tool.exe",
+            "../assets/tool.exe",
+            "_assets/../tool.exe",
+        ] {
+            assert!(!is_workspace_relative_path(Path::new(non_rel)), "expected non-relative: {non_rel}");
+            assert!(!should_sync_file(Path::new(non_rel)), "expected excluded: {non_rel}");
+        }
+        for bad in [
+            "tool.exe",
+            "_assets/a.lnk",
+            "_assets/a.crdownload",
+            "_assets/a.tmp",
+            "_assets/~$a.docx",
+            "_assets/a.md~",
+            "_assets/a.db-journal",
+            "_assets/report (冲突副本 20261204_abcdef).docx",
+            ".solomd/session.abc.json",
+        ] {
             assert!(!should_sync_file(Path::new(bad)), "expected excluded: {bad}");
         }
 
