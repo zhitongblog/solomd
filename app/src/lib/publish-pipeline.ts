@@ -102,10 +102,42 @@ async function copyTextWithFallback(text: string): Promise<boolean> {
 export interface ParsedNotePublishMeta {
   title: string;
   summary: string;
+  /** True when the summary came from frontmatter rather than the truncated-body fallback. */
+  hasExplicitSummary: boolean;
   tags: string[];
   cover?: string;
   existingPostIds: Record<string, string>;
   bodyWithoutFrontmatter: string;
+}
+
+/** Max plain-text characters sent to the AI summarizer. */
+export const SUMMARY_INPUT_LIMIT = 6000;
+
+/**
+ * Plain article text (frontmatter/markdown stripped) for AI summary generation.
+ */
+export function extractSummarySource(markdown: string): string {
+  return markdownToPlainText(String(markdown ?? ''))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, SUMMARY_INPUT_LIMIT);
+}
+
+/**
+ * Normalize raw model output into a single publish summary line: drop
+ * reasoning blocks, markdown fences, "Summary:" prefixes, wrapping quotes.
+ */
+export function normalizeAiSummary(raw: string): string {
+  const s = String(raw ?? '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```[a-zA-Z]*\n?([\s\S]*?)```/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '')
+    .trim()
+    .replace(/^(?:summary|摘要)\s*[:：]\s*/i, '')
+    .replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, '');
+  return s.trim();
 }
 
 const IMAGE_EXT_MIME: Record<string, string> = {
@@ -218,6 +250,7 @@ export function extractNotePublishMeta(
 
   let title = '';
   let summary = '';
+  let hasFrontmatterSummary = false;
   let cover: string | undefined;
   const tags: string[] = [];
   const existingPostIds: Record<string, string> = {};
@@ -242,6 +275,7 @@ export function extractNotePublishMeta(
       if (key === 'title' && val) title = val;
       else if ((key === 'summary' || key === 'description' || key === 'excerpt') && val) {
         summary = val;
+        hasFrontmatterSummary = true;
       } else if ((key === 'cover' || key === 'image' || key === 'banner') && val) {
         cover = val;
       } else if (key === 'tags') {
@@ -277,6 +311,7 @@ export function extractNotePublishMeta(
   return {
     title,
     summary,
+    hasExplicitSummary: hasFrontmatterSummary,
     tags: Array.from(new Set(tags)),
     cover,
     existingPostIds,
