@@ -86,6 +86,18 @@ export function queryMatcher(query: string): (text: string) => boolean {
   return (text) => normalize(text).includes(q);
 }
 
+/** Combine a settings block's visible text with optional hidden search aliases
+ *  (e.g. `data-search-keywords` carrying documented synonyms like "恢复会话" /
+ *  "restore session" / "per-workspace tabs"). */
+export function searchableBlockText(
+  textContent: string | null | undefined,
+  keywords?: string | null,
+): string {
+  const text = textContent || '';
+  const extra = keywords?.trim();
+  return extra ? `${text} ${extra}` : text;
+}
+
 /** Does a block whose text is `text` match the query (or a fallback needle)? */
 export function blockMatches(text: string, query: string, needles: string[]): boolean {
   const q = normalize(query);

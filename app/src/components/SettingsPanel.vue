@@ -108,7 +108,7 @@ import { openPath } from '@tauri-apps/plugin-opener';
 import { DsModal } from '../ui';
 import Icons from './Icons.vue';
 import { getDict } from '../i18n';
-import { flatten, englishFallbackNeedles, blockMatches, normalize, queryMatcher } from '../lib/settings-search';
+import { flatten, englishFallbackNeedles, blockMatches, searchableBlockText, normalize, queryMatcher } from '../lib/settings-search';
 import {
   approveAndEnablePlugin,
   computePluginTrustHash,
@@ -734,7 +734,7 @@ function applySearch() {
   const hits: HTMLElement[] = [];
   for (const b of blocks) {
     const cat = b.dataset.cat!;
-    const match = blockMatches(b.textContent || '', q, needles);
+    const match = blockMatches(searchableBlockText(b.textContent, b.dataset.searchKeywords), q, needles);
     b.dataset.match = match ? '1' : '0';
     b.style.order = String((catOrder.get(cat) ?? 99) * 2 + 1);
     if (match) {
@@ -4096,7 +4096,10 @@ function onSelectPdfFont(v: string) {
           </div>
         </section>
 
-        <section data-cat="advanced">
+        <section
+          data-cat="advanced"
+          data-search-keywords="restore session 恢复会话 還原工作階段"
+        >
           <label>
             <input type="checkbox" :checked="settings.restoreSession" @change="settings.toggleRestoreSession()" />
             {{ t('settings.restoreSession') }}
@@ -4123,7 +4126,10 @@ function onSelectPdfFont(v: string) {
           <p class="setting-hint">{{ t('settings.startupViewModeHint') }}</p>
         </section>
 
-        <section data-cat="advanced">
+        <section
+          data-cat="advanced"
+          data-search-keywords="per-workspace tabs per workspace tabs workspace tabs 按工作区记住标签页 工作区标签页 依工作區記住分頁"
+        >
           <label>
             <input type="checkbox" :checked="settings.perWorkspaceTabs" @change="settings.togglePerWorkspaceTabs()" />
             {{ t('settings.perWorkspaceTabs') }}
@@ -4133,7 +4139,10 @@ function onSelectPdfFont(v: string) {
           </div>
         </section>
 
-        <section data-cat="advanced">
+        <section
+          data-cat="advanced"
+          data-search-keywords="auto-reload auto reload external changes 自动重载外部改动 自動重新載入外部變更"
+        >
           <label>
             <input type="checkbox" :checked="settings.autoReloadExternalChanges" @change="settings.toggleAutoReloadExternalChanges()" />
             {{ t('settings.autoReloadExternalChanges') }}
