@@ -765,7 +765,11 @@ export function resolveLocalAttachmentHref(
 ): LocalAttachmentRef | null {
   const rawHref = decodeHtmlAttr(String(href ?? '').trim());
   if (!rawHref || rawHref.startsWith('#')) return null;
-  if (/^(https?|mailto|tel|sms|data|blob|asset|tauri|ftp):/i.test(rawHref)) return null;
+  // Reject any RFC 3986 scheme except file: and Windows drive paths.
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(rawHref);
+  const isFileScheme = /^file:/i.test(rawHref);
+  const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(rawHref);
+  if (hasScheme && !isFileScheme && !isWindowsDrive) return null;
   let rawPath = rawHref.replace(/[?#].*$/, '');
   if (!rawPath) return null;
   const resolved = resolveImagePath(rawPath, imageRoot, filePath);

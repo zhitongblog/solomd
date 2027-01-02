@@ -50,17 +50,23 @@ test('#1015: local attachment links are embedded as Base64 data URLs with a down
   assert.match(html, />en it\.dict\.zip<\/a>/);
 });
 
-test('#1015: unreadable attachments, remote links, anchors and data links stay untouched', async () => {
+test('#1015: unreadable attachments, remote links, anchors and custom schemes stay untouched', async () => {
   const { read, reads } = fakeDisk({});
   const html = [
     '<a href="https://example.com/a.pdf">remote</a>',
     '<a href="#section">anchor</a>',
     '<a href="data:application/pdf;base64,AAAA">data</a>',
+    '<a href="obsidian://open?vault=x">obsidian</a>',
+    '<a href="vscode://file/x">vscode</a>',
+    '<a href="zotero://select/items/1">zotero</a>',
+    '<a href="javascript:alert(1)">js</a>',
     '<a data-href="missing.pdf" href="https://example.com/b">attr</a>',
     '<a href="missing.pdf">missing</a>',
   ].join('');
   assert.equal(await inlineLocalAttachments(html, null, NOTE, read), html);
   assert.deepEqual(reads, ['D:/notes/结算/missing.pdf']);
+  assert.equal(resolveLocalAttachmentHref('obsidian://open?vault=x', null, NOTE), null);
+  assert.equal(resolveLocalAttachmentHref('javascript:alert(1)', null, NOTE), null);
 });
 
 test('#1015: unknown attachment extensions fall back to application/octet-stream and keep existing download attr', async () => {
