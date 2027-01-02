@@ -799,12 +799,13 @@ export function useCommands(): Command[] {
       hint: 'Reformat the active document — normalize lists, tables, spacing',
       run: async () => {
         const t = freshActiveTab();
+        const zh = settings.language === 'zh';
         if (!t) {
           toasts.warning('No active document');
           return;
         }
         if (t.language !== 'markdown') {
-          toasts.warning('Format works on Markdown files only');
+          toasts.warning(zh ? '格式化仅支持 Markdown 文件' : 'Format works on Markdown files only');
           return;
         }
         try {
@@ -813,18 +814,18 @@ export function useCommands(): Command[] {
           // Prettier loads on first use: anything typed while it did would be
           // overwritten by a result formatted from the older text.
           if (freshActiveTab()?.id !== t.id || t.content !== src) {
-            toasts.info('The document changed while formatting — run Format again');
+            toasts.info(zh ? '格式化期间文档已更改 — 请再次运行格式化' : 'The document changed while formatting — run Format again');
             return;
           }
           if (next === src) {
-            toasts.info('Already formatted');
+            toasts.info(zh ? '文档已是格式化状态' : 'Already formatted');
             return;
           }
           tabs.setContent(t.id, next);
-          toasts.success('Formatted');
+          toasts.success(zh ? '格式化完成' : 'Formatted');
         } catch (e) {
           console.error('format failed', e);
-          toasts.warning('Format failed — check syntax');
+          toasts.warning(zh ? '格式化失败 — 请检查语法' : 'Format failed — check syntax');
         }
       },
     },
