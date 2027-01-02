@@ -202,8 +202,9 @@ const cursorCol = ref(1);
 const previewTopLine = ref<number | null>(null);
 const mindmapSelectLine = ref<number | null>(null);
 window.addEventListener('solomd:preview-topline', (e: Event) => {
-  const { line, paneId } = (e as CustomEvent).detail || {};
+  const { line, paneId, tabId } = (e as CustomEvent).detail || {};
   if (paneId && paneId !== tiles.focusedPaneId) return;
+  if (tabId && tabId !== tabs.activeId) return;
   if (typeof line === 'number' && line > 0) previewTopLine.value = line;
 });
 window.addEventListener('solomd:mindmap-select-line', (e: Event) => {
@@ -213,6 +214,9 @@ window.addEventListener('solomd:mindmap-select-line', (e: Event) => {
 });
 watch([() => tabs.activeId, () => tiles.focusedPaneId], () => {
   mindmapSelectLine.value = null;
+  // #1017 — the preview topline belongs to the outgoing tab; the incoming tab's
+  // Preview re-emits its own once restored, so don't carry a heading across.
+  previewTopLine.value = null;
 });
 const outlineLine = computed(() => {
   if (settings.viewMode === 'preview' && previewTopLine.value != null) {

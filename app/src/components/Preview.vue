@@ -43,7 +43,12 @@ import {
 import { serializePreviewRangeWithTable } from '../lib/preview-copy';
 import { syncGithubRenderStyleTag } from '../lib/github-markdown-style';
 import { writePngToClipboard } from '../lib/image-clipboard';
-import { previewScrollMemory, tabTopLineMemory, tabViewportAnchorMemory } from '../lib/scroll-memory';
+import {
+  isSameTabReload,
+  previewScrollMemory,
+  tabTopLineMemory,
+  tabViewportAnchorMemory,
+} from '../lib/scroll-memory';
 
 const props = withDefaults(
   defineProps<{
@@ -1301,6 +1306,7 @@ watch(
     mermaidRenderPending = false;
     pendingImageLoads = 0;
     explicitLineJumped = false;
+    pendingSourceReloadAnchor = null;
     await nextTick();
     restoreTabScroll(newId);
   },
@@ -1370,9 +1376,16 @@ function restorePreviewReadingAnchor(
 }
 
 watch(
-  () => props.source,
-  (next, prev) => {
-    if (next === prev || restoringTabScroll) return;
+  () => [props.source, props.tabId] as const,
+  ([next, nextTabId], [prev, prevTabId]) => {
+    if (next === prev) return;
+    if (!isSameTabReload(prevTabId, nextTabId)) {
+      // #1017 — Tab switch: the DOM still shows the outgoing tab's article, so
+      // never remember its reading position under the incoming tab's id.
+      pendingSourceReloadAnchor = null;
+      return;
+    }
+    if (restoringTabScroll) return;
     pendingSourceReloadAnchor = capturePreviewReadingAnchor();
   },
   { flush: 'pre' },
@@ -1393,7 +1406,7 @@ watch(html, async () => {
   await processNoteEmbeds();
   processPlantuml();
   await processMermaid();
-  if (reloadAnchor && reloadAnchor.tabId === activeTabId && !userScrolledDuringRender) {
+  if (reloadAnchor && reloadAnchor.tabId === activeTabId && props.tabId === activeTabId && !userScrolledDuringRender) {
     restorePreviewReadingAnchor(reloadAnchor);
   }
   await processWhiteboards();

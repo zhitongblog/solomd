@@ -1007,7 +1007,7 @@ defineExpose({ gotoLine, editorRef });
 function onPreviewTopline(line: number) {
   if (settings.viewMode !== 'preview') return;
   window.dispatchEvent(new CustomEvent('solomd:preview-topline', {
-    detail: { line, paneId: props.paneId },
+    detail: { line, paneId: props.paneId, tabId: props.tab?.id },
   }));
 }
 

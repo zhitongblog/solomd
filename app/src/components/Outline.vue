@@ -246,8 +246,10 @@ const activeIndex = computed(() => {
   return idx;
 });
 
-// Auto-scroll active item into view
-watch(activeIndex, async () => {
+// Auto-scroll active item into view. #1017 — also key on the active tab id so
+// switching between two documents whose headings sit at the same index still
+// re-centers the outline list instead of leaving the previous tab's scroll.
+watch([activeIndex, () => activeMarkdownTab.value?.id], async () => {
   await nextTick();
   const list = listRef.value;
   if (!list) return;

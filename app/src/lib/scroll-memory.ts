@@ -39,3 +39,16 @@ export interface ViewportLineAnchor {
 /** #487 — Remember the visual viewport offset of the active line when switching view modes. */
 export const tabViewportAnchorMemory = new Map<string, ViewportLineAnchor>();
 
+/**
+ * #1017 — A Preview source change is only a same-tab reload when the tab id did
+ * not change. On a tab switch the still-mounted article holds the outgoing
+ * tab's DOM, so capturing its reading anchor under the incoming tab id makes
+ * every tab restore the previous tab's position.
+ */
+export function isSameTabReload(
+  prevTabId: string | undefined,
+  nextTabId: string | undefined,
+): boolean {
+  return prevTabId === nextTabId;
+}
+
