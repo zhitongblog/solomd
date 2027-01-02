@@ -531,15 +531,58 @@ pub async fn read_binary_file(path: String) -> Result<Vec<u8>, String> {
 
 /// #735 — Raw binary counterpart to `read_binary_file` using Tauri 2's zero-JSON
 /// `ipc::Response`. Avoids expanding large images into 4x–12x JSON `number[]`
-/// arrays during multi-hundred-MB DOCX/PDF exports.
+/// arrays during multi-hundred-MB DOCX/PDF exports. Optional `max_bytes` checks
+/// file metadata before reading so oversized attachments are skipped safely.
 #[tauri::command]
-pub async fn read_binary_file_raw(path: String) -> Result<tauri::ipc::Response, String> {
+pub async fn read_binary_file_raw(
+    path: String,
+    max_bytes: Option<u64>,
+    allowed_root: Option<String>,
+) -> Result<tauri::ipc::Response, String> {
+    if path.trim().is_empty() {
+        return Err("path must not be empty".to_string());
+    }
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        fs::read(&path).map_err(|e| format!("read failed: {e}"))
+        use std::io::Read;
+        let src_path = Path::new(&path);
+        if let Some(root_str) = allowed_root.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            verify_path_within_root(src_path, Path::new(root_str))?;
+        }
+        let meta = fs::metadata(src_path).map_err(|e| format!("stat failed: {e}"))?;
+        if !meta.is_file() {
+            return Err("not a regular file".to_string());
+        }
+        if let Some(limit) = max_bytes {
+            if meta.len() > limit {
+                return Err(format!("file exceeds size limit ({} > {limit})", meta.len()));
+            }
+            let file = fs::File::open(src_path).map_err(|e| format!("open failed: {e}"))?;
+            let cap = meta.len().min(limit).min(16 * 1024 * 1024) as usize;
+            let mut buf = Vec::with_capacity(cap);
+            file.take(limit.saturating_add(1))
+                .read_to_end(&mut buf)
+                .map_err(|e| format!("read failed: {e}"))?;
+            if (buf.len() as u64) > limit {
+                return Err(format!("file exceeds size limit (> {limit})"));
+            }
+            return Ok(buf);
+        }
+        fs::read(src_path).map_err(|e| format!("read failed: {e}"))
     })
     .await
     .map_err(|e| format!("join: {e}"))??;
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn verify_path_within_root(path: &Path, allowed_root: &Path) -> Result<(), String> {
+    let canon_root = fs::canonicalize(allowed_root)
+        .map_err(|e| format!("canonicalize allowed_root failed: {e}"))?;
+    let canon_path =
+        fs::canonicalize(path).map_err(|e| format!("canonicalize path failed: {e}"))?;
+    if !canon_path.starts_with(&canon_root) {
+        return Err("path is outside allowed workspace root".to_string());
+    }
+    Ok(())
 }
 
 /// Upper bound for `fetch_image_bytes`: an image bigger than this is not
@@ -1152,6 +1195,7 @@ pub fn print_webview(window: tauri::WebviewWindow) -> Result<(), String> {
 /// size (Settings → PDF or `pdf:` front matter); otherwise the system default
 /// paper is used, as the print sheet would.
 #[cfg(target_os = "macos")]
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn print_webview_to_pdf(
     window: tauri::WebviewWindow,
@@ -1160,6 +1204,8 @@ pub async fn print_webview_to_pdf(
     margins: Option<(f64, f64, f64, f64)>,
     outlines: Option<Vec<(u8, String, usize, f64)>>,
     title: Option<String>,
+    attachments: Option<Vec<PdfAttachmentInput>>,
+    allowed_root: Option<String>,
 ) -> Result<(), String> {
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};
@@ -1329,12 +1375,285 @@ pub async fn print_webview_to_pdf(
                         eprintln!("[pdf] title injection warning: {e}");
                     }
                 }
+                if let Some(atts) = attachments.as_ref().filter(|v| !v.is_empty()) {
+                    inject_pdf_attachments_opt(&path2, atts, allowed_root.as_deref())?;
+                }
                 return Ok(());
             }
         }
     })
     .await
     .map_err(|e| format!("join: {e}"))?
+}
+
+/// Metadata for a local linked attachment to embed into an exported PDF.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfAttachmentInput {
+    pub index: usize,
+    pub name: String,
+    pub path: String,
+    pub mime: String,
+    #[serde(default)]
+    pub fallback_url: Option<String>,
+}
+
+const PDF_ATTACHMENT_SENTINEL_PREFIX: &str = "https://solomd-attachment.invalid/";
+const PDF_MAX_ATTACHMENT_BYTES: u64 = 25 * 1024 * 1024;
+const PDF_MAX_TOTAL_ATTACHMENT_BYTES: u64 = 100 * 1024 * 1024;
+const PDF_MAX_ATTACHMENT_COUNT: usize = 512;
+
+fn sanitize_pdf_mime(raw: &str) -> &str {
+    let t = raw.trim();
+    let ok = |s: &str| {
+        !s.is_empty() && s.len() <= 127 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&b))
+    };
+    match t.split_once('/') {
+        Some((a, b)) if ok(a) && ok(b) => t,
+        _ => "application/octet-stream",
+    }
+}
+
+fn is_safe_pdf_fallback_url(url: &str) -> bool {
+    let l = url.to_ascii_lowercase();
+    l.starts_with("file://") || l.starts_with("http://") || l.starts_with("https://")
+}
+
+fn pdf_utf16be_bom_bytes(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(2 + s.len() * 2);
+    out.extend_from_slice(&[0xFE, 0xFF]);
+    for u in s.encode_utf16() { out.extend_from_slice(&u.to_be_bytes()); }
+    out
+}
+
+fn pdf_utf16be_hex(s: &str) -> lopdf::Object {
+    lopdf::Object::String(pdf_utf16be_bom_bytes(s), lopdf::StringFormat::Hexadecimal)
+}
+
+fn sanitize_pdf_attachment_name(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if matches!(c, '/' | '\\' | '\0'..='\x1f' | '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let t = cleaned.trim();
+    if t.is_empty() { "attachment".to_string() } else { t.to_string() }
+}
+
+fn unique_pdf_attachment_name(base: &str, used: &mut std::collections::HashSet<String>) -> String {
+    if used.insert(base.to_lowercase()) { return base.to_string(); }
+    let (stem, ext) = match base.rfind('.') { Some(pos) if pos > 0 => (&base[..pos], &base[pos..]), _ => (base, "") };
+    for n in 2usize.. {
+        let candidate = format!("{stem} ({n}){ext}");
+        if used.insert(candidate.to_lowercase()) { return candidate; }
+    }
+    base.to_string()
+}
+
+fn inject_pdf_attachments_opt(pdf_path: &str, atts: &[PdfAttachmentInput], allowed_root: Option<&str>) -> Result<usize, String> {
+    let root = allowed_root.map(str::trim).filter(|s| !s.is_empty()).map(Path::new);
+    inject_pdf_attachments_lopdf_with_limits(pdf_path, atts, PDF_MAX_ATTACHMENT_BYTES, PDF_MAX_TOTAL_ATTACHMENT_BYTES, root)
+}
+
+/// Embed local linked attachments into a PDF's `/Catalog /Names /EmbeddedFiles`
+/// name tree + `/AF` array and convert matching sentinel `/Link` annotations
+/// into clickable `/FileAttachment` annotations with transparent `/AP` streams.
+fn inject_pdf_attachments_lopdf_with_limits(
+    pdf_path: &str,
+    attachments: &[PdfAttachmentInput],
+    max_file_bytes: u64,
+    max_total_bytes: u64,
+    allowed_root: Option<&Path>,
+) -> Result<usize, String> {
+    use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
+    use std::collections::{HashMap, HashSet};
+    if attachments.is_empty() { return Ok(0); }
+    let mut doc = Document::load(pdf_path).map_err(|e| format!("load pdf for attachments: {e}"))?;
+
+    fn deref_dict<'a>(d: &'a Document, o: &'a Object) -> Option<&'a Dictionary> {
+        match o { Object::Dictionary(m) => Some(m), Object::Reference(r) => d.get_object(*r).ok()?.as_dict().ok(), _ => None }
+    }
+    fn deref_array<'a>(d: &'a Document, o: &'a Object) -> Option<&'a Vec<Object>> {
+        match o { Object::Array(a) => Some(a), Object::Reference(r) => d.get_object(*r).ok()?.as_array().ok(), _ => None }
+    }
+    fn decode_key(b: &[u8]) -> String {
+        if b.len() >= 2 && b[0] == 0xFE && b[1] == 0xFF {
+            let u: Vec<u16> = b[2..].as_chunks::<2>().0.iter().copied().map(u16::from_be_bytes).collect();
+            String::from_utf16_lossy(&u)
+        } else {
+            String::from_utf8_lossy(b).into_owned()
+        }
+    }
+    fn sentinel_idx(doc: &Document, dict: &Dictionary) -> Option<usize> {
+        if dict.get(b"Subtype").ok()?.as_name().ok()? != b"Link" { return None; }
+        let action = deref_dict(doc, dict.get(b"A").ok()?)?;
+        if action.get(b"S").ok()?.as_name().ok()? != b"URI" { return None; }
+        let uri_bytes = match action.get(b"URI").ok()? {
+            Object::String(b, _) => b.as_slice(),
+            Object::Reference(r) => match doc.get_object(*r).ok()? { Object::String(b, _) => b.as_slice(), _ => return None },
+            _ => return None,
+        };
+        String::from_utf8_lossy(uri_bytes).strip_prefix(PDF_ATTACHMENT_SENTINEL_PREFIX)?.split(['/', '?', '#']).next()?.parse::<usize>().ok()
+    }
+    fn rect_dims(doc: &Document, dict: &Dictionary) -> (f32, f32) {
+        let num = |o: &Object| match o { Object::Integer(v) => Some(*v as f32), Object::Real(v) => Some(*v), _ => None };
+        if let Some(a) = dict.get(b"Rect").ok().and_then(|o| deref_array(doc, o)) {
+            if a.len() >= 4 {
+                if let (Some(x1), Some(y1), Some(x2), Some(y2)) = (num(&a[0]), num(&a[1]), num(&a[2]), num(&a[3])) {
+                    return ((x2 - x1).abs().max(1.0), (y2 - y1).abs().max(1.0));
+                }
+            }
+        }
+        (12.0, 12.0)
+    }
+
+    let mut names_dict = doc.catalog().ok().and_then(|c| c.get(b"Names").ok()).and_then(|o| deref_dict(&doc, o)).cloned().unwrap_or_default();
+    let mut pairs: Vec<(Vec<u8>, Object)> = Vec::new();
+    let mut used_names: HashSet<String> = HashSet::new();
+    if let Some(arr) = names_dict.get(b"EmbeddedFiles").ok().and_then(|o| deref_dict(&doc, o)).and_then(|t| t.get(b"Names").ok()).and_then(|o| deref_array(&doc, o)) {
+        for chunk in arr.chunks(2) {
+            if let [Object::String(k, _), v] = chunk {
+                used_names.insert(decode_key(k).to_lowercase());
+                pairs.push((k.clone(), v.clone()));
+            }
+        }
+    }
+
+    let mut embedded_by_idx: HashMap<usize, (ObjectId, String)> = HashMap::new();
+    let mut fallback_by_idx: HashMap<usize, String> = HashMap::new();
+    let mut new_af_refs: Vec<ObjectId> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
+    for att in attachments {
+        if let Some(fb) = att.fallback_url.as_deref().map(str::trim).filter(|s| !s.is_empty() && is_safe_pdf_fallback_url(s)) {
+            fallback_by_idx.insert(att.index, fb.to_string());
+        }
+    }
+    for att in attachments.iter().take(PDF_MAX_ATTACHMENT_COUNT) {
+        let src_path = Path::new(&att.path);
+        if allowed_root.is_some_and(|root| verify_path_within_root(src_path, root).is_err()) { continue; }
+        let Ok(meta) = fs::metadata(src_path) else { continue };
+        let allowed = max_file_bytes.min(max_total_bytes.saturating_sub(total_bytes));
+        if !meta.is_file() || meta.len() > allowed { continue; }
+        let Ok(file) = fs::File::open(src_path) else { continue };
+        let mut raw_bytes = Vec::with_capacity(meta.len().min(allowed).min(16 * 1024 * 1024) as usize);
+        if std::io::Read::read_to_end(&mut std::io::Read::take(file, allowed.saturating_add(1)), &mut raw_bytes).is_err() { continue; }
+        let actual_len = raw_bytes.len() as u64;
+        if actual_len > allowed { continue; }
+        total_bytes = total_bytes.saturating_add(actual_len);
+
+        let unique_name = unique_pdf_attachment_name(&sanitize_pdf_attachment_name(&att.name), &mut used_names);
+        let ascii_raw: String = unique_name.chars().map(|c| if c.is_ascii() && !c.is_ascii_control() { c } else { '_' }).collect();
+        let ascii_name = if ascii_raw.trim_matches('_').is_empty() { "attachment".to_string() } else { ascii_raw };
+        let mut ef_stream = Stream::new(dictionary! {
+            "Type" => "EmbeddedFile",
+            "Subtype" => Object::Name(sanitize_pdf_mime(&att.mime).as_bytes().to_vec()),
+            "Params" => dictionary! { "Size" => actual_len as i64 },
+        }, raw_bytes);
+        let _ = ef_stream.compress();
+        let ef_id = doc.add_object(Object::Stream(ef_stream));
+        let filespec_id = doc.add_object(Object::Dictionary(dictionary! {
+            "Type" => "Filespec",
+            "F" => Object::String(ascii_name.into_bytes(), StringFormat::Literal),
+            "UF" => pdf_utf16be_hex(&unique_name),
+            "Desc" => pdf_utf16be_hex(&unique_name),
+            "EF" => dictionary! { "F" => ef_id, "UF" => ef_id },
+            "AFRelationship" => "Supplement",
+        }));
+        let key_bytes = if unique_name.is_ascii() { unique_name.as_bytes().to_vec() } else { pdf_utf16be_bom_bytes(&unique_name) };
+        embedded_by_idx.insert(att.index, (filespec_id, unique_name));
+        pairs.push((key_bytes, Object::Reference(filespec_id)));
+        new_af_refs.push(filespec_id);
+    }
+
+    struct SentinelTarget { page_id: ObjectId, indirect_id: Option<ObjectId>, owner_arr_id: Option<ObjectId>, pos: usize, idx: usize }
+    let mut mutated_pdf = !new_af_refs.is_empty();
+    let mut targets: Vec<SentinelTarget> = Vec::new();
+    for page_id in doc.get_pages().values().copied().collect::<Vec<_>>() {
+        let Some(annots_obj) = doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()).and_then(|d| d.get(b"Annots").ok()).cloned() else { continue };
+        let (owner_arr_id, items) = match annots_obj {
+            Object::Array(a) => (None, a),
+            Object::Reference(r) => match doc.get_object(r).ok().and_then(|o| o.as_array().ok()).cloned() { Some(a) => (Some(r), a), None => continue },
+            _ => continue,
+        };
+        for (pos, item) in items.iter().enumerate() {
+            match item {
+                Object::Reference(aid) => if let Some(idx) = doc.get_object(*aid).ok().and_then(|o| o.as_dict().ok()).and_then(|d| sentinel_idx(&doc, d)) {
+                    targets.push(SentinelTarget { page_id, indirect_id: Some(*aid), owner_arr_id, pos, idx });
+                },
+                Object::Dictionary(d) => if let Some(idx) = sentinel_idx(&doc, d) {
+                    targets.push(SentinelTarget { page_id, indirect_id: None, owner_arr_id, pos, idx });
+                },
+                _ => {}
+            }
+        }
+    }
+
+    for SentinelTarget { page_id, indirect_id, owner_arr_id, pos, idx } in targets {
+        mutated_pdf = true;
+        let orig = if let Some(aid) = indirect_id {
+            doc.get_object(aid).ok().and_then(|o| o.as_dict().ok()).cloned()
+        } else if let Some(arr_id) = owner_arr_id {
+            doc.get_object(arr_id).ok().and_then(|o| o.as_array().ok()).and_then(|a| a.get(pos)).and_then(|o| o.as_dict().ok()).cloned()
+        } else {
+            doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()).and_then(|d| d.get(b"Annots").ok()).and_then(|o| o.as_array().ok()).and_then(|a| a.get(pos)).and_then(|o| o.as_dict().ok()).cloned()
+        };
+        let Some(mut dict) = orig else { continue };
+        if let Some((filespec_id, display_name)) = embedded_by_idx.get(&idx) {
+            let (w, h) = rect_dims(&doc, &dict);
+            let ap_id = doc.add_object(Object::Stream(Stream::new(dictionary! {
+                "Type" => "XObject", "Subtype" => "Form", "FormType" => 1, "Resources" => Dictionary::new(),
+                "BBox" => vec![Object::Real(0.0), Object::Real(0.0), Object::Real(w), Object::Real(h)],
+            }, Vec::new())));
+            for k in [b"A".as_slice(), b"Dest", b"H", b"QuadPoints", b"BS"] { dict.remove(k); }
+            dict.set("Type", "Annot"); dict.set("Subtype", "FileAttachment"); dict.set("P", page_id);
+            dict.set("FS", *filespec_id); dict.set("T", pdf_utf16be_hex(display_name)); dict.set("Contents", pdf_utf16be_hex(display_name));
+            dict.set("Name", "Paperclip"); dict.set("F", 4);
+            dict.set("Border", vec![Object::Integer(0), Object::Integer(0), Object::Integer(0)]);
+            dict.set("AP", dictionary! { "N" => ap_id });
+        } else if let Some(fb) = fallback_by_idx.get(&idx) {
+            dict.set("A", dictionary! { "S" => "URI", "URI" => Object::String(fb.as_bytes().to_vec(), StringFormat::Literal) });
+        } else {
+            dict.remove(b"A");
+        }
+        if let Some(aid) = indirect_id {
+            doc.objects.insert(aid, Object::Dictionary(dict));
+        } else {
+            let promoted = Object::Reference(doc.add_object(Object::Dictionary(dict)));
+            if let Some(arr_id) = owner_arr_id {
+                if let Some(Object::Array(arr)) = doc.objects.get_mut(&arr_id) { if let Some(slot) = arr.get_mut(pos) { *slot = promoted; } }
+            } else if let Some(Object::Dictionary(pdict)) = doc.objects.get_mut(&page_id) {
+                if let Ok(Object::Array(arr)) = pdict.get_mut(b"Annots") { if let Some(slot) = arr.get_mut(pos) { *slot = promoted; } }
+            }
+        }
+    }
+
+    if !new_af_refs.is_empty() {
+        pairs.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut flat_names = Vec::with_capacity(pairs.len() * 2);
+        for (k, v) in pairs {
+            let fmt = if k.starts_with(&[0xFE, 0xFF]) { StringFormat::Hexadecimal } else { StringFormat::Literal };
+            flat_names.push(Object::String(k, fmt)); flat_names.push(v);
+        }
+        let ef_tree_id = doc.add_object(Object::Dictionary(dictionary! { "Names" => flat_names }));
+        names_dict.set("EmbeddedFiles", ef_tree_id);
+        let names_id = doc.add_object(Object::Dictionary(names_dict));
+        let mut af_array = doc.catalog().ok().and_then(|c| c.get(b"AF").ok()).and_then(|o| deref_array(&doc, o)).cloned().unwrap_or_default();
+        af_array.extend(new_af_refs.into_iter().map(Object::Reference));
+        if let Ok(catalog) = doc.catalog_mut() { catalog.set("Names", names_id); catalog.set("AF", Object::Array(af_array)); }
+    }
+    if mutated_pdf { doc.save(pdf_path).map_err(|e| format!("save pdf attachments: {e}"))?; }
+    Ok(embedded_by_idx.len())
+}
+
+#[tauri::command]
+pub async fn embed_pdf_attachments(path: String, attachments: Vec<PdfAttachmentInput>, allowed_root: Option<String>) -> Result<usize, String> {
+    let trimmed = path.trim().to_string();
+    if trimmed.is_empty() || !trimmed.to_ascii_lowercase().ends_with(".pdf") { return Err("target path must be a .pdf file".to_string()); }
+    if !Path::new(&trimmed).is_file() { return Err(format!("target PDF file does not exist: {trimmed}")); }
+    if attachments.is_empty() { return Ok(0); }
+    if attachments.len() > 4096 { return Err("too many attachment entries (max 4096)".to_string()); }
+    tauri::async_runtime::spawn_blocking(move || inject_pdf_attachments_opt(&trimmed, &attachments, allowed_root.as_deref()))
+        .await.map_err(|e| format!("join: {e}"))?
 }
 
 /// #876 — Set the PDF `/Info` dictionary `/Title` (UTF-16BE with BOM so CJK
@@ -1570,6 +1889,7 @@ fn inject_pdf_outlines_lopdf(
 }
 
 #[cfg(target_os = "windows")]
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn print_webview_to_pdf(
     window: tauri::WebviewWindow,
@@ -1578,6 +1898,8 @@ pub async fn print_webview_to_pdf(
     margins: Option<(f64, f64, f64, f64)>,
     outlines: Option<Vec<(u8, String, usize, f64)>>,
     title: Option<String>,
+    attachments: Option<Vec<PdfAttachmentInput>>,
+    allowed_root: Option<String>,
 ) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment6, ICoreWebView2_2, ICoreWebView2_7,
@@ -1671,12 +1993,15 @@ pub async fn print_webview_to_pdf(
 
     let has_outlines = outlines.as_ref().is_some_and(|v| !v.is_empty());
     let has_title = title.as_deref().is_some_and(|t| !t.trim().is_empty());
-    if has_outlines || has_title {
+    let has_attachments = attachments.as_ref().is_some_and(|v| !v.is_empty());
+    if has_outlines || has_title || has_attachments {
         let path2 = path.clone();
         let margins2 = margins;
         let items = outlines.unwrap_or_default();
         let title2 = title;
-        let _ = tauri::async_runtime::spawn_blocking(move || {
+        let atts2 = attachments.unwrap_or_default();
+        let allowed_root2 = allowed_root;
+        let res = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
             if !items.is_empty() {
                 if let Err(e) = inject_pdf_outlines_lopdf(&path2, &items, margins2) {
                     eprintln!("[pdf] outline injection warning: {e}");
@@ -1687,13 +2012,20 @@ pub async fn print_webview_to_pdf(
                     eprintln!("[pdf] title injection warning: {e}");
                 }
             }
+            if !atts2.is_empty() {
+                inject_pdf_attachments_opt(&path2, &atts2, allowed_root2.as_deref())?;
+            }
+            Ok(())
         })
-        .await;
+        .await
+        .map_err(|e| format!("join: {e}"))?;
+        res?;
     }
     Ok(())
 }
 
 #[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn print_webview_to_pdf(
     window: tauri::WebviewWindow,
@@ -1702,6 +2034,8 @@ pub async fn print_webview_to_pdf(
     margins: Option<(f64, f64, f64, f64)>,
     outlines: Option<Vec<(u8, String, usize, f64)>>,
     title: Option<String>,
+    attachments: Option<Vec<PdfAttachmentInput>>,
+    allowed_root: Option<String>,
 ) -> Result<(), String> {
     use gio::prelude::*;
     use std::sync::{Arc, Mutex};
@@ -1780,12 +2114,15 @@ pub async fn print_webview_to_pdf(
 
     let has_outlines = outlines.as_ref().is_some_and(|v| !v.is_empty());
     let has_title = title.as_deref().is_some_and(|t| !t.trim().is_empty());
-    if has_outlines || has_title {
+    let has_attachments = attachments.as_ref().is_some_and(|v| !v.is_empty());
+    if has_outlines || has_title || has_attachments {
         let path2 = path.clone();
         let margins2 = margins;
         let items = outlines.unwrap_or_default();
         let title2 = title;
-        let _ = tauri::async_runtime::spawn_blocking(move || {
+        let atts2 = attachments.unwrap_or_default();
+        let allowed_root2 = allowed_root;
+        let res = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
             if !items.is_empty() {
                 if let Err(e) = inject_pdf_outlines_lopdf(&path2, &items, margins2) {
                     eprintln!("[pdf] outline injection warning: {e}");
@@ -1796,13 +2133,20 @@ pub async fn print_webview_to_pdf(
                     eprintln!("[pdf] title injection warning: {e}");
                 }
             }
+            if !atts2.is_empty() {
+                inject_pdf_attachments_opt(&path2, &atts2, allowed_root2.as_deref())?;
+            }
+            Ok(())
         })
-        .await;
+        .await
+        .map_err(|e| format!("join: {e}"))?;
+        res?;
     }
     Ok(())
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn print_webview_to_pdf(
     _window: tauri::WebviewWindow,
@@ -1811,6 +2155,8 @@ pub async fn print_webview_to_pdf(
     _margins: Option<(f64, f64, f64, f64)>,
     _outlines: Option<Vec<(u8, String, usize, f64)>>,
     _title: Option<String>,
+    _attachments: Option<Vec<PdfAttachmentInput>>,
+    _allowed_root: Option<String>,
 ) -> Result<(), String> {
     Err("direct PDF export is desktop-only; use print_webview".into())
 }
@@ -7416,5 +7762,84 @@ mod v523_regression_tests {
         }
         write_empty.expect("empty overwrite must truncate file via set_len(0)");
         assert_eq!(end_bytes, b"");
+    }
+
+    #[test]
+    fn pdf_attachment_injection_embeds_files_and_converts_sentinel_links() {
+        use lopdf::{dictionary, Dictionary, Document, Object, Stream, StringFormat};
+
+        let dir = tempfile::tempdir().unwrap();
+        let pdf_path = dir.path().join("sample.pdf");
+        let good_file = dir.path().join("中文附件 (1).txt");
+        let big_file = dir.path().join("huge.bin");
+        let good_bytes = b"Hello SoloMD PDF attachment payload!\n";
+        fs::write(&good_file, good_bytes).unwrap();
+        fs::write(&big_file, vec![0xABu8; 256]).unwrap();
+
+        let mut doc = Document::with_version("1.7");
+        let pages_id = doc.new_object_id();
+        let make_link = |doc: &mut Document, uri: &str, rect: [f32; 4]| {
+            doc.add_object(Object::Dictionary(dictionary! {
+                "Type" => "Annot", "Subtype" => "Link",
+                "Rect" => rect.into_iter().map(Object::Real).collect::<Vec<_>>(),
+                "A" => dictionary! { "S" => "URI", "URI" => Object::String(uri.as_bytes().to_vec(), StringFormat::Literal) },
+            }))
+        };
+        let a0_id = make_link(&mut doc, "https://solomd-attachment.invalid/0", [72.0, 700.0, 180.0, 714.0]);
+        let a1_id = make_link(&mut doc, "https://solomd-attachment.invalid/1", [72.0, 680.0, 180.0, 694.0]);
+        let a2_id = make_link(&mut doc, "https://example.com", [72.0, 660.0, 180.0, 674.0]);
+        let content_id = doc.add_object(Object::Stream(Stream::new(Dictionary::new(), Vec::new())));
+        let page_id = doc.add_object(Object::Dictionary(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()],
+            "Contents" => content_id, "Annots" => vec![a0_id.into(), a1_id.into(), a2_id.into()],
+        }));
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 }));
+        let catalog_id = doc.add_object(Object::Dictionary(dictionary! { "Type" => "Catalog", "Pages" => pages_id }));
+        doc.trailer.set("Root", catalog_id);
+        doc.save(&pdf_path).unwrap();
+
+        let outside_dir = tempfile::tempdir().unwrap();
+        let outside_secret = outside_dir.path().join("secret.txt");
+        fs::write(&outside_secret, b"OUTSIDE_SECRET").unwrap();
+
+        let count = inject_pdf_attachments_lopdf_with_limits(
+            &pdf_path.to_string_lossy(),
+            &[
+                PdfAttachmentInput { index: 0, name: "中文附件 (1).txt".into(), path: good_file.to_string_lossy().into(), mime: "text/plain".into(), fallback_url: Some("file:///tmp/good.txt".into()) },
+                PdfAttachmentInput { index: 1, name: "huge.bin".into(), path: big_file.to_string_lossy().into(), mime: "application/octet-stream".into(), fallback_url: Some("file:///tmp/huge.bin".into()) },
+                PdfAttachmentInput { index: 99, name: "secret.txt".into(), path: outside_secret.to_string_lossy().into(), mime: "text/plain".into(), fallback_url: Some("javascript:alert(1)".into()) },
+            ],
+            128,
+            512,
+            Some(dir.path()),
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+
+        let loaded = Document::load(&pdf_path).unwrap();
+        let cat = loaded.catalog().unwrap();
+        let names = loaded.get_object(cat.get(b"Names").unwrap().as_reference().unwrap()).unwrap().as_dict().unwrap();
+        let ef_tree = loaded.get_object(names.get(b"EmbeddedFiles").unwrap().as_reference().unwrap()).unwrap().as_dict().unwrap();
+        let ef_names = ef_tree.get(b"Names").unwrap().as_array().unwrap();
+        assert_eq!(ef_names.len(), 2);
+        let Object::String(key_bytes, _) = &ef_names[0] else { panic!("expected key string") };
+        assert_eq!(&key_bytes[..2], &[0xFE, 0xFF]);
+        let filespec_ref = ef_names[1].as_reference().unwrap();
+        let filespec = loaded.get_object(filespec_ref).unwrap().as_dict().unwrap();
+        assert_eq!(filespec.get(b"Type").unwrap().as_name().unwrap(), b"Filespec");
+        let Object::String(uf_bytes, _) = filespec.get(b"UF").unwrap() else { panic!("expected /UF") };
+        assert_eq!(&uf_bytes[..2], &[0xFE, 0xFF]);
+        let ef_stream_ref = filespec.get(b"EF").unwrap().as_dict().unwrap().get(b"UF").unwrap().as_reference().unwrap();
+        let mut ef_stream = loaded.get_object(ef_stream_ref).unwrap().as_stream().unwrap().clone();
+        let _ = ef_stream.decompress();
+        assert_eq!(ef_stream.content, good_bytes);
+        assert_eq!(cat.get(b"AF").unwrap().as_array().unwrap(), &vec![Object::Reference(filespec_ref)]);
+
+        let a0 = loaded.get_object(a0_id).unwrap().as_dict().unwrap();
+        assert_eq!(a0.get(b"Subtype").unwrap().as_name().unwrap(), b"FileAttachment");
+        assert_eq!(a0.get(b"FS").unwrap().as_reference().unwrap(), filespec_ref);
+        assert!(a0.get(b"A").is_err() && a0.get(b"AP").is_ok());
+        assert_eq!(loaded.get_object(a1_id).unwrap().as_dict().unwrap().get(b"A").unwrap().as_dict().unwrap().get(b"URI").unwrap().as_str().unwrap(), b"file:///tmp/huge.bin");
+        assert_eq!(loaded.get_object(a2_id).unwrap().as_dict().unwrap().get(b"A").unwrap().as_dict().unwrap().get(b"URI").unwrap().as_str().unwrap(), b"https://example.com");
     }
 }

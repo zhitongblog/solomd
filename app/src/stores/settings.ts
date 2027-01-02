@@ -724,6 +724,9 @@ interface Settings {
   // #572 — Include a Table of Contents page (with page numbers) at the start
   // of exported documents.
   exportIncludeTocPage: boolean;
+  // Embed local linked attachments (Base64 in HTML, native EmbeddedFiles +
+  // clickable FileAttachment annotations in PDF) so shared exports are self-contained.
+  exportEmbedAttachments: boolean;
   // #624 / #686 — Alignment of images, diagrams, and display math blocks in exported
   // HTML / EPUB / PDF / Word documents (`left` | `center` | `right`).
   exportMediaAlign: 'left' | 'center' | 'right';
@@ -1320,6 +1323,7 @@ function defaults(): Settings {
     exportHtmlTopicNav: true,
     exportHtmlContentWidth: 960,
     exportIncludeTocPage: true,
+    exportEmbedAttachments: true,
     exportMediaAlign: 'center' as 'left' | 'center' | 'right',
     editorMediaAlign: 'left' as 'left' | 'center' | 'right',
     docxFirstLineIndent: false,
@@ -3226,6 +3230,14 @@ export const useSettingsStore = defineStore('settings', {
     setExportIncludeTocPage(enabled: boolean) {
       this.exportIncludeTocPage = Boolean(enabled);
       this.pdfDefaults.toc = this.exportIncludeTocPage;
+      this.persist();
+    },
+    toggleExportEmbedAttachments() {
+      this.exportEmbedAttachments = !this.exportEmbedAttachments;
+      this.persist();
+    },
+    setExportEmbedAttachments(enabled: boolean) {
+      this.exportEmbedAttachments = Boolean(enabled);
       this.persist();
     },
     setExportMediaAlign(align: 'left' | 'center' | 'right') {

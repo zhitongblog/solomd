@@ -3432,6 +3432,19 @@ function onSelectPdfFont(v: string) {
               ? '开启后，导出的 PDF、Word (.docx)、HTML、EPUB、ODT、LaTeX、RTF 会在文档开头生成可点击跳转的目录页（PDF 含右侧虚线引导与真实页码）。'
               : 'Generates a clickable Table of Contents page at the start of exported PDF (with dotted leaders and page numbers), Word (.docx), HTML, EPUB, ODT, LaTeX, and RTF documents.' }}
           </p>
+          <label style="margin-top: 8px;">
+            <input
+              type="checkbox"
+              :checked="settings.exportEmbedAttachments"
+              @change="settings.toggleExportEmbedAttachments()"
+            />
+            {{ isZhLocale ? '导出 HTML / PDF 时嵌入链接附件（支持点击下载）' : 'Embed linked attachments in HTML / PDF exports (click to download)' }}
+          </label>
+          <p class="setting-hint">
+            {{ isZhLocale
+              ? '开启后，导出 HTML 会将本地附件以 Base64 内嵌并支持点击直接下载；导出 PDF 会将附件写入原生 PDF 嵌入式附件并把正文链接转为可点击的附件批注（单文件上限 25 MB，总计 100 MB）。'
+              : 'Embeds local linked attachments into standalone HTML as Base64 click-to-download links and into PDF as native EmbeddedFiles + clickable FileAttachment annotations (up to 25 MB per file, 100 MB total).' }}
+          </p>
         </section>
 
         <section data-cat="export">
