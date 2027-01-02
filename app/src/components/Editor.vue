@@ -8120,6 +8120,10 @@ watch(
       // external content update still reset the caret and killed an in-flight
       // IME composition. Same two guards, expressed for the textarea.
       if (plainComposing.value) return;
+      // #1017 — On a tab switch the tab-id watcher already loaded this content
+      // and restored the incoming tab's scroll; treating the switch as an
+      // external reload pinned the outgoing tab's scrollTop onto the new tab.
+      if ((next || '').replace(/\r\n?/g, '\n') === plainText.value) return;
       syncPlainEditorFromStore(next, true);
       return;
     }
