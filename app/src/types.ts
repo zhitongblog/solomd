@@ -52,6 +52,12 @@ export interface Tab {
   textpackWorkDir?: string;
   /** #798 — Archive-relative entry-point path inside an opened `.mdz` container (e.g. `index.md` or `chapters/main.md`). */
   mdzEntryPoint?: string;
+  /** #942 — Archive-relative path of the file this tab edits inside an opened `.mdz` (defaults to `mdzEntryPoint`). */
+  mdzArchiveFile?: string;
+  /** #942 — Every file entry inside the opened `.mdz` archive (archive-relative paths). */
+  mdzFiles?: string[];
+  /** #942 — Raw `manifest.json` text of the opened `.mdz`, when present. */
+  mdzManifest?: string | null;
 }
 
 /** #672 — Browser-style collapsible color-coded tab group. */

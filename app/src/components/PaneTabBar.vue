@@ -76,9 +76,43 @@ watch(
   },
 );
 
-// ---- Context menu ----
+// #942 — Archive contents popover for an opened `.mdz` tab: lists every file
+// in the archive (entry point marked) and opens Markdown files / images in
+// the same archive, or shows `manifest.json`.
 const ctxMenu = ref<{ x: number; y: number; tabId: string } | null>(null);
 const ctxMenuEl = ref<HTMLElement | null>(null);
+const archiveMenu = ref<{ x: number; y: number } | null>(null);
+const archiveManifestOpen = ref(false);
+const activeArchiveTab = computed(() => {
+  const t = activeTab.value;
+  return t && t.textpackPath && /\.mdz$/i.test(t.textpackPath) ? t : null;
+});
+const activeArchiveFiles = computed(() => activeArchiveTab.value?.mdzFiles ?? []);
+function toggleArchiveMenu(e: MouseEvent) {
+  archiveManifestOpen.value = false;
+  if (archiveMenu.value) {
+    archiveMenu.value = null;
+    return;
+  }
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  archiveMenu.value = {
+    x: clampContextMenuPosition(r.left, r.bottom + 4, 260, 360, window.innerWidth, window.innerHeight).x,
+    y: r.bottom + 4,
+  };
+}
+function archiveEntryLabel(entry: string): string {
+  return entry === activeArchiveTab.value?.mdzEntryPoint ? `${entry}  (${settings.language === 'zh' ? '入口' : 'entry'})` : entry;
+}
+async function openArchiveEntry(entry: string) {
+  const tab = activeArchiveTab.value;
+  if (!tab?.textpackPath) return;
+  if (entry === 'manifest.json') {
+    archiveManifestOpen.value = true;
+    return;
+  }
+  archiveMenu.value = null;
+  await files.openMdzEntry(tab.textpackPath, entry);
+}
 
 function onContextMenu(e: MouseEvent, tabId: string) {
   e.preventDefault();
@@ -630,9 +664,10 @@ function onMiddleUp() {
 // Close context menu (and the #218 tab list) on left/right click outside (#741)
 function onDocClick(e?: MouseEvent) {
   const target = e?.target as HTMLElement | null;
-  if (target?.closest('.ctx-menu, .tab-list-pop')) return;
+  if (target?.closest('.ctx-menu, .tab-list-pop, .archive-menu')) return;
   if (ctxMenu.value) closeCtxMenu();
   if (tabListPos.value) tabListPos.value = null;
+  if (archiveMenu.value) archiveMenu.value = null;
 }
 
 function onGlobalCloseMenus(e: Event) {
@@ -640,6 +675,7 @@ function onGlobalCloseMenus(e: Event) {
   if (except === 'pane-tabbar-ctx') return;
   if (ctxMenu.value) closeCtxMenu();
   if (tabListPos.value) tabListPos.value = null;
+  if (archiveMenu.value) archiveMenu.value = null;
 }
 
 onMounted(() => {
@@ -747,6 +783,17 @@ onBeforeUnmount(() => {
     </div>
     <div class="tabbar__actions">
       <button
+        v-if="activeArchiveTab"
+        class="tabbar__btn"
+        :class="{ 'tabbar__btn--open': archiveMenu }"
+        :title="settings.language === 'zh' ? '归档内容' : 'Archive contents'"
+        :aria-label="settings.language === 'zh' ? '归档内容' : 'Archive contents'"
+        :aria-expanded="!!archiveMenu"
+        @click.stop="toggleArchiveMenu"
+      >
+        <Icon name="folder" :size="16" />
+      </button>
+      <button
         v-if="!compactHeader && (tabsOverflow || tabs.tabs.length > 1)"
         class="tabbar__btn"
         :class="{ 'tabbar__btn--open': tabListPos }"
@@ -787,6 +834,31 @@ onBeforeUnmount(() => {
         <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
       </svg>
     </button>
+
+    <!-- #942 — archive contents (files inside the active .mdz tab) -->
+    <Teleport to="body">
+      <div
+        v-if="archiveMenu"
+        class="ctx-menu archive-menu"
+        role="menu"
+        :style="{ left: archiveMenu.x + 'px', top: archiveMenu.y + 'px' }"
+        @click.stop
+      >
+        <div class="archive-menu__title">{{ settings.language === 'zh' ? '归档内容' : 'Archive contents' }}</div>
+        <button
+          v-for="entry in activeArchiveFiles"
+          :key="entry"
+          class="ctx-item"
+          type="button"
+          @click="openArchiveEntry(entry)"
+        >
+          <span class="archive-menu__entry" :class="{ 'archive-menu__entry--current': entry === (activeArchiveTab?.mdzArchiveFile || activeArchiveTab?.mdzEntryPoint) }">{{ archiveEntryLabel(entry) }}</span>
+        </button>
+        <div v-if="archiveManifestOpen" class="archive-menu__manifest">
+          <pre>{{ activeArchiveTab?.mdzManifest || '' }}</pre>
+        </div>
+      </div>
+    </Teleport>
 
     <!-- #218 / #398 — all open tabs with quick filter -->
     <Teleport to="body">
@@ -1264,6 +1336,40 @@ onBeforeUnmount(() => {
   border-radius: var(--r-full);
   background: var(--text-3);
   flex: 0 0 auto;
+}
+.archive-menu {
+  max-height: min(60vh, 420px);
+  overflow-y: auto;
+  min-width: 240px;
+  max-width: 360px;
+}
+.archive-menu__title {
+  padding: 4px 14px 6px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.archive-menu__entry {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.archive-menu__entry--current {
+  font-weight: 600;
+}
+.archive-menu__manifest {
+  border-top: 1px solid var(--hairline);
+  margin-top: 4px;
+  padding: 6px 10px;
+  max-height: 220px;
+  overflow: auto;
+}
+.archive-menu__manifest pre {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 .tab-group-chip {
   display: inline-flex;

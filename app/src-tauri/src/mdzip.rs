@@ -36,6 +36,10 @@ pub struct MdzExtractResult {
     pub entry_point: String,
     pub title: Option<String>,
     pub symlink_count: usize,
+    /// Every regular file entry in the archive (archive-relative paths).
+    pub files: Vec<String>,
+    /// Raw `manifest.json` text when the archive carries one.
+    pub manifest: Option<String>,
 }
 
 /// Format current UTC timestamp as RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`) without extra crates.
@@ -448,8 +452,10 @@ pub fn extract_mdz_inner(archive_path: &str, output_dir: &str) -> Result<MdzExtr
     let mut total_read: u64 = 0;
 
     // Parse manifest.json first if present
+    let mut manifest_raw: Option<String> = None;
     let manifest_val: Option<Value> = if let Some(&m_idx) = summary.file_indices.get("manifest.json") {
         let bytes = read_entry_bounded(&mut archive, m_idx, "manifest.json", &mut total_read)?;
+        manifest_raw = Some(String::from_utf8_lossy(&bytes).into_owned());
         let parsed: Value = serde_json::from_slice(&bytes)
             .map_err(|e| format!("ERR_MANIFEST_INVALID: invalid manifest.json: {e}"))?;
         Some(parsed)
@@ -502,6 +508,12 @@ pub fn extract_mdz_inner(archive_path: &str, output_dir: &str) -> Result<MdzExtr
         entry_point,
         title,
         symlink_count: summary.symlink_indices.len(),
+        files: summary
+            .ordered_files
+            .iter()
+            .map(|(p, _)| p.clone())
+            .collect(),
+        manifest: manifest_raw,
     })
 }
 
@@ -640,8 +652,10 @@ where
 /// Conforming in-place update of an `.mdz` archive (§14.1):
 /// - If `output_path` already exists (or `source_archive_path` is provided), copies EVERY
 ///   untouched entry verbatim and preserves EVERY unrecognized field in `manifest.json`.
-/// - Updates `entry_point` with `markdown` and writes/replaces any `(archive_rel, abs_disk_path)`
-///   entries in `extra_files` (e.g. newly pasted images under `assets/`).
+/// - Updates `entry_point` (the archive-relative target Markdown path, which may be any
+///   Markdown file in the archive, not only the declared entry point) with `markdown`,
+///   and writes/replaces any `(archive_rel, abs_disk_path)` entries in `extra_files`
+///   (e.g. newly pasted images under `assets/`).
 /// - Atomic write: on failure, leaves the existing `.mdz` completely untouched.
 pub fn update_mdz_inner(
     output_path: &str,
@@ -661,6 +675,7 @@ pub fn update_mdz_inner(
 
     // Load untouched entries, symlink entries & existing manifest from the source `.mdz` archive (if present)
     let mut existing_manifest: Option<Value> = None;
+    let mut existing_entry_point: Option<String> = None;
     let mut preserved_entries: Vec<(String, Vec<u8>, CompressionMethod)> = Vec::new();
     let mut preserved_symlinks: Vec<(String, String)> = Vec::new();
 
@@ -724,9 +739,24 @@ pub fn update_mdz_inner(
                 preserved_symlinks.push((name, target));
             }
         }
+
+        // #942 — Saving a non-entry Markdown file must keep the archive's existing
+        // entry point: the manifest's declared `entryPoint`, or §5.5 discovery when
+        // the archive had no manifest.
+        existing_entry_point = existing_manifest
+            .as_ref()
+            .and_then(|m| m.get("entryPoint"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .or_else(|| {
+                resolve_entry_point_and_title(existing_manifest.as_ref(), &summary.file_indices)
+                    .ok()
+                    .map(|(ep, _)| ep)
+            });
     }
 
-    let manifest_val = build_updated_manifest(existing_manifest, &ep_norm, title_hint, !has_existing);
+    let manifest_entry_point = existing_entry_point.as_deref().unwrap_or(&ep_norm);
+    let manifest_val = build_updated_manifest(existing_manifest, manifest_entry_point, title_hint, !has_existing);
     let manifest_bytes = serde_json::to_vec_pretty(&manifest_val)
         .map_err(|e| format!("serialize manifest.json failed: {e}"))?;
 
@@ -744,7 +774,7 @@ pub fn update_mdz_inner(
         zip.write_all(b"\n")
             .map_err(|e| format!("write manifest.json newline failed: {e}"))?;
 
-        // 2. Updated entry point Markdown
+        // 2. Updated target Markdown (entry point or another archive Markdown file)
         zip.start_file(&ep_norm, opts_deflated)
             .map_err(|e| format!("zip {ep_norm} failed: {e}"))?;
         zip.write_all(markdown.as_bytes())
@@ -1183,5 +1213,70 @@ mod tests {
             entry.read_to_string(&mut actual_target).unwrap();
             assert_eq!(actual_target, expected_target);
         }
+    }
+
+    #[test]
+    fn issue_942_extracts_file_list_and_saves_other_archive_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let mdz_path = dir.path().join("trip-plan.mdz");
+        let manifest = serde_json::json!({
+            "spec": { "version": "1.2.0" },
+            "mode": "document",
+            "entryPoint": "index.md",
+            "title": "Trip Plan"
+        });
+        create_zip(
+            &mdz_path,
+            &[
+                ("manifest.json", serde_json::to_vec(&manifest).unwrap().as_slice(), None, CompressionMethod::Deflated),
+                ("index.md", b"# Trip\n\n[campsite notes](notes.md)\n", None, CompressionMethod::Deflated),
+                ("notes.md", b"# Notes original\n", None, CompressionMethod::Deflated),
+                ("AGENTS.md", b"# Agent notes\n", None, CompressionMethod::Deflated),
+                ("images/route.svg", b"<svg/>", None, CompressionMethod::Deflated),
+            ],
+        );
+
+        let work = dir.path().join("work");
+        let extracted = extract_mdz_inner(&mdz_path.to_string_lossy(), &work.to_string_lossy()).unwrap();
+        assert_eq!(extracted.entry_point, "index.md");
+        assert_eq!(
+            extracted.files,
+            vec!["manifest.json", "index.md", "notes.md", "AGENTS.md", "images/route.svg"]
+        );
+        assert!(extracted.manifest.as_deref().unwrap().contains("\"entryPoint\""));
+
+        // Edit notes.md (not the entry point) and save back into the archive
+        update_mdz_inner(
+            &mdz_path.to_string_lossy(),
+            None,
+            "notes.md",
+            "# Notes edited\n",
+            &[],
+            None,
+        )
+        .unwrap();
+
+        let f = fs::File::open(&mdz_path).unwrap();
+        let mut z = ZipArchive::new(f).unwrap();
+        let mut notes = String::new();
+        z.by_name("notes.md").unwrap().read_to_string(&mut notes).unwrap();
+        assert_eq!(notes, "# Notes edited\n");
+
+        let mut index = String::new();
+        z.by_name("index.md").unwrap().read_to_string(&mut index).unwrap();
+        assert_eq!(index, "# Trip\n\n[campsite notes](notes.md)\n");
+
+        let mut m_str = String::new();
+        z.by_name("manifest.json").unwrap().read_to_string(&mut m_str).unwrap();
+        let m_out: Value = serde_json::from_str(&m_str).unwrap();
+        assert_eq!(m_out["entryPoint"], "index.md", "entry point must not be overwritten by a non-entry save");
+
+        // Untouched files still present
+        let mut agents = String::new();
+        z.by_name("AGENTS.md").unwrap().read_to_string(&mut agents).unwrap();
+        assert_eq!(agents, "# Agent notes\n");
+        let mut svg = Vec::new();
+        z.by_name("images/route.svg").unwrap().read_to_end(&mut svg).unwrap();
+        assert_eq!(svg, b"<svg/>");
     }
 }
