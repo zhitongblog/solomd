@@ -9,6 +9,11 @@
  */
 import { renderMarkdown, extractImageRoot } from './markdown';
 import { inlineLocalImages, rewriteLinkUrls, rewriteImageUrls, type BinaryReader } from './image-resolve';
+import {
+  ATTACHMENT_DOWNLOAD_SCRIPT,
+  ATTACHMENT_LINK_CSS,
+  inlineLocalAttachmentsInHtml,
+} from './export-attachments';
 import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { inlineDiagramsInHtml } from './diagram-export';
 import { hasKatex, standaloneKatexCss } from './katex-standalone';
@@ -726,7 +731,7 @@ const NAV_SIDEBAR_SCRIPT = `<script>
       return;
     }
     var inPageAnchor = targetEl.closest('a[href^="#"]');
-    if (inPageAnchor) {
+    if (inPageAnchor && !inPageAnchor.hasAttribute('data-solomd-attachment')) {
       var href = inPageAnchor.getAttribute('href') || '';
       var rawId = href.slice(1);
       if (!rawId) return;
@@ -945,6 +950,7 @@ export const HTML_TEMPLATE = (
   bodyClasses = '',
   navOptions?: HtmlNavOptions,
   contentWidth?: number,
+  extraBodyScripts = '',
 ) => {
   const resolvedMaxWidth =
     typeof contentWidth === 'number' && Number.isFinite(contentWidth)
@@ -1286,7 +1292,7 @@ ${body}
 </main>
 ${NAV_SIDEBAR_SCRIPT}`
     : body
-}
+}${extraBodyScripts ? `\n${extraBodyScripts}` : ''}
 </body>
 </html>`;
 };
@@ -1593,6 +1599,8 @@ export interface StandaloneHtmlInput {
   mediaAlign?: 'left' | 'center' | 'right';
   /** #756 — Markdown rendering preset ('default' or 'github'). */
   renderStyle?: RenderStylePreset;
+  /** Embed local linked attachments (`<a href="...">`) as Base64 for click-to-download (default: true). */
+  embedAttachments?: boolean;
   /** Optional UI language ('zh' | 'en', defaults to auto-detecting CJK). */
   lang?: string;
 }
@@ -1625,10 +1633,18 @@ export async function buildStandaloneHtml(input: StandaloneHtmlInput): Promise<s
   const withDiagrams = await inlineDiagramsInHtml(withImages, {
     plantumlServer: input.plantumlServer,
   });
+  // Embed local linked attachments as Base64 (`data:` or deduplicated JSON store)
+  // before `rewriteLinkUrls` turns remaining local links into `file://` URLs.
+  const embedAttachments = input.embedAttachments !== false;
+  const attachmentResult = embedAttachments
+    ? await inlineLocalAttachmentsInHtml(withDiagrams, imageRoot, input.filePath, {
+        readBytes: input.readBytes,
+      })
+    : { html: withDiagrams, embeddedCount: 0, totalBytes: 0, skipped: [], storeScriptHtml: '' };
   // v4.3.0 issue #77 — local-file `href` / `src` URLs become absolute
   // `file://` paths so the export doesn't bake in `http://tauri.localhost/...`.
   let body = rewriteLinkUrls(
-    rewriteImageUrls(withDiagrams, imageRoot, input.filePath),
+    rewriteImageUrls(attachmentResult.html, imageRoot, input.filePath),
     imageRoot,
     input.filePath,
   );
@@ -1669,7 +1685,12 @@ export async function buildStandaloneHtml(input: StandaloneHtmlInput): Promise<s
   }
   const alignCss = exportMediaAlignCss(input.mediaAlign);
   const githubCss = input.renderStyle === 'github' ? buildGithubMarkdownCss('body.preview-content') : '';
-  const combinedExtraCss = [githubCss, customCss, alignCss].filter(Boolean).join('\n');
+  const attachmentCss = attachmentResult.embeddedCount > 0 ? ATTACHMENT_LINK_CSS : '';
+  const combinedExtraCss = [githubCss, customCss, alignCss, attachmentCss].filter(Boolean).join('\n');
+  const extraBodyScripts =
+    attachmentResult.embeddedCount > 0
+      ? [attachmentResult.storeScriptHtml, ATTACHMENT_DOWNLOAD_SCRIPT].filter(Boolean).join('\n')
+      : '';
   return HTML_TEMPLATE(
     input.title,
     body,
@@ -1678,6 +1699,7 @@ export async function buildStandaloneHtml(input: StandaloneHtmlInput): Promise<s
     bodyClasses,
     navOptions,
     input.contentWidth,
+    extraBodyScripts,
   );
 }
 

@@ -293,3 +293,71 @@ fn export_note_html_strips_front_matter_and_embeds_katex_css() {
     assert!(html.contains(".katex-mathml{"), "KaTeX stylesheet missing");
     assert!(!html.contains("url(fonts/"), "font URLs must be embedded, not relative");
 }
+
+/// HTML attachment embedding: local linked attachments are embedded as Base64
+/// click-to-download links by default, while Markdown note links stay intact
+/// and `embed_attachments: false` opts out cleanly.
+#[test]
+fn export_note_html_embeds_linked_attachments_and_honors_disable_flag() {
+    let Some(script) = find_export_script() else {
+        return;
+    };
+    if !have_node() {
+        return;
+    }
+    let ws = fresh_dir("html-attach");
+    let out_dir = fresh_dir("html-attach-out");
+    let outside_secret = out_dir.join("outside-secret.txt");
+    std::fs::write(&outside_secret, "TOP_SECRET_OUTSIDE_WORKSPACE").unwrap();
+    std::fs::create_dir_all(ws.join("_assets")).unwrap();
+    std::fs::write(ws.join("_assets/data.csv"), "a,b\n1,2\n").unwrap();
+    std::fs::write(ws.join("other.md"), "# Other\n").unwrap();
+    std::fs::write(
+        ws.join("note.md"),
+        format!(
+            "# Report\n\nDownload [data.csv](_assets/data.csv), [secret]({}), and see [Other](other.md).\n",
+            outside_secret.to_string_lossy()
+        ),
+    )
+    .unwrap();
+
+    let out_embedded = out_dir.join("embedded.html");
+    let resp = drive_export(
+        &ws,
+        serde_json::json!({
+            "path": "note.md",
+            "format": "html",
+            "output_path": out_embedded.to_string_lossy(),
+        }),
+        &script,
+    );
+    assert!(resp.get("error").is_none(), "export_note returned an error: {resp}");
+    let html = std::fs::read_to_string(&out_embedded).unwrap();
+    assert!(
+        html.contains("data:text/csv;base64,YSxiCjEsMgo="),
+        "expected Base64 data URI for data.csv in exported HTML"
+    );
+    assert!(html.contains("download=\"data.csv\""), "expected download attribute");
+    assert!(html.contains("data-solomd-attachment=\"inline\""), "expected attachment marker");
+    assert!(html.contains("href=\"other.md\""), "linked .md note must not be embedded as attachment");
+    assert!(
+        !html.contains("VE9QX1NFQ1JFVF9PVVRTSURFX1dPUktTUEFDRQ=="),
+        "files outside the MCP workspace must never be embedded"
+    );
+
+    let out_plain = out_dir.join("plain.html");
+    let resp_off = drive_export(
+        &ws,
+        serde_json::json!({
+            "path": "note.md",
+            "format": "html",
+            "output_path": out_plain.to_string_lossy(),
+            "embed_attachments": false,
+        }),
+        &script,
+    );
+    assert!(resp_off.get("error").is_none(), "export_note(embed_attachments=false) failed: {resp_off}");
+    let html_off = std::fs::read_to_string(&out_plain).unwrap();
+    assert!(!html_off.contains("data-solomd-attachment"), "attachments should not be embedded when disabled");
+    assert!(html_off.contains("href=\"_assets/data.csv\""), "original link should remain when disabled");
+}

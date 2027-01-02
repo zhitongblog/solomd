@@ -365,6 +365,11 @@ pub struct ExportNoteArgs {
     /// `--number-headings` flag. Defaults to false.
     #[serde(default)]
     pub number_headings: Option<bool>,
+    /// Embed local linked attachments as Base64 click-to-download links in
+    /// exported HTML (mirrors GUI «嵌入链接附件» and CLI `--embed-attachments`).
+    /// Defaults to true.
+    #[serde(default)]
+    pub embed_attachments: Option<bool>,
 }
 
 /// v4.0 Pillar 3 — args for `read_agent_trace`.
@@ -993,7 +998,7 @@ impl SoloMdServer {
     /// startup (see `SoloMdServer::new`): the app bundle ships neither.
     #[tool(
         name = "export_note",
-        description = "Export a Markdown note to html / md / txt / docx. Engine-parity with the SoloMD GUI export. Requires --allow-write (it writes a file). Args: `path` (workspace-relative), `format` (default html), optional `output_path` (default: sibling file next to `path` with format-appropriate extension; may be outside the workspace, but then its folder must exist), optional `overwrite` (default false: an existing output file is never replaced unless this is true), optional `number_headings` (promote plain-text numbered sections like 6.2 / 6.2.1 to headings, default false). Returns the absolute output path. Needs Node.js and a SoloMD source checkout with `pnpm install` run in app/."
+        description = "Export a Markdown note to html / md / txt / docx. Engine-parity with the SoloMD GUI export. Requires --allow-write (it writes a file). Args: `path` (workspace-relative), `format` (default html), optional `output_path` (default: sibling file next to `path` with format-appropriate extension; may be outside the workspace, but then its folder must exist), optional `overwrite` (default false: an existing output file is never replaced unless this is true), optional `number_headings` (promote plain-text numbered sections like 6.2 / 6.2.1 to headings, default false), optional `embed_attachments` (embed local linked attachments as Base64 click-to-download links in HTML, default true). Returns the absolute output path. Needs Node.js and a SoloMD source checkout with `pnpm install` run in app/."
     )]
     pub async fn export_note(
         &self,
@@ -1070,9 +1075,15 @@ impl SoloMdServer {
         cmd.arg(&script)
             .arg(&input_path)
             .arg("--format").arg(&fmt)
-            .arg("--output").arg(&output_path);
+            .arg("--output").arg(&output_path)
+            .arg("--workspace").arg(&workspace);
         if args.0.number_headings.unwrap_or(false) {
             cmd.arg("--number-headings");
+        }
+        if args.0.embed_attachments.unwrap_or(true) {
+            cmd.arg("--embed-attachments");
+        } else {
+            cmd.arg("--no-embed-attachments");
         }
         let out = cmd
             .current_dir(&script_dir)

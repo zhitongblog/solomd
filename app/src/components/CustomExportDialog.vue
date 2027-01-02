@@ -448,6 +448,7 @@ async function runCustomExport() {
         format: format.value,
         includeBookmarks: settings.exportHtmlWithNav,
         includeTocPage: settings.exportIncludeTocPage,
+        embedAttachments: settings.exportEmbedAttachments,
         htmlPaginated: settings.exportHtmlPaginated,
         htmlTopicNav: settings.exportHtmlTopicNav,
         htmlContentWidth: settings.exportHtmlContentWidth,
@@ -518,6 +519,7 @@ async function runCustomExport() {
           format: format.value,
           includeBookmarks: settings.exportHtmlWithNav,
           includeTocPage: settings.exportIncludeTocPage,
+          embedAttachments: settings.exportEmbedAttachments,
           htmlPaginated: settings.exportHtmlPaginated,
           htmlTopicNav: settings.exportHtmlTopicNav,
           htmlContentWidth: settings.exportHtmlContentWidth,
@@ -552,6 +554,7 @@ async function runCustomExport() {
             format: format.value,
             includeBookmarks: settings.exportHtmlWithNav,
             includeTocPage: settings.exportIncludeTocPage,
+            embedAttachments: settings.exportEmbedAttachments,
             htmlPaginated: settings.exportHtmlPaginated,
             htmlTopicNav: settings.exportHtmlTopicNav,
             htmlContentWidth: settings.exportHtmlContentWidth,
@@ -667,6 +670,21 @@ async function runCustomExport() {
                 @change="settings.setExportIncludeTocPage(($event.target as HTMLInputElement).checked)"
               />
               <span>{{ isZh ? '添加目录页（PDF/Word/HTML 文档开头含页码目录）' : 'Include Table of Contents page (leading TOC with page numbers for PDF/Word/HTML)' }}</span>
+            </label>
+            <label
+              v-if="format === 'html' || format === 'pdf' || format === 'pdf-image'"
+              class="custom-export__checkbox"
+              style="margin-top: 2px;"
+              :title="isZh
+                ? '将笔记中的本地附件链接以 Base64（HTML）或原生 PDF 附件嵌入文档，分发后支持点击直接下载（单文件上限 25 MB）。'
+                : 'Embed local linked attachments into exported HTML (Base64) or PDF (native embedded files) so recipients can click to download offline (up to 25 MB per file).'"
+            >
+              <input
+                type="checkbox"
+                :checked="settings.exportEmbedAttachments"
+                @change="settings.setExportEmbedAttachments(($event.target as HTMLInputElement).checked)"
+              />
+              <span>{{ isZh ? '嵌入链接附件（HTML/PDF 支持点击直接下载）' : 'Embed linked attachments (click to download in HTML/PDF)' }}</span>
             </label>
             <div class="custom-export__align-row" style="display:flex;align-items:center;gap:8px;margin-top:6px;">
               <span style="font-size:12px;color:var(--text-2);">{{ isZh ? '图片、图表与公式对齐' : 'Images, Diagrams & Math Alignment' }}</span>

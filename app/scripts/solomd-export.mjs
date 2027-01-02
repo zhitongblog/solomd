@@ -61,19 +61,25 @@ import {
 // ---------------------------------------------------------------------------
 
 function parseArgs(argv) {
-  const args = { input: null, format: 'html', output: null, toc: false };
+  const args = { input: null, format: 'html', output: null, toc: false, embedAttachments: true, workspace: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--format' || a === '-f') {
       args.format = argv[++i];
     } else if (a === '--output' || a === '-o') {
       args.output = argv[++i];
+    } else if (a === '--workspace') {
+      args.workspace = argv[++i];
     } else if (a === '--number-headings') {
       args.numberHeadings = true;
     } else if (a === '--toc') {
       args.toc = true;
     } else if (a === '--no-toc') {
       args.toc = false;
+    } else if (a === '--embed-attachments') {
+      args.embedAttachments = true;
+    } else if (a === '--no-embed-attachments') {
+      args.embedAttachments = false;
     } else if (a === '--help' || a === '-h') {
       args.help = true;
     } else if (!args.input && !a.startsWith('-')) {
@@ -87,14 +93,16 @@ function printHelp() {
   console.error(`solomd-export — convert .md to html / md / txt / docx / epub / odt / latex / rtf
 
 Usage:
-  solomd-export <input.md> [--format html|md|txt|docx|epub|odt|latex|rtf] [--output <path>] [--toc]
+  solomd-export <input.md> [--format html|md|txt|docx|epub|odt|latex|rtf] [--output <path>] [--toc] [--no-embed-attachments]
 
 Options:
-  -f, --format <fmt>     Output format (default: html)
-  -o, --output <path>    Output file (default: <input>.<fmt> next to input)
-      --toc              Include Table of Contents at the start of the document
-      --number-headings  Promote numbered sections (6.2, 6.2.1) to headings
-  -h, --help             Show this help
+  -f, --format <fmt>          Output format (default: html)
+  -o, --output <path>         Output file (default: <input>.<fmt> next to input)
+      --toc                   Include Table of Contents at the start of the document
+      --embed-attachments     Embed local linked attachments as Base64 in HTML (default)
+      --no-embed-attachments  Keep local attachment links as-is in HTML
+      --number-headings       Promote numbered sections (6.2, 6.2.1) to headings
+  -h, --help                  Show this help
 
 Notes:
   - Reads the same markdown-it config as the SoloMD app
@@ -1016,7 +1024,129 @@ async function markdownToDocxBuffer(source, title = 'Document', filePath) {
 // (slimmed styles; KaTeX CSS is passed in only when the note has math)
 // ---------------------------------------------------------------------------
 
-function htmlDoc(title, body, headCss = '') {
+// ---------------------------------------------------------------------------
+// Local linked-attachment embedding for standalone HTML — mirrors
+// app/src/lib/export-attachments.ts so CLI & MCP `export_note` have parity.
+// ---------------------------------------------------------------------------
+
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const MAX_TOTAL_ATTACHMENT_BYTES = 100 * 1024 * 1024;
+const INLINE_DATA_URI_THRESHOLD = 1 * 1024 * 1024;
+const ACTIVE_WEB_MIMES = new Set(['text/html', 'image/svg+xml', 'application/xml', 'text/xml', 'text/javascript']);
+const ANY_URI_SCHEME_RE = /^([a-zA-Z][a-zA-Z0-9+.-]+):/;
+const HTML_ANCHOR_TOKEN_RE = /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>|<a\b([^>]*?)>/gi;
+const ATTACHMENT_MIME_BY_EXT = {
+  pdf: 'application/pdf', zip: 'application/zip', gz: 'application/gzip', tgz: 'application/gzip',
+  tar: 'application/x-tar', '7z': 'application/x-7z-compressed', rar: 'application/vnd.rar',
+  doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  csv: 'text/csv', txt: 'text/plain', log: 'text/plain', json: 'application/json', xml: 'application/xml',
+  yaml: 'text/yaml', yml: 'text/yaml', html: 'text/html', htm: 'text/html', png: 'image/png',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+  mp3: 'audio/mpeg', wav: 'audio/wav', mp4: 'video/mp4', epub: 'application/epub+zip',
+  rtf: 'application/rtf', odt: 'application/vnd.oasis.opendocument.text',
+};
+const ATTACHMENT_LINK_CSS = `
+  a.solomd-embedded-attachment { text-decoration: none; border-bottom: 1px dashed #0b5cad; padding-inline: 2px; border-radius: 3px; cursor: pointer; }
+  a.solomd-embedded-attachment::after { content: " \\2193"; font-size: 0.85em; opacity: 0.72; margin-inline-start: 2px; }
+  @media print { a.solomd-embedded-attachment::after { content: none; } }`;
+const ATTACHMENT_DOWNLOAD_SCRIPT = `<script>
+(function(){var sc=null;function gs(){if(sc!==null)return sc;var e=document.getElementById('solomd-attachments-data');try{sc=e?(JSON.parse(e.textContent||'{}')||{}):{};}catch(_){sc={};}return sc;}
+document.addEventListener('click',function(e){var l=e.target&&e.target.closest?e.target.closest('a[data-solomd-attachment]'):null;if(!l)return;var m=l.getAttribute('data-solomd-attachment')||'',fn=l.getAttribute('data-solomd-filename')||l.getAttribute('download')||'attachment',mt=l.getAttribute('data-solomd-mime')||'application/octet-stream',b64='',ok=false;
+if(m==='inline'){var h=l.getAttribute('href')||'',c=h.indexOf(',');if(h.indexOf('data:')===0&&c>0){b64=h.slice(c+1);ok=true;}}else{var it=gs()[m];if(it&&typeof it.b64==='string'){b64=it.b64;if(it.mime)mt=it.mime;if(it.name)fn=it.name;ok=true;}}
+if(!ok)return;try{e.preventDefault();e.stopPropagation();var bin=atob(b64),arr=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);var u=URL.createObjectURL(new Blob([arr],{type:mt})),a=document.createElement('a');a.href=u;a.download=fn;a.style.display='none';document.body.appendChild(a);a.click();document.body.removeChild(a);setTimeout(function(){try{URL.revokeObjectURL(u);}catch(_){}},60000);}catch(_){}});})();
+</script>`;
+
+function isInsideWorkspace(candidatePath, workspaceRealRoot) {
+  if (!workspaceRealRoot) return true;
+  try {
+    const rel = path.relative(workspaceRealRoot, fs.realpathSync(candidatePath));
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+  } catch { return false; }
+}
+
+function embedLocalAttachmentsInHtml(rawHtml, imageRoot, filePath, workspaceRealRoot = null) {
+  const decodeAttr = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const encodeAttr = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/</g, '&lt;').replace(/>/g, '>');
+  const matches = [...rawHtml.matchAll(HTML_ANCHOR_TOKEN_RE)].filter((m) => m[1] !== undefined);
+  if (!matches.length) return { html: rawHtml, embeddedCount: 0, extraScripts: '' };
+
+  const byPath = new Map();
+  let totalBytes = 0, nextId = 1;
+  const plans = matches.map((match) => {
+    const attrs = match[1] ?? '';
+    const cm = /(?:^|\s)class\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
+    if (/(?:^|\s)data-(?:solomd-attachment|no-jump)\s*=/i.test(attrs) || /\bmd-(?:toc__link|wikilink)\b/i.test(cm?.[1] ?? cm?.[2] ?? '')) {
+      return { match, rec: null };
+    }
+    const hm = /(?:^|\s)href\s*=\s*(["'])([^"']*)\1/i.exec(attrs);
+    const rawHref = hm ? decodeAttr(hm[2]).trim() : '';
+    const sm = ANY_URI_SCHEME_RE.exec(rawHref);
+    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('//') || (sm && sm[1].toLowerCase() !== 'file')) return { match, rec: null };
+    let decoded = rawHref.split('#')[0].split('?')[0];
+    try { decoded = decodeURIComponent(decoded); } catch {}
+    if (!decoded || decoded.endsWith('/') || decoded.endsWith('\\') || /\.(?:md|markdown)$/i.test(decoded)) return { match, rec: null };
+    const candidatePaths = [
+      resolveLocalImagePath(decoded, imageRoot, filePath),
+      imageRoot ? resolveLocalImagePath(decoded, null, filePath) : null,
+    ].filter((p, idx, arr) => Boolean(p) && arr.indexOf(p) === idx);
+    const resolved = candidatePaths.find((p) => isInsideWorkspace(p, workspaceRealRoot) && (() => {
+      try { return fs.statSync(p).isFile(); } catch { return false; }
+    })()) ?? null;
+    if (!resolved) return { match, rec: null };
+    const key = /^[a-zA-Z]:\//.test(resolved) ? resolved.toLowerCase() : resolved;
+    let rec = byPath.get(key) ?? null;
+    if (rec) { rec.refCount += 1; } else {
+      try {
+        const st = fs.statSync(resolved);
+        if (st.isFile() && st.size <= MAX_ATTACHMENT_BYTES && totalBytes + st.size <= MAX_TOTAL_ATTACHMENT_BYTES) {
+          const buf = fs.readFileSync(resolved);
+          totalBytes += buf.length;
+          const name = path.basename(resolved).replace(/[\x00-\x1f/\\<>:"|?*]+/g, '_').trim() || 'attachment';
+          rec = { id: `att-${nextId++}`, name, mime: ATTACHMENT_MIME_BY_EXT[path.extname(name).slice(1).toLowerCase()] ?? 'application/octet-stream', size: buf.length, b64: buf.toString('base64'), refCount: 1 };
+          byPath.set(key, rec);
+        }
+      } catch {}
+    }
+    return { match, rec };
+  });
+  if (byPath.size === 0) return { html: rawHtml, embeddedCount: 0, extraScripts: '' };
+
+  const store = {}, inlineHrefById = new Map();
+  for (const rec of byPath.values()) {
+    const active = ACTIVE_WEB_MIMES.has(rec.mime);
+    if (!active && rec.refCount === 1 && rec.size <= INLINE_DATA_URI_THRESHOLD) {
+      inlineHrefById.set(rec.id, `data:${rec.mime};base64,${rec.b64}`);
+    } else {
+      store[rec.id] = { name: rec.name, mime: active ? 'application/octet-stream' : rec.mime, size: rec.size, b64: rec.b64 };
+    }
+  }
+  const upsert = (s, k, v) => {
+    const r = `${k}="${encodeAttr(v)}"`, re = new RegExp(`(^|\\s)${k}\\s*=\\s*(?:"[^"]*"|'[^']*')`, 'i');
+    return re.test(s) ? s.replace(re, (_m, lead) => `${lead}${r}`) : `${s} ${r}`;
+  };
+  let out = '', cursor = 0;
+  for (const { match, rec } of plans) {
+    const idx = match.index ?? 0;
+    out += rawHtml.slice(cursor, idx); cursor = idx + match[0].length;
+    if (!rec) { out += match[0]; continue; }
+    const uri = inlineHrefById.get(rec.id);
+    let attrs = (match[1] ?? '')
+      .replace(/(^|\s)href\s*=\s*(["'])([^"']*)\2/i, (_m, lead) => `${lead}href="${encodeAttr(uri ?? `#solomd-attachment-${rec.id}`)}"`)
+      .replace(/(^|\s)target\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    attrs = /(^|\s)class\s*=\s*(["'])([^"']*)\2/i.test(attrs)
+      ? attrs.replace(/(^|\s)class\s*=\s*(["'])([^"']*)\2/i, (_m, lead, q, c) => `${lead}class=${q}${c.split(/\s+/).includes('solomd-embedded-attachment') ? c : `${c} solomd-embedded-attachment`}${q}`)
+      : `${attrs} class="solomd-embedded-attachment"`;
+    attrs = upsert(upsert(upsert(upsert(upsert(attrs, 'download', rec.name), 'data-solomd-attachment', uri ? 'inline' : rec.id), 'data-solomd-filename', rec.name), 'data-solomd-mime', ACTIVE_WEB_MIMES.has(rec.mime) ? 'application/octet-stream' : rec.mime), 'data-solomd-size', String(rec.size));
+    out += `<a${attrs}>`;
+  }
+  out += rawHtml.slice(cursor);
+  const storeJson = Object.keys(store).length ? JSON.stringify(store).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') : '';
+  return { html: out, embeddedCount: byPath.size, extraScripts: [storeJson ? `<script id="solomd-attachments-data" type="application/json">${storeJson}</script>` : '', ATTACHMENT_DOWNLOAD_SCRIPT].filter(Boolean).join('\n') };
+}
+
+function htmlDoc(title, body, headCss = '', extraCss = '', extraBodyScripts = '') {
   const esc = (s) => s.replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   return `<!doctype html>
@@ -1033,11 +1163,11 @@ ${headCss ? `<style>${headCss}</style>\n` : ''}<style>
   pre { background: #f3efe7; padding: 16px 20px; border-radius: 8px; overflow-x: auto; }
   table { border-collapse: collapse; margin: 1.4em 0; width: 100%; }
   th, td { border: 1px solid #e6e2d8; padding: 8px 14px; text-align: left; }
-  thead th { background: #ffe7cc; font-weight: 700; border-bottom: 2px solid #ff9f40; }
+  thead th { background: #ffe7cc; font-weight: 700; border-bottom: 2px solid #ff9f40; }${extraCss}
 </style>
 </head>
 <body>
-${body}
+${body}${extraBodyScripts ? `\n${extraBodyScripts}` : ''}
 </body>
 </html>`;
 }
@@ -1075,7 +1205,21 @@ async function main() {
 
   switch (fmt) {
     case 'html': {
+      const imageRoot = extractImageRoot(source);
+      const workspaceRealRoot = args.workspace
+        ? (() => { try { return fs.realpathSync(path.resolve(args.workspace)); } catch { return path.resolve(args.workspace); } })()
+        : null;
       let body = renderHtml(stripFrontMatter(source));
+      let extraCss = '';
+      let extraBodyScripts = '';
+      if (args.embedAttachments) {
+        const embedded = embedLocalAttachmentsInHtml(body, imageRoot, inputPath, workspaceRealRoot);
+        body = embedded.html;
+        if (embedded.embeddedCount > 0) {
+          extraCss = ATTACHMENT_LINK_CSS;
+          extraBodyScripts = embedded.extraScripts;
+        }
+      }
       if (args.toc) {
         const headings = [];
         body = body.replace(/<h([1-6])([^>]*)>([\s\S]*?)<\/h\1>/gi, (full, lvl, attrs, inner) => {
@@ -1094,7 +1238,7 @@ async function main() {
         }
       }
       const headCss = hasKatex(body) ? standaloneKatexCss() : '';
-      fs.writeFileSync(outPath, htmlDoc(baseName, body, headCss), 'utf8');
+      fs.writeFileSync(outPath, htmlDoc(baseName, body, headCss, extraCss, extraBodyScripts), 'utf8');
       break;
     }
     case 'md': {

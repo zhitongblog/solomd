@@ -53,7 +53,8 @@ function normalizeRelDir(relDir: string): string[] {
 function isNonRelativeUrl(src: string): boolean {
   return (
     !src ||
-    /^(?:https?:|data:|blob:|asset:|tauri:|file:|\/|[a-zA-Z]:[\\/])/i.test(src)
+    src.startsWith('#') ||
+    /^(?:[a-zA-Z][a-zA-Z0-9+.-]+:|\/|[a-zA-Z]:[\\/])/i.test(src)
   );
 }
 
@@ -154,7 +155,78 @@ export function rewriteSubfolderRelativeImages(
     }
   }
 
+  // 4 & 5. Relative non-markdown attachment links inside subfolders (skipping inline code/math)
+  if (relDirSegments.length > 0 && (out.includes('](') || /<a\b/i.test(out))) {
+    out = mapOutsideInlineCodeAndMath(out, (seg) => {
+      let s = seg;
+      if (s.includes('](')) {
+        s = s.replace(
+          /(^|[^!])(\[[^\]\r\n]*\]\(\s*)(<[^>\r\n]+>|(?:[^()\r\n\s]|\([^()\r\n]*\))+?)(\s+"[^"]*"|\s+'[^']*')?(\s*\))/g,
+          (full, before: string, prefix: string, rawTarget: string, titlePart: string | undefined, suffix: string) => {
+            const hasAngles = rawTarget.startsWith('<') && rawTarget.endsWith('>');
+            const inner = hasAngles ? rawTarget.slice(1, -1) : rawTarget;
+            const clean = inner.split('#')[0].split('?')[0];
+            if (!clean || /\.(?:md|markdown)$/i.test(clean)) return full;
+            const joined = joinRelativeAssetPath(inner, relDirSegments, null);
+            return joined ? `${before}${prefix}${hasAngles || /\s/.test(joined) ? `<${joined}>` : joined}${titlePart ?? ''}${suffix}` : full;
+          },
+        );
+      }
+      if (/<a\b/i.test(s)) {
+        s = s.replace(/(<a\b[^>]*?(?:^|\s)href=)(["'])([^"']+)\2/gi, (full, prefix: string, quote: string, href: string) => {
+          const clean = href.split('#')[0].split('?')[0];
+          if (!clean || /\.(?:md|markdown)$/i.test(clean)) return full;
+          const joined = joinRelativeAssetPath(href, relDirSegments, null);
+          return joined ? `${prefix}${quote}${joined}${quote}` : full;
+        });
+      }
+      return s;
+    });
+  }
+
   return out;
+}
+
+function mapOutsideInlineCodeAndMath(line: string, transform: (seg: string) => string): string {
+  let out = '', plainStart = 0, i = 0;
+  const n = line.length;
+  while (i < n) {
+    const ch = line[i];
+    if (ch === '\\') { i += 2; continue; }
+    if (ch === '`') {
+      let ticks = 1;
+      while (i + ticks < n && line[i + ticks] === '`') ticks++;
+      const closeIdx = line.indexOf('`'.repeat(ticks), i + ticks);
+      if (closeIdx >= 0) {
+        if (i > plainStart) out += transform(line.slice(plainStart, i));
+        out += line.slice(i, closeIdx + ticks);
+        i = plainStart = closeIdx + ticks;
+        continue;
+      }
+      i += ticks;
+      continue;
+    }
+    if (ch === '$') {
+      const dbl = i + 1 < n && line[i + 1] === '$';
+      const step = dbl ? 2 : 1;
+      let j = i + step, closeIdx = -1;
+      while (j < n) {
+        if (line[j] === '\\') { j += 2; continue; }
+        if (dbl ? line[j] === '$' && line[j + 1] === '$' : line[j] === '$') { closeIdx = j; break; }
+        j++;
+      }
+      if (closeIdx >= 0) {
+        if (i > plainStart) out += transform(line.slice(plainStart, i));
+        out += line.slice(i, closeIdx + step);
+        i = plainStart = closeIdx + step;
+        continue;
+      }
+      i += step;
+      continue;
+    }
+    i++;
+  }
+  return plainStart < n ? out + transform(line.slice(plainStart)) : out;
 }
 
 export interface MergedHeadingNumberState {

@@ -18,6 +18,7 @@ import { renderMarkdown, extractImageRoot } from './markdown';
 import { loadRenderDeps } from './render-deps';
 import { withPdfToc, type ResolvedPdfOptions } from './pdf-options';
 import { inlineLocalImages, rewriteImageUrls, rewriteLinkUrls } from './image-resolve';
+import { preparePdfAttachmentLinks, type PdfAttachmentSpec } from './export-attachments';
 import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { blobToPng, loadImageBlob } from './image-clipboard';
 import { renderPlantumlForExport } from './plantuml';
@@ -1062,6 +1063,10 @@ export interface PdfExportFlags {
   documentTitle?: string;
   /** #756 — Markdown rendering preset ('default' or 'github'). */
   renderStyle?: RenderStylePreset;
+  /** Rewrite local linked attachments to sentinel URIs so Rust `lopdf` can embed them. */
+  embedAttachments?: boolean;
+  /** Receives prepared local attachments when `embedAttachments` is true. */
+  onPreparedAttachments?: (attachments: PdfAttachmentSpec[]) => void;
 }
 
 export async function capturePdfRaster(
@@ -1092,8 +1097,14 @@ export async function capturePdfRaster(
   // v4.3.0 issue #77 — also rewrite link hrefs so local-file links
   // don't bake in `http://tauri.localhost/...` URLs.
   const withLocalImages = await inlineLocalImages(rawHtml, imageRoot, filePath);
+  let htmlBeforeLinks = withLocalImages;
+  if (exportFlags?.embedAttachments) {
+    const preparedAtts = await preparePdfAttachmentLinks(withLocalImages, imageRoot, filePath);
+    htmlBeforeLinks = preparedAtts.html;
+    exportFlags.onPreparedAttachments?.(preparedAtts.attachments);
+  }
   const html = rewriteLinkUrls(
-    rewriteImageUrls(withLocalImages, imageRoot, filePath),
+    rewriteImageUrls(htmlBeforeLinks, imageRoot, filePath),
     imageRoot,
     filePath,
   );

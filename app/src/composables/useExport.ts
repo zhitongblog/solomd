@@ -45,6 +45,11 @@ import {
   rewriteLinkUrls,
   rewriteImageUrls,
 } from '../lib/image-resolve';
+import { preparePdfAttachmentLinks, resolveAttachmentAllowedRoot, type PdfAttachmentSpec } from '../lib/export-attachments';
+const desktopAllowedRoot = (filePath?: string) => {
+  const r = resolveAttachmentAllowedRoot(filePath);
+  return r && !r.startsWith('saf:') ? r : null;
+};
 import { buildGithubMarkdownCss } from '../lib/github-markdown-style';
 import { useTabsStore } from '../stores/tabs';
 import { useSettingsStore, themeFamily } from '../stores/settings';
@@ -385,6 +390,7 @@ export function useExport() {
         withTocPage: settings.exportIncludeTocPage,
         mediaAlign: settings.exportMediaAlign,
         renderStyle: settings.renderStyle,
+        embedAttachments: settings.exportEmbedAttachments,
         lang: settings.language,
       });
       toasts.dismiss(tid);
@@ -518,6 +524,8 @@ export function useExport() {
         markdown: expandedContent,
         fileName: ctx.filePath || ctx.baseName,
       });
+      const wantPdfAttachments = settings.exportEmbedAttachments && !path.startsWith('content://');
+      let preparedAttachments: PdfAttachmentSpec[] = [];
       const blob = await markdownToPdfBlob(
         expandedContent,
         ctx.baseName,
@@ -531,9 +539,16 @@ export function useExport() {
           tocTitle: t('settings.pdfDefaults.tocTitle'),
           documentTitle,
           renderStyle: settings.renderStyle,
+          embedAttachments: wantPdfAttachments,
+          onPreparedAttachments: (list) => {
+            preparedAttachments = list;
+          },
         },
       );
       await writeBlobToFile(path, blob);
+      if (wantPdfAttachments && preparedAttachments.length > 0) {
+        await invoke('embed_pdf_attachments', { path, attachments: preparedAttachments, allowedRoot: desktopAllowedRoot(ctx.filePath) });
+      }
       toasts.dismiss(tid);
       notifyExportSaved(path, isIOS() ? iosSavedToast(filename) : t('toast.exportedTo', { format: 'PDF' }));
     } catch (e) {
@@ -646,8 +661,15 @@ export function useExport() {
       imageRoot,
       ctx.filePath,
     );
+    let pdfAttachments: PdfAttachmentSpec[] = [];
+    let htmlBeforeLinks = withLocalImages;
+    if (directPath && settings.exportEmbedAttachments) {
+      const preparedAtts = await preparePdfAttachmentLinks(withLocalImages, imageRoot, ctx.filePath);
+      htmlBeforeLinks = preparedAtts.html;
+      pdfAttachments = preparedAtts.attachments;
+    }
     const body = rewriteLinkUrls(
-      rewriteImageUrls(withLocalImages, imageRoot, ctx.filePath),
+      rewriteImageUrls(htmlBeforeLinks, imageRoot, ctx.filePath),
       imageRoot,
       ctx.filePath,
     );
@@ -769,6 +791,8 @@ export function useExport() {
               : [mmToPt(15), mmToPt(15), mmToPt(15), mmToPt(15)],
             outlines: printOutlines,
             title: pdfDocumentTitle,
+            attachments: pdfAttachments,
+            allowedRoot: desktopAllowedRoot(ctx.filePath),
           });
         } finally {
           toasts.dismiss(tid);
@@ -1024,6 +1048,7 @@ export function useExport() {
     outputPath: string;
     includeBookmarks: boolean;
     includeTocPage?: boolean;
+    embedAttachments?: boolean;
     isMergedBook?: boolean;
     documentTitle?: string;
   }): Promise<void> {
@@ -1062,8 +1087,19 @@ export function useExport() {
         imageRoot,
         opts.filePath,
       );
+      let pdfAttachments: PdfAttachmentSpec[] = [];
+      let htmlBeforeLinks = withLocalImages;
+      if (opts.embedAttachments !== false) {
+        const preparedAtts = await preparePdfAttachmentLinks(
+          withLocalImages,
+          imageRoot,
+          opts.filePath,
+        );
+        htmlBeforeLinks = preparedAtts.html;
+        pdfAttachments = preparedAtts.attachments;
+      }
       let body = rewriteLinkUrls(
-        rewriteImageUrls(withLocalImages, imageRoot, opts.filePath),
+        rewriteImageUrls(htmlBeforeLinks, imageRoot, opts.filePath),
         imageRoot,
         opts.filePath,
       );
@@ -1162,6 +1198,8 @@ export function useExport() {
             : [mmToPt(15), mmToPt(15), mmToPt(15), mmToPt(15)],
           outlines: opts.includeBookmarks ? printOutlines : [],
           title: documentTitle,
+          attachments: pdfAttachments,
+          allowedRoot: desktopAllowedRoot(opts.filePath),
         });
       } finally {
         cleanup();
@@ -1184,6 +1222,7 @@ export function useExport() {
     format: 'pdf' | 'pdf-image' | 'html' | 'docx' | 'epub' | 'odt' | 'latex' | 'rtf' | 'png' | 'textpack' | 'mdz';
     includeBookmarks?: boolean;
     includeTocPage?: boolean;
+    embedAttachments?: boolean;
     htmlPaginated?: boolean;
     htmlTopicNav?: boolean;
     htmlContentWidth?: number;
@@ -1197,6 +1236,7 @@ export function useExport() {
       format,
       includeBookmarks = settings.exportHtmlWithNav,
       includeTocPage = settings.exportIncludeTocPage,
+      embedAttachments = settings.exportEmbedAttachments,
       htmlPaginated = settings.exportHtmlPaginated,
       htmlTopicNav = settings.exportHtmlTopicNav,
       htmlContentWidth = settings.exportHtmlContentWidth,
@@ -1338,6 +1378,7 @@ export function useExport() {
         withTocPage: includeTocPage,
         mediaAlign: settings.exportMediaAlign,
         renderStyle: settings.renderStyle,
+        embedAttachments,
         lang: settings.language,
       });
       await invoke('write_file', { path: outputPath, content: html, encoding: 'UTF-8' });
@@ -1368,6 +1409,7 @@ export function useExport() {
         outputPath,
         includeBookmarks,
         includeTocPage,
+        embedAttachments,
         isMergedBook,
         documentTitle: pdfDocumentTitle,
       });
@@ -1379,6 +1421,8 @@ export function useExport() {
         resolvedContent,
         userTouchedPdfDefaults(settings.pdfDefaults),
       );
+      const wantPdfAttachments = embedAttachments && !outputPath.startsWith('content://');
+      let preparedAttachments: PdfAttachmentSpec[] = [];
       const blob = await markdownToPdfBlob(
         resolvedContent,
         baseName,
@@ -1393,9 +1437,16 @@ export function useExport() {
           coverTitle: isMergedBook ? baseName : undefined,
           documentTitle: pdfDocumentTitle,
           renderStyle: settings.renderStyle,
+          embedAttachments: wantPdfAttachments,
+          onPreparedAttachments: (list) => {
+            preparedAttachments = list;
+          },
         },
       );
       await writeBlobToFile(outputPath, blob);
+      if (wantPdfAttachments && preparedAttachments.length > 0) {
+        await invoke('embed_pdf_attachments', { path: outputPath, attachments: preparedAttachments, allowedRoot: desktopAllowedRoot(filePath) });
+      }
       return;
     }
     if (format === 'png') {
