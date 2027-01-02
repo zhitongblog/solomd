@@ -17,12 +17,17 @@
 import {
   emptyTable,
   insertRow,
+  isDelimiterRow,
   parseTable,
   serializeTable,
   setCell,
   type TableAlign,
   type TableModel,
 } from './markdown-table.ts';
+import { insideFence } from './list-continuation.ts';
+
+/** Standard GFM Markdown line-break marker inside a single-line table cell. */
+export const TABLE_CELL_LINE_BREAK = '<br>';
 
 /** Row index used for the header line, matching `setCell`'s convention. */
 export const HEADER_ROW = -1;
@@ -196,7 +201,7 @@ export function stepCell(
 }
 
 /**
- * Where ArrowUp / ArrowDown / Enter / Shift+Enter land within the same column.
+ * Where ArrowUp / ArrowDown / Enter land within the same column.
  * Header row is -1, body rows are 0..rows.length-1. Returns null when stepping
  * above the header or below the last body row.
  */
@@ -211,6 +216,198 @@ export function stepCellVertical(
   const nextRow = row + delta;
   if (nextRow < HEADER_ROW || nextRow >= model.rows.length) return null;
   return { row: nextRow, col };
+}
+
+/**
+ * Insert a `<br>` line break at `[from, to]` inside a single table cell's
+ * Markdown source (used by Shift+Enter in live cells and the grid dialog).
+ */
+export function insertTableCellLineBreak(
+  text: string,
+  from: number,
+  to: number = from,
+): { text: string; caret: number } {
+  const len = text.length;
+  const lo = Math.max(0, Math.min(from, to, len));
+  const hi = Math.max(lo, Math.min(Math.max(from, to), len));
+  return {
+    text: text.slice(0, lo) + TABLE_CELL_LINE_BREAK + text.slice(hi),
+    caret: lo + TABLE_CELL_LINE_BREAK.length,
+  };
+}
+
+const RAW_FENCE_LINE_RE = /^[ \t]*(?:>[ \t]?)*(`{3,}|~{3,})/;
+const RAW_QUOTE_PREFIX_RE = /^[ \t]*(?:>[ \t]*)*/;
+const RAW_LIST_PIPE_PREFIX_RE = /^(?:[-+*]|\d+[.)])[ \t]+(?=\|)/;
+const RAW_LIST_ITEM_RE = /^(?:[-+*]|\d+[.)])[ \t]+/;
+const RAW_ATX_HEADING_RE = /^#{1,6}(?:[ \t]|$)/;
+
+function blockquoteDepth(line: string): number {
+  const prefix = RAW_QUOTE_PREFIX_RE.exec(line)?.[0] ?? '';
+  let depth = 0;
+  for (let i = 0; i < prefix.length; i++) {
+    if (prefix[i] === '>') depth++;
+  }
+  return depth;
+}
+
+function stripQuotePrefix(line: string): string {
+  return line.replace(RAW_QUOTE_PREFIX_RE, '');
+}
+
+function looksLikeRawTableRow(line: string, allowListPipePrefix = false): boolean {
+  const t = line.trim();
+  if (!t.includes('|') || t === '' || RAW_FENCE_LINE_RE.test(line)) return false;
+  const body = stripQuotePrefix(line);
+  if (RAW_ATX_HEADING_RE.test(body)) return false;
+  if (RAW_LIST_ITEM_RE.test(body)) {
+    return allowListPipePrefix && RAW_LIST_PIPE_PREFIX_RE.test(body);
+  }
+  return true;
+}
+
+function isUnescapedPipeAt(line: string, index: number): boolean {
+  if (index < 0 || index >= line.length || line[index] !== '|') return false;
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && line[i] === '\\'; i--) {
+    backslashes++;
+  }
+  return backslashes % 2 === 0;
+}
+
+/**
+ * Check whether `[colStart, colEnd)` crosses an unescaped column separator `|`
+ * outside inline code spans on `line`.
+ */
+function selectionCrossesColumnPipe(line: string, colStart: number, colEnd: number): boolean {
+  let codeTicks = 0;
+  let i = 0;
+  while (i < line.length && i < colEnd) {
+    if (line[i] === '`') {
+      let run = 1;
+      while (i + run < line.length && line[i + run] === '`') run++;
+      if (codeTicks === 0) {
+        // Only open a code span when a matching closing run exists later on the line.
+        const closer = '`'.repeat(run);
+        let search = i + run;
+        let hasClose = false;
+        while (search < line.length) {
+          const hit = line.indexOf(closer, search);
+          if (hit < 0) break;
+          const beforeOk = hit === 0 || line[hit - 1] !== '`';
+          const afterOk = hit + run >= line.length || line[hit + run] !== '`';
+          if (beforeOk && afterOk) {
+            hasClose = true;
+            break;
+          }
+          search = hit + 1;
+        }
+        if (hasClose) codeTicks = run;
+      } else if (run === codeTicks) {
+        codeTicks = 0;
+      }
+      i += run;
+      continue;
+    }
+    if (codeTicks === 0 && i >= colStart && isUnescapedPipeAt(line, i)) {
+      return true;
+    }
+    i++;
+  }
+  return false;
+}
+
+/**
+ * Shift+Enter inside a raw Markdown table cell (Source / Split / expanded
+ * table source): inserts `<br>` instead of a raw newline that would split the
+ * table row. Returns `null` outside table cells, on delimiter rows, inside
+ * fenced code blocks, across multi-line selections, or across column pipes.
+ */
+export function computeTableSoftBreak(
+  text: string,
+  selStart: number,
+  selEnd: number = selStart,
+): { value: string; caret: number } | null {
+  const lo = Math.max(0, Math.min(selStart, selEnd, text.length));
+  const hi = Math.max(lo, Math.min(Math.max(selStart, selEnd), text.length));
+
+  const lineStart = text.lastIndexOf('\n', lo - 1) + 1;
+  const nl = text.indexOf('\n', lo);
+  const lineEnd = nl < 0 ? text.length : nl;
+  // Never collapse a multi-line selection into one row.
+  if (hi > lineEnd) return null;
+
+  const line = text.slice(lineStart, lineEnd);
+  if (isDelimiterRow(line)) return null;
+  if (insideFence(text, lineStart)) return null;
+
+  const lines = text.split('\n');
+  let line0 = 0;
+  for (let i = 0; i < lineStart; i++) {
+    if (text.charCodeAt(i) === 10) line0++;
+  }
+
+  const depth = blockquoteDepth(line);
+  let isHeaderRow = false;
+  let inTable = false;
+  if (
+    looksLikeRawTableRow(line, true) &&
+    line0 + 1 < lines.length &&
+    blockquoteDepth(lines[line0 + 1]) === depth &&
+    isDelimiterRow(lines[line0 + 1])
+  ) {
+    isHeaderRow = true;
+    inTable = true;
+  } else if (looksLikeRawTableRow(line, false)) {
+    for (let i = line0 - 1; i >= 1; i--) {
+      if (blockquoteDepth(lines[i]) !== depth) break;
+      if (isDelimiterRow(lines[i])) {
+        if (
+          blockquoteDepth(lines[i - 1]) === depth &&
+          !isDelimiterRow(lines[i - 1]) &&
+          looksLikeRawTableRow(lines[i - 1], true)
+        ) {
+          inTable = true;
+        }
+        break;
+      }
+      if (!looksLikeRawTableRow(lines[i], false)) break;
+    }
+  }
+  if (!inTable) return null;
+
+  let contentStart = RAW_QUOTE_PREFIX_RE.exec(line)?.[0].length ?? 0;
+  if (isHeaderRow) {
+    const listMatch = RAW_LIST_PIPE_PREFIX_RE.exec(line.slice(contentStart));
+    if (listMatch) contentStart += listMatch[0].length;
+  }
+
+  const colStart = lo - lineStart;
+  const colEnd = hi - lineStart;
+  const hasLeadingPipe = line[contentStart] === '|';
+  if (hasLeadingPipe) {
+    if (colStart <= contentStart) return null;
+  } else if (colStart < contentStart) {
+    return null;
+  }
+
+  let trimmedEnd = line.length - 1;
+  while (
+    trimmedEnd >= contentStart &&
+    (line[trimmedEnd] === ' ' || line[trimmedEnd] === '\t' || line[trimmedEnd] === '\r')
+  ) {
+    trimmedEnd--;
+  }
+  const hasTrailingPipe =
+    trimmedEnd > contentStart && isUnescapedPipeAt(line, trimmedEnd);
+  if (hasTrailingPipe && colEnd > trimmedEnd) return null;
+
+  if (colEnd > colStart && selectionCrossesColumnPipe(line, colStart, colEnd)) {
+    return null;
+  }
+
+  const value = text.slice(0, lo) + TABLE_CELL_LINE_BREAK + text.slice(hi);
+  return { value, caret: lo + TABLE_CELL_LINE_BREAK.length };
 }
 
 /**

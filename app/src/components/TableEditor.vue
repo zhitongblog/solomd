@@ -27,6 +27,7 @@ import {
   type TableAlign,
   type TableModel,
 } from '../lib/markdown-table';
+import { insertTableCellLineBreak } from '../lib/table-cell-edit';
 import { useI18n } from '../i18n';
 import { DsModal, DsButton } from '../ui';
 
@@ -280,25 +281,102 @@ function apply() {
 }
 
 /**
+ * Insert a `<br>` line break at the current caret/selection inside a modal
+ * grid cell so Shift+Enter produces a portable GFM line break instead of a
+ * raw newline that `cellText()` would collapse to a space.
+ */
+function insertCellLineBreak(cellEl: HTMLElement) {
+  const key = cellEl.getAttribute('data-cell');
+  if (!key) return;
+  const [rStr, cStr] = key.split(':');
+  const row = Number(rStr);
+  const col = Number(cStr);
+  if (!Number.isFinite(row) || !Number.isFinite(col)) return;
+
+  const rawText = cellEl.textContent ?? '';
+  let from = rawText.length;
+  let to = rawText.length;
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount > 0) {
+    const range = sel.getRangeAt(0);
+    if (cellEl.contains(range.commonAncestorContainer)) {
+      const preRange = document.createRange();
+      preRange.selectNodeContents(cellEl);
+      preRange.setEnd(range.startContainer, range.startOffset);
+      from = preRange.toString().length;
+      to = from + range.toString().length;
+    }
+  }
+  // Mirror `cellText()` normalization (strip browser's single trailing `\n`
+  // and collapse internal `\r?\n` to `' '`) while mapping selection offsets so
+  // DOM textContent and the table model never diverge.
+  const trimmed = rawText.endsWith('\n') ? rawText.slice(0, -1) : rawText;
+  const clampedFrom = Math.min(from, trimmed.length);
+  const clampedTo = Math.min(to, trimmed.length);
+  let normalized = '';
+  let mappedFrom = 0;
+  let mappedTo = 0;
+  for (let i = 0; i < trimmed.length; i++) {
+    if (i === clampedFrom) mappedFrom = normalized.length;
+    if (i === clampedTo) mappedTo = normalized.length;
+    const ch = trimmed[i];
+    if (ch === '\r' && trimmed[i + 1] === '\n') {
+      normalized += ' ';
+      i++;
+      if (i === clampedFrom) mappedFrom = normalized.length;
+      if (i === clampedTo) mappedTo = normalized.length;
+    } else if (ch === '\r' || ch === '\n') {
+      normalized += ' ';
+    } else {
+      normalized += ch;
+    }
+  }
+  if (clampedFrom >= trimmed.length) mappedFrom = normalized.length;
+  if (clampedTo >= trimmed.length) mappedTo = normalized.length;
+
+  const next = insertTableCellLineBreak(normalized, mappedFrom, mappedTo);
+  cellEl.textContent = next.text;
+  if (sel && cellEl.firstChild && cellEl.firstChild.nodeType === Node.TEXT_NODE) {
+    const nextRange = document.createRange();
+    nextRange.setStart(cellEl.firstChild, next.caret);
+    nextRange.setEnd(cellEl.firstChild, next.caret);
+    sel.removeAllRanges();
+    sel.addRange(nextRange);
+  }
+  model.value = setCell(model.value, row, col, next.text);
+}
+
+/**
  * Tab moves to the next cell rather than out of the dialog, which is what a
- * grid is expected to do; Escape / close-tab request a guarded close. Enter inside a cell is swallowed
- * because a newline would split the row across two table lines.
+ * grid is expected to do; Escape / close-tab request a guarded close. Shift+Enter
+ * inserts `<br>` inside a cell; other Enter chords are swallowed (or apply on
+ * Mod+Enter) because a raw newline would split the row across two table lines.
  */
 function onKeydown(e: KeyboardEvent) {
-  if (closeConfirm.value || e.isComposing) return;
+  if (closeConfirm.value || e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Escape' || ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'w')) {
     e.preventDefault();
     e.stopPropagation();
     requestClose();
     return;
   }
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (e.key === 'Enter') {
     if ((e.target as HTMLElement | null)?.tagName === 'INPUT') {
-      (e.target as HTMLElement).blur();
+      if (!e.shiftKey) (e.target as HTMLElement).blur();
       return;
     }
     e.preventDefault();
-    if (e.metaKey || e.ctrlKey) apply();
+    if (e.metaKey || e.ctrlKey) {
+      if (!e.shiftKey && !e.altKey) apply();
+      return;
+    }
+    if (e.shiftKey && !e.altKey) {
+      const cellEl = (e.target as HTMLElement | null)?.closest?.('.tbl__cell') as HTMLElement | null;
+      if (cellEl) {
+        e.stopPropagation();
+        insertCellLineBreak(cellEl);
+      }
+    }
     return;
   }
   // #383 — keyboard shortcuts for inserting rows/columns inside the table editor.

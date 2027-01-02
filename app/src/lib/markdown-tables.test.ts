@@ -297,3 +297,15 @@ test('#500: 引用块内分隔行列数不一致的表格自动修复且保留 >
   assert.match(html, /<blockquote[^>]*>\s*<table[^>]*>/);
   assert.equal((html.match(/<th\b/g) || []).length, 3);
 });
+
+test('#940: 表格单元格内 <br> 渲染为显式换行标签', () => {
+  const md = [
+    '| 标题 | 内容 |',
+    '| --- | --- |',
+    '| 第一行<br>第二行 | **粗体**<br>下一行 |',
+  ].join('\n');
+  const html = renderMarkdown(md);
+  assert.equal(countTables(html), 1);
+  assert.match(html, /<td[^>]*>第一行<br>第二行<\/td>/);
+  assert.match(html, /<td[^>]*><strong>粗体<\/strong><br>下一行<\/td>/);
+});

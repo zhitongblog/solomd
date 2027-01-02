@@ -18,6 +18,8 @@ import {
   applyCellEditAndAppendRow,
   buildInsertTableSnippet,
   cellText,
+  computeTableSoftBreak,
+  insertTableCellLineBreak,
   normalizeCellInput,
   stepCell,
   stepCellVertical,
@@ -146,4 +148,166 @@ test('buildInsertTableSnippet generates a custom rows × cols GFM table with $|$
   assert.equal(parsed.header.length, 3);
   assert.equal(parsed.rows.length, 3); // 4 total rows = 1 header + 3 body rows
   assert.ok(snippet.includes('| $|$'));
+});
+
+test('#940: insertTableCellLineBreak inserts <br> at caret or selection and round-trips via applyCellEdit', () => {
+  assert.deepEqual(insertTableCellLineBreak('第一行第二行', 3, 3), {
+    text: '第一行<br>第二行',
+    caret: 7,
+  });
+  assert.deepEqual(insertTableCellLineBreak('abc', 0, 0), {
+    text: '<br>abc',
+    caret: 4,
+  });
+  assert.deepEqual(insertTableCellLineBreak('abc', 3, 3), {
+    text: 'abc<br>',
+    caret: 7,
+  });
+  // Replaces active selection and tolerates reversed/out-of-range bounds
+  assert.deepEqual(insertTableCellLineBreak('foo bar baz', 4, 7), {
+    text: 'foo <br> baz',
+    caret: 8,
+  });
+  assert.deepEqual(insertTableCellLineBreak('foo bar baz', 7, 4), {
+    text: 'foo <br> baz',
+    caret: 8,
+  });
+  assert.deepEqual(insertTableCellLineBreak('', 0, 0), {
+    text: '<br>',
+    caret: 4,
+  });
+  // Consecutive Shift+Enter presses
+  const step1 = insertTableCellLineBreak('a', 1, 1);
+  const step2 = insertTableCellLineBreak(step1.text, step1.caret, step1.caret);
+  assert.deepEqual(step2, { text: 'a<br><br>', caret: 9 });
+
+  // Preserved intact through normalizeCellInput and applyCellEdit
+  const updated = applyCellEdit(SOURCE, 0, 0, '第一行<br>第二行');
+  assert.ok(updated);
+  const parsed = parseTable(updated);
+  assert.ok(parsed);
+  assert.equal(parsed.rows[0][0], '第一行<br>第二行');
+});
+
+/** Helper: run computeTableSoftBreak at `^` (or `[...]` selection) and mark caret with `^`. */
+function runRawTableShiftEnter(marked: string): string | null {
+  const open = marked.indexOf('[');
+  if (open >= 0) {
+    const close = marked.indexOf(']', open);
+    const text = marked.slice(0, open) + marked.slice(open + 1, close) + marked.slice(close + 1);
+    const res = computeTableSoftBreak(text, open, close - 1);
+    if (!res) return null;
+    return res.value.slice(0, res.caret) + '^' + res.value.slice(res.caret);
+  }
+  const caret = marked.indexOf('^');
+  const text = marked.slice(0, caret) + marked.slice(caret + 1);
+  const res = computeTableSoftBreak(text, caret, caret);
+  if (!res) return null;
+  return res.value.slice(0, res.caret) + '^' + res.value.slice(res.caret);
+}
+
+test('#940: computeTableSoftBreak inserts <br> inside raw Markdown table cells', () => {
+  // Body cell & header cell
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| line1^ | ok |'),
+    '| A | B |\n| --- | --- |\n| line1<br>^ | ok |',
+  );
+  assert.equal(
+    runRawTableShiftEnter('| Head^1 | B |\n| --- | --- |\n| 1 | 2 |'),
+    '| Head<br>^1 | B |\n| --- | --- |\n| 1 | 2 |',
+  );
+  // Replaces single-cell selection
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| foo [bar] baz | 2 |'),
+    '| A | B |\n| --- | --- |\n| foo <br>^ baz | 2 |',
+  );
+  // Pipe-less table, indented table, list-prefixed table, blockquoted table
+  assert.equal(
+    runRawTableShiftEnter('A | B\n--- | ---\nfoo^ | bar'),
+    'A | B\n--- | ---\nfoo<br>^ | bar',
+  );
+  assert.equal(
+    runRawTableShiftEnter('  | A | B |\n  | --- | --- |\n  | 1^ | 2 |'),
+    '  | A | B |\n  | --- | --- |\n  | 1<br>^ | 2 |',
+  );
+  assert.equal(
+    runRawTableShiftEnter('- | A^ | B |\n  | --- | --- |\n  | 1 | 2 |'),
+    '- | A<br>^ | B |\n  | --- | --- |\n  | 1 | 2 |',
+  );
+  assert.equal(
+    runRawTableShiftEnter('> | A | B |\n> | --- | --- |\n> | 1^ | 2 |'),
+    '> | A | B |\n> | --- | --- |\n> | 1<br>^ | 2 |',
+  );
+  // Escaped trailing pipe is content (still inside cell), whereas double-backslash pipe is delimiter
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| 1 | a\\|^'),
+    '| A | B |\n| --- | --- |\n| 1 | a\\|<br>^',
+  );
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| 1 | a\\\\|^'),
+    null,
+  );
+  // Works even when preceding prose line happens to contain `|`
+  assert.equal(
+    runRawTableShiftEnter('x | y\n| A | B |\n| --- | --- |\n| 1^ | 2 |'),
+    'x | y\n| A | B |\n| --- | --- |\n| 1<br>^ | 2 |',
+  );
+  // CRLF line endings
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\r\n| --- | --- |\r\n| 1^ | 2 |'),
+    '| A | B |\r\n| --- | --- |\r\n| 1<br>^ | 2 |',
+  );
+  // Selection covering pipe inside inline code span or starting on an escaped pipe
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| [`a | b`] | 2 |'),
+    '| A | B |\n| --- | --- |\n| <br>^ | 2 |',
+  );
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| a \\[|] b | 2 |'),
+    '| A | B |\n| --- | --- |\n| a \\<br>^ b | 2 |',
+  );
+});
+
+test('#940: computeTableSoftBreak returns null outside cells, on delimiter rows, in fences, or across pipes/lines', () => {
+  // Delimiter row
+  assert.equal(runRawTableShiftEnter('| A | B |\n| --^- | --- |\n| 1 | 2 |'), null);
+  // Before leading pipe or after trailing pipe
+  assert.equal(runRawTableShiftEnter('| A | B |\n| --- | --- |\n^| 1 | 2 |'), null);
+  assert.equal(runRawTableShiftEnter('| A | B |\n| --- | --- |\n| 1 | 2 |^'), null);
+  // Inside fenced code block
+  assert.equal(
+    runRawTableShiftEnter('```md\n| A | B |\n| --- | --- |\n| 1^ | 2 |\n```'),
+    null,
+  );
+  assert.equal(
+    runRawTableShiftEnter('~~~\n| A | B |\n| --- | --- |\n| 1^ | 2 |\n~~~'),
+    null,
+  );
+  // Selection crossing column pipe or multiple lines
+  assert.equal(runRawTableShiftEnter('| A | B |\n| --- | --- |\n| [1 | 2] |'), null);
+  assert.equal(runRawTableShiftEnter('| A | B |\n| --- | --- |\n| [1 | 2 |\n| 3] | 4 |'), null);
+  // Non-table prose with pipes
+  assert.equal(runRawTableShiftEnter('foo | bar^ | baz'), null);
+  // Block-interrupting lines after a table must NOT be treated as table rows (must let computeListSoftBreak run)
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| 1 | 2 |\n- a | b^'),
+    null,
+  );
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| 1 | 2 |\n> a | b^'),
+    null,
+  );
+  assert.equal(
+    runRawTableShiftEnter('| A | B |\n| --- | --- |\n| 1 | 2 |\n## A | B^'),
+    null,
+  );
+  // Blockquote depth mismatch
+  assert.equal(
+    runRawTableShiftEnter('> | A | B |\n> | --- | --- |\n> | 1 | 2 |\nfoo | bar^'),
+    null,
+  );
+  assert.equal(
+    runRawTableShiftEnter('foo | bar^\n> | --- | --- |'),
+    null,
+  );
 });

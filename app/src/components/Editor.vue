@@ -199,6 +199,7 @@ import { isAndroid, isIOS, isMobile, usesCommandKey } from '../lib/platform';
 import SelectionBubble, { type BubbleSelection } from './SelectionBubble.vue';
 import TableToolbar from './TableToolbar.vue';
 import { applyTableAction, cellRange, cellStart, colAfterAction, rowAfterAction, tableAt, tableDeleteRange, type TableAction, type TableToolbarState } from '../lib/table-toolbar';
+import { computeTableSoftBreak } from '../lib/table-cell-edit';
 import { lineContext, nextHeadingKind, type Box } from '../lib/selection-bubble';
 import EditorContextMenu, { type EditorMenuAction, type EditorMenuSpell } from './EditorContextMenu.vue';
 import { lookupMisspelling, addToSpellDict } from '../lib/spell-suggest';
@@ -3973,7 +3974,9 @@ function computeSmartSoftBreak(el: HTMLTextAreaElement): { value: string; caret:
   if (plainLiveEnabled.value && plainBlocks.value[plainActiveBlock.value]?.codeFence) {
     return null;
   }
-  return computeListSoftBreak(el.value, el.selectionStart ?? 0, el.selectionEnd ?? 0);
+  const selStart = el.selectionStart ?? 0;
+  const selEnd = el.selectionEnd ?? 0;
+  return computeTableSoftBreak(el.value, selStart, selEnd) ?? computeListSoftBreak(el.value, selStart, selEnd);
 }
 
 /** A bare Enter that is not part of an IME composition. */
@@ -5806,7 +5809,8 @@ function listSoftBreakCommand(v: EditorView): boolean {
   if (v.composing || v.compositionStarted || isImeComposingActive()) return false;
   if (v.state.selection.ranges.length > 1) return false;
   const sel = v.state.selection.main;
-  const res = computeListSoftBreak(v.state.doc.toString(), sel.from, sel.to);
+  const doc = v.state.doc.toString();
+  const res = computeTableSoftBreak(doc, sel.from, sel.to) ?? computeListSoftBreak(doc, sel.from, sel.to);
   if (!res) return false;
   return applyTextComputation(v, res, 'input.type');
 }
