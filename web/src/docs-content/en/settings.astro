@@ -13,14 +13,15 @@ const { lang = 'en' } = Astro.props;
         Press <kbd>Ctrl/⌘ + ,</kbd> to open Settings. Use the search bar at the top to filter any setting or shortcut by keyword, and click the <kbd>⌵</kbd> button next to the search box to step through matches with a visible pulse highlight.
       </p>
 
-      <h2>1. General &amp; File Safety</h2>
+      <h2>1. General, Session &amp; File Safety</h2>
       <ul>
-        <li><strong>Use first line of document as tab title</strong> (off by default): displays the first non-empty line of the document (skipping YAML front-matter) in the tab bar instead of the filename — ideal for notes opened with temporary or UUID filenames.</li>
-        <li><strong>Check if original file exists before saving</strong> (off by default): designed for editing temporary files opened by third-party software. When enabled, if the original file on disk has been deleted or cleaned up externally, background auto-save is skipped and manual save (<kbd>Ctrl/⌘ + S</kbd>) asks for confirmation before recreating the file.</li>
-        <li><strong>Automatically number 1–6 headings</strong> (off by default): keeps hierarchical section numbers (<code>1 / 1.1 / 1.1.1</code>) updated automatically whenever headings are added, deleted, or modified.</li>
-        <li><strong>Read-only file Save As guard</strong>: attempting to save a read-only file warns you and opens “Save As” pre-filled with <code>&lt;name&gt;-copy.md</code>, and closing a modified read-only tab always prompts first.</li>
-        <li><strong>Restore session &amp; per-workspace tabs</strong>: reopens your tabs and exact viewport scroll positions on launch; each workspace folder remembers its own tab set independently.</li>
-        <li><strong>Auto-reload external changes</strong>: clean tabs reload automatically when updated on disk by external tools (Syncthing, Git); dirty tabs always ask before overwriting your edits.</li>
+        <li><strong>Use first line of document as tab title</strong> (<em>Settings → Basics → Editor</em>, off by default): displays the first non-empty line of the document (skipping YAML front-matter) in the tab bar instead of the filename — ideal for notes opened with temporary or UUID filenames.</li>
+        <li><strong>Check if original file exists before saving</strong> (<em>Settings → Basics → Editor</em>, off by default): designed for editing temporary files opened by third-party software. When enabled, if the original file on disk has been deleted or cleaned up externally, background auto-save is skipped and manual save (<kbd>Ctrl/⌘ + S</kbd>) asks for confirmation before recreating the file.</li>
+        <li><strong>Automatically number 1–6 headings</strong> (<em>Settings → Basics → Rendering</em>, off by default): keeps hierarchical section numbers (<code>1 / 1.1 / 1.1.1</code>) updated automatically whenever headings are added, deleted, or modified.</li>
+        <li><strong>Read-only file Save As guard</strong> (built-in, always on): attempting to save a read-only file warns you and opens “Save As” pre-filled with <code>&lt;name&gt;-copy.md</code>, and closing a modified read-only tab always prompts first.</li>
+        <li><strong>Restore previous tabs and panes on startup</strong> (<em>Settings → Advanced</em>, on by default): session restore toggle — reopens your previous tabs, split panes, and exact viewport scroll/cursor positions on launch; turn off to start with a blank window every time.</li>
+        <li><strong>Scope tabs to the current folder</strong> (<em>Settings → Advanced</em>, on by default): per-workspace tab memory — each workspace folder remembers its own open tab set independently so opening one folder never resurfaces another folder’s tabs; turn off to share one global tab list.</li>
+        <li><strong>Auto-refresh files changed by other apps</strong> (<em>Settings → Advanced</em>, on by default): clean tabs reload automatically when updated on disk by external tools (Syncthing, Git); dirty tabs always ask before overwriting your edits.</li>
       </ul>
 
       <h2>2. Writing &amp; Editor</h2>

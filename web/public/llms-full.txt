@@ -936,14 +936,15 @@ Home / Docs / Writing & editor / Settings Reference
 
 Press Ctrl/⌘ + , to open Settings. Use the search bar at the top to filter any setting or shortcut by keyword, and click the ⌵ button next to the search box to step through matches with a visible pulse highlight.
 
-### 1. General & File Safety
+### 1. General, Session & File Safety
 
-- Use first line of document as tab title (off by default): displays the first non-empty line of the document (skipping YAML front-matter) in the tab bar instead of the filename — ideal for notes opened with temporary or UUID filenames.
-- Check if original file exists before saving (off by default): designed for editing temporary files opened by third-party software. When enabled, if the original file on disk has been deleted or cleaned up externally, background auto-save is skipped and manual save (Ctrl/⌘ + S) asks for confirmation before recreating the file.
-- Automatically number 1–6 headings (off by default): keeps hierarchical section numbers (1 / 1.1 / 1.1.1) updated automatically whenever headings are added, deleted, or modified.
-- Read-only file Save As guard: attempting to save a read-only file warns you and opens “Save As” pre-filled with <name>-copy.md, and closing a modified read-only tab always prompts first.
-- Restore session & per-workspace tabs: reopens your tabs and exact viewport scroll positions on launch; each workspace folder remembers its own tab set independently.
-- Auto-reload external changes: clean tabs reload automatically when updated on disk by external tools (Syncthing, Git); dirty tabs always ask before overwriting your edits.
+- Use first line of document as tab title (Settings → Basics → Editor, off by default): displays the first non-empty line of the document (skipping YAML front-matter) in the tab bar instead of the filename — ideal for notes opened with temporary or UUID filenames.
+- Check if original file exists before saving (Settings → Basics → Editor, off by default): designed for editing temporary files opened by third-party software. When enabled, if the original file on disk has been deleted or cleaned up externally, background auto-save is skipped and manual save (Ctrl/⌘ + S) asks for confirmation before recreating the file.
+- Automatically number 1–6 headings (Settings → Basics → Rendering, off by default): keeps hierarchical section numbers (1 / 1.1 / 1.1.1) updated automatically whenever headings are added, deleted, or modified.
+- Read-only file Save As guard (built-in, always on): attempting to save a read-only file warns you and opens “Save As” pre-filled with <name>-copy.md, and closing a modified read-only tab always prompts first.
+- Restore previous tabs and panes on startup (Settings → Advanced, on by default): session restore toggle — reopens your previous tabs, split panes, and exact viewport scroll/cursor positions on launch; turn off to start with a blank window every time.
+- Scope tabs to the current folder (Settings → Advanced, on by default): per-workspace tab memory — each workspace folder remembers its own open tab set independently so opening one folder never resurfaces another folder’s tabs; turn off to share one global tab list.
+- Auto-refresh files changed by other apps (Settings → Advanced, on by default): clean tabs reload automatically when updated on disk by external tools (Syncthing, Git); dirty tabs always ask before overwriting your edits.
 ### 2. Writing & Editor
 
 - Word wrap, line numbers, active-line highlight, and readable column width limit.
