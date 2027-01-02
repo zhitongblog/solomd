@@ -172,6 +172,17 @@ test('#1023: math inside an indented code block is not replaced by a math widget
   const padding = 'A paragraph with some filler text.\n\n'.repeat(300);
   assert.deepEqual(mathLines(`intro\n\n${padding}    $$E = mc^2$$\n\n    $a + b$\n`), []);
 
+  // A blank line in a fence before the code.
+  const fence = ['```', 'line 1', '', 'line 2', '```', ''];
+  assert.deepEqual(mathLines([...fence, '    $$E = mc^2$$', '', '    $a + b$', ''].join('\n')), []);
+
+  // Code that starts on the line of a list marker.
+  assert.deepEqual(mathLines('intro\n\n-     $a + b$\n'), []);
+
+  // Below a fence in a list item, 4 spaces are still not code.
+  const listFence = ['1. item', '', '   ```', '   line 1', '', '   line 2', '   ```', ''];
+  assert.deepEqual(mathLines([...listFence, '    $$E = mc^2$$', ''].join('\n')), [9]);
+
   // 4 spaces in a list item or after a paragraph line are not code.
   const math = [
     'intro',

@@ -4420,17 +4420,18 @@ interface BlockOptions {
  * #1023 — Returns a check whether a line (0-based) is in an indented code
  * block. 4 spaces alone don't tell: in a list item or after a paragraph line
  * they are not code. So parse the section around the line, which starts at an
- * unindented line after a blank one. The editor's own tree can't answer this,
- * it may end before the line in a long document.
+ * unindented line after a blank one, outside of a fence. The editor's own tree
+ * can't answer this, it may end before the line in a long document.
  */
-function indentedCodeCheck(lines: string[]): (index: number) => boolean {
+function indentedCodeCheck(lines: string[], fenceBody: boolean[]): (index: number) => boolean {
   const startsSection = (i: number) =>
-    i === 0 || (/^\S/.test(lines[i]) && lines[i - 1].trim() === '');
+    i === 0 || (!fenceBody[i] && /^\S/.test(lines[i]) && lines[i - 1].trim() === '');
   let start = 0;
   let end = 0;
   const codeLines = new Set<number>();
   return (index) => {
-    if (!/(?: {4}|\t)/.test(lines[index])) return false;
+    // Most lines have no such indent, also not after quote and list markers.
+    if (!/^(?: {0,3}(?:[>*+-]|\d+[.)]))*(?: {4}| {0,3}\t)/.test(lines[index])) return false;
     if (index < start || index >= end) {
       start = index;
       while (!startsSection(start)) start -= 1;
@@ -4495,8 +4496,8 @@ function buildBlockDecorations(
         // ```plantuml / ```tldraw handlers below still match on them.
         // Indented CodeBlocks are not included: 4-space indented tables render
         // as tables on purpose (#500). Math checks `inIndentedCode` instead.
-        const inIndentedCode = indentedCodeCheck(sourceLines);
         const fenceBody: boolean[] = new Array(lastLine).fill(false);
+        const inIndentedCode = indentedCodeCheck(sourceLines, fenceBody);
         syntaxTree(state).iterate({
           enter: (node) => {
             if (node.name !== 'FencedCode') return;
