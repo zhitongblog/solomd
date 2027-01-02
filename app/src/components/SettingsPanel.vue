@@ -4084,12 +4084,22 @@ function onSelectPdfFont(v: string) {
         </section>
 
         <section data-cat="advanced">
+          <h3 class="settings__group-title">
+            {{ isZhLocale ? '恢复会话与按工作区记住标签页' : 'Restore session & per-workspace tabs' }}
+          </h3>
           <label>
             <input type="checkbox" :checked="settings.restoreSession" @change="settings.toggleRestoreSession()" />
             {{ t('settings.restoreSession') }}
           </label>
           <div class="setting-hint">
             {{ t('settings.restoreSessionHint') }}
+          </div>
+          <label style="margin-top: 8px;">
+            <input type="checkbox" :checked="settings.perWorkspaceTabs" @change="settings.togglePerWorkspaceTabs()" />
+            {{ t('settings.perWorkspaceTabs') }}
+          </label>
+          <div class="setting-hint">
+            {{ t('settings.perWorkspaceTabsHint') }}
           </div>
         </section>
 
@@ -4108,16 +4118,6 @@ function onSelectPdfFont(v: string) {
             <option value="reading">{{ t('toolbar.viewReading') }}</option>
           </select>
           <p class="setting-hint">{{ t('settings.startupViewModeHint') }}</p>
-        </section>
-
-        <section data-cat="advanced">
-          <label>
-            <input type="checkbox" :checked="settings.perWorkspaceTabs" @change="settings.togglePerWorkspaceTabs()" />
-            {{ t('settings.perWorkspaceTabs') }}
-          </label>
-          <div class="setting-hint">
-            {{ t('settings.perWorkspaceTabsHint') }}
-          </div>
         </section>
 
         <section data-cat="advanced">

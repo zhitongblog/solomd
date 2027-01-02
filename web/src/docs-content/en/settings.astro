@@ -19,7 +19,7 @@ const { lang = 'en' } = Astro.props;
         <li><strong>Check if original file exists before saving</strong> (off by default): designed for editing temporary files opened by third-party software. When enabled, if the original file on disk has been deleted or cleaned up externally, background auto-save is skipped and manual save (<kbd>Ctrl/⌘ + S</kbd>) asks for confirmation before recreating the file.</li>
         <li><strong>Automatically number 1–6 headings</strong> (off by default): keeps hierarchical section numbers (<code>1 / 1.1 / 1.1.1</code>) updated automatically whenever headings are added, deleted, or modified.</li>
         <li><strong>Read-only file Save As guard</strong>: attempting to save a read-only file warns you and opens “Save As” pre-filled with <code>&lt;name&gt;-copy.md</code>, and closing a modified read-only tab always prompts first.</li>
-        <li><strong>Restore session &amp; per-workspace tabs</strong>: reopens your tabs and exact viewport scroll positions on launch; each workspace folder remembers its own tab set independently.</li>
+        <li><strong>Restore session &amp; per-workspace tabs</strong> (Settings → Advanced): reopens your tabs and exact viewport scroll positions on launch; each workspace folder remembers its own tab set independently.</li>
         <li><strong>Auto-reload external changes</strong>: clean tabs reload automatically when updated on disk by external tools (Syncthing, Git); dirty tabs always ask before overwriting your edits.</li>
       </ul>
 
