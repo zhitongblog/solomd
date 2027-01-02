@@ -1,0 +1,190 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import CompareFaq from '../../components/CompareFaq.astro';
+
+const lang = 'en' as const;
+const FAQ = [
+  {
+    q: 'Does SoloMD support BibTeX (.bib) and CSL-JSON @citekey autocomplete?',
+    a: 'Yes. Point SoloMD to a workspace .bib or .csl-json bibliography in Settings → Export. In the editor, type @ (or @prefix) and invoke autocomplete (Ctrl+Space — kept explicit so CJK IME composition is never interrupted) to browse matching citation keys with author, year, title, and journal/venue, then insert narrative (@smith2020) or parenthetical ([@smith2020]) citations. You can also set per-note bibliography: and csl: fields in YAML frontmatter for Pandoc exports.',
+  },
+  {
+    q: 'Can I export a Markdown thesis to a custom university Word (.docx) template without installing Pandoc?',
+    a: 'Yes. SoloMD ships a native built-in .docx export engine alongside plain, report, and academic presets in Settings → Export (the academic preset sets Times New Roman 12 pt, double line spacing, cover page, page numbers, and a Word TOC field, all overridable via docx: YAML frontmatter). You can also mount any custom university or journal .docx reference template in Custom / Batch Export so SoloMD applies its exact fonts, heading and body styles, theme colors, and page size/margins — and automatically strips duplicate heading number prefixes when the template already numbers headings.',
+  },
+  {
+    q: 'How does SoloMD handle LaTeX math equations when moving from Markdown into Microsoft Word?',
+    a: 'In Live Preview and Reading Mode, SoloMD renders $inline$ and $$block$$ equations via KaTeX and normalizes pasted \\(...\\) and \\[...\\] AI/LaTeX delimiters automatically. When you need native editable Microsoft Word OMML equations, use Copy as Word: SoloMD strips the duplicate visual span and copies clean W3C MathML that Word converts directly into native editable equations. Built-in .docx export preserves math as LaTeX source text in Cambria Math, and optional local Pandoc integration supports full citeproc + OMML/LaTeX (.tex) pipelines.',
+  },
+  {
+    q: 'Can SoloMD automatically number 1–6 headings (1 / 1.1 / 1.1.1) and merge multi-chapter thesis folders?',
+    a: 'Yes. SoloMD includes built-in 1–6 level automatic heading numbering for both live editing and export, plus Merged Book Export: keep chapters as separate .md files in a folder and compile them into a single bookmarked PDF (with clickable TOC and UTF-16BE bookmarks), Word .docx, or searchable standalone HTML.',
+  },
+  {
+    q: 'When should researchers choose Overleaf, Zettlr, or Obsidian instead of SoloMD?',
+    a: 'Choose Overleaf or a local TeX Live setup when a journal mandates strict camera-ready LaTeX .cls macros, complex multi-column float placement, or BibLaTeX/biber compilation. Choose Zettlr if you rely on live in-editor CSL citation preview and a Pandoc-centric desktop workflow. Choose Obsidian if you depend on heavy third-party Zotero Integration community plugins. Choose SoloMD if you want a free, MIT-licensed, ~14–30 MB native 5-platform editor with @citekey BibTeX autocomplete, KaTeX math, native .docx thesis templates without Pandoc, Copy as Word MathML equations, and optional Pandoc .tex/citeproc export.',
+  },
+];
+---
+
+<Layout
+  title="Best Markdown Editor for Academic Writing: @citekey BibTeX, KaTeX Math & Custom Word Thesis Templates"
+  description="Compare SoloMD v5.8.4 against Zettlr, Obsidian, Typora, and Overleaf for academic papers and theses: .bib / .csl-json @citekey autocomplete, KaTeX math + Word MathML/OMML copy, 1–6 automatic heading numbering, custom .docx university templates, multi-chapter merging, and LaTeX (.tex) export."
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main" class="compare-page">
+    <article class="container compare-article">
+      <nav class="breadcrumbs">
+        <a href="/">Home</a> / <a href="/compare/">Compare</a> / <span>Academic Writing, BibTeX &amp; Thesis Export</span>
+      </nav>
+
+      <h1>Best Markdown Editor for Academic Writing: <code>@citekey</code> BibTeX, KaTeX Math &amp; Custom Word Thesis Templates</h1>
+      <p class="lead">
+        Academic writing splits most researchers between two frustrating extremes: raw LaTeX toolchains that slow down everyday drafting and advisor reviews in Word,
+        or heavyweight note apps that require a stack of fragile plugins just to autocomplete a <code>.bib</code> citation or apply a university <code>.docx</code> template.
+        Here is how <strong>SoloMD v5.8.4</strong> (free, MIT, ~14–30 MB native Tauri 2 + Rust) compares against <strong>Zettlr</strong>, <strong>Obsidian</strong>, <strong>Typora</strong>, and <strong>Overleaf</strong> across real thesis and paper workflows.
+      </p>
+
+      <h2>30-Second Comparison: Academic Markdown &amp; LaTeX Editors</h2>
+      <table class="compare-detail">
+        <thead>
+          <tr>
+            <th>Capability</th>
+            <th>SoloMD v5.8.4 ($0, MIT)</th>
+            <th>Zettlr ($0, GPL)</th>
+            <th>Obsidian ($0 + Sync $)</th>
+            <th>Typora ($14.99)</th>
+            <th>Overleaf ($0–$21/mo)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th><code>@citekey</code> BibTeX / CSL-JSON Autocomplete</th>
+            <td>✅ <strong>Built-in</strong> (<code>.bib</code> &amp; <code>.csl-json</code> + author/year/venue popup)</td>
+            <td>✅ Built-in (+ live CSL preview)</td>
+            <td>🟡 Requires community plugin (Citations / Pandoc Reference List)</td>
+            <td>❌ Not built in</td>
+            <td>✅ Native <code>\cite&#123;&#125;</code></td>
+          </tr>
+          <tr>
+            <th>Word (<code>.docx</code>) Export Without Pandoc</th>
+            <td>✅ <strong>Built-in native engine</strong> + <code>plain</code> / <code>report</code> / <code>academic</code> presets</td>
+            <td>❌ Requires Pandoc</td>
+            <td>❌ Requires plugin + Pandoc</td>
+            <td>❌ Requires Pandoc</td>
+            <td>❌ PDF / LaTeX only</td>
+          </tr>
+          <tr>
+            <th>Custom University <code>.docx</code> Reference Templates</th>
+            <td>✅ <strong>Built-in mount</strong> + automatic duplicate-number stripping</td>
+            <td>🟡 Via Pandoc profile YAML</td>
+            <td>🟡 Via Pandoc CLI flags</td>
+            <td>🟡 Via Pandoc CLI flags</td>
+            <td>❌ N/A</td>
+          </tr>
+          <tr>
+            <th>Math Rendering &amp; Editable Word Equations</th>
+            <td>✅ <strong>KaTeX live preview</strong> + <strong>Copy as Word (MathML → OMML)</strong></td>
+            <td>✅ KaTeX + Pandoc OMML</td>
+            <td>✅ MathJax (Word copy needs plugin)</td>
+            <td>✅ MathJax + Pandoc</td>
+            <td>✅ Full LaTeX math engine</td>
+          </tr>
+          <tr>
+            <th>1–6 Automatic Heading Numbering (<code>1 / 1.1 / 1.1.1</code>)</th>
+            <td>✅ <strong>Built-in toggle</strong> (editor, preview &amp; export)</td>
+            <td>🟡 CSS / Pandoc flags</td>
+            <td>🟡 Community plugin</td>
+            <td>🟡 Custom CSS counters</td>
+            <td>✅ Native <code>\section</code></td>
+          </tr>
+          <tr>
+            <th>Multi-Chapter Folder Merge + Bookmarked PDF</th>
+            <td>✅ <strong>Built-in Merged Book Export</strong> (clickable TOC + UTF-16BE bookmarks)</td>
+            <td>✅ Projects feature (via Pandoc)</td>
+            <td>❌ Single file or Longform plugin</td>
+            <td>❌ Single file only</td>
+            <td>✅ <code>\include</code> / <code>\input</code></td>
+          </tr>
+          <tr>
+            <th>LaTeX (<code>.tex</code>) &amp; CSL Citeproc Export</th>
+            <td>✅ <strong>Optional local Pandoc</strong> (<code>--citeproc</code>, <code>--bibliography</code>, <code>--csl</code>, <code>--standalone</code>)</td>
+            <td>✅ Pandoc + LaTeX built-in workflow</td>
+            <td>🟡 Via Pandoc plugin</td>
+            <td>✅ Via Pandoc</td>
+            <td>✅ Native LaTeX</td>
+          </tr>
+          <tr>
+            <th>Diagrams, Whiteboards &amp; 5-Platform Offline Access</th>
+            <td>✅ <strong>Mermaid, PlantUML, Mindmaps, Excalidraw &amp; tldraw</strong> · Win/Mac/Linux/iOS/Android</td>
+            <td>🟡 Mermaid only · Desktop only (~100+ MB Electron)</td>
+            <td>✅ Canvas + plugins · 5 platforms (~110 MB Electron)</td>
+            <td>🟡 Mermaid · Desktop only (~70 MB Electron)</td>
+            <td>🟡 TikZ · Cloud-first web</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>End-to-end academic workflow in SoloMD v5.8.4</h2>
+      <ol>
+        <li>
+          <strong>Link your Zotero / JabRef bibliography once:</strong> Export your reference library as <code>references.bib</code> or <code>library.csl-json</code> and pick it in <em>Settings → Export</em> (you can also override <code>bibliography:</code> and <code>csl:</code> in a note's YAML frontmatter for Pandoc export). Inside the editor, type <code>@</code> (or <code>@prefix</code>) and trigger autocomplete (<code>Ctrl+Space</code> — explicit by design so CJK IME composition never glitches) to browse author, year, title, and publication venue and insert narrative (<code>@knuth1984</code>) or parenthetical (<code>[@knuth1984]</code>) citations cleanly.
+        </li>
+        <li>
+          <strong>Draft formulas, tables, and figures offline:</strong> Write inline <code>$...$</code> and display <code>$$...$$</code> math with instant KaTeX rendering — or paste derivations from ChatGPT, Claude, or DeepSeek and normalize <code>\(...\)</code> / <code>\[...\]</code> delimiters and broken Markdown tables in one click. Embed Mermaid flowcharts, PlantUML diagrams, or Excalidraw/tldraw concept sketches directly inside your <code>.md</code> file; they render as crisp PNG figures during export.
+        </li>
+        <li>
+          <strong>Turn on 1–6 automatic section numbering:</strong> Enable <em>Auto-Number Headings</em> (<code>1 / 1.1 / 1.1.1</code>) in <em>Settings</em> (or run it from the Command Palette) to write and refresh heading numbers in your Markdown document so editor, preview, and exports stay consistently numbered as you reorganize chapters.
+        </li>
+        <li>
+          <strong>Deliver advisor-ready Word (<code>.docx</code>) or PDF — no Pandoc required:</strong> Choose the built-in <code>academic</code> preset in <em>Settings → Export</em> (Times New Roman 12 pt, double-spaced, cover page, Word TOC field, page numbers — no running header by default, or set <code>docx: header:</code> in YAML; the <code>report</code> preset adds <code>&#123;title&#125;</code> running headers), or open <em>File → Export → Custom / Batch Export…</em> (also reachable from the toolbar or Command Palette) to mount your university's official <code>.docx</code> reference template for its fonts, heading/body styles, theme colors, and page margins. Built-in <code>.docx</code> export preserves math as LaTeX source in Cambria Math; when you need native editable Microsoft Word OMML equations in an existing Word draft, use <strong>Copy as Word</strong> to emit clean W3C MathML without duplicated text.
+        </li>
+        <li>
+          <strong>Compile multi-chapter theses or hand off to LaTeX (<code>.tex</code>):</strong> Store chapters in one folder (<code>01-intro.md</code>, <code>02-related-work.md</code>, …), select that folder in the left Explorer so it auto-fills as Source Folder, open <em>Custom / Batch Export…</em>, switch to <em>Batch Export Folder</em>, and check <em>Merge all notes into a single combined document</em> to generate one unified PDF (with clickable TOC and UTF-16BE bookmarks), Word file, or offline searchable HTML. When submitting to a LaTeX journal or rendering CSL bibliographies, SoloMD invokes your local Pandoc automatically with <code>--citeproc</code>, <code>--bibliography=</code>, <code>--csl=</code>, and <code>--standalone</code> to produce clean <code>.tex</code>, EPUB, ODT, or RTF output.
+        </li>
+      </ol>
+
+      <h2>Honest tradeoffs: where each tool wins</h2>
+      <ul>
+        <li><strong>Overleaf / TeX Live</strong> remains unbeatable for final camera-ready IEEE, ACM, Springer, or arXiv submissions that require custom <code>.cls</code> styles, microtype kerning, and complex floating figure placement.</li>
+        <li><strong>Zettlr</strong> is purpose-built for humanities and social-science researchers who want live formatted CSL previews inside the editor and deep Pandoc export profiles.</li>
+        <li><strong>Obsidian</strong> excels if your research workflow revolves around thousands of linked reading notes plus Zotero Integration / Dataview community plugins.</li>
+        <li><strong>SoloMD v5.8.4</strong> hits the sweet spot for researchers and graduate students who want a <strong>fast (~14–30 MB), free MIT-licensed, 5-platform plain-Markdown editor</strong> that handles daily note-taking, <code>@citekey</code> citations, KaTeX math, native custom-template Word exports without Pandoc, and clean Pandoc/LaTeX handoff when it is time to submit.</li>
+      </ul>
+
+      <CompareFaq heading="Frequently asked questions" items={FAQ} />
+
+      <div class="compare-cta">
+        <a href="/#download" class="btn btn--primary">Download SoloMD Free (~14–30 MB)</a>
+        <a href="/docs/export/" class="btn btn--secondary">Read Export &amp; Template Docs</a>
+      </div>
+    </article>
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .compare-page { padding: 48px 0 80px; }
+  .compare-article { max-width: 860px; margin: 0 auto; }
+  .breadcrumbs { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 18px; }
+  .breadcrumbs a { color: inherit; text-decoration: none; }
+  .breadcrumbs a:hover { color: var(--accent-deep); text-decoration: underline; }
+  .compare-article h1 { font-size: clamp(1.9rem, 3.6vw, 2.55rem); line-height: 1.18; margin: 0 0 16px; }
+  .lead { font-size: 1.1rem; line-height: 1.7; color: var(--text-muted); margin: 0 0 28px; }
+  .compare-article h2 { font-size: 1.45rem; margin: 36px 0 12px; }
+  .compare-article p, .compare-article li { line-height: 1.72; color: var(--text-muted); }
+  .compare-article ul, .compare-article ol { padding-inline-start: 22px; }
+  .compare-article li { margin: 8px 0; }
+  .compare-article code { background: var(--bg-soft); padding: 1px 6px; border-radius: 4px; font-size: 0.92em; }
+  .compare-detail { width: 100%; border-collapse: collapse; margin: 18px 0 28px; font-size: 0.92rem; display: block; overflow-x: auto; }
+  .compare-detail th, .compare-detail td { border: 1px solid var(--border); padding: 10px 12px; text-align: start; vertical-align: top; }
+  .compare-detail thead th { background: var(--bg-soft); color: var(--text); font-weight: 600; }
+  .compare-detail tbody th { background: var(--bg-soft); color: var(--text); white-space: nowrap; }
+  .compare-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
+  .btn { display: inline-block; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .btn--primary { background: var(--accent, #ff9f40); color: #000; }
+  .btn--secondary { background: var(--bg-soft); color: var(--text); border: 1px solid var(--border); }
+</style>

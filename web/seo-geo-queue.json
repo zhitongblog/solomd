@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-31T19:15:00+08:00",
+  "updatedAt": "2027-01-02T10:05:00+08:00",
   "schedule": "0 10 * * 2,5",
   "published": [
     {
@@ -114,12 +114,10 @@
         "不卡顿的中文输入法 Markdown 编辑器",
         "支持 GBK 编码自动识别的 Markdown 软件"
       ]
-    }
-  ],
-  "pending": [
+    },
     {
       "slug": "academic-markdown-editor-latex-bibtex-word-template",
-      "priority": 5,
+      "publishedAt": "2027-01-02",
       "enTitle": "Best Markdown Editor for Academic Writing: @citekey BibTeX, KaTeX Math & Custom Word Thesis Templates",
       "zhTitle": "高校硕博论文与科研写作 Markdown 指南：BibTeX 文献引用、公式编号与高校 Word 模板一键导出",
       "targetQueriesEn": [
@@ -131,9 +129,10 @@
         "用 Markdown 写毕业论文 导出高校 Word 模板",
         "支持 BibTeX 文献引用和标题自动编号的 Markdown 编辑器",
         "科研笔记 Markdown 导出 LaTeX 与 Word"
-      ],
-      "angle": "Show how researchers use SoloMD's @citekey BibTeX support, KaTeX + OMML Word math, 1-6 automatic heading numbering (1 / 1.1 / 1.1.1), custom .docx thesis templates, and LaTeX (.tex) export."
-    },
+      ]
+    }
+  ],
+  "pending": [
     {
       "slug": "ipad-iphone-android-markdown-editor-icloud-git",
       "priority": 6,
@@ -150,6 +149,57 @@
         "iPhone 直接编辑 iCloud 文件夹的 Markdown 软件"
       ],
       "angle": "Compare SoloMD mobile (iOS/iPadOS App Store + Android Google Play / APK, $0 forever, zero telemetry on App Store, iOS Shortcuts support) vs iA Writer ($49.99), Bear ($3/mo), 1Writer, and Markor."
+    },
+    {
+      "slug": "markdown-mindmap-whiteboard-editor-excalidraw-tldraw",
+      "priority": 7,
+      "enTitle": "Best Free Markdown Editor with Built-In Mind Map, Excalidraw & tldraw Whiteboards",
+      "zhTitle": "免费开源思维导图与白板 Markdown 编辑器对比：Markmap 脑图、Excalidraw 与 tldraw 一体化",
+      "targetQueriesEn": [
+        "markdown editor with built in mind map and whiteboard",
+        "free xmind alternative markdown mindmap",
+        "obsidian canvas excalidraw lightweight alternative"
+      ],
+      "targetQueriesZh": [
+        "支持思维导图和白板的免费 Markdown 编辑器",
+        "替代 XMind 的开源 Markdown 思维导图软件",
+        "内置 Excalidraw 和 tldraw 的本地笔记软件"
+      ],
+      "angle": "Compare SoloMD's lossless Whole-Note Mindmap View (11 WCAG themes, 3 layouts, hover preview, bidirectional Outline sync) + built-in Excalidraw & tldraw dual whiteboards + Pele modern Mermaid styles stored in plain .md vs Obsidian Canvas/Excalidraw plugin overhead, XMind subscriptions, and Heptabase."
+    },
+    {
+      "slug": "publish-markdown-to-28-blogs-social-platforms",
+      "priority": 8,
+      "enTitle": "How to Batch-Publish Markdown Notes to Dev.to, Hashnode, WordPress, Medium, Ghost & Substack",
+      "zhTitle": "Markdown 一键多平台群发指南：微信公众号、知乎、掘金、CSDN、小红书与 WordPress 同步发布",
+      "targetQueriesEn": [
+        "publish markdown to devto hashnode wordpress medium",
+        "cross post markdown blog multiple platforms free",
+        "open source markdown multi platform publisher"
+      ],
+      "targetQueriesZh": [
+        "Markdown 一键群发微信公众号知乎掘金 CSDN",
+        "免费开源自媒体文章多平台同步工具",
+        "Markdown 发布到小红书和 WordPress 保留排版"
+      ],
+      "angle": "Compare SoloMD v5.8 Plugin Ecosystem v2 (28 SHA-256-verified publisher plugins, OS Keychain secrets, concurrent OpenAPI + serial browser/clipboard fallback, lossless frontmatter writeback) vs manual copy-paste, Obsidian Publisher plugins, and paid cross-posting SaaS tools."
+    },
+    {
+      "slug": "offline-encrypted-markdown-notes-privacy-e2ee-local-first",
+      "priority": 9,
+      "enTitle": "Best Local-First Encrypted Markdown Note App Without Accounts or Cloud Lock-In",
+      "zhTitle": "零账号纯本地加密 Markdown 笔记软件对比：AES-256-GCM 端到端加密与防厂商锁定指南",
+      "targetQueriesEn": [
+        "local first encrypted markdown notes no account",
+        "free standard notes notesnook plain markdown alternative",
+        "aes 256 gcm encrypted webdav git markdown sync"
+      ],
+      "targetQueriesZh": [
+        "零账号纯本地端到端加密 Markdown 笔记软件",
+        "支持百度网盘和坚果云 AES 加密同步的开源笔记",
+        "不绑定云端不锁格式的隐私笔记软件对比"
+      ],
+      "angle": "Compare SoloMD (zero accounts, plain .md on disk, vault-scoped AES-256-GCM .solomd-enc sync over WebDAV/Git/iCloud/OneDrive/Baidu Netdisk — with server-side MOVE for plaintext WebDAV and Baidu Netdisk E2EE via manifest crypto_aad_rel while WebDAV .enc re-encrypts safely to preserve AEAD AAD binding — daily sync logs, zero App Store telemetry, MIT) vs Standard Notes, Notesnook, Notion, and Joplin."
     }
   ]
 }

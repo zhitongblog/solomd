@@ -1,0 +1,190 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Header from '../../../components/Header.astro';
+import Footer from '../../../components/Footer.astro';
+import CompareFaq from '../../../components/CompareFaq.astro';
+
+const lang = 'zh' as const;
+const FAQ = [
+  {
+    q: 'SoloMD 支持 BibTeX (.bib) 和 Zotero 导出的 CSL-JSON 文献引用自动补全吗？',
+    a: '支持。在「设置 → 导出」中指定工作区参考文献库（.bib 或 .csl-json）后，在正文输入 @ 或 @前缀 并按下 Ctrl+Space 主动唤起补全列表（默认不随打字自动弹窗，避免干扰中文输入法选词），即可查看 @citekey、作者、年份、标题与期刊/会议信息，插入叙述式（@smith2020）或括号式（[@smith2020]）引用；同时支持在单篇笔记的 YAML Frontmatter 中通过 bibliography: 与 csl: 覆盖 Pandoc 导出时的文献与样式配置。',
+  },
+  {
+    q: '用 Markdown 写高校硕博毕业论文，不装 Pandoc 也能套用学校的 Word (.docx) 模板吗？',
+    a: '可以。SoloMD 内置原生 Word (.docx) 导出引擎，在「设置 → 导出」中提供 plain、report、academic 三套排版预设（其中 academic 默认采用 Times New Roman 12 pt、双倍行距、封面、页码与 Word 目录域，并可通过 YAML docx: 精细覆盖）；也可以在「自定义导出 / 批量导出」弹窗中直接挂载学校官方的 .docx 论文参考模板，自动复用其中的字体、各级标题与正文样式、主题配色及纸张页边距；若模板本身带多级编号，SoloMD 还会自动去重避免出现「1.1 1.1」重复编号。',
+  },
+  {
+    q: 'Markdown 里的 LaTeX 数学公式怎么无损变成 Word 里可双击编辑的原生公式？',
+    a: '在实时预览和阅读模式下，SoloMD 通过 KaTeX 即时渲染 $行内$ 与 $$块级$$ 公式，并自动规范化从 DeepSeek、ChatGPT 复制来的 \\(...\\) / \\[...\\] 定界符。需要粘贴进导师批注的 Word 稿件时，使用「复制为 Word」命令即可剥离重复视觉层、输出标准 W3C MathML，粘贴到 Microsoft Word 后会自动转为原生可编辑 OMML 公式；内置 .docx 导出则会以 Cambria Math 字体保留 LaTeX 公式源码，如需直接生成原生 OMML 或结合 CSL 参考文献输出 .tex / .epub / .odt，可一键联动本地 Pandoc。',
+  },
+  {
+    q: '支持一至六级标题自动编号（1 / 1.1 / 1.1.1）和分章节多文件合并导出整本论文吗？',
+    a: '支持。SoloMD 原生内置 1–6 级标题自动编号开关（同时作用于编辑器与导出），并支持「文件夹合并导出为单本文档」：平时按章节拆成多个 .md 文件写作，答辩或送审前一键合并导出为带首页目录与中文 UTF-16BE 侧栏书签的 PDF、单份 Word (.docx) 或带离线搜索侧栏的 HTML。',
+  },
+  {
+    q: '科研写作什么时候选 Overleaf、Zettlr 或 Obsidian 比 SoloMD 更合适？',
+    a: '如果投稿期刊强制要求提交可编译的官方 LaTeX 模板（.cls 宏包、双栏精确浮动排版或 BibLaTeX/biber），Overleaf 或本地 TeX Live 依然是终稿首选；如果你重度依赖编辑器内实时 CSL 引用预览与纯 Pandoc 桌面流，Zettlr 很专业；如果你围绕 Zotero Integration 插件维护数千篇文献双链卡片，Obsidian 生态最庞大。如果你想要免费开源（MIT）、仅 ~14–30 MB 的五端原生软件，同时覆盖 @citekey 文献补全、KaTeX 公式、免 Pandoc 套用高校 Word 模板、一键复制 Word 原生公式以及按需联动 Pandoc 导出 .tex，SoloMD 更省心轻量。',
+  },
+];
+---
+
+<Layout
+  title="高校硕博论文与科研写作 Markdown 指南：BibTeX 文献引用、公式编号与高校 Word 模板一键导出"
+  description="深度对比 SoloMD v5.8.4、Zettlr、Obsidian、Typora 与 Overleaf 在科研论文写作中的表现：.bib / .csl-json @citekey 自动补全、KaTeX 与 Word 原生 OMML 公式复制、1–6 级标题自动编号、自定义高校 .docx 模板、分章节合并成书与 LaTeX (.tex) 导出。"
+  lang={lang}
+>
+  <Header lang={lang} />
+  <main id="main" class="compare-page">
+    <article class="container compare-article">
+      <nav class="breadcrumbs">
+        <a href="/zh/">首页</a> / <a href="/zh/compare/">对比</a> / <span>科研论文、BibTeX 与高校 Word 模板导出</span>
+      </nav>
+
+      <h1>高校硕博论文与科研写作 Markdown 指南：<code>@citekey</code> BibTeX 文献引用、公式与高校 Word 模板一键导出</h1>
+      <p class="lead">
+        写开题报告、期刊论文和毕业论文时，研究者常常陷入两难：直接写 LaTeX 门槛高且很难配合导师在 Word 里批注修改；
+        用传统 Markdown 编辑器写初稿，到了提交阶段又要折腾 Pandoc 环境变量、手动刷高校 Word 格式，甚至因为公式和表格错位返工半天。
+        本文以 <strong>SoloMD v5.8.4</strong>（免费开源 MIT，仅 ~14–30 MB 原生 Tauri 2 + Rust 架构）为核心，客观对比 <strong>Zettlr</strong>、<strong>Obsidian</strong>、<strong>Typora</strong> 与 <strong>Overleaf</strong> 的真实科研写作体验。
+      </p>
+
+      <h2>30 秒对比：主流科研 Markdown / LaTeX 写作工具</h2>
+      <table class="compare-detail">
+        <thead>
+          <tr>
+            <th>科研写作维度</th>
+            <th>SoloMD v5.8.4（免费 MIT）</th>
+            <th>Zettlr（免费 GPL）</th>
+            <th>Obsidian（同步付费）</th>
+            <th>Typora（¥89 付费）</th>
+            <th>Overleaf（免费/付费订阅）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th><code>@citekey</code> BibTeX / CSL-JSON 自动补全</th>
+            <td>✅ <strong>原生内置</strong>（支持 <code>.bib</code> / <code>.csl-json</code>，弹窗显示作者、年份与期刊）</td>
+            <td>✅ 原生内置（含编辑器内 CSL 预览）</td>
+            <td>🟡 需安装社区插件（Citations 等）</td>
+            <td>❌ 无原生引用补全</td>
+            <td>✅ 原生 <code>\cite&#123;&#125;</code></td>
+          </tr>
+          <tr>
+            <th>免装 Pandoc 直接导出 Word (<code>.docx</code>)</th>
+            <td>✅ <strong>内置原生引擎</strong> + <code>plain</code> / <code>report</code> / <code>academic</code> 预设</td>
+            <td>❌ 依赖外部 Pandoc</td>
+            <td>❌ 需插件 + 外部 Pandoc</td>
+            <td>❌ 依赖外部 Pandoc</td>
+            <td>❌ 仅编译 PDF / LaTeX</td>
+          </tr>
+          <tr>
+            <th>挂载高校/单位自定义 <code>.docx</code> 参考模板</th>
+            <td>✅ <strong>导出弹窗直接挂载</strong>，并自动剥离重复标题编号</td>
+            <td>🟡 需配置 Pandoc 导出 YAML</td>
+            <td>🟡 需手写 Pandoc CLI 参数</td>
+            <td>🟡 需手写 Pandoc CLI 参数</td>
+            <td>❌ 不适用</td>
+          </tr>
+          <tr>
+            <th>数学公式渲染与 Word 原生可编辑公式</th>
+            <td>✅ <strong>KaTeX 实时渲染</strong> + <strong>复制为 Word（MathML → OMML）</strong></td>
+            <td>✅ KaTeX + Pandoc OMML</td>
+            <td>✅ MathJax（复制 Word 需插件）</td>
+            <td>✅ MathJax + Pandoc</td>
+            <td>✅ 完整 TeX 数学排版</td>
+          </tr>
+          <tr>
+            <th>1–6 级标题自动编号（<code>1 / 1.1 / 1.1.1</code>）</th>
+            <td>✅ <strong>原生一键开关</strong>（编辑、预览与导出联动）</td>
+            <td>🟡 CSS / Pandoc 参数</td>
+            <td>🟡 需安装 Number Headings 插件</td>
+            <td>🟡 需手写自定义 CSS 计数器</td>
+            <td>✅ 原生 <code>\section</code></td>
+          </tr>
+          <tr>
+            <th>分章节文件夹合并导出 + 中文书签 PDF</th>
+            <td>✅ <strong>内置合并成书</strong>（首页页码目录 + UTF-16BE 中文书签）</td>
+            <td>✅ Projects 项目合并（经 Pandoc）</td>
+            <td>❌ 单文件为主，需 Longform 插件</td>
+            <td>❌ 仅单文件导出</td>
+            <td>✅ <code>\include</code> / <code>\input</code></td>
+          </tr>
+          <tr>
+            <th>LaTeX (<code>.tex</code>) 与 CSL 参考文献导出</th>
+            <td>✅ <strong>按需联动本地 Pandoc</strong>（自动传递 <code>--citeproc</code> / <code>--bibliography</code> / <code>--csl</code>）</td>
+            <td>✅ 深度集成 Pandoc + LaTeX</td>
+            <td>🟡 需安装 Pandoc 插件</td>
+            <td>✅ 经 Pandoc 导出</td>
+            <td>✅ 原生 LaTeX</td>
+          </tr>
+          <tr>
+            <th>科研配图、白板与五端离线写作</th>
+            <td>✅ <strong>Mermaid / PlantUML / 脑图 / Excalidraw &amp; tldraw</strong> · 五端通用</td>
+            <td>🟡 Mermaid · 仅桌面端（~100+ MB Electron）</td>
+            <td>✅ Canvas + 插件 · 五端（~110 MB Electron）</td>
+            <td>🟡 Mermaid · 仅桌面端（~70 MB Electron）</td>
+            <td>🟡 TikZ · 偏重云端浏览器</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>用 SoloMD v5.8.4 跑通「文献阅读 → 初稿撰写 → 论文交付」全流程</h2>
+      <ol>
+        <li>
+          <strong>一键挂载 Zotero / JabRef 文献库：</strong>从 Zotero（Better BibTeX）或 JabRef 导出 <code>references.bib</code> / <code>library.csl-json</code>，在 SoloMD「设置 → 导出」中选定该文件（也可在单篇论文头部 YAML Frontmatter 写入 <code>bibliography:</code> 与 <code>csl:</code> 供 Pandoc 导出覆盖）。正文输入 <code>@</code> 或 <code>@前缀</code> 后按 <code>Ctrl+Space</code> 主动触发补全（刻意不随打字自动弹窗以保障中文输入法零干扰），即可按作者、年份、标题、期刊检索插入叙述式（<code>@smith2020</code>）或括号式（<code>[@smith2020]</code>）引用。
+        </li>
+        <li>
+          <strong>公式、表格与示意图全离线无缝编写：</strong>行内 <code>$...$</code> 与块级 <code>$$...$$</code> 均由 KaTeX 实时渲染；如果参考了 DeepSeek、ChatGPT 或 Claude 的推导过程，SoloMD 还能一键清理引用杂质、规范化 <code>\(...\)</code> / <code>\[...\]</code> 定界符并自动修复错位表格。文内直接写 Mermaid 流程图、PlantUML 或嵌入 Excalidraw / tldraw 架构白板，导出 Word/PDF 时自动转为高清配图。
+        </li>
+        <li>
+          <strong>1–6 级标题自动编号与分章节管理：</strong>写长篇毕业论文时，可把绪论、方法、实验拆成 <code>01-intro.md</code>、<code>02-method.md</code> 等独立文件，在设置中开启「自动标题编号」（或通过命令面板执行），自动写入并维护 <code>1 / 1.1 / 1.1.1</code> 序号，调换章节顺序也无需手动重编。
+        </li>
+        <li>
+          <strong>免 Pandoc 一键导出高校 Word (<code>.docx</code>) 与带书签 PDF：</strong>在「设置 → 导出」中选用内置 <code>academic</code> 学术预设（默认 Times New Roman 12 pt、双倍行距、封面、页码与 Word 目录域，默认无页眉且支持用 YAML <code>docx: header:</code> 按需覆盖；<code>report</code> 预设默认带 <code>&#123;title&#125;</code> 页眉），或通过「文件 → 导出 → 自定义导出 / 批量导出…」（亦可从工具栏导出菜单或命令面板打开）直接挂载学校研究生院的 <code>.docx</code> 参考模板，复用其字体、标题/正文样式、主题配色与页边距。内置 <code>.docx</code> 导出以 Cambria Math 保留 LaTeX 源码；若要把含公式的正文直接贴进导师的 Word 审阅稿，点击<strong>「复制为 Word」</strong>即可将 KaTeX 转为标准 W3C MathML，粘贴进 Microsoft Word 自动变为可双击编辑的原生 OMML 公式且绝不重复出字。
+        </li>
+        <li>
+          <strong>整本合并导出与 LaTeX (<code>.tex</code>) 终稿衔接：</strong>在左侧文件树中选中论文文件夹（打开弹窗时会自动填入源目录），进入「自定义导出 / 批量导出」，切换为「整个文件夹批量导出」并勾选「将所有笔记合并输出为 1 份文档成册」，即可生成带首页页码目录与中文 UTF-16BE 侧栏书签的送审 PDF 或整本 Word；当需要提交期刊 LaTeX 源码或生成 GB/T 7714 / APA 参考文献表时，若本机已安装 Pandoc，SoloMD 会自动传入 <code>--citeproc</code>、<code>--bibliography=</code>、<code>--csl=</code> 与 <code>--standalone</code> 直接输出 <code>.tex</code>、EPUB、ODT 或 RTF。
+        </li>
+      </ol>
+
+      <h2>客观取舍：不同科研场景怎么选？</h2>
+      <ul>
+        <li><strong>Overleaf / 本地 TeX Live：</strong>IEEE、ACM、Springer、arXiv 等强 LaTeX 期刊终稿排版与复杂双栏浮动体控制依然无可替代。</li>
+        <li><strong>Zettlr：</strong>适合重度依赖编辑器内实时 CSL 引用渲染和全套 Pandoc 导出配置的人文社科与桌面科研用户。</li>
+        <li><strong>Obsidian：</strong>适合用数千篇文献卡片和 Zotero Integration 等社区插件搭建长期研究知识库的用户。</li>
+        <li><strong>SoloMD v5.8.4：</strong>适合希望用一款<strong>免费开源（MIT）、仅 ~14–30 MB、五端原生离线</strong>的编辑器完成日常实验记录、<code>@citekey</code> 文献写作、免 Pandoc 套用高校 Word 模板、一键复制 Word 原生公式，并在需要时平滑衔接 Pandoc / LaTeX 的硕博生与科研工作者。</li>
+      </ul>
+
+      <CompareFaq heading="常见问题解答 (FAQ)" items={FAQ} />
+
+      <div class="compare-cta">
+        <a href="/zh/#download" class="btn btn--primary">免费下载 SoloMD（~14–30 MB）</a>
+        <a href="/zh/docs/export/" class="btn btn--secondary">查看导出与模板完整文档</a>
+      </div>
+    </article>
+  </main>
+  <Footer lang={lang} />
+</Layout>
+
+<style>
+  .compare-page { padding: 48px 0 80px; }
+  .compare-article { max-width: 860px; margin: 0 auto; }
+  .breadcrumbs { font-size: 0.9rem; color: var(--text-muted); margin-bottom: 18px; }
+  .breadcrumbs a { color: inherit; text-decoration: none; }
+  .breadcrumbs a:hover { color: var(--accent-deep); text-decoration: underline; }
+  .compare-article h1 { font-size: clamp(1.9rem, 3.6vw, 2.55rem); line-height: 1.22; margin: 0 0 16px; }
+  .lead { font-size: 1.08rem; line-height: 1.75; color: var(--text-muted); margin: 0 0 28px; }
+  .compare-article h2 { font-size: 1.45rem; margin: 36px 0 12px; }
+  .compare-article p, .compare-article li { line-height: 1.75; color: var(--text-muted); }
+  .compare-article ul, .compare-article ol { padding-inline-start: 22px; }
+  .compare-article li { margin: 8px 0; }
+  .compare-article code { background: var(--bg-soft); padding: 1px 6px; border-radius: 4px; font-size: 0.92em; }
+  .compare-detail { width: 100%; border-collapse: collapse; margin: 18px 0 28px; font-size: 0.92rem; display: block; overflow-x: auto; }
+  .compare-detail th, .compare-detail td { border: 1px solid var(--border); padding: 10px 12px; text-align: start; vertical-align: top; }
+  .compare-detail thead th { background: var(--bg-soft); color: var(--text); font-weight: 600; }
+  .compare-detail tbody th { background: var(--bg-soft); color: var(--text); white-space: nowrap; }
+  .compare-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 36px; }
+  .btn { display: inline-block; padding: 10px 22px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .btn--primary { background: var(--accent, #ff9f40); color: #000; }
+  .btn--secondary { background: var(--bg-soft); color: var(--text); border: 1px solid var(--border); }
+</style>
