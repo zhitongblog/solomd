@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { writeText as writeClipboardTextPlugin } from '@tauri-apps/plugin-clipboard-manager';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { IS_APP_STORE_BUILD } from '../lib/app-build';
+import { providerById } from '../lib/ai-providers';
 import { useTabsStore } from '../stores/tabs';
 import { useWorkspaceStore } from '../stores/workspace';
 import { useSettingsStore } from '../stores/settings';
@@ -25,6 +27,8 @@ import {
   executePublish,
   extractLocalImageRefs,
   extractNotePublishMeta,
+  extractSummarySource,
+  normalizeAiSummary,
   preparePublishPayload,
   recordPublishInFrontmatter,
   type PublishResult,
@@ -103,6 +107,8 @@ const canShowUnzooDownload = computed(
 
 const title = ref('');
 const summary = ref('');
+const summarizing = ref(false);
+const aiSummaryAvailable = computed(() => !IS_APP_STORE_BUILD && settings.aiEnabled);
 const tagsInput = ref('');
 const publishMode = ref<'draft' | 'publish'>('draft');
 const writeBackFrontmatter = ref(true);
@@ -240,6 +246,98 @@ async function copyDiagnosticLog(report?: string) {
   }
 }
 
+/**
+ * #1013 — Ask the configured AI provider for a concise publish summary.
+ * Resolves to '' when AI is unavailable, the request fails, or it times out;
+ * callers keep the existing truncated summary in that case.
+ */
+const SUMMARY_SYSTEM_PROMPT =
+  'You write concise publish summaries for blog/social posts. Reply with only a single short paragraph in the article language for the post summary — no title, no quotes, no markdown fences, no preamble.';
+
+async function generateSummaryFromAi(text: string): Promise<string> {
+  const excerpt = extractSummarySource(text);
+  if (!excerpt) return '';
+  const activeProf = settings.aiActiveProfileId
+    ? settings.aiSavedProfiles.find((p) => p.id === settings.aiActiveProfileId) || null
+    : null;
+  const cfg = providerById(settings.aiProvider || '');
+  const requestId = `publish-summary-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const model = activeProf?.model || settings.aiModel || cfg?.defaultModel || '';
+  const baseUrl =
+    activeProf?.baseUrl ||
+    settings.aiBaseUrl ||
+    settings.aiBaseUrls?.[settings.aiProvider] ||
+    cfg?.defaultBaseUrl ||
+    null;
+  return new Promise<string>((resolve) => {
+    let settled = false;
+    let unlistenDone: (() => void) | null = null;
+    let unlistenErr: (() => void) | null = null;
+    const finish = (summaryText: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (unlistenDone) unlistenDone();
+      if (unlistenErr) unlistenErr();
+      resolve(summaryText);
+    };
+    const timer = setTimeout(() => finish(''), 30000);
+    void (async () => {
+      try {
+        unlistenDone = await listen<{ request_id: string; full_text: string }>(
+          'solomd://ai-done',
+          (ev) => {
+            if (ev.payload?.request_id !== requestId) return;
+            finish(normalizeAiSummary(ev.payload.full_text || ''));
+          },
+        );
+        unlistenErr = await listen<{ request_id: string }>('solomd://ai-error', (ev) => {
+          if (ev.payload?.request_id !== requestId) return;
+          finish('');
+        });
+        await invoke('ai_rewrite', {
+          request: {
+            provider: settings.aiProvider,
+            api_format: activeProf?.apiFormat || cfg?.apiFormat || 'openai',
+            model,
+            system: SUMMARY_SYSTEM_PROMPT,
+            user: 'Write a concise summary (about 1-2 sentences, under 140 characters) for the following article:',
+            selection: excerpt,
+            base_url: baseUrl,
+            request_id: requestId,
+            key_slot: activeProf?.keySlot || null,
+            thinking_effort: settings.aiThinkingEffort,
+          },
+        });
+      } catch {
+        finish('');
+      }
+    })();
+  });
+}
+
+async function generateSummary(manual = true): Promise<void> {
+  if (summarizing.value || publishing.value) return;
+  window.dispatchEvent(new CustomEvent('solomd:flush-content-sync'));
+  const tab = tabs.activeTab;
+  if (!tab) return;
+  const before = summary.value;
+  summarizing.value = true;
+  try {
+    const generated = await generateSummaryFromAi(tab.content || '');
+    if (unmounted || !open.value) return;
+    if (generated) {
+      // manual: replace whatever is there; auto: keep user edits typed while waiting.
+      if (manual || summary.value === before) summary.value = generated;
+      if (manual) toasts.success(isZh.value ? '已生成摘要' : 'Summary generated');
+    } else if (manual) {
+      toasts.error(isZh.value ? 'AI 生成摘要失败' : 'Failed to generate summary');
+    }
+  } finally {
+    summarizing.value = false;
+  }
+}
+
 function hydrateFromActiveTab() {
   window.dispatchEvent(new CustomEvent('solomd:flush-content-sync'));
   const tab = tabs.activeTab;
@@ -254,6 +352,10 @@ function hydrateFromActiveTab() {
   errorMsg.value = '';
   progressPercent.value = 0;
   progressMessage.value = '';
+  // #1013 — Auto-summarize with AI when the note has no hand-written summary.
+  if (aiSummaryAvailable.value && !meta.hasExplicitSummary) {
+    void generateSummary(false);
+  }
 }
 
 async function refreshState() {
@@ -885,7 +987,20 @@ onBeforeUnmount(() => {
             </div>
 
             <div class="pub-field">
-              <label class="pub-label">{{ t('publish.summaryField') }}</label>
+              <div class="pub-label-row">
+                <label class="pub-label">{{ t('publish.summaryField') }}</label>
+                <button
+                  v-if="aiSummaryAvailable"
+                  type="button"
+                  class="pub-link-btn"
+                  :disabled="publishing || summarizing"
+                  @click="generateSummary()"
+                >
+                  {{ summarizing
+                    ? (isZh ? 'AI 生成摘要中…' : 'Generating summary…')
+                    : (isZh ? 'AI 生成摘要' : 'AI summary') }}
+                </button>
+              </div>
               <textarea v-model="summary" rows="2" class="pub-input pub-textarea" :disabled="publishing" />
             </div>
 
@@ -1188,6 +1303,12 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--text-2);
   margin-bottom: 4px;
+}
+.pub-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 .pub-link-btn {
   border: 0;
