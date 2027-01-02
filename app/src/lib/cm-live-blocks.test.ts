@@ -928,3 +928,280 @@ test('#861: clicking a TOC entry scrolls the heading to the top of the viewport'
   assert.match(tocClick, /EditorView\.scrollIntoView\(pos, \{ y: 'start', yMargin: 8 \}\)/);
   assert.doesNotMatch(tocClick, /scrollIntoView: true/);
 });
+
+test('#940: bindDomTableCellEditor inserts <br> on Shift+Enter, respects IME composition, and commits on Enter', () => {
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const prevNode = (globalThis as any).Node;
+  const prevRaf = (globalThis as any).requestAnimationFrame;
+  let handle: ReturnType<typeof bindDomTableCellEditor> = null;
+  try {
+    (globalThis as any).Node = { TEXT_NODE: 3 };
+    (globalThis as any).requestAnimationFrame = () => 0;
+    let selStart = 0;
+    let selEnd = 0;
+    let selRange: any = null;
+    const makeRange = () => ({
+      startContainer: null as any,
+      startOffset: 0,
+      endContainer: null as any,
+      endOffset: 0,
+      commonAncestorContainer: null as any,
+      selectNodeContents(el: any) {
+        this.commonAncestorContainer = el;
+        this.startContainer = el.firstChild ?? el;
+        this.startOffset = 0;
+        this.endContainer = el.firstChild ?? el;
+        this.endOffset = (el.textContent ?? '').length;
+      },
+      setStart(n: any, off: number) {
+        this.startContainer = n;
+        this.startOffset = off;
+      },
+      setEnd(n: any, off: number) {
+        this.endContainer = n;
+        this.endOffset = off;
+      },
+      collapse(toStart: boolean) {
+        if (toStart) {
+          this.endContainer = this.startContainer;
+          this.endOffset = this.startOffset;
+        } else {
+          this.startContainer = this.endContainer;
+          this.startOffset = this.endOffset;
+        }
+      },
+      toString() {
+        const s = this.startContainer?.data ?? this.commonAncestorContainer?.textContent ?? '';
+        return s.slice(this.startOffset, this.endOffset);
+      },
+    });
+
+    (globalThis as any).document = {
+      createRange: makeRange,
+      createTextNode: (data: string) => ({ nodeType: 3, data }),
+    };
+    (globalThis as any).window = {
+      getSelection: () => ({
+        get rangeCount() {
+          return selRange ? 1 : 0;
+        },
+        getRangeAt: () => selRange,
+        removeAllRanges() {
+          selRange = null;
+        },
+        addRange(r: any) {
+          selRange = r;
+          selStart = r.startOffset;
+          selEnd = r.endOffset;
+        },
+      }),
+      dispatchEvent() {},
+    };
+
+    const makeCell = (text: string, cellIndex: number) => {
+      let currentText = text;
+      let textNode: any = { nodeType: 3, data: text };
+      const attrs = new Map<string, string>();
+      const classes = new Set<string>();
+      const cell = {
+        cellIndex,
+        dataset: {} as Record<string, string>,
+        innerHTML: text,
+        get textContent() {
+          return currentText;
+        },
+        set textContent(v: string) {
+          currentText = v ?? '';
+          textNode = { nodeType: 3, data: currentText };
+        },
+        get firstChild() {
+          return textNode;
+        },
+        appendChild(n: any) {
+          textNode = n;
+          currentText = n.data ?? '';
+        },
+        isConnected: true,
+        classList: {
+          add: (c: string) => classes.add(c),
+          remove: (c: string) => classes.delete(c),
+          contains: (c: string) => classes.has(c),
+        },
+        setAttribute: (k: string, v: string) => attrs.set(k, v),
+        removeAttribute: (k: string) => attrs.delete(k),
+        getAttribute: (k: string) => attrs.get(k) ?? null,
+        focus() {},
+        contains: (n: any) => n === cell || n === textNode,
+        closest: () => null,
+        querySelectorAll: () => [],
+      };
+      return cell;
+    };
+
+    const h0 = makeCell('列1', 0);
+    const h1 = makeCell('列2', 1);
+    const c0 = makeCell('第一行第二行', 0);
+    const c1 = makeCell('', 1);
+    const c2 = makeCell('下格', 0);
+    const c3 = makeCell('右下', 1);
+    const tHead = {} as any;
+    const table = {
+      tHead,
+      rows: [
+        { parentElement: tHead, cells: [h0, h1] },
+        { parentElement: {}, cells: [c0, c1] },
+        { parentElement: {}, cells: [c2, c3] },
+      ],
+    };
+    const keydownListeners: Array<{ fn: (ev: any) => void; capture: boolean }> = [];
+    const wrap = {
+      dataset: {} as Record<string, string>,
+      isConnected: true,
+      querySelector: (sel: string) => {
+        if (sel === 'table') return table;
+        if (sel === '[data-row="0"][data-col="0"]') return c0;
+        if (sel === '[data-row="0"][data-col="1"]') return c1;
+        if (sel === '[data-row="1"][data-col="0"]') return c2;
+        return null;
+      },
+      querySelectorAll: () => [],
+      addEventListener(type: string, fn: any, capture = false) {
+        if (type === 'keydown') keydownListeners.push({ fn, capture: Boolean(capture) });
+      },
+      removeEventListener() {},
+      contains: () => true,
+    };
+
+    let committedMarkdown = '';
+    let committedFocus: { row: number; col: number } | null = null;
+    let exitedDir = '';
+    const source = ['| 列1 | 列2 |', '| --- | --- |', '| 第一行第二行 |  |', '| 下格 | 右下 |'].join('\n');
+    handle = bindDomTableCellEditor(wrap as unknown as HTMLElement, {
+      source,
+      from: 100,
+      to: 100 + source.length,
+      isReadOnly: () => false,
+      commitMarkdown: (md, focus) => {
+        committedMarkdown = md;
+        committedFocus = focus;
+      },
+      exitTable: (dir) => {
+        exitedDir = dir;
+      },
+    });
+    assert.ok(handle);
+
+    const captureKeydown = keydownListeners.filter((l) => l.capture);
+
+    // 0. Empty cell supports Shift+Enter cleanly
+    assert.equal(handle.focusCell(0, 1, 'end'), true);
+    for (const l of captureKeydown) {
+      l.fn({
+        key: 'Enter',
+        shiftKey: true,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        isComposing: false,
+        keyCode: 13,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      });
+    }
+    assert.equal(c1.textContent, '<br>');
+    assert.equal(selStart, 4);
+    assert.equal(selEnd, 4);
+    // Cancel empty cell via Escape before testing c0
+    for (const l of captureKeydown) {
+      l.fn({
+        key: 'Escape',
+        shiftKey: false,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      });
+    }
+    assert.equal(exitedDir, 'stay');
+
+    assert.equal(handle.focusCell(0, 0, 'end'), true);
+    // Place caret between "第一行" and "第二行" (offset 3)
+    const r = makeRange();
+    r.commonAncestorContainer = c0.firstChild;
+    r.setStart(c0.firstChild, 3);
+    r.setEnd(c0.firstChild, 3);
+    selRange = r;
+
+    // 1. IME composition Shift+Enter must NOT be intercepted
+    let imePrevented = false;
+    for (const l of captureKeydown) {
+      l.fn({
+        key: 'Enter',
+        shiftKey: true,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        isComposing: true,
+        keyCode: 229,
+        preventDefault: () => {
+          imePrevented = true;
+        },
+        stopPropagation: () => {},
+      });
+    }
+    assert.equal(imePrevented, false);
+    assert.equal(c0.textContent, '第一行第二行');
+
+    // 2. Normal Shift+Enter inserts <br> at offset 3 without committing or leaving cell
+    let shiftPrevented = false;
+    let shiftStopped = false;
+    for (const l of captureKeydown) {
+      l.fn({
+        key: 'Enter',
+        shiftKey: true,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        isComposing: false,
+        keyCode: 13,
+        preventDefault: () => {
+          shiftPrevented = true;
+        },
+        stopPropagation: () => {
+          shiftStopped = true;
+        },
+      });
+    }
+    assert.equal(shiftPrevented, true);
+    assert.equal(shiftStopped, true);
+    assert.equal(c0.textContent, '第一行<br>第二行');
+    assert.equal(selStart, 7, 'caret should sit immediately after <br>');
+    assert.equal(selEnd, 7);
+    assert.equal(committedMarkdown, '', 'Shift+Enter should keep editing in-cell without committing');
+
+    // 3. Pressing Enter commits the edited cell (with <br>) and targets row below
+    for (const l of captureKeydown) {
+      l.fn({
+        key: 'Enter',
+        shiftKey: false,
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        isComposing: false,
+        keyCode: 13,
+        preventDefault: () => {},
+        stopPropagation: () => {},
+      });
+    }
+    assert.ok(committedMarkdown.includes('第一行<br>第二行'));
+    assert.deepEqual(committedFocus, { row: 1, col: 0 });
+  } finally {
+    handle?.destroy();
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+    (globalThis as any).Node = prevNode;
+    (globalThis as any).requestAnimationFrame = prevRaf;
+  }
+});

@@ -547,6 +547,7 @@ import {
   applyCellEditAndAppendRow,
   cellText,
   extractListTablePrefix,
+  insertTableCellLineBreak,
   normalizeCellInput,
   stepCell,
   stepCellVertical,
@@ -1953,6 +1954,7 @@ export function bindDomTableCellEditor(
       }
 
       if (ev.key === 'Enter') {
+        if (ev.isComposing || ev.keyCode === 229 || cellComposing) return;
         ev.preventDefault();
         ev.stopPropagation();
         if (isMod) {
@@ -1960,8 +1962,19 @@ export function bindDomTableCellEditor(
           adapter.exitTable('after');
           return;
         }
+        if (ev.shiftKey && !ev.altKey) {
+          const offsets = getCellTextSelectionOffsets(active.cell) ?? {
+            text: active.cell.textContent ?? '',
+            from: (active.cell.textContent ?? '').length,
+            to: (active.cell.textContent ?? '').length,
+          };
+          const next = insertTableCellLineBreak(offsets.text, offsets.from, offsets.to);
+          setCellTextAndSelection(active.cell, next.text, next.caret, next.caret);
+          notifySession();
+          return;
+        }
         const m = model();
-        const next = m ? stepCellVertical(m, here.row, here.col, ev.shiftKey ? -1 : 1) : null;
+        const next = m ? stepCellVertical(m, here.row, here.col, 1) : null;
         const target = next ?? here;
         if (commit(target)) return;
         if (next && focusCell(next.row, next.col, 'end')) return;
