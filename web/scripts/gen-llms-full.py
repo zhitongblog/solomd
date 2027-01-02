@@ -28,7 +28,7 @@ DOCS = [
     ('Privacy policy', 'dist/privacy/index.html'),
     ('Security model', 'dist/security/index.html'),
     ('Agents & recipes (v4)', 'dist/agents/index.html'),
-    ("What's new (v4.0 – v5.6.6 release notes)", 'dist/whats-new/index.html'),
+    ("What's new (v4.0 – v5.8.4 release notes)", 'dist/whats-new/index.html'),
 ]
 
 

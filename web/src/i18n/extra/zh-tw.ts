@@ -6,7 +6,7 @@ export const zhTw = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.1 · 正式發布 · MIT 授權條款 · 5 大平台",
+    "badge": "v5.8.4 · 正式發布 · MIT 授權條款 · 5 大平台",
     "title1": "不止於 Typora 的安靜手感。",
     "title2": "五端免費同步 · 本機 AI 知識庫。",
     "subtagline": "純正所見即所得與即時預覽、內建 9 格式一鍵匯出（無需安裝 Pandoc）、依知識庫隔離的五端加密同步（Mac / Win / Linux / iOS / Android），以及零設定本機 AI 與 16 工具 MCP 服務。MIT 開源，約 14–30 MB —— 無帳號、無訂閱、無外掛稅。",

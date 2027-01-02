@@ -131,15 +131,15 @@
 
 ## Quick Install
 
-Latest release (**v5.8.1**): [**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit China Mirror**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee China Mirror**](https://gitee.com/zhitong45/solomd/releases)
+Latest release (**v5.8.4**): [**GitHub Releases**](https://github.com/zhitongblog/solomd/releases/latest) · [**AtomGit China Mirror**](https://atomgit.com/zhitongblog/solomd/releases/latest) · [**Gitee China Mirror**](https://gitee.com/zhitong45/solomd/releases)
 
 | Platform | Package Manager / One-Liner | Direct Download / Store |
 |---|---|---|
-| **macOS** (Apple Silicon + Intel, signed &amp; notarized) | `brew install --cask zhitongblog/solomd/solomd` <br/> `curl -fsSL https://solomd.app/install.sh \| bash` | [`SoloMD_5.8.1_universal.dmg`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.dmg) · [Mac App Store](https://apps.apple.com/app/solomd/id6762498874) |
-| **Windows** (x64 &amp; ARM64) | `winget install zhitong.SoloMD` <br/> `scoop bucket add extras && scoop install solomd` <br/> `irm https://solomd.app/install.ps1 \| iex` | [`x64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64_en-US.msi) · [`arm64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_arm64_en-US.msi) · [`portable .zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64-portable.zip) |
+| **macOS** (Apple Silicon + Intel, signed &amp; notarized) | `brew install --cask zhitongblog/solomd/solomd` <br/> `curl -fsSL https://solomd.app/install.sh \| bash` | [`SoloMD_5.8.4_universal.dmg`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_universal.dmg) · [Mac App Store](https://apps.apple.com/app/solomd/id6762498874) |
+| **Windows** (x64 &amp; ARM64) | `winget install zhitong.SoloMD` <br/> `scoop bucket add extras && scoop install solomd` <br/> `irm https://solomd.app/install.ps1 \| iex` | [`x64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_x64_en-US.msi) · [`arm64 .msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_arm64_en-US.msi) · [`portable .zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_x64-portable.zip) |
 | **Linux** (x86_64 &amp; aarch64, incl. glibc 2.28) | AUR: `yay -S solomd-bin` | `.AppImage` (+ `.zsync`) · `.deb` · `.rpm` · `.flatpak` on [Releases](https://github.com/zhitongblog/solomd/releases/latest) |
 | **iOS &amp; iPadOS** | — | [Apple App Store](https://apps.apple.com/app/solomd/id6762498874) |
-| **Android** | — | [Google Play](https://play.google.com/store/apps/details?id=app.solomd) · [`SoloMD_5.8.1_arm64-v8a.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_arm64-v8a.apk) · [`universal.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.apk) |
+| **Android** | — | [Google Play](https://play.google.com/store/apps/details?id=app.solomd) · [`SoloMD_5.8.4_arm64-v8a.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_arm64-v8a.apk) · [`universal.apk`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_universal.apk) |
 
 **System requirements:** Windows 10+, macOS 10.15+, mainstream Linux (glibc 2.28+), iOS 15+, Android 7+ (API 24).
 
@@ -178,7 +178,7 @@ Latest release (**v5.8.1**): [**GitHub Releases**](https://github.com/zhitongblo
 
 ## Compared
 
-| | SoloMD v5.6 | Obsidian | Typora | MarkText |
+| | SoloMD v5.8 | Obsidian | Typora | MarkText |
 |---|---|---|---|---|
 | License | **MIT (Open Source)** | Proprietary (free) | Paid ($14.99) | MIT (dormant since 2023) |
 | Stack | **Tauri 2 (Rust + native WebView)** | Electron | Electron | Electron |

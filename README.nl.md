@@ -109,7 +109,7 @@ Beveiligd tegen path traversal. Geen netwerkpoort. Het LLM ziet alleen waar je d
 
 ## Installatie
 
-Nieuwste release: [**v5.8.1**](https://github.com/zhitongblog/solomd/releases/latest).
+Nieuwste release: [**v5.8.4**](https://github.com/zhitongblog/solomd/releases/latest).
 
 ### macOS — universele dmg (Apple Silicon + Intel, gesigneerd + genotariseerd)
 
@@ -120,7 +120,7 @@ brew install --cask zhitongblog/solomd/solomd
 Of download de dmg rechtstreeks:
 
 ```
-https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.dmg
+https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_universal.dmg
 ```
 
 Of one-liner shell-installatie:
@@ -131,8 +131,8 @@ curl -fsSL https://solomd.app/install.sh | bash
 
 ### Windows — x64
 
-- [`SoloMD_5.8.1_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64_en-US.msi)
-- [`SoloMD_5.8.1_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64-portable.zip) — geen installer
+- [`SoloMD_5.8.4_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_x64_en-US.msi)
+- [`SoloMD_5.8.4_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_x64-portable.zip) — geen installer
 
 ```powershell
 irm https://solomd.app/install.ps1 | iex

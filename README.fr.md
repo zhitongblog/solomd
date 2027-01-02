@@ -100,7 +100,7 @@ Path-traversal protégé. Pas de port réseau. Le LLM ne voit que ce vers quoi v
 
 ## Installation
 
-Dernière release : [**v5.8.1**](https://github.com/zhitongblog/solomd/releases/latest).
+Dernière release : [**v5.8.4**](https://github.com/zhitongblog/solomd/releases/latest).
 
 ### macOS — universal dmg (Apple Silicon + Intel, signé + notarisé)
 
@@ -111,7 +111,7 @@ brew install --cask zhitongblog/solomd/solomd
 Ou télécharger le dmg directement :
 
 ```
-https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_universal.dmg
+https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_universal.dmg
 ```
 
 Ou installation shell en une ligne :
@@ -122,8 +122,8 @@ curl -fsSL https://solomd.app/install.sh | bash
 
 ### Windows — x64
 
-- [`SoloMD_5.8.1_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64_en-US.msi)
-- [`SoloMD_5.8.1_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.1/SoloMD_5.8.1_x64-portable.zip) — sans installeur
+- [`SoloMD_5.8.4_x64_en-US.msi`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_x64_en-US.msi)
+- [`SoloMD_5.8.4_x64-portable.zip`](https://github.com/zhitongblog/solomd/releases/download/v5.8.4/SoloMD_5.8.4_x64-portable.zip) — sans installeur
 
 ```powershell
 irm https://solomd.app/install.ps1 | iex

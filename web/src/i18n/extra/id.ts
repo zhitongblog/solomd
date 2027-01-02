@@ -6,7 +6,7 @@ export const id = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.1 · baru dirilis · MIT · 5 platform",
+    "badge": "v5.8.4 · baru dirilis · MIT · 5 platform",
     "title1": "Semua ketenangan Typora.",
     "title2": "Plus sinkronisasi 5 platform & AI lokal. Gratis.",
     "subtagline": "Pure WYSIWYG & pratinjau langsung, ekspor bawaan 9 format (tanpa perlu setup Pandoc), sinkronisasi terenkripsi per-vault lintas macOS, Windows, Linux, iOS & Android, serta AI lokal tanpa konfigurasi + server MCP 16 alat. Berlisensi MIT, ~14–30 MB — tanpa akun, tanpa langganan, tanpa pajak plugin.",

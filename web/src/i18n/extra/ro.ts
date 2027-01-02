@@ -6,7 +6,7 @@ export const ro = {
     "github": "GitHub →"
   },
   "hero": {
-    "badge": "v5.8.1 · proaspăt lansat · MIT · 5 platforme",
+    "badge": "v5.8.4 · proaspăt lansat · MIT · 5 platforme",
     "title1": "Toată liniștea din Typora.",
     "title2": "Plus sincronizare pe 5 platforme și AI local. Gratuit.",
     "subtagline": "Editor WYSIWYG pur și previzualizare live, export integrat în 9 formate (fără configurare Pandoc), sincronizare criptată la nivel de seif pe macOS, Windows, Linux, iOS și Android, plus AI local fără configurare și server MCP cu 16 unelte. Licență MIT, ~14–30 MB — fără cont, fără abonament, fără taxă de pluginuri.",
