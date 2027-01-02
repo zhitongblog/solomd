@@ -556,7 +556,7 @@ function insertMermaidTemplate(tpl: MermaidTemplate) {
       :aria-label="t('cmd.format.markdown')"
       @click="command('format.markdown')"
     >
-      <Icon name="sparkle" />
+      <Icon name="ruler" />
     </button>
   </div>
 </template>
