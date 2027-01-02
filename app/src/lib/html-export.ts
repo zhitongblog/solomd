@@ -8,7 +8,7 @@
  * page points at a CDN.
  */
 import { renderMarkdown, extractImageRoot } from './markdown';
-import { inlineLocalImages, rewriteLinkUrls, rewriteImageUrls, type BinaryReader } from './image-resolve';
+import { inlineLocalAttachments, inlineLocalImages, rewriteLinkUrls, rewriteImageUrls, type BinaryReader } from './image-resolve';
 import { buildGithubMarkdownCss, type RenderStylePreset } from './github-markdown-style';
 import { inlineDiagramsInHtml } from './diagram-export';
 import { hasKatex, standaloneKatexCss } from './katex-standalone';
@@ -1627,11 +1627,15 @@ export async function buildStandaloneHtml(input: StandaloneHtmlInput): Promise<s
   });
   // v4.3.0 issue #77 — local-file `href` / `src` URLs become absolute
   // `file://` paths so the export doesn't bake in `http://tauri.localhost/...`.
-  let body = rewriteLinkUrls(
+  // #1015 — local file links ride along as Base64 data URLs with a
+  // `download` attr, so the exported page is self-contained.
+  let body = await inlineLocalAttachments(
     rewriteImageUrls(withDiagrams, imageRoot, input.filePath),
     imageRoot,
     input.filePath,
+    input.readBytes,
   );
+  body = rewriteLinkUrls(body, imageRoot, input.filePath);
   // #313 / #332 — KaTeX's stylesheet and fonts go into the file, and only
   // when there is math. This was a render-blocking jsDelivr <link>.
   const headCss = hasKatex(body) ? await standaloneKatexCss() : '';

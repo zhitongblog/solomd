@@ -39,6 +39,7 @@ import {
   withPrintPagination,
 } from '../lib/print-pages';
 import {
+  collectLocalAttachments,
   inlineLocalImages,
   resolveImageFallbackPaths,
   resolveImagePath,
@@ -518,6 +519,13 @@ export function useExport() {
         markdown: expandedContent,
         fileName: ctx.filePath || ctx.baseName,
       });
+      const rasterAttachments = collectLocalAttachments(
+        renderMarkdown(
+          expandedContent.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, ''),
+        ),
+        extractImageRoot(expandedContent),
+        ctx.filePath,
+      );
       const blob = await markdownToPdfBlob(
         expandedContent,
         ctx.baseName,
@@ -534,6 +542,12 @@ export function useExport() {
         },
       );
       await writeBlobToFile(path, blob);
+      if (rasterAttachments.length > 0 && !isMobile()) {
+        await invoke('embed_pdf_attachments', {
+          path,
+          attachments: rasterAttachments.map((a) => [a.name, a.path]),
+        }).catch((e) => console.warn('[pdf] attachment embedding skipped', e));
+      }
       toasts.dismiss(tid);
       notifyExportSaved(path, isIOS() ? iosSavedToast(filename) : t('toast.exportedTo', { format: 'PDF' }));
     } catch (e) {
@@ -641,8 +655,10 @@ export function useExport() {
     // print dialog) doesn't show `http://tauri.localhost/...` links.
     const imageRoot = extractImageRoot(source);
     await loadRenderDeps(); // printed once — no placeholder math / plain code
+    const renderedPrintHtml = renderMarkdown(source);
+    const printAttachments = collectLocalAttachments(renderedPrintHtml, imageRoot, ctx.filePath);
     const withLocalImages = await inlineLocalImages(
-      renderMarkdown(source),
+      renderedPrintHtml,
       imageRoot,
       ctx.filePath,
     );
@@ -770,6 +786,12 @@ export function useExport() {
             outlines: printOutlines,
             title: pdfDocumentTitle,
           });
+          if (printAttachments.length > 0) {
+            await invoke('embed_pdf_attachments', {
+              path: directPath,
+              attachments: printAttachments.map((a) => [a.name, a.path]),
+            }).catch((e) => console.warn('[pdf] attachment embedding skipped', e));
+          }
         } finally {
           toasts.dismiss(tid);
         }
@@ -1057,8 +1079,14 @@ export function useExport() {
           : stripped;
       const imageRoot = extractImageRoot(prepared);
       await loadRenderDeps();
+      const renderedVectorHtml = renderMarkdown(prepared);
+      const vectorAttachments = collectLocalAttachments(
+        renderedVectorHtml,
+        imageRoot,
+        opts.filePath,
+      );
       const withLocalImages = await inlineLocalImages(
-        renderMarkdown(prepared),
+        renderedVectorHtml,
         imageRoot,
         opts.filePath,
       );
@@ -1163,6 +1191,12 @@ export function useExport() {
           outlines: opts.includeBookmarks ? printOutlines : [],
           title: documentTitle,
         });
+        if (vectorAttachments.length > 0) {
+          await invoke('embed_pdf_attachments', {
+            path: opts.outputPath,
+            attachments: vectorAttachments.map((a) => [a.name, a.path]),
+          }).catch((e) => console.warn('[pdf] attachment embedding skipped', e));
+        }
       } finally {
         cleanup();
       }
@@ -1379,6 +1413,16 @@ export function useExport() {
         resolvedContent,
         userTouchedPdfDefaults(settings.pdfDefaults),
       );
+      const rasterAttachments =
+        !isMobile() && !outputPath.startsWith('content://')
+          ? collectLocalAttachments(
+              renderMarkdown(
+                resolvedContent.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, ''),
+              ),
+              extractImageRoot(resolvedContent),
+              filePath,
+            )
+          : [];
       const blob = await markdownToPdfBlob(
         resolvedContent,
         baseName,
@@ -1396,6 +1440,12 @@ export function useExport() {
         },
       );
       await writeBlobToFile(outputPath, blob);
+      if (rasterAttachments.length > 0) {
+        await invoke('embed_pdf_attachments', {
+          path: outputPath,
+          attachments: rasterAttachments.map((a) => [a.name, a.path]),
+        }).catch((e) => console.warn('[pdf] attachment embedding skipped', e));
+      }
       return;
     }
     if (format === 'png') {
