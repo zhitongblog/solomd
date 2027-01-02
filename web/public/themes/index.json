@@ -235,6 +235,22 @@
         "green"
       ],
       "license": "MIT"
+    },
+    {
+      "id": "kraft",
+      "name": "Kraft",
+      "author": "SalahThabet1",
+      "description": "Warm espresso paper, cream ink, soft pastel headings and a quiet 40px grid — a cozy graph-paper dark theme for long writing sessions.",
+      "url": "https://solomd.app/themes/kraft.css",
+      "preview": "https://solomd.app/themes/preview/kraft.png",
+      "tags": [
+        "dark",
+        "warm",
+        "paper",
+        "grid",
+        "pastel"
+      ],
+      "license": "MIT"
     }
   ]
 }
