@@ -2225,16 +2225,20 @@ onMounted(async () => {
   try {
     const webview = getCurrentWebview();
     const IMAGE_DROP_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'tiff']);
+    // #1016 — Archive files dropped onto the editor are inserted as
+    // attachments instead of being opened.
+    const ATTACHMENT_DROP_EXTS = new Set(['zip']);
     unlistenDragDrop = await webview.onDragDropEvent(async (event) => {
       if (event.payload.type === 'drop') {
         for (const path of event.payload.paths) {
           const ext = (path.split('.').pop() || '').toLowerCase();
-          if (IMAGE_DROP_EXTS.has(ext)) {
+          if (IMAGE_DROP_EXTS.has(ext) || ATTACHMENT_DROP_EXTS.has(ext)) {
             // An image file dropped onto the editor should be inserted, not
             // run through the markitdown document converter (png/jpg/etc are
             // in useFiles' CONVERT_CLI set). Route it to the focused editor's
             // insertImageFromPath, which copies it into the note's assets dir
-            // and inserts a Markdown image link.
+            // and inserts a Markdown image link. Non-image attachments (#1016)
+            // take the same channel and get a Markdown link instead.
             window.dispatchEvent(
               new CustomEvent('solomd:insert-image-path', {
                 detail: { path, paneId: tiles.focusedPaneId },
