@@ -11,7 +11,7 @@
 //! - Total flow execution is bounded (max 64 steps, 240s deadline).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -194,6 +194,11 @@ pub struct UnzooPublishPayload {
     pub publish_mode: String,
     #[serde(default)]
     pub profile_path: Option<String>,
+    /// Publisher declares platform-side image upload support (#1011). Flows
+    /// with rich HTML bodies can insert local images through the editor's own
+    /// upload control instead of leaving local `<img src>` paths in the HTML.
+    #[serde(default)]
+    pub supports_platform_image_upload: bool,
     #[serde(default)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -318,6 +323,201 @@ async fn unzoo_api_post(
         .map_err(|e| format!("Unzoo POST {path} invalid JSON: {e}"))
 }
 
+async fn unzoo_mcp_tool_call(
+    client: &reqwest::Client,
+    base: &str,
+    name: &str,
+    arguments: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let body = serde_json::json!({ "name": name, "arguments": arguments });
+    let resp = unzoo_api_post(client, base, "/api/v1/mcp/tools/call", body).await?;
+    if resp.get("isError").and_then(|v| v.as_bool()) == Some(true) {
+        return Err(extract_mcp_error_text(&resp)
+            .unwrap_or_else(|| format!("MCP tool '{name}' failed")));
+    }
+    if let Some(err) = mcp_nested_error(&resp) {
+        return Err(err);
+    }
+    Ok(resp)
+}
+
+fn extract_mcp_error_text(resp: &serde_json::Value) -> Option<String> {
+    if let Some(arr) = resp.get("content").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(text) = item.get("text").and_then(|v| v.as_str()) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+        }
+    }
+    resp.get("error")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+}
+
+fn mcp_nested_error(resp: &serde_json::Value) -> Option<String> {
+    let mut candidates = Vec::new();
+    if let Some(arr) = resp.get("content").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(text) = item.get("text").and_then(|v| v.as_str()) {
+                if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(text) {
+                    candidates.push(parsed);
+                }
+            }
+        }
+    }
+    candidates.push(resp.clone());
+    for val in candidates {
+        let failed = val.get("success").and_then(|v| v.as_bool()) == Some(false)
+            || val.get("ok").and_then(|v| v.as_bool()) == Some(false)
+            || val.get("isError").and_then(|v| v.as_bool()) == Some(true);
+        if failed {
+            let msg = val
+                .get("error")
+                .or_else(|| val.get("message"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("MCP tool returned failure");
+            return Some(msg.to_string());
+        }
+    }
+    None
+}
+
+fn is_mcp_tool_unavailable(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("http 404")
+        || lower.contains("http 405")
+        || lower.contains("unknown tool")
+        || lower.contains("tool not found")
+        || lower.contains("not implemented")
+        || lower.contains("unsupported")
+}
+
+fn build_trusted_upload_args(
+    selector: &str,
+    paths: &[PathBuf],
+    tab_id: Option<i64>,
+) -> serde_json::Value {
+    let mut args = serde_json::json!({ "selector": selector });
+    if paths.len() == 1 {
+        args["file_path"] = serde_json::json!(paths[0].to_string_lossy().to_string());
+    } else {
+        args["file_paths"] = serde_json::json!(paths
+            .iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect::<Vec<_>>());
+    }
+    if let Some(tid) = tab_id {
+        args["tab_id"] = serde_json::json!(tid.to_string());
+    }
+    args
+}
+
+async fn upload_files_trusted(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    selector: &str,
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    let args = build_trusted_upload_args(selector, paths, tab_id);
+    unzoo_mcp_tool_call(client, base, "browser_upload_trusted", args).await?;
+    Ok(())
+}
+
+/// Attach already-validated image files to a file input. Prefer Unzoo's
+/// trusted Blink upload (`isTrusted=true`), which ByteDance/Toutiao uploaders
+/// require; only fall back to scripted `DataTransfer` injection when the local
+/// Unzoo build does not expose the MCP tool.
+async fn attach_validated_files(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    selector: &str,
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    match upload_files_trusted(client, base, tab_id, selector, paths).await {
+        Ok(()) => Ok(()),
+        Err(err) if is_mcp_tool_unavailable(&err) => {
+            inject_files_via_datatransfer(client, base, tab_id, selector, paths).await
+        }
+        Err(err) => Err(err),
+    }
+}
+
+async fn inject_files_via_datatransfer(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    selector: &str,
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    unzoo_eval(
+        client,
+        base,
+        tab_id,
+        "window.__solomd_dt = new DataTransfer();",
+    )
+    .await?;
+    let res: Result<(), String> = async {
+        for canonical in paths {
+            let bytes = std::fs::read(canonical)
+                .map_err(|e| format!("read image '{}': {e}", canonical.display()))?;
+            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let fname = canonical
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("image.png");
+            let ext = canonical
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("png")
+                .to_ascii_lowercase();
+            let mime = match ext.as_str() {
+                "jpg" | "jpeg" => "image/jpeg",
+                "webp" => "image/webp",
+                "gif" => "image/gif",
+                "svg" => "image/svg+xml",
+                _ => "image/png",
+            };
+            let add_js = format!(
+                "(function(){{var raw=atob('{b64}');var arr=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);var f=new File([new Blob([arr],{{type:'{mime}'}})],'{}',{{type:'{mime}',lastModified:Date.now()}});window.__solomd_dt.items.add(f);return 'ok';}})()",
+                escape_js_single(fname)
+            );
+            unzoo_eval(client, base, tab_id, &add_js).await?;
+        }
+        let assign_js = format!(
+            "(function(){{var inp=document.querySelector('{}');if(!inp)return null;inp.files=window.__solomd_dt.files;inp.dispatchEvent(new Event('change',{{bubbles:true}}));var n=inp.files.length;delete window.__solomd_dt;return 'ok:'+n;}})()",
+            escape_js_single(selector)
+        );
+        let out = unzoo_eval(client, base, tab_id, &assign_js).await?;
+        if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
+            Ok(())
+        } else {
+            Err("failed to attach files to input".into())
+        }
+    }
+    .await;
+    if res.is_err() {
+        let _ = unzoo_eval(client, base, tab_id, "delete window.__solomd_dt;").await;
+    }
+    res
+}
+
+fn validate_upload_image_paths(images: &[String]) -> Result<Vec<PathBuf>, String> {
+    let mut paths = Vec::with_capacity(images.len());
+    for img_path in images {
+        let canonical = super::plugin_host::validate_upload_media_path(
+            Path::new(img_path),
+            MAX_UPLOAD_IMAGE_BYTES,
+        )?;
+        paths.push(canonical);
+    }
+    Ok(paths)
+}
+
 pub fn detect_unzoo_executable() -> Option<String> {
     if let Ok(env_exe) = std::env::var("UNZOO_EXE") {
         let p = Path::new(&env_exe);
@@ -422,6 +622,324 @@ pub fn format_contenteditable_html(value: &str, format: &str) -> String {
             .join(""),
         _ => escape_html_text(value).replace('\n', "<br>"),
     }
+}
+
+fn is_remote_image_src(src: &str) -> bool {
+    let s = src.trim().to_ascii_lowercase();
+    s.starts_with("http://")
+        || s.starts_with("https://")
+        || s.starts_with("data:")
+        || s.starts_with("blob:")
+}
+
+fn html_tag_attr(src: &str, name: &str) -> Option<String> {
+    let lower = src.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if !(b.is_ascii_whitespace() || b == b'<' || b == b'/') {
+            i += 1;
+            continue;
+        }
+        let start = i + 1;
+        let mut end = start;
+        while end < bytes.len()
+            && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'-' || bytes[end] == b'_')
+        {
+            end += 1;
+        }
+        if &lower[start..end] != name {
+            i = if end > i { end } else { i + 1 };
+            continue;
+        }
+        let mut j = end;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= bytes.len() || bytes[j] != b'=' {
+            i = end;
+            continue;
+        }
+        j += 1;
+        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+            j += 1;
+        }
+        if j >= bytes.len() {
+            return None;
+        }
+        let quote = bytes[j];
+        if quote == b'"' || quote == b'\'' {
+            let rest = &src[j + 1..];
+            let close = rest.find(quote as char)?;
+            return Some(rest[..close].trim().to_string());
+        }
+        let rest = &src[j..];
+        let end = rest
+            .find(|c: char| c.is_ascii_whitespace() || c == '>')
+            .unwrap_or(rest.len());
+        return Some(rest[..end].trim().to_string());
+    }
+    None
+}
+
+/// Remove local `<img>` tags from rich HTML before filling an editor that
+/// strips local image paths and only accepts platform-uploaded images (#1011).
+/// Remote/data images and all other markup are preserved.
+pub fn strip_local_img_tags(html: &str) -> (String, usize) {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut removed = 0usize;
+    let mut cursor = 0usize;
+    while let Some(rel) = lower[cursor..].find("<img") {
+        let start = cursor + rel;
+        let after = start + 4;
+        let boundary_ok = after >= lower.len()
+            || matches!(
+                lower.as_bytes()[after],
+                b' ' | b'\t' | b'\n' | b'\r' | b'/' | b'>'
+            );
+        if !boundary_ok {
+            out.push_str(&html[cursor..after]);
+            cursor = after;
+            continue;
+        }
+        let Some(close_rel) = lower[after..].find('>') else {
+            out.push_str(&html[cursor..]);
+            cursor = lower.len();
+            break;
+        };
+        let end = after + close_rel + 1;
+        let tag = &html[start..end];
+        let is_local = html_tag_attr(tag, "src")
+            .map(|src| !src.is_empty() && !is_remote_image_src(&src))
+            .unwrap_or(false);
+        out.push_str(&html[cursor..start]);
+        if !is_local {
+            out.push_str(tag);
+        } else {
+            removed += 1;
+        }
+        cursor = end;
+    }
+    out.push_str(&html[cursor..]);
+    (out, removed)
+}
+
+const EDITOR_IMAGE_COUNT_JS: &str = "document.querySelectorAll('.ProseMirror img, div[contenteditable=\"true\"] img, .editor-content img').length";
+const TOOLBAR_IMAGE_BUTTON_JS: &str = r#"(function(){var sels=['.syl-toolbar-tool.image',"[aria-label*='图片']","[title*='图片']","[data-tooltip*='图片']","[class*='toolbar'] [class*='image']","[class*='toolbar'] [class*='pic']","[class*='editor'] [class*='image']"];for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(el&&el.offsetHeight>0){var t=(typeof el.click==='function')?el:(el.closest&&el.closest('button,[role="button"]'));if(t&&typeof t.click==='function'){t.click();}else{el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}return 'clicked:'+sels[i];}}return null;})()"#;
+const MARK_DIRECT_UPLOAD_INPUT_JS: &str = r#"(function(){document.querySelectorAll('[data-solomd-upload-input]').forEach(function(n){n.removeAttribute('data-solomd-upload-input');});var inp=document.querySelector('.ProseMirror input[type="file"], div[contenteditable="true"] input[type="file"], .editor-content input[type="file"]');if(!inp)return null;inp.setAttribute('data-solomd-upload-input','1');return 'marked';})()"#;
+const MARK_PANEL_UPLOAD_INPUT_JS: &str = r#"(function(){document.querySelectorAll('[data-solomd-upload-input]').forEach(function(n){n.removeAttribute('data-solomd-upload-input');});var pool=Array.from(document.querySelectorAll('input[type="file"]')).filter(function(i){return !(i.closest&&i.closest("[class*='cover'],[class*='Cover'],[class*='poster'],[class*='封面']"));});var inp=pool.find(function(i){var r=i.getBoundingClientRect();var s=window.getComputedStyle(i);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none';})||pool[0];if(!inp)return null;inp.setAttribute('data-solomd-upload-input','1');return 'marked';})()"#;
+const MARK_UPLOAD_CONFIRM_JS: &str = r#"(function(){document.querySelectorAll('[data-solomd-upload-confirm]').forEach(function(n){n.removeAttribute('data-solomd-upload-confirm');});var btns=Array.from(document.querySelectorAll('button,.byte-btn,[role="button"]'));var b=btns.find(function(el){return el.offsetHeight>0&&el.textContent&&el.textContent.trim()==='确定';})||btns.find(function(el){return el.offsetHeight>0&&el.textContent&&el.textContent.trim()==='确认';});if(!b)return null;b.setAttribute('data-solomd-upload-confirm','1');return 'marked';})()"#;
+const UPLOAD_THUMB_SELECTOR: &str = "ul.image-list img, .pic-select-image-item img";
+
+async fn eval_u64(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    js: &str,
+) -> Option<u64> {
+    unzoo_eval(client, base, tab_id, js)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+}
+
+async fn wait_for_editor_img_count(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    before: u64,
+    timeout: Duration,
+    deadline: Instant,
+) -> bool {
+    let until = (Instant::now() + timeout).min(deadline);
+    while Instant::now() < until {
+        if eval_u64(client, base, tab_id, EDITOR_IMAGE_COUNT_JS)
+            .await
+            .unwrap_or(0)
+            > before
+        {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+    false
+}
+
+async fn mark_upload_input(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    timeout: Duration,
+    deadline: Instant,
+) -> bool {
+    let until = (Instant::now() + timeout).min(deadline);
+    loop {
+        if unzoo_eval(client, base, tab_id, MARK_PANEL_UPLOAD_INPUT_JS)
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("marked")
+        {
+            return true;
+        }
+        if Instant::now() >= until {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+async fn click_upload_confirm(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+) -> bool {
+    if unzoo_eval(client, base, tab_id, MARK_UPLOAD_CONFIRM_JS)
+        .await
+        .ok()
+        .flatten()
+        .as_deref()
+        != Some("marked")
+    {
+        return false;
+    }
+    let mut body = serde_json::json!({ "selector": "[data-solomd-upload-confirm='1']" });
+    if let Some(tid) = tab_id {
+        body["tab_id"] = serde_json::json!(tid);
+    }
+    if let Ok(resp) = unzoo_api_post(client, base, "/api/v1/click", body).await {
+        if resp.get("success").and_then(|v| v.as_bool()) != Some(false) {
+            return true;
+        }
+    }
+    let fallback = "(function(){var b=document.querySelector('[data-solomd-upload-confirm=\"1\"]');if(!b)return null;if(typeof b.click==='function'){b.click();}else{b.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));}return 'clicked';})()";
+    unzoo_eval(client, base, tab_id, fallback)
+        .await
+        .ok()
+        .flatten()
+        .as_deref()
+        == Some("clicked")
+}
+
+async fn insert_image_via_editor_control(
+    client: &reqwest::Client,
+    base: &str,
+    tab_id: Option<i64>,
+    editor_sel: &str,
+    paths: &[PathBuf],
+    deadline: Instant,
+) -> Result<usize, String> {
+    let mut inserted = 0usize;
+    for path in paths {
+        if Instant::now() >= deadline {
+            return Err("publish flow exceeded time limit while uploading images".into());
+        }
+        let before = eval_u64(client, base, tab_id, EDITOR_IMAGE_COUNT_JS)
+            .await
+            .unwrap_or(0);
+        let focus_js = format!(
+            "(function(){{var el=document.querySelector('{}');if(!el)return null;el.focus();var r=document.createRange();r.selectNodeContents(el);r.collapse(false);var s=window.getSelection();if(s){{s.removeAllRanges();s.addRange(r);}}return 'ok';}})()",
+            escape_js_single(editor_sel)
+        );
+        let _ = unzoo_eval(client, base, tab_id, &focus_js).await;
+
+        let direct_marked = unzoo_eval(client, base, tab_id, MARK_DIRECT_UPLOAD_INPUT_JS)
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("marked");
+        let mut used_panel = false;
+        let input_ready = direct_marked
+            && unzoo_eval(
+                client,
+                base,
+                tab_id,
+                "document.querySelector('[data-solomd-upload-input=\"1\"]') ? 'found' : null",
+            )
+            .await
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("found");
+        if !input_ready {
+            // Direct editor input is absent in the DOM; open the toolbar image panel and use its visible file input.
+            let clicked = unzoo_eval(client, base, tab_id, TOOLBAR_IMAGE_BUTTON_JS)
+                .await
+                .ok()
+                .flatten()
+                .map(|s| s.starts_with("clicked:"))
+                .unwrap_or(false);
+            if !clicked {
+                return Err("editor image upload control not found".into());
+            }
+            used_panel = true;
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            if !mark_upload_input(client, base, tab_id, Duration::from_millis(2500), deadline).await
+            {
+                return Err("image upload panel file input not found".into());
+            }
+        }
+        attach_validated_files(
+            client,
+            base,
+            tab_id,
+            "[data-solomd-upload-input='1']",
+            std::slice::from_ref(path),
+        )
+        .await
+        .map_err(|e| format!("upload image '{}': {e}", path.display()))?;
+
+        if used_panel {
+            let thumb_js = format!(
+                "document.querySelector('{}') ? 'found' : null",
+                escape_js_single(UPLOAD_THUMB_SELECTOR)
+            );
+            let thumb_until = (Instant::now() + Duration::from_secs(20)).min(deadline);
+            let mut uploaded = false;
+            while Instant::now() < thumb_until {
+                if unzoo_eval(client, base, tab_id, &thumb_js)
+                    .await
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    == Some("found")
+                {
+                    uploaded = true;
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            if !uploaded {
+                return Err("timed out waiting for uploaded image thumbnail".into());
+            }
+            if !click_upload_confirm(client, base, tab_id).await {
+                return Err("image upload confirm button not found".into());
+            }
+        }
+        if !wait_for_editor_img_count(
+            client,
+            base,
+            tab_id,
+            before,
+            Duration::from_secs(15),
+            deadline,
+        )
+        .await
+        {
+            return Err(format!(
+                "image '{}' did not appear in the editor after upload",
+                path.display()
+            ));
+        }
+        inserted += 1;
+    }
+    Ok(inserted)
 }
 
 pub fn should_execute_step(step: &UnzooFlowStep, publish_mode: &str) -> bool {
@@ -1787,61 +2305,12 @@ async fn execute_single_flow_step(
             if payload.images.is_empty() {
                 return Ok(Some("no local images to upload".into()));
             }
+            let paths = validate_upload_image_paths(&payload.images)?;
             let sel = find_first_selector(client, base, tab_id, step)
                 .await?
                 .ok_or_else(|| "file input selector not found".to_string())?;
-
-            unzoo_eval(client, base, tab_id, "window.__solomd_dt = new DataTransfer();").await?;
-            let upload_res: Result<Option<String>, String> = async {
-                let mut count = 0usize;
-                for img_path in &payload.images {
-                    let canonical = super::plugin_host::validate_upload_media_path(
-                        Path::new(img_path),
-                        MAX_UPLOAD_IMAGE_BYTES,
-                    )?;
-                    let bytes = std::fs::read(&canonical)
-                        .map_err(|e| format!("read image '{img_path}': {e}"))?;
-                    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
-                    let fname = canonical
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("image.png");
-                    let ext = canonical
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .unwrap_or("png")
-                        .to_ascii_lowercase();
-                    let mime = match ext.as_str() {
-                        "jpg" | "jpeg" => "image/jpeg",
-                        "webp" => "image/webp",
-                        "gif" => "image/gif",
-                        "svg" => "image/svg+xml",
-                        _ => "image/png",
-                    };
-                    let add_js = format!(
-                        "(function(){{var raw=atob('{b64}');var arr=new Uint8Array(raw.length);for(var i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);var f=new File([new Blob([arr],{{type:'{mime}'}})],'{}',{{type:'{mime}',lastModified:Date.now()}});window.__solomd_dt.items.add(f);return 'ok';}})()",
-                        escape_js_single(fname)
-                    );
-                    if unzoo_eval(client, base, tab_id, &add_js).await?.as_deref() == Some("ok") {
-                        count += 1;
-                    }
-                }
-                let assign_js = format!(
-                    "(function(){{var inp=document.querySelector('{}');if(!inp)return null;inp.files=window.__solomd_dt.files;inp.dispatchEvent(new Event('change',{{bubbles:true}}));var n=inp.files.length;delete window.__solomd_dt;return 'ok:'+n;}})()",
-                    escape_js_single(&sel)
-                );
-                let out = unzoo_eval(client, base, tab_id, &assign_js).await?;
-                if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
-                    Ok(Some(format!("uploaded {count} image(s)")))
-                } else {
-                    Err("failed to attach files to input".into())
-                }
-            }
-            .await;
-            if upload_res.is_err() {
-                let _ = unzoo_eval(client, base, tab_id, "delete window.__solomd_dt;").await;
-            }
-            upload_res
+            attach_validated_files(client, base, tab_id, &sel, &paths).await?;
+            Ok(Some(format!("uploaded {} image(s)", paths.len())))
         }
         "set_input_value" => {
             let field_name = step.field.as_deref().unwrap_or("title");
@@ -1877,7 +2346,18 @@ async fn execute_single_flow_step(
                 val = val.chars().take(max_len).collect();
             }
             let fmt = step.format.as_deref().unwrap_or("html_paragraphs");
-            let html = format_contenteditable_html(&val, fmt);
+            let mut html = format_contenteditable_html(&val, fmt);
+            let has_platform_images = payload.supports_platform_image_upload
+                && fmt == "html"
+                && !payload.images.is_empty();
+            if has_platform_images {
+                // #1011 — Editors like Toutiao's ProseMirror strip local `<img src>`
+                // paths, so never send local image tags to the platform. Insert the
+                // validated local images through the editor's own upload control
+                // after the text body is filled.
+                let (stripped, _) = strip_local_img_tags(&html);
+                html = stripped;
+            }
             let plain_fallback = if field_name == "html" && !payload.plain_text.is_empty() {
                 if let Some(max_len) = step.max_length {
                     payload.plain_text.chars().take(max_len).collect::<String>()
@@ -1903,11 +2383,19 @@ async fn execute_single_flow_step(
                 escape_js_single(&html),
             );
             let out = unzoo_eval(client, base, tab_id, &js).await?;
-            if out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
-                Ok(out)
-            } else {
-                Err(format!("failed to fill editor '{sel}'"))
+            if !out.as_deref().map(|s| s.starts_with("ok:")).unwrap_or(false) {
+                return Err(format!("failed to fill editor '{sel}'"));
             }
+            if has_platform_images {
+                let paths = validate_upload_image_paths(&payload.images)?;
+                let inserted =
+                    insert_image_via_editor_control(client, base, tab_id, &sel, &paths, deadline)
+                        .await?;
+                return Ok(Some(format!(
+                    "filled editor and inserted {inserted} image(s)"
+                )));
+            }
+            Ok(out)
         }
         "set_codemirror_value" => {
             let sel = find_first_selector(client, base, tab_id, step)
@@ -2206,5 +2694,51 @@ mod tests {
             "https://www.linkedin.com/feed/?shareActive=true&trk=nav",
             li_publish
         ));
+    }
+
+    #[test]
+    fn issue_1011_strips_local_img_tags_and_uses_trusted_upload_for_toutiao_images() {
+        // Toutiao ProseMirror drops local `<img src>` paths; only remote/data
+        // images stay in the HTML body, while local images are uploaded via
+        // the editor's image control with a trusted Blink file injection.
+        let html = r#"<h1>Title</h1><p>a</p><img alt="local" src="./assets/photo.png"><p>b</p><img src="https://cdn.example.com/ok.png"><img src='data:image/png;base64,AAA'><p>c</p><img src="C:\notes\Chinese 图.jpg">"#;
+        let (stripped, removed) = strip_local_img_tags(html);
+        assert_eq!(removed, 2, "local img tags should be stripped: {stripped}");
+        assert!(!stripped.contains("./assets/photo.png"));
+        assert!(!stripped.contains("Chinese"));
+        assert!(stripped.contains("https://cdn.example.com/ok.png"));
+        assert!(stripped.contains("data:image/png;base64,AAA"));
+        assert!(stripped.contains("<p>c</p>"));
+        // A tag containing `img` as a prefix must not be treated as `<img>`.
+        let (other, removed_other) =
+            strip_local_img_tags(r#"<image href="x"/><imgx src="local.png">"#);
+        assert_eq!(removed_other, 0);
+        assert_eq!(other, r#"<image href="x"/><imgx src="local.png">"#);
+        assert!(
+            html_tag_attr(r#"<img alt="x" src="./a.png" />"#, "src").as_deref()
+                == Some("./a.png")
+        );
+
+        // Trusted upload payload shape: single image uses file_path, multiple use
+        // file_paths, and tab_id is passed as a string for Unzoo MCP tools.
+        let one = build_trusted_upload_args(
+            "input[type='file']",
+            &[PathBuf::from("/tmp/a.png")],
+            Some(7),
+        );
+        assert_eq!(one["selector"], "input[type='file']");
+        assert_eq!(one["file_path"], "/tmp/a.png");
+        assert_eq!(one["tab_id"], "7");
+        assert!(one.get("file_paths").is_none());
+        let many = build_trusted_upload_args(
+            "input[type='file']",
+            &[PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")],
+            None,
+        );
+        assert_eq!(
+            many["file_paths"],
+            serde_json::json!(["/tmp/a.png", "/tmp/b.png"])
+        );
+        assert!(many.get("file_path").is_none());
     }
 }

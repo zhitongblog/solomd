@@ -788,6 +788,7 @@ export async function executePublish(options: {
       coverImage: payload.coverImagePath ?? null,
       publishMode: payload.publishMode,
       profilePath: payload.unzooProfilePath ?? null,
+      supportsPlatformImageUpload: Boolean(publisher.supportsPlatformImageUpload),
       extra: plugin.configValues,
     });
     log.recordUnzooSteps(res.steps);
