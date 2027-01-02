@@ -1,0 +1,78 @@
+/*
+ * Gaudr: a dark theme for SoloMD.
+ * Quiet deep greens with soft gold titles and a vibrant orange outline. Low glare, made for long reading and worldbuilding.
+ *
+ * Author: Chimas
+ * License: MIT
+ * Color scheme created with Claude (claude.ai)
+ */
+
+:root,
+:root[data-theme="light"],
+:root[data-theme="dark"] {
+  /* 1. The window */
+  --bg: #001e0f;            /* background */
+  --bg-elev: #002413;       /* side panels and bars */
+  --bg-hover: #003d22;      /* mouse over */
+  --bg-active: #004527;     /* selected item */
+  --border: #0a4a2c;        /* lines and borders */
+  --accent: #5fa883;        /* buttons, checkboxes, cursor */
+  --accent-fg: #001e0f;     /* text on buttons */
+
+  /* 2. The text */
+  --text: #b4c8ba;          /* normal text */
+  --text-muted: #87a392;    /* secondary text */
+  --text-faint: #6f8c7a;    /* faint text */
+  --md-strong: #5fa883;     /* **bold** */
+  --md-em: #b4c8ba;         /* *italic* */
+  --md-link: #7cabbf;       /* links */
+  --md-url: #b89a5e;        /* link addresses */
+  --md-list: #5fa883;       /* bullets */
+
+  /* 3. The headings */
+  --md-h1: #d2dfd6;         /* #      file title */
+  --md-h2: #cda75f;         /* ##     new subject */
+  --md-h3: #6db08c;         /* ###    same subject */
+  --md-h4: #86a7b3;         /* ####   ordinary titles */
+  --md-h5: #94a985;
+  --md-h6: #87a392;
+
+  /* 4. ==The big idea== */
+  --mark-bg: #d9992b;       /* highlight background */
+  --gdr-mark-text: #001e0f; /* highlight text */
+
+  /* The side index (outline) */
+  --gdr-index-h1: #d2dfd6;
+  --gdr-index-h2: #ff7a1a;  /* ##     new subject: vibrant orange */
+  --gdr-index-h3: #8db39c;  /* ###    same subject */
+  --gdr-index-h4: #6f8c7a;  /* ####   ordinary titles */
+
+  /* 5. Code and quotes */
+  --md-code: #8dbfa2;
+  --md-code-bg: #002d19;
+  --md-quote: #5fa883;
+  --md-quote-bg: #002413;
+  --md-quote-border: #3f7d5c;
+  --md-hr: #0a4a2c;
+}
+
+/* Dark text on the highlight, so it is easy to read */
+mark:not(.ps-mark),
+mark:not(.ps-mark) *,
+.cm-md-html-mark,
+.cm-md-html-mark *,
+.outline__mark {
+  color: var(--gdr-mark-text) !important;
+}
+
+/* The side index: one color for each level */
+.outline__item--h1 { color: var(--gdr-index-h1) !important; }
+.outline__item--h2 { color: var(--gdr-index-h2) !important; font-weight: 600; }
+.outline__item--h3 { color: var(--gdr-index-h3) !important; }
+.outline__item--h4 { color: var(--gdr-index-h4) !important; }
+
+/* Tables: header and quiet stripes */
+.preview-content thead th,
+.cm-live-block--table thead th { background: #003d22 !important; }
+.preview-content tbody tr:nth-child(even) td,
+.cm-live-block--table tbody tr:nth-child(even) td { background: #002413; }
