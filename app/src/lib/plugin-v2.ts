@@ -299,8 +299,10 @@ export async function getUnzooStatus(endpoint?: string): Promise<UnzooStatus> {
   });
 }
 
-export async function launchUnzooBrowser(): Promise<string> {
-  return invoke<string>('unzoo_launch');
+export async function launchUnzooBrowser(endpoint?: string): Promise<string> {
+  return invoke<string>('unzoo_launch', {
+    endpoint: endpoint ?? getUnzooEndpoint(),
+  });
 }
 
 export async function runUnzooPlugin(
